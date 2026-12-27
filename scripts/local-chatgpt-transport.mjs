@@ -34,7 +34,7 @@ export function fileInputs(files){
  if(files===undefined)return [];
  if(!Array.isArray(files)||files.length>4)throw Error('Invalid document attachment.');
  return files.map(file=>{
-  if(!file||typeof file.name!=='string'||file.name.length>180||file.name.includes('/')||file.name.includes('\\\\')||file.name.includes('\\r')||file.name.includes('\\n')||typeof file.data!=='string'||file.data.length>4000100)throw Error('Invalid document attachment.');
+  if(!file||typeof file.name!=='string'||file.name.length>180||file.name.includes('/')||file.name.includes(String.fromCharCode(92))||file.name.includes(String.fromCharCode(13))||file.name.includes(String.fromCharCode(10))||typeof file.data!=='string'||file.data.length>4000100)throw Error('Invalid document attachment.');
   const ext=file.name.split('.').pop()?.toLowerCase(),mime=FILE_TYPES[ext];
   if(!mime||!file.data.startsWith('data:'+mime+';base64,')||!/^data:[^;]+;base64,[A-Za-z0-9+/]+={0,2}$/.test(file.data))throw Error('Invalid document attachment.');
   return {type:'input_file',filename:file.name,file_data:file.data,...(ext==='pdf'?{detail:'auto'}:{})};

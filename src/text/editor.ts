@@ -508,7 +508,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
-  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
+  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
   let webSearchEnabled=false;
   webSearch.onclick=()=>{if(!chatting){webSearchEnabled=!webSearchEnabled;webSearch.textContent='Web search '+(webSearchEnabled?'on':'off');webSearch.setAttribute('aria-pressed',String(webSearchEnabled));}};
@@ -613,7 +613,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(preview){
         const estimate=await chat.estimate(prompt,controller.signal,Number(account.value),requestModel,effort.value||undefined,position,images,linked,billing,maxOutput,cacheMode,documents);
         const quote=estimate.quote;
-        usageDetail.textContent='Text budget proxy '+estimate.context.used.toLocaleString()+' / '+estimate.context.budget.toLocaleString()+' · '+prefixText(estimate.prefix)+(billing==='api'?(quote?' · Illustrative input: fresh '+usd(quote.uncachedInput)+(quote.cachedInput===undefined?'':' / all cached '+usd(quote.cachedInput))+(quote.possibleWriteInput===undefined?'':' / full 12h write '+usd(quote.possibleWriteInput))+' · Output at '+quote.outputLimit.toLocaleString()+' '+(quote.explicitLimit?'cap':'model max')+': '+usd(quote.outputAtLimit)+' · Not a bill or guaranteed maximum':' · Price unavailable for images or unknown model'):' · Subscription allowance conversion unavailable');
+        usageDetail.textContent='Text budget proxy '+estimate.context.used.toLocaleString()+' / '+estimate.context.budget.toLocaleString()+' · '+prefixText(estimate.prefix)+(billing==='api'?(quote?' · Illustrative input: fresh '+usd(quote.uncachedInput)+(quote.cachedInput===undefined?'':' / all cached '+usd(quote.cachedInput))+(quote.possibleWriteInput===undefined?'':' / full 12h write '+usd(quote.possibleWriteInput))+' · Output at '+quote.outputLimit.toLocaleString()+' '+(quote.explicitLimit?'cap':'model max')+': '+usd(quote.outputAtLimit)+' · Not a bill or guaranteed maximum':' · Price unavailable for images/files or unknown model'):' · Subscription allowance conversion unavailable');
         feedback('Estimate only; no inference sent.');return;
       }
       let length=0;
@@ -636,7 +636,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
         const quota=error instanceof Error&&error.message.startsWith('ChatGPT inference: ')&&(/ChatGPT plan usage limit or rate limit reached\.|\(HTTP 429;|; error code=subscription_sharing_usage_limit_exceeded[;)]/.test(error.message));
-        if(!quota||fallback===undefined||received||images.length||controller.signal.aborted)throw error;
+        if(!quota||fallback===undefined||received||images.length||documents.length||controller.signal.aborted)throw error;
         if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
         const catalog=await chat.models(fallback);
         const apiModel=catalog.find(candidate=>candidate.slug===requestModel);
