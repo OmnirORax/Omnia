@@ -1,6 +1,7 @@
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
-import {estimateApiCost,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
+import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
+import {estimateApiCost,previewApiCost,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {withLocalStore,accessProfile,listModels,infer,reasoningChoices,signIn,signOut} from './chatgpt-local.mjs';
@@ -79,7 +80,7 @@ export async function saveSelection(state,save,body,catalog){
  state.selection={account,model,effort};await save();return true;
 }
 export function localChatGPTPlugin(){
- const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),spending=new Map();
+ const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker();
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
    if(req.url!=='/api/local-chatgpt')return next();
@@ -96,7 +97,7 @@ export function localChatGPTPlugin(){
      if(body.action==='accounts')return {data:connectionSnapshot(state)};
      if(['add','add-api','reconnect','remove'].includes(body.action)){
       stage=body.action==='remove'?'sign-out':'sign-in';
-      const data=await changeConnection(state,save,body,controller.signal,{removeHistory:async(index,profile)=>{await removeAccountConversations(directory,index,profile);spending.delete(profile.subject);}});
+      const data=await changeConnection(state,save,body,controller.signal,{removeHistory:async(index,profile)=>{await removeAccountConversations(directory,index,profile);prefixes.remove(JSON.stringify([index,profile.subject]));}});
       return data?{data}:{status:400,data:{error:'Select a saved ChatGPT connection.'}};
      }
      if(body.action==='selection'){
@@ -113,6 +114,12 @@ export function localChatGPTPlugin(){
       await conversation.accept(body.revision,body.prompt,body.text,body.position);
       return {data:{ok:true}};
      }
+     if(body.action==='usage-ledger'){
+      if(!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
+      stage='usage ledger';
+      const ledger=await usageLedger(directory,index,state.profiles[index]);
+      return {data:ledger.summary(body.document)};
+     }
      stage='authorization';
      const api=state.profiles[index].provider==='api';
      const profile=api?state.profiles[index]:await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
@@ -128,14 +135,13 @@ export function localChatGPTPlugin(){
        return {status:400,data:{error:'Invalid diagnostics selection or missing paid confirmation.'}};
       }
       stage='cache diagnostics';
-      const data=await diagnoseCache(profile,body.model,body.effort,body.scenario,controller.signal,infer,cost=>{
-       const totals=spending.get(profile.subject)??{known:0,unknown:0};
-       if(cost===undefined)totals.unknown++;else totals.known+=cost;
-       spending.set(profile.subject,totals);
-      });
+      const ledger=await usageLedger(directory,index,profile).catch(()=>undefined);
+      let data;
+      try{data=await diagnoseCache(profile,body.model,body.effort,body.scenario,controller.signal,infer,(cost,usage)=>ledger?.record(undefined,usage,cost));}
+      finally{if(ledger)await ledger.save().catch(()=>{console.warn('ChatGPT diagnostics ledger unavailable.');});}
       return {data};
      }
-     if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
+     if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
      if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
      if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
@@ -143,26 +149,35 @@ export function localChatGPTPlugin(){
      const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0,body.cacheMode);
      const images=imageInputs(body.images);
      if(images.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images]};
+     const settings=[body.model,body.effort??null,body.cacheMode??null];
+     const prefixSubject=JSON.stringify([index,profile.subject]);
+     const prefix=prefixes.compare(prefixSubject,body.document,settings,input);
+     if(body.action==='estimate'){
+      const quote=api&&!images.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
+      return {data:{context,omitted,prefix,quote,images:images.length}};
+     }
      stage='inference';
      controller.signal.throwIfAborted();
+     const ledger=await usageLedger(directory,index,profile).catch(()=>undefined);
+     controller.signal.throwIfAborted();
+     prefixes.remember(prefixSubject,body.document,settings,input);
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
-     emit({omitted,context});
-     let limited=false,reported=false;
-     const totals=api?(spending.get(profile.subject)??{known:0,unknown:0}):undefined;
-     if(totals)spending.set(profile.subject,totals);
+     emit({omitted,context,prefix});
+     let limited=false,usage,result;
      try{
-      const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,usage=>{
-       if(reported)return;reported=true;
-       if(totals){
-        const cost=estimateApiCost(body.model,usage);
-        if(cost===undefined)totals.unknown++;else totals.known+=cost;
-        emit({usage:{...usage,cost,sessionCost:totals.known,unknownCosts:totals.unknown}});
-       }else emit({usage});
-      },body.maxOutput,()=>{limited=true;},body.cacheMode);
-      emit({text:result,revision,limited});
-     }finally{if(totals&&!reported)totals.unknown++;}
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{usage??=value;},body.maxOutput,()=>{limited=true;},body.cacheMode);
+     }finally{
+      const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
+      let totals;
+      if(ledger){
+       try{ledger.record(body.document,usage,cost);await ledger.save();totals=ledger.summary(body.document);}
+       catch{console.warn('ChatGPT usage ledger unavailable.');}
+      }
+      emit({usage:{...usage,cost,ledger:totals,missingUsage:!usage}});
+     }
+     emit({text:result,revision,limited});
     });
     if(!res.destroyed){if(result)reply(result.status??200,result.data);else res.end();}
    }catch(error){if(!res.destroyed&&!res.headersSent)reply(502,{error:chatFailure(error,stage)});else if(!res.destroyed)res.end(JSON.stringify({error:chatFailure(error,stage)})+'\n');}

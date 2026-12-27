@@ -27,3 +27,17 @@ export function estimateApiCost(slug,usage){
 
 export const supportsCacheBreakpoints=slug=>apiModels.some(m=>m.slug===slug&&m.cacheBreakpoints);
 export const validCacheTtl=value=>value==='30m'||value==='12h';
+
+ // An illustrative text-only quote, not an invoice or a token count. The caller
+ // supplies the existing UTF-8/JSON budget proxy rather than an extra tokenizer.
+export function previewApiCost(slug,inputProxy,maxOutput,cacheMode,marked){
+ const m=apiModels.find(m=>m.slug===slug);
+ if(!m||!count(inputProxy))return undefined;
+ const output=maxOutput??m.maxOutput;
+ const factor=m.long&&inputProxy>272000?2:1,outputFactor=factor===2?1.5:1;
+ return {inputProxy,outputLimit:output,explicitLimit:maxOutput!==undefined,
+  uncachedInput:inputProxy*m.input*factor/1000000,
+  cachedInput:cacheMode==='off'?undefined:inputProxy*m.cached*factor/1000000,
+  possibleWriteInput:cacheMode==='marked'&&marked?inputProxy*m.input*factor*2.5/1000000:undefined,
+  outputAtLimit:output*m.output*outputFactor/1000000};
+}

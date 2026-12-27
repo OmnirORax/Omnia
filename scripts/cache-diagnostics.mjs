@@ -23,7 +23,7 @@ export async function diagnoseCache(profile,model,effort,scenario,signal,request
    await request(profile,model,input,()=>{},undefined,index&&scenario==='effort'?alternative:effort,signal,value=>{usage=value;},api?256:undefined,()=>{limited=true;},scenario==='breakpoint'?'marked':undefined);
   }catch{failed=true;}
   const cost=api&&usage?estimateApiCost(model,usage):undefined;
-  if(api)onUsage(cost);
+  onUsage(cost,usage);
   if(signal?.aborted)signal.throwIfAborted();
   const {input:total,cached}=usage??{};
   rows.push({label:index?'Comparison':'Baseline',effort:index&&scenario==='effort'?alternative:effort,

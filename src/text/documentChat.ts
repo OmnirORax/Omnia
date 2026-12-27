@@ -1,5 +1,9 @@
 import type {Origin} from '../core/model.ts';
-export type ChatUsage={input?:number;output?:number;cached?:number;reasoning?:number;total?:number;cacheWrite?:number;cacheWrite30m?:number;cacheWrite12h?:number;cost?:number;sessionCost?:number;unknownCosts?:number};
+export type UsageTotal={requests:number;missingUsage:number;knownCost:number;unknownCosts:number;tokens:Record<string,number>;reported:Record<string,number>};
+export type UsageLedger={account:UsageTotal;node:UsageTotal;nodeTracked:boolean};
+export type ChatPrefix={available:boolean;matching?:number;previous?:number;current?:number;settingsChanged?:boolean;sampleLimited?:boolean};
+export type ChatQuote={inputProxy:number;outputLimit:number;explicitLimit:boolean;uncachedInput:number;cachedInput?:number;possibleWriteInput?:number;outputAtLimit:number};
+export type ChatUsage={input?:number;output?:number;cached?:number;reasoning?:number;total?:number;cacheWrite?:number;cacheWrite30m?:number;cacheWrite12h?:number;cost?:number;ledger?:UsageLedger;missingUsage?:boolean};
 export type ChatContext={used:number;budget:number;window:number;start:number;offset:number};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
@@ -11,7 +15,7 @@ async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
 }
-async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext)=>void,onUsage?:(usage:ChatUsage)=>void):Promise<{text:string;revision:string;limited:boolean}>{
+async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,onUsage?:(usage:ChatUsage)=>void):Promise<{text:string;revision:string;limited:boolean}>{
  const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
@@ -21,7 +25,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   if(!value.trim())return;
   const item=JSON.parse(value);
   if(typeof item.error==='string')throw Error(item.error);
-  if(typeof item.omitted==='number')onContext?.(item.omitted,item.context);
+  if(typeof item.omitted==='number')onContext?.(item.omitted,item.context,item.prefix);
   if(item.usage)onUsage?.(item.usage);
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;limited=item.limited===true;}
@@ -44,13 +48,17 @@ export function documentChat(origin:Origin){
   async cacheDiagnostics(account:number,model:string,effort:string|undefined,scenario:string,billing:'api'|'subscription',confirmPaid:boolean,signal:AbortSignal){
    return request<{rows:{label:string;effort?:string;ms:number;cached?:number;fresh?:number;cost?:number;status:string}[];unsupported?:string}>({action:'cache-diagnostics',account,model,effort,scenario,billing,confirmPaid},signal);
   },
+  async usageLedger(account:number,signal?:AbortSignal){return request<UsageLedger>({action:'usage-ledger',account,document},signal);},
+  async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off'){
+   return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number}>({action:'estimate',document,prompt,account,model,effort,position,images,linked,billing,maxOutput,cacheMode},signal);
+  },
   async accounts(){return request<Connections>({action:'accounts'});},
   async addApi(key:string,signal:AbortSignal){return request<Connections>({action:'add-api',key},signal);},
   async connection(action:'add'|'reconnect'|'remove',account:number,signal:AbortSignal){return request<Connections>({action,account},signal);},
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off'){
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off'){
    const {text,revision,limited}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,linked,billing,maxOutput,cacheMode},onDelta,signal,onContext,onUsage);
    if(!text.trim())throw Error(limited?'Output token limit reached before visible text was generated. Increase the limit.':'Empty ChatGPT response.');
    return {text,limited,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};

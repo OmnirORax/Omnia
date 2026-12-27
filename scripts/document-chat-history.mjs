@@ -12,7 +12,7 @@ export const validDocument=value=>Array.isArray(value)&&value.length===4&&value.
 export const validText=value=>typeof value==='string'&&value.length<=MAX_TEXT&&Boolean(value.trim());
 const validRevision=value=>value==='empty'||typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
 const validTurns=turns=>Array.isArray(turns)&&turns.every(t=>t&&['user','assistant'].includes(t.role)&&typeof t.content==='string'&&Boolean(t.content.trim()));
-function accountDirectory(directory,index,profile){
+export function accountDirectory(directory,index,profile){
  if(!Number.isInteger(index)||index<0||typeof profile?.subject!=='string'||!profile.subject||typeof profile.clientId!=='string'||!profile.clientId)throw Error('Invalid ChatGPT conversation identity.');
  return join(directory,'conversations',digest([index,profile.clientId,profile.subject]));
 }
