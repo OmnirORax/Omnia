@@ -183,15 +183,20 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    Object.assign(material.uniforms,base.uniforms);
    return ac;
   }
+  function drawScene(){
+   const auto=renderer.autoClear;renderer.autoClear=false;
+   try{renderer.render(scene,camera);}finally{renderer.autoClear=auto;}
+  }
   configure();
   return {configure,needsWarmup:()=>preparedFor!==compositeHasAC(),warmup(){
    preparedFor=syncVariant();
-   renderer.compile(scene,camera);
+   // Set up the first draw's buffers and textures without emitting any pixels.
+   geometry.instanceCount=0;
+   drawScene();
   },draw(n:number,source:Float32Array){
    preparedFor=syncVariant();
    instances.array=source;geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
-   const auto=renderer.autoClear;renderer.autoClear=false;
-   try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
+   drawScene();metrics.draws++;
   },configurePattern(texture:T.Texture|undefined,enabled:boolean){material.uniforms.ripplePattern.value=texture??base.uniforms.image.value;material.uniforms.ripplePatternEnabled.value=enabled;},
    dispose(){geometry.dispose();material.dispose();profile.dispose();}};
  }
@@ -201,7 +206,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   // Use the variant selected by the wallpaper composite, after the current frame.
   idleWarmup=window.requestIdleCallback(()=>{
    idleWarmup=undefined;
-   if(closed||!active(settings.click)||reduced.matches||document.hidden||!base.uniforms.image.value||renderer.getContext().isContextLost())return;
+   if(closed||!active(settings.click)||reduced.matches||document.hidden||!base.uniforms.image.value||renderer.getRenderTarget()!==null||renderer.getContext().isContextLost())return;
    runtime??=createRuntime();
    if(runtime.needsWarmup())runtime.warmup();
   });

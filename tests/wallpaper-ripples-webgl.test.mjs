@@ -17,7 +17,9 @@ test('wallpaper click and movement ripples compile and change pixels with sample
    import {normalizeSceneVfx} from './src/scene/vfx.ts';
    import {acInkMaterial} from './src/properties/acSourceInk.ts';
    try{
-    let now=1000;
+    let now=1000,warmup;
+    window.requestIdleCallback=callback=>{warmup=callback;return 1;};
+    window.cancelIdleCallback=()=>{warmup=undefined;};
     Object.defineProperty(performance,'now',{configurable:true,value:()=>now});
     const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -32,11 +34,11 @@ test('wallpaper click and movement ripples compile and change pixels with sample
      const shape={speed:100,life:1,width:10,waves:1,spread:0,stops:2,velocity:0,spacing:8,refraction:false,emission:true};
      wallpaper.configure(normalizeSceneVfx({waves:false,ripples:{movement:{...shape,enabled:movement},click:{...shape,enabled:click}}}));
     };
-    const draw=()=>{
-     wallpaper.renderComposite(transparent);
+    const readPixels=()=>{
      const gl=renderer.getContext(),pixels=new Uint8Array(64*64*4);
      gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,pixels);return pixels;
     };
+    const draw=()=>{wallpaper.renderComposite(transparent);return readPixels();};
     const pointer=(type,x,y)=>{
      const rect=renderer.domElement.getBoundingClientRect();
      window.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',clientX:rect.left+x,clientY:rect.top+y}));
@@ -45,7 +47,11 @@ test('wallpaper click and movement ripples compile and change pixels with sample
     const material={...acInkMaterial(),color:null,fillGain:1,fillOffset:0,saturation:1,bwCutoff:0,paleAmount:0,edgeSaturationGap:0,edgeHueGap:0};
     wallpaper.configureRippleInk({brightness:1,transparency:0,material});
     settings(false,true);
-    const baseline=draw();
+    const baseline=draw(),geometries=renderer.info.memory.geometries,textures=renderer.info.memory.textures;
+    if(!warmup)throw Error('Click ripple warmup was not scheduled');
+    warmup();
+    if(renderer.info.memory.geometries<=geometries||renderer.info.memory.textures<=textures)throw Error('Ripple GPU resources stayed cold');
+    if(changed(readPixels(),baseline)||wallpaper.rippleMetrics().draws)throw Error('Ripple warmup changed the wallpaper');
     pointer('pointerdown',32,32);now+=200;
     const clicked=draw(),click=wallpaper.rippleMetrics();
     if(click.clicks!==1||click.activeWaves!==1||!changed(clicked,baseline))throw Error('Click ripple did not render: '+JSON.stringify(click));
