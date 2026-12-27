@@ -313,3 +313,5 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-linked label { display:inline-flex; align-items:center; gap:2px; }
 .document-chat-reviews { max-height:22vh; overflow:auto; flex-direction:column; flex-wrap:nowrap; padding:2px 7px; }
 .document-chat-reviews > div { min-width:0; overflow-wrap:anywhere; }
+
+.document-ai-review-marker { white-space:pre-wrap; overflow-wrap:anywhere; color:inherit; font:inherit; text-shadow:inherit; }

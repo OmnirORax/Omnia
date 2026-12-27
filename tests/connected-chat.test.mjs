@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
-import {createConnectedChat,connectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,readEditProposals,applyEditProposal} from '../src/text/connectedChat.ts';
+import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
 
 test('native AI and Delta nodes preserve the source order and append only changes',()=>{
@@ -57,4 +57,18 @@ test('proposals are confined to enabled sources, require exact nonambiguous text
  assert.deepEqual(source.text,normalizeText(['one red sky']));
  assert.deepEqual(textPatch('one blue sky','one red sky'),{at:4,removed:'blue',added:'red'});
  assert.match(syncConnectedChat(world,origin,2).at(-1).content,/"added":"red"/);
+});
+
+test('coverage describes the current reconstructed source, not historical delta bytes',()=>{
+ const world=emptyWorld(),a=addStructure(world,[0,0,0],1),b=addStructure(world,[2,0,0],2);
+ a.text=normalizeText(['initial']);b.text=normalizeText(['private']);
+ const ai=createConnectedChat(world,[a.origin,b.origin]);
+ toggleConnectedSource(world,ai,b.origin);a.text=normalizeText(['new😀']);
+ const prepared=prepareConnectedChat(world,ai,2);
+ assert.deepEqual(prepared.coverage,[{origin:a.origin,included:true,characters:5,expected:a.text},{origin:b.origin,included:false,characters:0}]);
+ assert.ok(prepared.messages.every(message=>!message.content.includes('private')));
+ assert.deepEqual(textPatch('a😀b','a😁b'),{at:1,removed:'😀',added:'😁'});
+ const [proposal]=readEditProposals(world,ai,'OMNIUM_EDIT: '+JSON.stringify({node:JSON.stringify(a.origin),old:'new😀',replacement:'new😁'}));
+ assert.deepEqual(proposalRange(proposal,'new😀'),{from:3,to:5,added:'😁'});
+ assert.equal(proposalRange(proposal,'other'),undefined);
 });

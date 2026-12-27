@@ -1,5 +1,7 @@
 import {documentChat} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,textPatch,EDIT_INSTRUCTION,type EditProposal,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,EDIT_INSTRUCTION,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
+import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
@@ -42,16 +44,16 @@ import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
-export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;open:(origin:Origin)=>void;add:(after:number)=>void}) {
+export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
-  let releaseActions:(()=>void)|undefined;
+  let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,failed = false, editor: EditorView | undefined;
   let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined;
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    chatAbort?.abort();connectionAbort?.abort();releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();connectionAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -232,7 +234,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   controls.append(accountToggle,model,effort,regenerate,contextButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
-  let proposals:EditProposal[]=[];
+  const sourceReviews=document.createElement('div');sourceReviews.className='document-chat-attachments document-chat-reviews';sourceReviews.hidden=true;
+  view.body.append(sourceReviews);
+  let sourceItems:ReviewItem[]=[],reviewRelations:World['relationships']|undefined,reviewQueued=false,preferredReview:number|undefined;
   let previousRelations:World['relationships']|undefined;
   function changeLinked(edit:(world:World)=>void){
     try{workspace?.change(edit);renderLinked();}catch(error){feedback(error instanceof Error?error.message:String(error));}
@@ -243,11 +247,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     linkedControls.hidden=!linked||!workspace;
     if(!linked||!workspace)return;
     const buttons:HTMLElement[]=[];
+    const last=workspace.session.context(origin),coverageByNode=new Map<string,SourceCoverage>(last?.map(item=>[JSON.stringify(item.origin),item] as const));
     for(const {node,enabled} of linked.sources){
       const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=enabled;check.disabled=chatting;
       check.onchange=()=>changeLinked(world=>toggleConnectedSource(world,origin,node.origin));
       const open=makeButton(inherited(node,read()).label||'Source');open.onclick=()=>workspace.open(node.origin);
-      label.append(check,open);buttons.push(label);
+      label.append(check,open);
+      if(last){const coverage=coverageByNode.get(JSON.stringify(node.origin));
+        if(coverage){const amount=makeButton(coverage.included?'100%':'0%');amount.disabled=!coverage.included;amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
+      }
+      buttons.push(label);
     }
     const addSource=makeButton('+ Source');addSource.disabled=chatting;
     addSource.onclick=()=>workspace.add(editor?visibleMessages(editor.state.doc.toString()).length:0);
@@ -255,21 +264,70 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     delta.onclick=()=>{if(linked.delta)workspace.open(linked.delta.origin);};
     const consolidate=makeButton('Consolidate');consolidate.disabled=chatting||!linked.delta;
     consolidate.onclick=()=>{if(confirm('Replace the old source snapshots and deltas with current source text? This changes the cache prefix.'))changeLinked(world=>consolidateConnectedChat(world,origin));};
+    if(last?.some(item=>item.included)){const select=makeButton('Select context');select.title='Select source nodes included in the last successful request';select.onclick=()=>workspace.highlight(last.filter(item=>item.included).map(item=>item.origin));buttons.push(select);}
     linkedControls.replaceChildren(...buttons,addSource,delta,consolidate);
   }
+  function resolveReview(item:ReviewItem,accept:boolean){
+    if(!workspace||chatting)return;
+    try{
+      workspace.session.resolve(item.id,accept?active=>{
+        if(!workspace.canReview(active.proposal.node))throw Error('Finish the open source document edit or generation first.');
+        let result:string|undefined;
+        workspace.change(world=>{result=applyEditProposal(world,active.owner,active.proposal);});
+        if(result===undefined)throw Error('Edit was not applied.');
+        return result;
+      }:undefined);
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+  }
+  function reviewActions(item:ReviewItem,available=true){
+    const accept=makeButton('Accept'),reject=makeButton('Reject');
+    accept.disabled=!available;accept.onclick=()=>resolveReview(item,true);reject.onclick=()=>resolveReview(item,false);
+    return [accept,reject];
+  }
   function showProposals(){
-    reviews.hidden=!proposals.length;
-    reviews.replaceChildren(...proposals.map(proposal=>{
-      const row=document.createElement('div'),preview=document.createElement('div');preview.style.whiteSpace='pre-wrap';
+    const items=workspace?.session.forOwner(origin)??[];
+    reviews.hidden=!items.length;
+    reviews.replaceChildren(...items.map(item=>{
+      const {proposal}=item,row=document.createElement('div'),preview=document.createElement('div');preview.style.whiteSpace='pre-wrap';
       const change=textPatch(proposal.old,proposal.replacement);
       preview.textContent=(change.removed?'🟥'+change.removed+'🟥':'')+(change.added?'🟩'+change.added+'🟩':'');
       const source=connectedChat(read(),origin)?.sources.find(s=>JSON.stringify(s.node.origin)===proposal.node)?.node;
-      const title=makeButton(source?.label||'Source');title.disabled=!source;title.onclick=()=>{if(source)workspace?.open(source.origin);};
-      const accept=makeButton('Accept'),reject=makeButton('Reject');
-      const dismiss=()=>{proposals=proposals.filter(p=>p!==proposal);showProposals();};
-      accept.onclick=()=>{if(chatting)return;try{workspace?.change(world=>applyEditProposal(world,origin,proposal));dismiss();}catch(error){feedback(error instanceof Error?error.message:String(error));}};
-      reject.onclick=dismiss;row.append(title,preview,accept,reject);return row;
+      const title=makeButton(source?.label||'Source');title.disabled=!source;title.onclick=()=>{if(source)workspace?.open(source.origin,{kind:'review',item});};
+      row.append(title,preview,...reviewActions(item));return row;
     }));
+  }
+  let marked=false;
+  function sourceReviewRange(item:ReviewItem,sourceText:string){
+    if(!locate(read(),item.owner)||!connectedChat(read(),item.owner)?.sources.some(s=>s.enabled&&JSON.stringify(s.node.origin)===item.proposal.node))return undefined;
+    return proposalRange(item.proposal,sourceText);
+  }
+  function renderSourceReviews(){
+    if(!editor)return;
+    reviewRelations=read().relationships;
+    sourceReviews.hidden=!sourceItems.length;
+    if(!sourceItems.length&&!marked)return;
+    const text=sourceItems.length?editor.state.doc.toString():'',spans:ReviewSpan[]=[];
+    const plain=!editor.state.field(glyphField).length;
+    const ordered=preferredReview===undefined?sourceItems:[...sourceItems].sort((a,b)=>Number(b.id===preferredReview)-Number(a.id===preferredReview));
+    sourceReviews.replaceChildren(...ordered.map(item=>{
+      const range=plain&&!failed&&!streaming?sourceReviewRange(item,text):undefined;
+      const row=document.createElement('div'),change=textPatch(item.proposal.old,item.proposal.replacement),summary=(change.removed?'🟥'+change.removed+'🟥':'')+(change.added?'🟩'+change.added+'🟩':'');
+      const jump=makeButton(range?(summary.length>60?summary.slice(0,57)+'…':summary):'Stale AI edit');jump.title=range?'Jump to proposed edit':'Source changed or was disconnected';jump.disabled=!range;
+      jump.onclick=()=>revealLinked({kind:'review',item});
+      if(range&&!spans.some(span=>span.from<range.to&&range.from<span.to||span.from===span.to&&span.from>=range.from&&span.from<=range.to||range.from===range.to&&range.from>=span.from&&range.from<=span.to))spans.push(range);
+      row.append(jump,...reviewActions(item,!!range));return row;
+    }));
+    editor.dispatch({effects:setReviewSpans.of(spans),annotations:Transaction.addToHistory.of(false)});
+    marked=spans.length>0;
+  }
+  function queueSourceReview(){
+    if(reviewQueued||(!sourceItems.length&&!marked&&sourceReviews.hidden))return;reviewQueued=true;
+    queueMicrotask(()=>{reviewQueued=false;if(view.root.isConnected)renderSourceReviews();});
+  }
+  function refreshLinkedSession(){
+    if(!view.root.isConnected||!workspace)return;
+    sourceItems=workspace.session.forSource(origin);
+    queueSourceReview();showProposals();if(!chatPanel.hidden)renderLinked();
   }
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
@@ -349,10 +407,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     usageDetail.textContent='Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
-      let linked:LinkedMessage[]=[];
+      let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
         const prepared=prepareConnectedChat(read(),origin,messages.length);
-        linked=prepared.messages;
+        linked=prepared.messages;coverage=prepared.coverage;
         if(prepared.update){const update=prepared.update;workspace.change(world=>{const delta=locate(world,update.origin);if(!delta)throw Error('Delta node was removed.');delta.text=update.text;});}
         linked.unshift({after:0,content:EDIT_INSTRUCTION});
       }
@@ -374,7 +432,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
-        if(workspace&&linked.length){proposals=readEditProposals(requestWorld,origin,result.text);showProposals();}
+        if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,readEditProposals(requestWorld,origin,result.text));if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
         input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
@@ -416,7 +474,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
-    EditorState.allowMultipleSelections.of(true), glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
+    EditorState.allowMultipleSelections.of(true), documentAiReview, glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
     syntaxHighlighting(HighlightStyle.define([
@@ -444,7 +502,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) save(); }),
+    EditorView.updateListener.of(update => { if (update.docChanged) {save();queueSourceReview();} }),
     EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0',minHeight:'120px'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
   ] }) });
   releaseShortcuts=shortcuts.subscribe(()=>{if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
@@ -468,6 +526,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
 
     if(!locate(read(),origin))return;
     if(!chatPanel.hidden&&previousRelations!==read().relationships)renderLinked();
+    if(sourceItems.length&&reviewRelations!==read().relationships)queueSourceReview();
     const dictionary=workspaceLexicon(read());if(dictionary!==previousLexicon){previousLexicon=dictionary;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});});}
     const glyphs=createGlyphPresentation(read());if(glyphs!==previousGlyphs){previousGlyphs=glyphs;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshDocumentGlyphs.of()});});}
     refreshPaint(read());
@@ -518,7 +577,24 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     editor.focus();
   }
-  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,previewAppearance:refreshPaint};
+  function revealLinked(focus:LinkedFocus){
+    if(!editor)return;
+    let from=0,to=0;
+    if(focus.kind==='context'){
+      const expected=focus.source.expected;
+      if(!focus.source.included||!expected||JSON.stringify(fromSource(sliceSource(editor.state)))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
+      to=editor.state.doc.length;
+    }else{
+      const item=workspace?.session.forSource(origin).find(value=>value.id===focus.item.id);
+      const range=item&&!editor.state.field(glyphField).length?sourceReviewRange(item,editor.state.doc.toString()):undefined;
+      if(!range){feedback('Edit is stale or no longer pending.');return;}preferredReview=item?.id;queueSourceReview();from=range.from;to=range.to;
+    }
+    const effects=[];const folds=foldedRanges(editor.state).iter(from);
+    for(;folds.value&&folds.from<=to;folds.next())if(folds.to>=from)effects.push(unfoldEffect.of({from:folds.from,to:folds.to}));
+    editor.dispatch({selection:{anchor:to,head:from},effects:[...effects,EditorView.scrollIntoView(from,{y:'center'})]});editor.focus();
+  }
+  if(workspace){releaseReviews=workspace.session.subscribe(origin,refreshLinkedSession);refreshLinkedSession();}
+  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};

@@ -85,6 +85,7 @@ import { createWorld, type Edge } from './world.ts';
 import { inherited } from './core/lattice.ts';
 import { paintNodes, adoptNodes, connectNodes, childNode, detachNode, removeNodes, toggleSubtree, toggleChildLevel, hierarchyAction } from './core/nodeOperations.ts';
 import {createConnectedChat,addConnectedSource} from './text/connectedChat.ts';
+import {createConnectedChatSession,type LinkedFocus} from './text/connectedChatSession.ts';
 import type { editDocument } from './text/editor.ts';
 import {scenePanel,SCENE_TABS,type SceneTab} from './scene/panel.ts';
 import { validateAsset, MAX_ASSET_BYTES, type VisualAsset } from './graph/assets.ts';
@@ -205,6 +206,7 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value),removeItem:(key:string)=>localStorage.removeItem(key) };
 const store = createStore(storage,universalHistory,newWebsiteWorld);
+const connectedChatSession=createConnectedChatSession();
 universalHistory.branches.attachStorage(storage);
 window.addEventListener('pagehide',()=>universalHistory.branches.flush());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)universalHistory.branches.flush();});
@@ -578,7 +580,7 @@ function refresh(reason?:'document') {
 }
 store.subscribe(refresh);
 store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
-store.subscribeReplace(()=>{worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
+store.subscribeReplace(()=>{connectedChatSession.clear();worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
 universalHistory.subscribe(requestFormSync,owners=>!owners?.every(owner=>owner==='ui.geometry'||owner.startsWith('panel:')));
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
   disposeTools?.();disposeTools=undefined;tools.replaceChildren(); tools.hidden = false;
@@ -1003,18 +1005,18 @@ function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   sceneView.root.addEventListener(VIEW_CLOSE,()=>sceneViews.delete(sceneView),{once:true});
   viewHistory.adoptInstance({kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
-const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
+const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string;linkedFocus?:LinkedFocus}>();
 let documentEpoch = 0;
-function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
+function openDocument(requested?:Origin,restore?:ViewSpec,query?:string,linkedFocus?:LinkedFocus) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);return; }
+  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
   const pending=openingDocuments.get(id);
-  if(pending){if(query)pending.query=query;return;}
-  const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
+  if(pending){if(query)pending.query=query;if(linkedFocus)pending.linkedFocus=linkedFocus;return;}
+  const opening={query,linkedFocus};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
   void loadEditor(()=>import('./text/editor.ts')).then(({ editDocument }) => {
     if (epoch !== documentEpoch || !locate(store.world, origin)||restore&&!viewHistory.wants(restore)) return;
-    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, text => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,`document:${id}`);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},open:source=>openDocument(source),add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);}},actionId);
+    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, text => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,`document:${id}`);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},session:connectedChatSession,canReview:node=>documents.get(node)?.canApplyAiEdit()??true,open:(source,focus)=>openDocument(source,undefined,undefined,focus),highlight:origins=>{selection.hover(undefined);selection.set(origins.filter(origin=>!!locate(store.presentationWorld,origin)));refresh();},add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);if(opening.linkedFocus)document.revealLinked(opening.linkedFocus);}},actionId);
   }).catch(error => {viewHistory.failed(restore,error);feedback(error instanceof Error ? error.message : String(error));}).finally(() => openingDocuments.delete(id));
 }
 
