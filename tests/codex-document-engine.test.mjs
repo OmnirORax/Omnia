@@ -135,8 +135,8 @@ test('native shell is confined to a read-only repository snapshot',async()=>{
 
 test('Codex startup and RPC failures expose sanitized diagnostics',async()=>{
  const child=fakeServer((msg,send)=>{if(msg.id===0)send({id:0,error:{code:-32000,message:'Unsupported model for this subscription'}});});
- const pending=runCodexTurn(child,options);
  child.stderr.write('ACCESS_TOKEN=secret-value\\nCLI startup diagnostic');
+ const pending=runCodexTurn(child,options);
  await assert.rejects(pending,error=>{
   assert.match(error.message,/Unsupported model for this subscription/);
   assert.match(error.message,/CLI startup diagnostic/);
