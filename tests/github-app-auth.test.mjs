@@ -27,7 +27,7 @@ test('refresh rotates local credentials without client secret and keeps reposito
  const now=100000,state={githubApp:{login:'owner',connection:'binding',clientId,accessToken:access,refreshToken:refresh,expiresAt:now,refreshExpiresAt:now+100000}},newAccess='ghu_'+ 'c'.repeat(36),newRefresh='ghr_'+ 'd'.repeat(36);let saves=0;
  const c=await activeGithub(state,async()=>saves++,undefined,async(url,options)=>{assert.equal(url,'https://github.com/login/oauth/access_token');assert.equal(options.body.get('refresh_token'),refresh);assert.equal(options.body.has('client_secret'),false);return Response.json({...tokens,access_token:newAccess,refresh_token:newRefresh});},now,githubCredentialVault({windows:false}));
  assert.equal(c.accessToken,newAccess);assert.equal(c.refreshToken,newRefresh);assert.equal(c.connection,'binding');assert.equal(saves,1);
- assert.equal(await activeGithub(state,async()=>assert.fail(),undefined,()=>assert.fail(),now),c);
+ assert.equal(await activeGithub(state,async()=>assert.fail(),undefined,()=>assert.fail(),now,githubCredentialVault({windows:false})),c);
 });
 test('repository discovery lists only authorized installation repositories; REST uses fixed origin and user token',async()=>{
  const calls=[];const get=githubApi(access,async(url,options)=>{calls.push(url);assert.equal(options.redirect,'error');assert.equal(options.headers.authorization,'Bearer '+access);return Response.json(url.includes('/9/repositories')?{repositories:[{full_name:'owner/project',private:true}]}:{installations:[{id:9}]});});
