@@ -11,7 +11,7 @@ const PROVIDER='openai_chatgpt_plan';
 const CLIENT={name:'Omnia',title:'Omnia',version:'0.1.0'};
 const CONFIG=`model_provider = "openai_chatgpt_plan"
 approval_policy = "never"
-sandbox_mode = "read-only"
+sandbox_mode = "workspace-write"
 web_search = "disabled"
 [model_providers.openai_chatgpt_plan]
 name = "ChatGPT plan"
@@ -48,7 +48,7 @@ async function codexCommand(){
  throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
 }
 
-export function runReadOnlyTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},redact=value=>value}){
+export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},redact=value=>value}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
   let settled=false,stage='initialize',threadId,turnId,output='';
@@ -69,15 +69,15 @@ export function runReadOnlyTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelt
    try{
     const message=JSON.parse(line),p=message.params;
     if(message.method&&message.id!==undefined){
-     send({id:message.id,error:{code:-32000,message:'Permission denied by read-only proof of concept.'}});return;
+     send({id:message.id,error:{code:-32000,message:'Permission denied by isolated workspace-write proof of concept.'}});return;
     }
     if(message.error&&[0,1,2].includes(message.id))return finish(stage+': '+(message.error.message||'request failed'));
     if(message.id===0&&stage==='initialize'&&message.result){
      send({method:'initialized',params:{}});stage='thread/start';
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'read-only',approvalPolicy:'never',ephemeral:true}});
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'workspace-write',approvalPolicy:'never',ephemeral:true}});
     }else if(message.id===1&&stage==='thread/start'){
      const result=message.result;
-     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='never'||result.sandbox?.type!=='readOnly'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and read-only policy. No turn started.');
+     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='never'||result.sandbox?.type!=='workspaceWrite'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and workspace-write sandbox. No turn started.');
      threadId=result.thread.id;stage='turn/start';
      send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}]}});
     }else if(message.id===2&&stage==='turn/start'){
@@ -119,12 +119,14 @@ async function main(){
   await mkdir(home);await mkdir(cwd);
   await writeFile(join(home,'config.toml'),CONFIG+(process.platform==='win32'?'\n[windows]\nsandbox = \"unelevated\"\n':''),{mode:0o600});
   await writeFile(join(cwd,'proof.txt'),marker+'\n');
+  await writeFile(join(cwd,'notes.txt'),'initial\n');
   const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
   const redact=value=>String(value).replaceAll(token,'[redacted]');
-  const output=await runReadOnlyTurn(child,{model,cwd,prompt:'Read proof.txt in the current directory and return its exact contents. Do not edit any files or inspect other locations.',redact});
-  // Buffer before printing so credentials split across deltas cannot leak.
-  if(!output.includes(marker)){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex returned a response, but it did not contain the fixture marker. Authentication and inference may have succeeded; local file access is not yet verified.');}
-  console.log('PASS: Codex read the local fixture using the configured ChatGPT plan provider.');
+  const output=await runWorkspaceWriteTurn(child,{model,cwd,prompt:'In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.',redact});
+  const [notes,result]=await Promise.all([readFile(join(cwd,'notes.txt'),'utf8'),readFile(join(cwd,'result.txt'),'utf8')]);
+  if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
+  console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
+  console.log('PASS: Workspace-write sandbox was confirmed; network access was not enabled.');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
