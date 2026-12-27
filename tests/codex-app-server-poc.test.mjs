@@ -39,7 +39,7 @@ test('JSONL handshake, streaming and scoped server approval decisions',async()=>
  assert.equal(await runWorkspaceWriteTurn(child,{...options,onDelta:delta=>deltas.push(delta)}),'hello');assert.deepEqual(deltas,['hello']);assert.equal(refused,true);assert.equal(child.killed,true);
 });
 test('wrong provider or permission policy prevents inference',async()=>{
- for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'on-request'},{sandbox:{type:'workspaceWrite',networkAccess:true}}]){
+ for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'never'},{sandbox:{type:'workspaceWrite',networkAccess:true}}]){
   const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,overrides);});
   await assert.rejects(runWorkspaceWriteTurn(child,options),/No turn started/);
  }
@@ -66,7 +66,7 @@ test('AbortSignal interrupts the active Codex turn and waits for completion',asy
  const controller=new AbortController();let interrupted=false;
  const child=fakeServer((msg,send)=>{
   start(msg,send);
-  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});controller.abort();}
+  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});setTimeout(()=>controller.abort(),0);}
   if(msg.id===3){assert.equal(msg.method,'turn/interrupt');assert.deepEqual(msg.params,{threadId:'t',turnId:'a'});send({id:3,result:{}});interrupted=true;send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'interrupted'}}});}
  });
  await assert.rejects(runWorkspaceWriteTurn(child,{...options,signal:controller.signal}),/cancelled; the active turn was interrupted cleanly/);
