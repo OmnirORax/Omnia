@@ -146,6 +146,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;
     generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();
+    reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
+    reasoningSummaryButton.disabled=busy;reasoningSummaryButton.textContent='Reasoning summary '+(reasoningSummaryEnabled?'on':'off');reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -511,6 +513,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
+  const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
+  const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
+  const reasoningSummaryTitle=document.createElement('summary');reasoningSummaryTitle.textContent='Reasoning summary';
+  const reasoningSummaryText=document.createElement('div');reasoningSummaryText.className='document-chat-reasoning-text';reasoningSummaryPanel.append(reasoningSummaryTitle,reasoningSummaryText);
+  let reasoningSummaryEnabled=false;
   const generateImageButton=makeButton('Generate image · API billed');generateImageButton.title='Generate an image using the selected paid API account';
   const imagePreview=document.createElement('div');imagePreview.className='document-chat-attachments document-chat-image-preview';imagePreview.hidden=true;
   let generatedImage:{dataUrl:string;model:string;prompt:string}|undefined;let imageGenerationAbort:AbortController|undefined;
@@ -544,7 +551,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
   };
-  composer.append(attach,picker,webSearch,generateImageButton,input,send);
+  composer.append(attach,picker,webSearch,reasoningSummaryButton,generateImageButton,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -553,12 +560,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,linkedControls,reviews,attachmentList,imagePreview,composer);
+  chatPanel.append(controls,linkedControls,reviews,attachmentList,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   input.addEventListener('input',updateControls);
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
+  reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
   async function generateWorkspaceImage(){
     const prompt=input.value.trim(),accountIndex=Number(account.value);
     if(!prompt||selectedAccount()?.provider!=='api'||!selectedAccount()?.connected)return;
@@ -642,7 +650,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined,requestCitations:{url:string;title:string}[]=[];
     if(!preview)lastCacheUsage='Cache reuse: pending';
-    usageDetail.textContent=preview?'Estimating…':'Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
+    usageDetail.textContent=preview?'Estimating…':'Request usage pending';
+    if(!preview){reasoningSummaryText.textContent='';reasoningSummaryPanel.hidden=true;reasoningSummaryPanel.open=false;}
+    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
@@ -676,7 +686,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents);
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);});
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
