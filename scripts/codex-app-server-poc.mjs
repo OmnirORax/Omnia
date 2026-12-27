@@ -102,9 +102,11 @@ async function main(){
  const [command,prefix]=await codexCommand();
  const {withLocalStore,accessProfile}=await import('./chatgpt-local.mjs');
  const token=await withLocalStore(join(homedir(),'.omnia-chatgpt'),async(state,save)=>{
-  const eligible=state.profiles.map((profile,index)=>({profile,index})).filter(({profile})=>profile?.scopes?.includes('chatgpt.tokens.use.direct')&&(profile.accessToken||profile.refreshToken));
-  if(eligible.length!==1)throw Error('Exactly one saved ChatGPT plan connection is required for this proof.');
-  const {profile,index}=eligible[0];
+  const index=state.selection?.account;
+  if(!Number.isInteger(index)||index<0||index>=state.profiles.length)throw Error('No active ChatGPT account is selected in Omnia. Open AI chat, select your Subscription account, then retry.');
+  const profile=state.profiles[index];
+  if(!profile?.clientId||profile.provider==='api')throw Error('The selected Omnia account is not a ChatGPT subscription. Select a Subscription account, not Paid API.');
+  if(!profile.scopes?.includes('chatgpt.tokens.use.direct')||(!profile.accessToken&&!profile.refreshToken))throw Error('The selected ChatGPT account lacks subscription authorization. Reconnect it in Omnia and approve plan usage.');
   const refreshed=await accessProfile(profile,async value=>{state.profiles[index]=value;await save();});
   if(!refreshed.accessToken||!refreshed.scopes?.includes('chatgpt.tokens.use.direct'))throw Error('No authorized ChatGPT plan token.');
   return refreshed.accessToken;
