@@ -1,13 +1,10 @@
 // Subscription-only Codex app-server adapter for native document chat.
-import {spawn,execFile as execFileCallback} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {tmpdir,homedir} from 'node:os';
 import {join,delimiter,relative,sep,isAbsolute,win32} from 'node:path';
-import {mkdtemp,mkdir,writeFile,rm,access,readdir,lstat,realpath} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,access} from 'node:fs/promises';
 import {LOCAL_REPO_TOOLS,localRepositoryTools,createLocalRepositorySnapshot} from './codex-local-repository.mjs';
-
-const execFile=promisify(execFileCallback);
 
 const PROVIDER='openai_chatgpt_plan';
 export const CODEX_CLIENT={name:'Omnia',title:'Omnia',version:'0.1.0'};
@@ -119,11 +116,11 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
     if(message.method&&message.id!==undefined){
      if(['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(message.method))send({id:message.id,result:{decision:'decline'}});
      else if(message.method==='item/tool/call'&&repositoryTool&&turnId&&p?.threadId===threadId&&p?.turnId===turnId&&!interrupting&&p.namespace==null&&CODEX_REPOSITORY_TOOLS.some(tool=>tool.name===p.tool)&&!pendingTools.has(message.id)){
-      pendingTools.add(message.id);const check=p.tool==='omnia_run_project_check';onToolStatus({name:check?'run_project_check':'read_local_repository',status:'running'});
+      pendingTools.add(message.id);onToolStatus({name:'read_local_repository',status:'running'});
       Promise.resolve().then(()=>repositoryTool(p.tool,p.arguments)).then(result=>{
        if(done||interrupting)return;
        send({id:message.id,result:{success:!result.error,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}});
-       onToolStatus({name:check?'run_project_check':'read_local_repository',status:'completed'});
+       onToolStatus({name:'read_local_repository',status:'completed'});
       }).catch(()=>{if(!done&&!interrupting)finish(FAILURE);}).finally(()=>pendingTools.delete(message.id));
      }else send({id:message.id,error:{code:-32601,message:'Unsupported server request; no permissions granted.'}});
      return;
@@ -183,14 +180,7 @@ export async function inferCodexDocument(profile,model,input,onDelta,effort,sign
   child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,profile.accessToken),stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true});
   closed=new Promise(resolve=>child.once('close',resolve));
   const repoTools=repository?localRepositoryTools(repository,signal,onProposal,getPending):undefined;
-  let checkCalls=0;
-  const repositoryTool=repository?async(name,args)=>{
-   if(name==='omnia_run_project_check'){
-    if(++checkCalls>3)return {error:'Project-check call limit reached for this turn.'};
-    return runProjectCheck(repository,args,signal);
-   }
-   return repoTools(name,args);
-  }:undefined;
+  const repositoryTool=repository?repoTools:undefined;
   return await runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta,repositoryTool,onToolStatus,sandboxWorkspace});
  }finally{
   if(child){child.kill();child.stdin.destroy();child.stdout.destroy();await closed;}
