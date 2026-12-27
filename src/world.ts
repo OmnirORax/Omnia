@@ -99,7 +99,7 @@ type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnl
   rotateCommit:(nodes:Map<string,NodeRotationState>,frame?:{id:string;state:{origin:Vec3;x:Vec3;y:Vec3;z:Vec3}})=>void;
   transform: (origins:readonly Origin[],rotation:Rotation,pivot: {x:number;y:number;z:number},layout:boolean)=>void;
   navigationSettings:()=>void;
-  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin)=>{owner:number;source:number} };
+  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin)=>{owner:number;source:number}; subscribeAIReviews?:(listener:()=>void)=>()=>void };
 type Visual = { node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
   body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string };
 const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
@@ -833,6 +833,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
+  input.subscribeAIReviews?.(()=>{if(world)update(world,selected,filter,selectedEdges);});
   return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},

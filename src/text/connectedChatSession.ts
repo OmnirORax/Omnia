@@ -36,9 +36,10 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
    else storage.removeItem(REVIEW_KEY);
   }catch{/* Preserve the in-memory queue if local storage is full or disabled. */}
  }
- const listeners=new Map<string,Set<()=>void>>();
- function notify(keys:Iterable<string>){
+ const listeners=new Map<string,Set<()=>void>>(),allListeners=new Set<()=>void>();
+ function notify(keys:Iterable<string>,notifyAll=true){
   for(const key of new Set(keys))for(const listener of listeners.get(key)??[])listener();
+  if(notifyAll)for(const listener of allListeners)listener();
  }
  const ownerItems=(origin:Origin)=>[...pending.values()].filter(item=>id(item.owner)===id(origin));
  return {
@@ -48,6 +49,7 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
    const key=id(origin),group=listeners.get(key)??new Set<()=>void>();listeners.set(key,group);group.add(listener);
    return ()=>{group.delete(listener);if(!group.size)listeners.delete(key);};
   },
+  subscribeAll(listener:()=>void){allListeners.add(listener);return ()=>allListeners.delete(listener);},
   publish(origin:Origin,proposals:EditProposal[]){
    const keys=[id(origin)];let count=ownerItems(origin).length,omitted=0;
    for(const proposal of proposals){
@@ -82,8 +84,8 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
   context(origin:Origin){return contexts.get(id(origin));},
   publishContext(origin:Origin,coverage:readonly SourceCoverage[]){
    const key=id(origin);contexts.delete(key);contexts.set(key,coverage);
-   if(contexts.size>32){const first=contexts.keys().next().value;if(first!==undefined){contexts.delete(first);notify([first]);}}
-   notify([key]);
+   if(contexts.size>32){const first=contexts.keys().next().value;if(first!==undefined){contexts.delete(first);notify([first],false);}}
+   notify([key],false);
   },
   clear(){pending.clear();contexts.clear();persist();notify(listeners.keys());}
  };

@@ -9,8 +9,8 @@ const proposal=(old,replacement,expected='blue and green')=>({node:JSON.stringif
 
 test('one shared transient queue supports owner and source review, safe rebase and rejection',()=>{
  const session=createConnectedChatSession();let ownerUpdates=0,sourceUpdates=0,unrelated=0;
- const stop=session.subscribe(ai,()=>ownerUpdates++);
- session.subscribe(source,()=>sourceUpdates++);session.subscribe(other,()=>unrelated++);
+ let allUpdates=0;const stop=session.subscribe(ai,()=>ownerUpdates++);
+ session.subscribe(source,()=>sourceUpdates++);session.subscribe(other,()=>unrelated++);session.subscribeAll(()=>allUpdates++);
  session.publish(ai,[proposal('blue','red'),proposal('green','yellow'),proposal('blue and','pink')]);
  const [first,second,overlap]=session.forSource(source);
  assert.deepEqual(session.forOwner(ai).map(x=>x.id),[first.id,second.id,overlap.id]);
@@ -21,9 +21,9 @@ test('one shared transient queue supports owner and source review, safe rebase a
  assert.equal(remaining.find(x=>x.id===second.id).proposal.expected,'red and green');
  assert.equal(remaining.find(x=>x.id===overlap.id).proposal.expected,'blue and green');
  session.resolve(second.id);assert.equal(session.forSource(source).length,1);
- assert.equal(ownerUpdates,3);assert.equal(sourceUpdates,3);assert.equal(unrelated,0);
+ assert.equal(ownerUpdates,3);assert.equal(sourceUpdates,3);assert.equal(unrelated,0);assert.equal(allUpdates,3);
  stop();session.clear();assert.equal(session.forSource(source).length,0);
- assert.equal(ownerUpdates,3);
+ assert.equal(ownerUpdates,3);assert.equal(allUpdates,4);
 });
 
 test('source markers are presentation only, invalidate on canonical changes, and never enter text',()=>{
@@ -36,4 +36,14 @@ test('source markers are presentation only, invalidate on canonical changes, and
  assert.equal(changed.field(documentAiReview).size,0);
  const insertion=changed.update({effects:setReviewSpans.of([{from:3,to:3,added:' bright'}])}).state;
  assert.equal(insertion.field(documentAiReview).size,1);assert.equal(insertion.doc.toString(),'red sky');
+});
+
+test('global review subscribers update the world only for pending-review changes',()=>{
+ const session=createConnectedChatSession();let updates=0;
+ const stop=session.subscribeAll(()=>updates++);
+ session.publishContext(ai,[]);assert.equal(updates,0);
+ session.publish(ai,[proposal('blue','red')]);assert.equal(updates,1);
+ session.resolve(session.forOwner(ai)[0].id);assert.equal(updates,2);
+ session.clear();assert.equal(updates,3);
+ stop();session.publish(ai,[proposal('blue','red')]);assert.equal(updates,3);
 });
