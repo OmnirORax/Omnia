@@ -62,11 +62,12 @@ test('native connections persist safe metadata and selection without exposing cr
 test('web search is opt-in and passed only to eligible paid API inference',async()=>{
  const {infer}=await import('../scripts/chatgpt-local.mjs');
  const api={provider:'api',apiKey:'sk-synthetic-key'},subscription={scopes:['chatgpt.tokens.use.direct']};
- let body;
+ let body,citations=[];
  await infer(api,'gpt-6.2-sol','find recent facts',()=>{},async(_url,request)=>{
   body=JSON.parse(request.body);
   return new Response('data: '+JSON.stringify({type:'response.output_text.done',text:'Here are facts.',annotations:[{type:'url_citation',url:'https://example.com/fact',title:'Fact source'}]})+'\\n\\ndata: '+JSON.stringify({type:'response.completed',response:{usage:{input_tokens:1,output_tokens:1,input_tokens_details:{cached_tokens:0}}}})+'\\n\\n',{headers:{'content-type':'text/event-stream'}});
- },undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true});
+ },undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true,onCitations:value=>citations.push(...value)});
+ assert.deepEqual(citations,[{url:'https://example.com/fact',title:'Fact source'}]);
  assert.deepEqual(body.tools,[{type:'web_search',search_context_size:'medium'}]);
  assert.equal(body.tool_choice,'auto');
  await assert.rejects(infer(api,'chat-latest','find recent facts',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/Web search is unavailable/);
