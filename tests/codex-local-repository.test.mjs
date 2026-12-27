@@ -99,20 +99,20 @@ test('multi-file approval can create a new nested file without overwriting colli
  const tools=localRepositoryTools(scope,undefined,files=>{proposal=files;});
  const result=await tools('omnia_propose_repository_edit',{edits:[
   {path:'package.json',before:'fixture',after:'reviewed'},
-  {path:'src/generated.ts',before:'',after:'export const answer = 42;\\n'}
+  {path:'src/generated.ts',before:'',after:'export const answer = 42;\n'}
  ]});
  assert.equal(result.prepared,true);
  assert.equal(await readFile(join(root,'src','generated.ts'),'utf8').catch(()=>null),null);
  assert.equal(proposal[1].created,true);
  // A file appearing after review invalidates the entire batch, leaving the
  // existing-file edit untouched.
- await writeFile(join(root,'src','generated.ts'),'user data\\n');
+ await writeFile(join(root,'src','generated.ts'),'user data\n');
  await assert.rejects(applyLocalEdits(scope,proposal),/Could not apply/);
  assert.match(await readFile(join(root,'package.json'),'utf8'),/fixture/);
  await rm(join(root,'src','generated.ts'));
  await applyLocalEdits(scope,proposal);
  assert.match(await readFile(join(root,'package.json'),'utf8'),/reviewed/);
- assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 42;\\n');
+ assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 42;\n');
  // Approved new files remain readable and editable in later turns without git add.
  const followup=localRepositoryTools(scope);
  assert.ok((await followup('omnia_list_repository',{prefix:'src/',offset:0})).paths.includes('src/generated.ts'));
@@ -121,7 +121,7 @@ test('multi-file approval can create a new nested file without overwriting colli
  const next=localRepositoryTools(scope,undefined,files=>{second=files;});
  assert.equal((await next('omnia_propose_repository_edit',{edits:[{path:'src/generated.ts',before:'42',after:'43'}]})).prepared,true);
  await applyLocalEdits(scope,second);
- assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 43;\\n');
+ assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 43;\n');
 });
 
 test('new-file proposals reject missing parents, traversal, reserved files and existing targets',async t=>{
