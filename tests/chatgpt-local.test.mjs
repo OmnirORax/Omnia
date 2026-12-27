@@ -13,9 +13,9 @@ test('workspace function calling searches validated node metadata and continues 
  const result=await infer(api,'gpt-6.2-sol','find the blue portal',()=>{},async(_url,req)=>{
   const body=JSON.parse(req.body);calls++;
   if(calls===1){assert.equal(body.tool_choice,'auto');assert.equal(body.tools[0].type,'function');assert.equal(body.tools[0].name,'search_workspace_nodes');assert.equal(body.tools[0].strict,true);
-   return events(['data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',name:'search_workspace_nodes',call_id:'call-1',arguments:JSON.stringify({query:'blue',limit:5})}]}})+'\\n\\n']);
+   return events(['data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',name:'search_workspace_nodes',call_id:'call-1',arguments:JSON.stringify({query:'blue',limit:5})}]}})+'\n\n']);
   }
-  secondInput=body.input;return events(['data: '+JSON.stringify({type:'response.output_text.delta',delta:'Found Blue portal.'})+'\\n\\n','data: '+JSON.stringify({type:'response.completed',response:{output:[]}})+'\\n\\n']);
+  secondInput=body.input;return events(['data: '+JSON.stringify({type:'response.output_text.delta',delta:'Found Blue portal.'})+'\n\n','data: '+JSON.stringify({type:'response.completed',response:{output:[]}})+'\n\n']);
  },undefined,undefined,undefined,undefined,undefined,undefined,{workspaceTools:true,workspaceNodes});
  assert.equal(calls,2);assert.equal(result,'Found Blue portal.');
  const output=secondInput.find(item=>item.type==='function_call_output');assert.equal(output.call_id,'call-1');
