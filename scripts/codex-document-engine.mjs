@@ -10,7 +10,8 @@ import {LOCAL_REPO_TOOLS,localRepositoryTools,createLocalRepositorySnapshot} fro
 const execFile=promisify(execFileCallback);
 
 const PROVIDER='openai_chatgpt_plan';
-const CLIENT={name:'Omnia',title:'Omnia',version:'0.1.0'};
+export const CODEX_CLIENT={name:'Omnia',title:'Omnia',version:'0.1.0'};
+export const CODEX_PROVIDER=PROVIDER;
 
 export const CODEX_REPOSITORY_TOOLS=LOCAL_REPO_TOOLS;
 function withinWorkspace(root,path){const rel=relative(root,path);return rel===''||(rel!=='..'&&!rel.startsWith('..'+sep)&&!rel.startsWith(sep));}
@@ -49,16 +50,19 @@ export function childEnvironment(source,home,token){
 
 // Keep the command environment empty except for the Windows OS root required
 // by Node/OpenSSL at startup. Never inherit the app-server's ACCESS_TOKEN.
-export function sandboxConfig(platform,source){
+export function sandboxConfig(platform,source,workspace={}){
  const root=platform==='win32'?Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1]:undefined;
  if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
- const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\n[permissions.omnia_read]\nextends = ":read-only"\nfilesystem = { ":workspace_roots" = { "." = "read" } }');
- return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\nSystemRoot = ${JSON.stringify(root)}\n[features]`)+'\n[windows]\nsandbox = "unelevated"\n';
+ const readableRoots=[...new Set((workspace.readableRoots?.length?workspace.readableRoots:[workspace.root]).filter(path=>typeof path==='string'&&path.trim()))];
+ if(!readableRoots.length||readableRoots.some(path=>!isAbsolute(path)))throw Error('Codex read-only permission roots must be absolute paths.');
+ const filesystem=readableRoots.map(path=>JSON.stringify(path)+' = "read"').join('\n');
+ const config=CONFIG.replace('sandbox_mode = "read-only"',\`default_permissions = "omnia_read"\n[permissions.omnia_read]\nextends = ":read-only"\n[permissions.omnia_read.filesystem]\n\${filesystem}\`);
+ return platform!=='win32'?config:config.replace('[features]',\`[shell_environment_policy.set]\nSystemRoot = \${JSON.stringify(root)}\n[features]\`)+'\n[windows]\nsandbox = "unelevated"\n';
 }
 
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
 // at this JS entry; native installations can also provide codex.exe on PATH.
-async function codexCommand(){
+export async function codexCommand(){
  if(process.platform!=='win32')return ['codex',[]];
  const path=Object.entries(process.env).find(([key])=>key.toUpperCase()==='PATH')?.[1]||'';
  for(const dir of path.split(delimiter).filter(Boolean)){
@@ -158,7 +162,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
   });
   signal?.addEventListener('abort',abort,{once:true});
   if(signal?.aborted)return abort();
-  send({method:'initialize',id:0,params:{clientInfo:CLIENT,capabilities:{experimentalApi:true}}});
+  send({method:'initialize',id:0,params:{clientInfo:CODEX_CLIENT,capabilities:{experimentalApi:true}}});
  });
 }
 
