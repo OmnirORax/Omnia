@@ -27,7 +27,7 @@ export function chatFailure(error,stage){
  }else if(stage==='Codex inference'){
   const name=typeof error?.name==='string'&&/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(error.name)?error.name:'Error';
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,48}$/.test(error.code)?' ['+error.code+']':'';
-  let diagnostic=typeof message==='string'?message.replace(/Bearer\\s+\\S+/gi,'Bearer [redacted]').replace(/(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)(\\s*[=:]\\s*)[^\\s,;]+/gi,'$1$2[redacted]').replace(/[\\r\\n\\t]+/g,' ').replace(/(?:[A-Za-z]:\\\\|\\/)[^ ]+/g,'[local path]').slice(0,500).trim():'';
+  let diagnostic=typeof message==='string'?message.replace(/Bearer\s+\S+/gi,'Bearer [redacted]').replace(/(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)(\s*[=:]\s*)[^\s,;]+/gi,'$1$2[redacted]').replace(/[\r\n\t]+/g,' ').replace(/(?:[A-Za-z]:\\|\/)[^ ]+/g,'[local path]').slice(0,500).trim():'';
   detail='Unexpected runtime failure ('+name+code+').'+(diagnostic?' Details: '+diagnostic:'');
  }else detail='Unexpected runtime failure'+(error instanceof TypeError?' (TypeError)':'')+'.';
  return 'ChatGPT '+stage+': '+detail;
