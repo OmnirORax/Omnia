@@ -48,7 +48,7 @@ async function codexCommand(){
  throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
 }
 
-export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
+export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace-write',timeoutMs=180_000,onDelta=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
   let settled=false,stage='initialize',threadId,turnId,output='',interrupting=false;
@@ -86,10 +86,11 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,
     if(message.id===3&&stage==='turn/interrupt')return;
     if(message.id===0&&stage==='initialize'&&message.result){
      send({method:'initialized',params:{}});stage='thread/start';
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'workspace-write',approvalPolicy:'on-request',ephemeral:true}});
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox,approvalPolicy:'on-request',ephemeral:true}});
     }else if(message.id===1&&stage==='thread/start'){
      const result=message.result;
-     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='workspaceWrite'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and '+sandbox+' sandbox. No turn started.');
+     const expectedSandbox=sandbox==='read-only'?'readOnly':'workspaceWrite';
+     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!==expectedSandbox||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and '+sandbox+' sandbox. No turn started.');
      threadId=result.thread.id;stage='turn/start';
      send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}]}});
     }else if(message.id===2&&stage==='turn/start'){
