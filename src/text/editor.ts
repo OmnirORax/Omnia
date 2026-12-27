@@ -150,14 +150,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
   const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
   const supportsManualCache=()=>selectedAccount()?.provider==='api'&&models.some(m=>m.slug===model.value&&m.cacheBreakpoints===true);
+  const engine=document.createElement('select');engine.setAttribute('aria-label','Execution engine');
+  options(engine,[{value:'direct',label:'ChatGPT'},{value:'codex',label:'Codex (text only)'}]);
+  engine.onchange=updateControls;
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
+    engine.hidden=selectedAccount()?.provider!=='subscription';if(engine.hidden)engine.value='direct';engine.disabled=busy;
+    const codex=engine.value==='codex';
     const githubEligible=!!selectedAccount()?.connected&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;}
     // GitHub account authorization is independent of the inference provider.
     // Only actual repository use is gated on models with function tools.
-    githubButton.disabled=busy&&!githubAuthorizing;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:githubAuth.connected?'GitHub: '+githubAuth.login:'GitHub';
+    githubButton.disabled=(busy&&!githubAuthorizing)||codex;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:githubAuth.connected?'GitHub: '+githubAuth.login:'GitHub';
     githubButton.setAttribute('aria-expanded',String(!githubPanel.hidden));
     githubRepo.disabled=githubRef.disabled=busy||!!githubScope;
     githubConnect.disabled=busy||!githubAuth.connected||(!githubScope&&(!githubEligible||!githubRepo.value));githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
@@ -171,7 +176,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const fallbackChoice=fallbackAccount.value;
     options(fallbackAccount,[{value:'',label:'Paid fallback off'},...accounts.filter(a=>a.connected&&a.provider==='api').map(a=>({value:String(a.index),label:'Fallback: '+a.name}))]);
     if([...fallbackAccount.options].some(option=>option.value===fallbackChoice))fallbackAccount.value=fallbackChoice;
-    fallbackAccount.hidden=selectedAccount()?.provider!=='subscription'||fallbackAccount.options.length<2;
+    fallbackAccount.hidden=codex||selectedAccount()?.provider!=='subscription'||fallbackAccount.options.length<2;
     fallbackBudget.hidden=fallbackAccount.hidden||!fallbackAccount.value;
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
@@ -187,7 +192,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=loading||(!chatting&&!model.value);
-    estimateButton.disabled=busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
+    estimateButton.disabled=codex||busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
     const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     diagnosticRun.disabled=!diagnosticsAbort&&(busy||!selectedAccount()?.connected||!model.value);
@@ -356,7 +361,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,billingLabel,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,engine,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -715,7 +720,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function sendChat(override?:string,position?:number,preview=false){
     if(!editor||chatting||loading||!model.value)return;
     const billing=selectedAccount()?.provider==='api'?'api':'subscription',requestModel=model.value;
-    const fallback=billing==='subscription'&&fallbackAccount.value!==''?Number(fallbackAccount.value):undefined;
+    const codex=engine.value==='codex';
+    if(codex&&preview)return;
+    if(codex&&githubScope){feedback('Disconnect GitHub in ChatGPT mode before using Codex text chat.');return;}
+    const fallback=!codex&&billing==='subscription'&&fallbackAccount.value!==''?Number(fallbackAccount.value):undefined;
     const fallbackLimit=Number(fallbackBudget.value);
     if(!preview&&fallback!==undefined&&(!Number.isFinite(fallbackLimit)||fallbackLimit<=0)){feedback('Enter a positive USD estimate limit for paid fallback.');return;}
     const cacheMode=supportsManualCache()?(cacheModeSelect.value==='marked'?'marked':cacheModeSelect.value==='off'?'off':undefined):undefined;
@@ -724,6 +732,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const target=editor;
     const files=override===undefined?attachments.slice():[];
     const images=files.flatMap(file=>file.image?[file.image]:[]),documents=files.flatMap(file=>file.data?[{name:file.name,data:file.data}]:[]);
+    if(codex&&(images.length||documents.length)){feedback('Codex text chat does not support image or document attachments yet.');return;}
     const prompt=override??[input.value.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
@@ -755,7 +764,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';
     if(!preview){reasoningSummaryText.textContent='';reasoningSummaryPanel.hidden=true;reasoningSummaryPanel.open=false;}
-    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
+    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':codex?'Codex is responding…':'ChatGPT is responding…');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
@@ -780,7 +789,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,requestAccount,requestModel,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
+      },controller.signal,requestAccount,requestModel,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback((codex?'Codex':'ChatGPT')+' is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
         usageReceived=true;
         lastCacheUsage=usage.cached===undefined?'Last request cache reuse: unavailable':'Last request cache reuse: '+usage.cached+' / '+(usage.input??'unknown')+' tokens'+(usage.input?' ('+Math.round(usage.cached/usage.input*100)+'%)':'');
         lastCacheUsage+=' · '+prefixText(requestPrefix);
@@ -789,12 +798,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':status.name==='propose_github_edit'?'Preparing GitHub edit proposal…':'Searching workspace nodes…'):(status.name==='propose_github_edit'?'GitHub edit proposal ready for review.':'Tool complete. ChatGPT is responding…'));},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined,proposal=>{if(view.root.isConnected)showGithubProposal(proposal);});
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':status.name==='propose_github_edit'?'Preparing GitHub edit proposal…':'Searching workspace nodes…'):(status.name==='propose_github_edit'?'GitHub edit proposal ready for review.':'Tool complete. ChatGPT is responding…'));},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined,proposal=>{if(view.root.isConnected)showGithubProposal(proposal);},codex?'codex':'direct');
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
         const quota=error instanceof Error&&error.message.startsWith('ChatGPT inference: ')&&(/ChatGPT plan usage limit or rate limit reached\.|\(HTTP 429;|; error code=subscription_sharing_usage_limit_exceeded[;)]/.test(error.message));
-        if(!quota||fallback===undefined||received||images.length||documents.length||workspaceToolsEnabled||githubScope||controller.signal.aborted)throw error;
+        if(codex||!quota||fallback===undefined||received||images.length||documents.length||workspaceToolsEnabled||githubScope||controller.signal.aborted)throw error;
         if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
         const catalog=await chat.models(fallback);
         const apiModel=catalog.find(candidate=>candidate.slug===requestModel);

@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import {createInterface} from 'node:readline';
+import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn} from '../scripts/codex-document-engine.mjs';
+
+const model='gpt-6.2-sol',options={model,cwd:'/fixture',prompt:'hello',effort:'low',timeoutMs:1000};
+const profile={accessToken:'token',scopes:['chatgpt.tokens.use.direct']};
+const body={action:'chat',engine:'codex',billing:'subscription',images:[],files:[]};
+function fakeServer(handle){
+ const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();
+ child.kill=()=>{child.killed=true;child.stdout.end();};
+ const input=createInterface({input:child.stdin});
+ const send=value=>child.stdout.write(JSON.stringify(value)+'\n');
+ input.on('line',line=>handle(JSON.parse(line),send));
+ return child;
+}
+function start(msg,send,overrides={}){
+ if(msg.id===0){assert.equal(msg.params.clientInfo.name,'Omnia');send({id:0,result:{}});}
+ if(msg.id===1){
+  assert.deepEqual(msg.params,{model,modelProvider:'openai_chatgpt_plan',cwd:'/fixture',sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true});
+  send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false},...overrides}});
+ }
+ if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');send({id:2,result:{turn:{id:'a'}}});}
+}
+const event=(method,params={})=>({method,params:{threadId:'t',turnId:'a',...params}});
+const completed=status=>({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status}}});
+
+test('direct engine remains default; Codex requires subscription text and no paid fallback',()=>{
+ assert.equal(validateCodexRequest({action:'chat'},profile),false);
+ assert.equal(validateCodexRequest({...body,engine:'direct'},profile),false);
+ assert.equal(validateCodexRequest(body,profile),true);
+ for(const patch of [{engine:'unknown'},{action:'estimate'},{billing:'api'},{images:['x']},{files:['x']},{githubScope:{}},{webSearch:true},{workspaceTools:true},{reasoningSummary:true},{maxEstimatedCost:1},{maxOutput:1},{cacheMode:'marked'}])assert.throws(()=>validateCodexRequest({...body,...patch},profile),/subscription text chat only/);
+ assert.throws(()=>validateCodexRequest(body,{...profile,provider:'api'}));
+ assert.throws(()=>validateCodexRequest(body,{...profile,scopes:[]}));
+});
+
+test('ordered bounded transcript stays data and provider credentials stay outside the command environment',()=>{
+ const messages=[{role:'user',content:'[linked] source'},{role:'assistant',content:'prior answer'},{role:'user',content:'next question'}];
+ const prompt=documentPrompt(messages);assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf('\n')+1)),messages);
+ assert.throws(()=>documentPrompt([{role:'user',content:[{type:'input_image'}]}]));
+ assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
+ const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'});
+ for(const setting of ['sandbox_mode = "read-only"','shell_tool = false','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ assert.match(cfg,/SystemRoot = "C:/);
+});
+
+test('streams only active turn, does not duplicate completed items, declines escalations',async()=>{
+ const deltas=[];let declined=false;
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2)send({id:'approval',method:'item/commandExecution/requestApproval',params:{threadId:'t',turnId:'a'}});
+  if(msg.id==='approval'){
+   declined=msg.result.decision==='decline';
+   send(event('item/agentMessage/delta',{turnId:'unrelated',delta:'ignored'}));
+   send(event('item/agentMessage/delta',{itemId:'first',delta:'he'}));
+   send(event('item/agentMessage/delta',{itemId:'first',delta:'llo'}));
+   send(event('item/completed',{item:{id:'first',type:'agentMessage',text:'hello'}}));
+   send(completed('completed'));
+  }
+ });
+ assert.equal(await runCodexTurn(child,{...options,onDelta:d=>deltas.push(d)}),'hello');
+ assert.deepEqual(deltas,['he','llo']);assert.equal(declined,true);assert.equal(child.killed,true);
+});
+test('refuses unexpected provider, model, approval or sandbox before sending the prompt',async()=>{
+ for(const bad of [{modelProvider:'openai'},{model:'other'},{approvalPolicy:'never'},{sandbox:{type:'workspaceWrite'}},{sandbox:{type:'readOnly',networkAccess:true}}]){
+  const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,bad);});
+  await assert.rejects(runCodexTurn(child,options),/did not confirm/);
+ }
+});
+test('stop interrupts live turn, waits for completion and never succeeds',async()=>{
+ const controller=new AbortController();let interrupted=false;
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2)setImmediate(()=>controller.abort());
+  if(msg.id===3){assert.equal(msg.method,'turn/interrupt');assert.deepEqual(msg.params,{threadId:'t',turnId:'a'});interrupted=true;send(completed('interrupted'));}
+ });
+ await assert.rejects(runCodexTurn(child,{...options,signal:controller.signal}),/interrupted/);assert.ok(interrupted);assert.ok(child.killed);
+});
+test('pre-aborted, failed, unexpected tool and timed-out turns all fail closed',async()=>{
+ const controller=new AbortController();controller.abort();
+ const first=fakeServer(()=>assert.fail('cancelled request sent RPC'));
+ await assert.rejects(runCodexTurn(first,{...options,signal:controller.signal}),/interrupted/);
+ for(const notification of [completed('failed'),event('item/started',{item:{type:'commandExecution'}})]){
+  const child=fakeServer((msg,send)=>{start(msg,send);if(msg.id===2)send(notification);});
+  await assert.rejects(runCodexTurn(child,options),/could not complete/);assert.ok(child.killed);
+ }
+ const child=fakeServer(()=>{});
+ await assert.rejects(runCodexTurn(child,{...options,timeoutMs:15}),/timed out/);assert.ok(child.killed);
+});
