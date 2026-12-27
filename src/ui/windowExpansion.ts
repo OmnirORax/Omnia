@@ -32,7 +32,7 @@ export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Re
 }
 
 export function collapseWindowBounds(free:Rect,view:Rect,previous?:Rect):Rect{
- const width=Math.min(free.width,previous?.width??view.width/4),height=Math.min(free.height,previous?.height??free.height);
+ const width=Math.min(free.width,previous?.width??view.width/3),height=Math.min(free.height,previous?.height??free.height);
  return {left:free.left+(free.width-width)/2,top:free.top+(free.height-height)/2,width,height};
 }
 
