@@ -132,6 +132,38 @@ export function contextSelection(world:World,owner:Origin,source:Origin){
  if(!connected?.delta||!node)throw Error('Source connection is missing.');
  return sourceSelection(world,node,records(connected.delta));
 }
+export type ConnectedSourceIndicator={origin:Origin;inclusion:'included'|'partial'|'excluded';cacheTtl?:CacheTtl;cachePrefix:boolean;stale:boolean;invalid:boolean};
+export type ConnectedChatIndicators={sources:ConnectedSourceIndicator[];frozen:boolean;invalid:boolean};
+/** The world and editor use the same validated Delta replay as inference. Cache
+ * prefix is a configured candidate only, never evidence of provider reuse. */
+export function connectedChatIndicators(world:World,origin:Origin):ConnectedChatIndicators|undefined{
+ const connected=connectedChat(world,origin);
+ if(!connected)return undefined;
+ let entries:Entry[]=[],current=new Map<string,string>(),invalid=false;
+ const enabled=new Set(connected.sources.filter(s=>s.enabled).map(s=>id(s.node.origin)));
+ try{if(!connected.delta)throw Error();entries=records(connected.delta);current=replay(entries,enabled);}catch{invalid=true;}
+ const snapshots=new Map<string,Snapshot>(),selections=new Map<string,Selection>();
+ let lastMarked=-1;
+ entries.forEach((entry,index)=>{
+  if(entry.kind==='snapshot'){snapshots.set(entry.node,entry);if(enabled.has(entry.node)&&entry.cacheTtl)lastMarked=index;}
+  if(entry.kind==='selection')selections.set(entry.node,entry);
+ });
+ const prefix=new Set(entries.slice(0,lastMarked+1).filter(e=>e.kind==='snapshot').map(e=>e.node));
+ const sources=connected.sources.map(({node,enabled:include}):ConnectedSourceIndicator=>{
+  const key=id(node.origin),selection=selections.get(key),cacheTtl=snapshots.get(key)?.cacheTtl;
+  let inclusion:ConnectedSourceIndicator['inclusion']=include?'included':'excluded',stale=false,sourceInvalid=invalid;
+  if(include){
+   try{
+    const full=sourceText(world,node),ranges=selection?resolvePassages(selection,plainEditable(world,node)):undefined;
+    if(ranges&&ranges.reduce((n,r)=>n+r.to-r.from,0)<full.length)inclusion='partial';
+    stale=current.get(key)!==selectedText(full,ranges);
+    if(connected.frozen&&!current.has(key))inclusion='excluded';
+   }catch{inclusion='partial';stale=true;sourceInvalid=true;}
+  }
+  return {origin:node.origin,inclusion,cacheTtl,cachePrefix:include&&!invalid&&prefix.has(key),stale:include&&(stale||invalid),invalid:sourceInvalid};
+ });
+ return {sources,frozen:connected.frozen,invalid};
+}
 /** Undefined restores the whole document. An empty array selects no text. */
 export function setContextSelection(world:World,owner:Origin,source:Origin,ranges:readonly ContextRange[]|undefined){
  const connected=connectedChat(world,owner),node=connected?.sources.find(s=>sameOrigin(s.node.origin,source))?.node;

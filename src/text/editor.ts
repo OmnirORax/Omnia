@@ -1,5 +1,5 @@
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
@@ -369,26 +369,27 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   view.body.append(sourceReviews);
   let sourceItems:ReviewItem[]=[],reviewRelations:World['relationships']|undefined,reviewQueued=false,preferredReview:number|undefined;
   let previousRelations:World['relationships']|undefined;
+  let previousLinkedNodes:World['nodes']|undefined,linkedTexts=new Map<string,NodeText|undefined>();
   function changeLinked(edit:(world:World)=>void){
     try{workspace?.change(edit);renderLinked();}catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
   let lastCacheUsage='Cache reuse: not measured';
   function renderLinked(){
-    previousRelations=read().relationships;
-    const linked=connectedChat(read(),origin);
+    const world=read();previousRelations=world.relationships;previousLinkedNodes=world.nodes;
+    const linked=connectedChat(world,origin);
+    linkedTexts=new Map(linked?.sources.map(({node})=>[JSON.stringify(node.origin),inherited(node,world).text]));
+    if(linked?.delta)linkedTexts.set(JSON.stringify(linked.delta.origin),linked.delta.text);
     linkedControls.hidden=!linked||!workspace;
     const cacheAvailable=supportsManualCache();
-    let cacheSettings=new Map<string,CacheTtl>();
-    if(linked&&cacheAvailable)try{cacheSettings=connectedCacheSettings(read(),origin);}catch{/* Invalid Delta data will be reported on send. */}
-    cacheModeSelect.value=cacheModeChoice??(linked?.sources.some(s=>cacheSettings.has(JSON.stringify(s.node.origin)))?'marked':'auto');
+    const status=linked?connectedChatIndicators(read(),origin):undefined;
+    const sourceStates=new Map(status?.sources.map(source=>[JSON.stringify(source.origin),source]));
+    cacheModeSelect.value=cacheModeChoice??(cacheAvailable&&status?.sources.some(s=>s.inclusion!=='excluded'&&s.cacheTtl)?'marked':'auto');
     if(!linked||!workspace)return;
     const buttons:HTMLElement[]=[];
     const cacheLegend=document.createElement('span');cacheLegend.className='document-chat-cache-legend';
     cacheLegend.textContent=lastCacheUsage;
     cacheLegend.title='Provider-reported reuse is aggregate across the prompt, not a per-source measurement.';
     buttons.push(cacheLegend);
-    const enabledSources=linked.sources.filter(s=>s.enabled);
-    const lastMarked=cacheModeSelect.value==='marked'?enabledSources.reduce((n,s,i)=>cacheSettings.has(JSON.stringify(s.node.origin))?i:n,-1):-1;
     const last=workspace.session.context(origin),coverageByNode=new Map<string,SourceCoverage>(last?.map(item=>[JSON.stringify(item.origin),item] as const));
     for(const {node,enabled} of linked.sources){
       const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=enabled;check.disabled=chatting;
@@ -396,10 +397,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const open=makeButton(inherited(node,read()).label||'Source');open.onclick=()=>workspace.open(node.origin);
       label.append(check,open);
       const cacheState=document.createElement('span');cacheState.className='document-chat-cache-state';
-      const sourceIndex=enabledSources.findIndex(s=>JSON.stringify(s.node.origin)===JSON.stringify(node.origin));
-      const marked=cacheSettings.has(JSON.stringify(node.origin));
+      const sourceState=sourceStates.get(JSON.stringify(node.origin)),marked=sourceState?.cacheTtl;
+      const inclusion=document.createElement('span');inclusion.textContent=sourceState?.invalid?'Invalid context':sourceState?.inclusion==='partial'?'Partial':sourceState?.inclusion==='excluded'||!enabled?'Excluded':'Included';if(sourceState?.stale)inclusion.textContent+=' · Out of sync';label.append(inclusion);
       const mode=cacheAvailable?cacheModeSelect.value:'auto';
-      cacheState.textContent=!enabled?'Excluded':mode==='off'?'Cache off':mode==='auto'?'Auto eligible':marked?'Breakpoint':sourceIndex<=lastMarked?'Prefix eligible':'Unmarked';
+      cacheState.textContent=!enabled?'Excluded':mode==='off'?'Cache off':mode==='auto'?'Auto eligible':marked?'Breakpoint':sourceState?.cachePrefix?'Prefix eligible':'Unmarked';
       cacheState.title='Planned snapshot eligibility only; actual reuse is reported for the whole request. Provider prefix limits and intervening messages may affect eligibility.';
       label.append(cacheState);
       const selectPassages=makeButton('Passages');selectPassages.disabled=chatting||!enabled;
@@ -408,7 +409,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const ttl=document.createElement('select');ttl.setAttribute('aria-label','Cache breakpoint for '+(node.label||'source'));
         ttl.title='Mark this snapshot and the preceding prompt. 30m writes cost 1.25× ordinary input; 12h writes cost 2.5×. The provider can write up to four breakpoints per request.';
         options(ttl,[{value:'',label:'No breakpoint'},{value:'30m',label:'Cache 30m'},{value:'12h',label:'Cache 12h'}]);
-        ttl.value=cacheSettings.get(JSON.stringify(node.origin))??'';ttl.disabled=chatting||!enabled;
+        ttl.value=marked??'';ttl.disabled=chatting||!enabled;
         ttl.onchange=()=>{
           const value=ttl.value as CacheTtl|'';
           try{workspace.change(world=>setConnectedCacheTtl(world,origin,node.origin,value||undefined));
@@ -473,7 +474,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let marked=false;
   function sourceReviewRange(item:ReviewItem,sourceText:string){
     if(!locate(read(),item.owner)||!connectedChat(read(),item.owner)?.sources.some(s=>s.enabled&&JSON.stringify(s.node.origin)===item.proposal.node))return undefined;
-    return proposalRange(item.proposal,sourceText);
+    const range=proposalRange(item.proposal,sourceText);if(!range)return undefined;
+    try{const ranges=contextSelection(read(),item.owner,origin);return !ranges||ranges.some(r=>range.from>=r.from&&range.to<=r.to)?range:undefined;}catch{return undefined;}
   }
   function renderSourceReviews(){
     if(!editor)return;
@@ -743,7 +745,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
 
     if(!locate(read(),origin))return;
-    if(!chatPanel.hidden&&previousRelations!==read().relationships)renderLinked();
+    const world=read(),relationsChanged=previousRelations!==world.relationships;
+    if(relationsChanged){previousRelations=world.relationships;showProposals();}
+    if(!chatPanel.hidden&&(relationsChanged||previousLinkedNodes!==world.nodes&&linkedTexts.size&&world.nodes.some(node=>linkedTexts.has(JSON.stringify(node.origin))&&linkedTexts.get(JSON.stringify(node.origin))!==inherited(node,world).text)))renderLinked();
+    previousLinkedNodes=world.nodes;
     if(sourceItems.length&&reviewRelations!==read().relationships)queueSourceReview();
     const dictionary=workspaceLexicon(read());if(dictionary!==previousLexicon){previousLexicon=dictionary;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});});}
     const glyphs=createGlyphPresentation(read());if(glyphs!==previousGlyphs){previousGlyphs=glyphs;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshDocumentGlyphs.of()});});}

@@ -44,6 +44,7 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
  const ownerItems=(origin:Origin)=>[...pending.values()].filter(item=>id(item.owner)===id(origin));
  return {
   forOwner:ownerItems,
+  forConnection(owner:Origin,source:Origin){const key=id(source);return ownerItems(owner).filter(item=>item.proposal.node===key);},
   forSource(origin:Origin){const key=id(origin);return [...pending.values()].filter(item=>item.proposal.node===key);},
   subscribe(origin:Origin,listener:()=>void){
    const key=id(origin),group=listeners.get(key)??new Set<()=>void>();listeners.set(key,group);group.add(listener);
@@ -57,8 +58,8 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
     if(count>=20||pending.size>=100){omitted++;continue;}
     const item={id:++serial,owner:origin,proposal};pending.set(item.id,item);count++;keys.push(proposal.node);
    }
-   if(keys.length>1)persist();
-   notify(keys);return omitted;
+   if(keys.length>1){persist();notify(keys);}
+   return omitted;
   },
   resolve(number:number,apply?:(item:ReviewItem)=>string){
    const item=pending.get(number);if(!item)return;
@@ -87,6 +88,6 @@ export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:
    if(contexts.size>32){const first=contexts.keys().next().value;if(first!==undefined){contexts.delete(first);notify([first],false);}}
    notify([key],false);
   },
-  clear(){pending.clear();contexts.clear();persist();notify(listeners.keys());}
+  clear(){if(!pending.size&&!contexts.size)return;pending.clear();contexts.clear();persist();notify(listeners.keys());}
  };
 }

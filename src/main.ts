@@ -84,7 +84,7 @@ import { createStore, newWebsiteWorld, resetWebsiteSettings } from './core/store
 import { createWorld, type Edge } from './world.ts';
 import { inherited } from './core/lattice.ts';
 import { paintNodes, adoptNodes, connectNodes, childNode, detachNode, removeNodes, toggleSubtree, toggleChildLevel, hierarchyAction } from './core/nodeOperations.ts';
-import {connectedChat,createConnectedChat,addConnectedSource} from './text/connectedChat.ts';
+import {connectedChat,connectedChatIndicators,createConnectedChat,addConnectedSource} from './text/connectedChat.ts';
 import {createConnectedChatSession,type LinkedFocus} from './text/connectedChatSession.ts';
 import type { editDocument } from './text/editor.ts';
 import {scenePanel,SCENE_TABS,type SceneTab} from './scene/panel.ts';
@@ -498,7 +498,7 @@ const view = (() => {
   try {
     return createWorld(element('world'), {
       toggleAllContent(){store.change(world=>{world.settings??={latticeScale:1,names:'selection'};world.settings.names=world.settings.names==='all'?'selection':'all';});},
-      aiReviewCounts:origin=>({owner:connectedChatSession.forOwner(origin).length,source:connectedChatSession.forSource(origin).length}),
+      aiReviewCounts:(origin,source)=>({owner:source?connectedChatSession.forConnection(origin,source).length:connectedChatSession.forOwner(origin).length,source:connectedChatSession.forSource(origin).length}),
       subscribeAIReviews:listener=>connectedChatSession.subscribeAll(listener),
       cameraChanged:state=>{if(!comparisonTransition)store.setCamera(state);},
       saveMainCamera:state=>store.saveMainCamera(state),
@@ -1112,6 +1112,17 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
   open('Connection');
   const relation=edge.kind==='relationship'?store.world.relationships?.[edge.index]:undefined;
   if(relation && edge.kind === 'relationship'){
+    if(relation.from.mode==='follow'&&relation.to.mode==='follow'&&['ai-context','ai-context-off','ai-delta','ai-delta-frozen'].includes(relation.kind)){
+      const owner=relation.from.origin,source=relation.to.origin,state=connectedChatIndicators(store.world,owner),status=state?.sources.find(item=>sameOrigin(item.origin,source));
+      if(state){
+        button('AI · '+(state.frozen?'Frozen':'Live')+(state.invalid?' · Invalid Delta':''),()=>openDocument(owner));
+        if(status){
+          button('Source · '+status.inclusion+(status.stale?' · Out of sync':'')+(status.cacheTtl?' · Marked '+status.cacheTtl:status.cachePrefix?' · Configured prefix':''),()=>openDocument(source));
+          if(status.inclusion!=='excluded')button('Select context passages',()=>openDocument(source,undefined,undefined,{kind:'select-context',owner}));
+          const pending=connectedChatSession.forConnection(owner,source);if(pending.length)button('Review edits · '+pending.length,()=>openDocument(source,undefined,undefined,{kind:'review',item:pending[0]}));
+        }else button('Open Delta',()=>openDocument(source));
+      }
+    }
     const form=document.createElement('form'),label=field({key:'relation.label',label:'Label',kind:'text'},relation.label),kind=field({key:'relation.kind',label:'Type',kind:'text'},relation.kind);form.append(label.row,kind.row);
     liveForm(form, group=>attempt(()=>store.change(world=>{const r=world.relationships![edge.index];r.label=String(label.value());r.kind=String(kind.value());}, group)),()=>{close();view?.focusInput();});tools.append(form);
     button('Reverse',()=>{store.change(world=>{const r=world.relationships![edge.index];[r.from,r.to]=[r.to,r.from];});close();});

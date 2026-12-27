@@ -99,9 +99,9 @@ type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnl
   rotateCommit:(nodes:Map<string,NodeRotationState>,frame?:{id:string;state:{origin:Vec3;x:Vec3;y:Vec3;z:Vec3}})=>void;
   transform: (origins:readonly Origin[],rotation:Rotation,pivot: {x:number;y:number;z:number},layout:boolean)=>void;
   navigationSettings:()=>void;
-  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin)=>{owner:number;source:number}; subscribeAIReviews?:(listener:()=>void)=>()=>void };
+  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin,source?:Origin)=>{owner:number;source:number}; subscribeAIReviews?:(listener:()=>void)=>()=>void };
 type Visual = { node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
-  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string };
+  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string; aiBadgeGeometryKey?:string };
 const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export function createWorld(host: HTMLElement, input: Input) {
@@ -299,33 +299,54 @@ export function createWorld(host: HTMLElement, input: Input) {
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
   let aiContextStates=new Map<string,ConnectedChatIndicators>();
   let aiBadgeTexts=new Map<string,string>();
-  function updateAIIndicators(candidate:World){
-    const owners=new Map<string,Origin>();
-    for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow')owners.set(key(relation.from.origin),relation.from.origin);
-    const states=new Map<string,ConnectedChatIndicators>(),badges=new Map<string,string>();
-    const aggregate=new Map<string,{included:number;partial:number;excluded:number;cached:number;stale:number}>();
-    for(const [ownerKey,owner] of owners){
-      const state=connectedChatIndicators(candidate,owner);if(!state)continue;
-      states.set(ownerKey,state);
-      let included=0,partial=0,excluded=0,cached=0,stale=0;
+  let aiStatusWorld:World|undefined;
+  let aiDependencies=new Map<string,Set<string>>();
+  function updateAIIndicators(candidate:World,changedNodes?:ReadonlySet<string>){
+    if(aiStatusWorld!==candidate){
+      const owners=new Map<string,Origin>();
+      for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow')owners.set(key(relation.from.origin),relation.from.origin);
+      const states=new Map<string,ConnectedChatIndicators>(),dependencies=new Map<string,Set<string>>();
+      const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
+      for(const [ownerKey,owner] of owners){
+        const previous=aiDependencies.get(ownerKey);
+        if(changedNodes&&previous&&![...changedNodes].some(id=>previous.has(id))){const state=aiContextStates.get(ownerKey);if(state){states.set(ownerKey,state);dependencies.set(ownerKey,previous);continue;}}
+        const state=connectedChatIndicators(candidate,owner);if(!state)continue;states.set(ownerKey,state);
+        const ids=new Set<string>();
+        for(const source of state.sources){let node=nodes.get(key(source.origin));while(node&&!ids.has(key(node.origin))){ids.add(key(node.origin));node=node.variantOf?nodes.get(key(node.variantOf)):undefined;}}
+        for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow'&&sameOrigin(relation.from.origin,owner)&&relation.to.mode==='follow')ids.add(key(relation.to.origin));
+        dependencies.set(ownerKey,ids);
+      }
+      aiContextStates=states;aiDependencies=dependencies;aiStatusWorld=candidate;
+    }
+    const badges=new Map<string,string>(),aggregate=new Map<string,{included:number;partial:number;excluded:number;marked:number;stale:number;pending:number}>();
+    for(const [ownerKey,state] of aiContextStates){
+      const owner=JSON.parse(ownerKey) as Origin;
+      let included=0,partial=0,excluded=0,marked=0,stale=0,pending=0;
       for(const source of state.sources){
         if(source.inclusion==='included')included++;else if(source.inclusion==='partial')partial++;else excluded++;
-        if(source.cacheTtl)cached++;if(source.stale)stale++;
-        const sourceKey=key(source.origin),counts=aggregate.get(sourceKey)??{included:0,partial:0,excluded:0,cached:0,stale:0};
-        counts[source.inclusion==='included'?'included':source.inclusion==='partial'?'partial':'excluded']++;
-        if(source.cacheTtl)counts.cached++;if(source.stale)counts.stale++;
+        if(source.cacheTtl&&source.inclusion!=='excluded')marked++;if(source.stale)stale++;
+        const count=input.aiReviewCounts(owner,source.origin).owner;pending+=count;
+        const sourceKey=key(source.origin),counts=aggregate.get(sourceKey)??{included:0,partial:0,excluded:0,marked:0,stale:0,pending:0};
+        counts[source.inclusion]++;if(source.cacheTtl&&source.inclusion!=='excluded')counts.marked++;if(source.stale)counts.stale++;counts.pending+=count;
         aggregate.set(sourceKey,counts);
       }
-      const pending=input.aiReviewCounts(owner).owner;
-      const parts=[included?'●'+included:'',partial?'◐'+partial:'',excluded?'○'+excluded:'',cached?'◷'+cached:'',stale?'!'+stale:'',pending?'✎'+pending:''].filter(Boolean);
-      if(parts.length)badges.set(ownerKey,'AI '+parts.join(' '));
+      const parts=[state.frozen?'Frozen':'Live',state.invalid?'Invalid Delta':'',included?'●'+included:'',partial?'◐'+partial:'',excluded?'○'+excluded:'',marked?'◷'+marked:'',stale?'!'+stale:'',pending?'✎'+pending:''].filter(Boolean);
+      badges.set(ownerKey,'AI '+parts.join(' '));
     }
     for(const [sourceKey,counts] of aggregate){
-      const pending=input.aiReviewCounts(JSON.parse(sourceKey) as Origin).source;
-      const parts=[counts.included?'●'+counts.included:'',counts.partial?'◐'+counts.partial:'',counts.excluded?'○'+counts.excluded:'',counts.cached?'◷'+counts.cached:'',counts.stale?'!'+counts.stale:'',pending?'✎'+pending:''].filter(Boolean);
-      if(parts.length)badges.set(sourceKey,'AI '+parts.join(' '));
+      const parts=[counts.included?'●'+counts.included:'',counts.partial?'◐'+counts.partial:'',counts.excluded?'○'+counts.excluded:'',counts.marked?'◷'+counts.marked:'',counts.stale?'!'+counts.stale:'',counts.pending?'✎'+counts.pending:''].filter(Boolean);
+      if(parts.length)badges.set(sourceKey,[badges.get(sourceKey),'Source '+parts.join(' ')].filter(Boolean).join(' · '));
     }
-    aiContextStates=states;aiBadgeTexts=badges;
+    aiBadgeTexts=badges;
+  }
+  function updateAIBadge(id:string,visual:Visual,textPaint:Paint){
+    const text=aiBadgeTexts.get(id)??'',geometryKey=labelGeometryKey(textPaint,fontRevision);
+    if(visual.aiBadgeText!==text||visual.aiBadgeGeometryKey!==geometryKey){
+      if(visual.aiBadge){visual.presentation.remove(visual.aiBadge);disposeLabel(visual.aiBadge);visual.aiBadge=undefined;}
+      if(text){visual.aiBadge=label(text,textPaint);visual.aiBadge.scale.multiplyScalar(.45);visual.aiBadge.userData.requestRender=request;visual.presentation.add(visual.aiBadge);}
+      visual.aiBadgeText=text;visual.aiBadgeGeometryKey=geometryKey;
+    }
+    if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);visual.aiBadge.visible=visual.group.visible;}
   }
   function presentation() {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
@@ -379,22 +400,38 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(arrow.material,!active&&automatic,sourcePaint.brightness,'binders');
     const autoGlow=ruleAutoGlow(world.appearance?.imageColors?.default,'binderGlow');
     spatialPaint.applyGlow(material,autoGlow,'binderGlow');spatialPaint.applyGlow(arrow.material,autoGlow,'binderGlow');
-    let displayText=text;
-    if(edge.kind==='relationship'){
-      const relation=world.relationships?.[edge.index];
-      if(relation&&(relation.kind==='ai-context'||relation.kind==='ai-context-off')&&relation.from.mode==='follow'){
-        const state=aiContextStates.get(key(relation.from.origin)),sourceState=state?.sources.find(item=>sameOrigin(item.origin,target.origin));
-        if(sourceState){
-          const pending=input.aiReviewCounts(target.origin).source;
-          displayText=[sourceState.inclusion==='included'?'●':sourceState.inclusion==='partial'?'◐':'○',sourceState.cacheTtl?'◷'+sourceState.cacheTtl:'',sourceState.stale?'!':'',pending?'✎'+pending:''].filter(Boolean).join(' ');
-        }
-      }
-    }
-    if (displayText) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([displayText,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
-      if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(displayText,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
-      const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5)); caption.userData.edge = edge; caption.userData.ends=[a,b]; edges.add(caption); }
+    const displayText=aiEdgeText(edge)??text;
+    if(displayText)updateEdgeCaption(edge,displayText,a,b,textPaint);
     line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;line.userData.spatialAutomatic=automatic;line.userData.spatialBrightness=sourcePaint.brightness;
     connectors.push({key:JSON.stringify(edge),source:source.origin,line,arrow});
+  }
+  function aiEdgeText(edge:Edge){
+    if(edge.kind!=='relationship')return undefined;
+    const relation=world.relationships?.[edge.index];
+    if(!relation||relation.from.mode!=='follow'||relation.to.mode!=='follow')return undefined;
+    const state=aiContextStates.get(key(relation.from.origin));if(!state)return undefined;
+    if(relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')return [state.frozen?'Frozen':'Live',state.invalid?'!':''].filter(Boolean).join(' ');
+    if(relation.kind!=='ai-context'&&relation.kind!=='ai-context-off')return undefined;
+    const target=relation.to.origin,source=state.sources.find(item=>sameOrigin(item.origin,target));if(!source)return undefined;
+    const pending=input.aiReviewCounts(relation.from.origin,target).owner;
+    return [source.inclusion==='included'?'●':source.inclusion==='partial'?'◐':'○',source.inclusion!=='excluded'?(source.cacheTtl?'◷'+source.cacheTtl:source.cachePrefix?'◷prefix':''):'',source.stale||source.invalid?'!':'',pending?'✎'+pending:''].filter(Boolean).join(' ');
+  }
+  function updateEdgeCaption(edge:Edge,text:string,a:T.Vector3,b:T.Vector3,textPaint:ReturnType<typeof worldTextPaint>){
+    const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
+    if(cached?.geometryKey!==geometryKey){if(cached){edges.remove(cached.mesh);disposeLabel(cached.mesh);}const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
+    const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5));caption.userData.edge=edge;caption.userData.ends=[a,b];if(caption.parent!==edges)edges.add(caption);
+  }
+  function refreshAIStatus(changedNodes?:ReadonlySet<string>){
+    if(!aiContextStates.size)return;
+    const old=aiBadgeTexts;updateAIIndicators(world,changedNodes);
+    const nodes=new Map(world.nodes.map(node=>[key(node.origin),node]));
+    for(const id of new Set([...old.keys(),...aiBadgeTexts.keys()])){const visual=visuals.get(id);if(visual&&old.get(id)!==aiBadgeTexts.get(id))updateAIBadge(id,visual,nodeTextPaint(world,visual.actual,origin=>nodes.get(key(origin))));}
+    const textPaint=worldTextPaint(world);
+    for(const {mesh} of edgeCaptions.values()){
+      const edge=mesh.userData.edge as Edge,caption=aiEdgeText(edge);if(caption===undefined)continue;
+      const [a,b]=mesh.userData.ends as [T.Vector3,T.Vector3];updateEdgeCaption(edge,caption,a,b,textPaint);
+    }
+    rebuildPicks();request();
   }
   function connections() {
     clearEdges();
@@ -406,7 +443,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     return nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
   }
   function styleVisual(visual:Visual,actual:Structure,textPaint:Paint,candidate:World,inheritedNode:Structure){
-    visual.actual=actual;updateLabelPaint(visual.text,textPaint);
+    visual.actual=actual;updateLabelPaint(visual.text,textPaint);if(visual.aiBadge)updateLabelPaint(visual.aiBadge,textPaint);
     if(actual.visual?.character)visual.object?.userData.setAppearance?.({textPaint,opacity:1});
     visual.body.material.color.set(actual.color);visual.contour.outline.material.color.set(actual.color);
     const automatic=automaticSurface(candidate,inheritedNode);
@@ -481,13 +518,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       if (visual.caption!==caption || visual.textKey!==textKey) { visual.presentation.remove(visual.text);disposeLabel(visual.text);visual.text=label(caption,textPaint);visual.text.userData.requestRender=request;visual.presentation.add(visual.text);visual.caption=caption; }
       visual.textKey=textKey;
-      const aiBadgeText=aiBadgeTexts.get(id)??'';
-      if(visual.aiBadgeText!==aiBadgeText){
-        if(visual.aiBadge){visual.presentation.remove(visual.aiBadge);disposeLabel(visual.aiBadge);visual.aiBadge=undefined;}
-        if(aiBadgeText){visual.aiBadge=label(aiBadgeText,textPaint);visual.aiBadge.scale.multiplyScalar(.45);visual.aiBadge.userData.requestRender=request;visual.presentation.add(visual.aiBadge);}
-        visual.aiBadgeText=aiBadgeText;
-      }
-      if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);}
+      updateAIBadge(id,visual,textPaint);
       const visualKey=JSON.stringify([actual.visual ?? null,actual.visual?.character?textKey:null]);
       if (visual.visualKey!==visualKey) {
         if (visual.object) {visual.presentation.remove(visual.object);disposeVisual(visual.object);visual.object=undefined;}
@@ -833,8 +864,12 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
-  input.subscribeAIReviews?.(()=>{if(world)update(world,selected,filter,selectedEdges);});
-  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
+  input.subscribeAIReviews?.(()=>{if(world)refreshAIStatus();});
+  return { update,previewPaint,previewAppearance,documentChanged(next:World){
+    const changed=new Set<string>(),nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));
+    for(const [id,visual]of visuals){const node=nodes.get(id);if(node&&node!==visual.node){changed.add(id);visual.node=node;}}
+    world=next;if(aiContextStates.size&&[...aiDependencies.values()].some(ids=>[...changed].some(id=>ids.has(id))))refreshAIStatus(changed);else aiStatusWorld=next;
+  },session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
     get xrSupported(){return xrPanel?.supported??false;},enterXR:()=>xrPanel?.enter(),leaveXR:()=>xrPanel?.leave(),

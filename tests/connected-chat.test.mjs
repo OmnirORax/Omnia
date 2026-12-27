@@ -197,3 +197,36 @@ test('world indicators distinguish inclusion, passage, cache policy and stale sn
  assert.equal(state.sources[0].cacheTtl,'12h');
  validateWorld(world);
 });
+
+test('status follows authored freeze, source changes, undo/redo, and reconnect without mutating Delta',async()=>{
+ const {createStore}=await import('../src/core/store.ts');
+ const saved=new Map(),storage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
+ const store=createStore(storage);let source,owner,delta;
+ store.change(w=>{source=addStructure(w,[0,0,0],1).origin;locate(w,source).text=normalizeText(['blue']);owner=createConnectedChat(w,[source]);delta=connectedChat(w,owner).delta.origin;});
+ const status=()=>connectedChatIndicators(store.world,owner);
+ store.change(w=>setConnectedContextFrozen(w,owner,true));
+ store.changeDocument(source,normalizeText(['red']));
+ assert.equal(status().frozen,true);assert.equal(status().sources[0].stale,true);
+ const before=JSON.stringify(store.world);status();assert.equal(JSON.stringify(store.world),before);
+ store.change(w=>syncConnectedChat(w,owner,0,true));assert.equal(status().sources[0].stale,false);
+ store.undo();assert.equal(status().sources[0].stale,true);
+ store.redo();assert.equal(status().sources[0].stale,false);
+ store.change(w=>{w.relationships=w.relationships.filter(r=>r.kind!=='ai-context');});assert.equal(status().sources.length,0);
+ store.change(w=>addConnectedSource(w,owner,source,1));assert.equal(status().sources[0].stale,false);
+ const restored=createStore(storage);assert.deepEqual(connectedChatIndicators(restored.world,owner),status());
+ store.changeDocument(delta,normalizeText(['not a Delta']));assert.equal(status().invalid,true);
+ assert.throws(()=>prepareConnectedChat(store.world,owner,1),/invalid/);
+ store.undo();assert.equal(status().invalid,false);
+});
+
+test('configured cache prefix follows Delta order, independent of relationship order or another AI',()=>{
+ const w=emptyWorld(),a=addStructure(w,[0,0,0],1),b=addStructure(w,[2,0,0],2),c=addStructure(w,[4,0,0],3);
+ const owner=createConnectedChat(w,[a.origin,b.origin,c.origin]),other=createConnectedChat(w,[b.origin]);
+ setConnectedCacheTtl(w,owner,b.origin,'30m');
+ // Reordering a source selection rewrites its authored snapshot at the end.
+ setContextSelection(w,owner,a.origin,undefined);
+ const states=connectedChatIndicators(w,owner).sources;
+ assert.deepEqual(states.map(s=>s.cachePrefix),[false,true,false]);
+ assert.equal(connectedChatIndicators(w,other).sources[0].cachePrefix,false);
+ toggleConnectedSource(w,owner,b.origin);assert.equal(connectedChatIndicators(w,owner).sources.some(s=>s.cachePrefix),false);
+});

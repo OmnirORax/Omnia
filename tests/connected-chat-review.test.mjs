@@ -47,3 +47,12 @@ test('global review subscribers update the world only for pending-review changes
  session.clear();assert.equal(updates,3);
  stop();session.publish(ai,[proposal('blue','red')]);assert.equal(updates,3);
 });
+
+test('review counts are per AI-source connection and duplicate publishes do not refresh the world',()=>{
+ const session=createConnectedChatSession();let updates=0;session.subscribeAll(()=>updates++);
+ session.publish(ai,[proposal('blue','red')]);session.publish(other,[proposal('green','yellow')]);
+ assert.equal(session.forConnection(ai,source).length,1);assert.equal(session.forConnection(other,source).length,1);
+ assert.equal(session.forSource(source).length,2);assert.equal(updates,2);
+ session.publish(ai,[proposal('blue','red')]);session.publish(ai,[]);assert.equal(updates,2);
+ session.resolve(session.forConnection(ai,source)[0].id);assert.equal(session.forConnection(ai,source).length,0);assert.equal(session.forConnection(other,source).length,1);
+});
