@@ -16,12 +16,12 @@ function fakeServer(handle){
 }
 function start(msg,send,overrides={}){
  if(msg.id===0){assert.equal(msg.method,'initialize');send({id:0,result:{}});}
- if(msg.id===1){assert.equal(msg.params.sandbox,'workspace-write');assert.equal(msg.params.approvalPolicy,'never');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'workspaceWrite',networkAccess:false},...overrides}});}
+ if(msg.id===1){assert.equal(msg.params.sandbox,'workspace-write');assert.equal(msg.params.approvalPolicy,'on-request');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'workspaceWrite',networkAccess:false},...overrides}});}
 }
 test('credentials and existing configuration are not inherited',()=>{
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
 });
-test('JSONL handshake, streaming and refusal of server permission request',async()=>{
+test('JSONL handshake, streaming and scoped server approval decisions',async()=>{
  let refused=false;const deltas=[];
  const child=fakeServer((msg,send)=>{
   start(msg,send);
@@ -30,24 +30,24 @@ test('JSONL handshake, streaming and refusal of server permission request',async
    send({id:'approval',method:'item/commandExecution/requestApproval',params:{}});
   }
   if(msg.id==='approval'){
-   refused=Boolean(msg.error);send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'other',itemId:'wrong',delta:'ignored'}});
+   refused=msg.result?.decision==='decline';send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'other',itemId:'wrong',delta:'ignored'}});
    send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'hello'}});
    send({method:'item/completed',params:{threadId:'t',turnId:'a',item:{type:'agentMessage',id:'i',text:'hello'}}});
    send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});
   }
  });
- assert.equal(await runReadOnlyTurn(child,{...options,onDelta:delta=>deltas.push(delta)}),'hello');assert.deepEqual(deltas,['hello']);assert.equal(refused,true);assert.equal(child.killed,true);
+ assert.equal(await runWorkspaceWriteTurn(child,{...options,onDelta:delta=>deltas.push(delta)}),'hello');assert.deepEqual(deltas,['hello']);assert.equal(refused,true);assert.equal(child.killed,true);
 });
 test('wrong provider or permission policy prevents inference',async()=>{
  for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'on-request'},{sandbox:{type:'workspaceWrite',networkAccess:true}}]){
   const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,overrides);});
-  await assert.rejects(runReadOnlyTurn(child,options),/No turn started/);
+  await assert.rejects(runWorkspaceWriteTurn(child,options),/No turn started/);
  }
 });
 test('timeout settles and kills the server',async()=>{
- const child=fakeServer(()=>{});await assert.rejects(runReadOnlyTurn(child,{...options,timeoutMs:15}),/timed out/);assert.equal(child.killed,true);
+ const child=fakeServer(()=>{});await assert.rejects(runWorkspaceWriteTurn(child,{...options,timeoutMs:15}),/timed out/);assert.equal(child.killed,true);
 });
 test('failed turn does not report success and provider error is redacted',async()=>{
  const child=fakeServer((msg,send)=>{start(msg,send);if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'failed',error:{message:'failure secret'}}}});}});
- await assert.rejects(runReadOnlyTurn(child,{...options,redact:s=>s.replaceAll('secret','[redacted]')}),/failure \[redacted\]/);
+ await assert.rejects(runWorkspaceWriteTurn(child,{...options,redact:s=>s.replaceAll('secret','[redacted]')}),/failure \[redacted\]/);
 });
