@@ -161,6 +161,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     githubButton.setAttribute('aria-expanded',String(!githubPanel.hidden));
     githubRepo.disabled=githubRef.disabled=busy||!!githubScope;
     githubConnect.disabled=busy||!githubAuth.connected||(!githubScope&&(!githubEligible||!githubRepo.value));githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
+    if(githubScope){const account=selectedAccount();githubStatusMessage.textContent=account?.provider==='api'?'GitHub connected read-only. Repository contents may be sent to your paid API model and may incur API charges.':`GitHub connected read-only. Repository contents may be sent to your ChatGPT subscription model.${fallbackAccount.value?' Paid API fallback is enabled and may incur API charges.':''}`;}
     githubSupport.hidden=!githubAuth.connected||githubEligible;githubSupport.textContent='Select GPT-6.2 Sol or GPT-6.3 Astra on a connected ChatGPT subscription or API account to use this repository in chat.';
     githubClientId.disabled=busy;githubClientId.hidden=githubAuth.connected;
     githubAuthorize.disabled=busy&&!githubAuthorizing;githubAuthorize.textContent=githubAuthorizing?'Cancel':githubAuth.connected?'Reauthorize GitHub':'Authorize GitHub';
@@ -596,7 +597,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const repository=githubRepo.value,ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
     void githubTask(async signal=>{
       githubScope=await chat.githubConnect({repository,ref:ref||undefined},signal);if(signal.aborted)return;
-      githubRef.value=githubScope.ref;githubFeedback('GitHub connected read-only. Requested repository contents may be sent to the paid AI model.');githubPanel.hidden=true;
+      githubRef.value=githubScope.ref;updateControls();githubPanel.hidden=true;
     });
   };
   const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
