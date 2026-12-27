@@ -339,19 +339,6 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  }
  throw Error('Workspace tool call limit reached.');
 }
- const api=profile.provider==='api';
- assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
- assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
- assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
- assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
- assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
- assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
- const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
-  headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
-  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(options.webSearch?{tools:[{type:'web_search',search_context_size:'medium'}],tool_choice:'auto'}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
- return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url,part.file_data])))],onUsage,{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary});
-}
-
 // A single CLI process owns one credential store at a time; the lock prevents
 // concurrent refreshes from racing the provider's rotating refresh tokens.
 export async function writeLocalJSON(path,value){
