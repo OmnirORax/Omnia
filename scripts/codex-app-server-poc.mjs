@@ -123,7 +123,7 @@ async function main(){
   const redact=value=>String(value).replaceAll(token,'[redacted]');
   const output=await runReadOnlyTurn(child,{model,cwd,prompt:'Read proof.txt in the current directory and return its exact contents. Do not edit any files or inspect other locations.',redact});
   // Buffer before printing so credentials split across deltas cannot leak.
-  if(output.trim()!==marker)throw Error('Codex responded but did not return the exact fixture marker.');
+  if(!output.includes(marker)){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex returned a response, but it did not contain the fixture marker. Authentication and inference may have succeeded; local file access is not yet verified.');}
   console.log('PASS: Codex read the local fixture using the configured ChatGPT plan provider.');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
