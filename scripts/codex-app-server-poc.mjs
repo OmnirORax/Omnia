@@ -48,7 +48,7 @@ async function codexCommand(){
  throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
 }
 
-export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace-write',timeoutMs=180_000,onDelta=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
+export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace-write',timeoutMs=180_000,onDelta=()=>{},onCommandComplete=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
   let settled=false,stage='initialize',threadId,turnId,output='',interrupting=false;
@@ -98,6 +98,8 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
      turnId=message.result.turn.id;stage='turn/completed';
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/agentMessage/delta'){
      if(typeof p.delta==='string'){streamed.add(p.itemId);output+=p.delta;onDelta(p.delta);}
+    }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='commandExecution'){
+     onCommandComplete(p.item);
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='agentMessage'&&!streamed.has(p.item.id)){
      if(typeof p.item.text==='string'){output+=p.item.text;onDelta(p.item.text);}
     }else if(message.method==='turn/completed'&&p?.threadId===threadId&&p.turn?.id===turnId&&turnId){
@@ -110,6 +112,45 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
   });
   send({method:'initialize',id:0,params:{clientInfo:CLIENT}});
  });
+}
+
+const BROKEN_SOURCE='export const total = (a, b) => a - b;\n';
+const FIXED_SOURCE='export const total = (a, b) => a + b;\n';
+
+// A randomized witness distinguishes real test output from an assistant's summary.
+// The host never executes agent-modified code outside the Codex sandbox.
+export function engineeringFixture(marker){
+ const testSource=`import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {total} from './total.mjs';
+test('total adds both operands', () => {
+ const cases=[[7,3,10],[-4,9,5],[0,2,2],[5,-2,3]];
+ if(cases.some(([a,b,expected])=>total(a,b)!==expected))console.log('OMNIA_TEST_FAIL:${marker}');
+ for(const [a,b,expected] of cases)assert.equal(total(a,b),expected);
+ console.log('OMNIA_TEST_PASS:${marker}');
+});
+`;
+ return {source:BROKEN_SOURCE,testSource};
+}
+
+export function engineeringEvidence(marker){
+ let failed=false,passed=false;
+ const seen=new Set();
+ return {
+  observe(item){
+   if(typeof item.id!=='string'||seen.has(item.id)||typeof item.command!=='string'||!item.command.includes('verify.test.mjs')||typeof item.aggregatedOutput!=='string')return;
+   seen.add(item.id);
+   if(item.exitCode===1&&item.aggregatedOutput.includes('OMNIA_TEST_FAIL:'+marker)){failed=true;passed=false;}
+   else if(failed&&item.exitCode===0&&item.aggregatedOutput.includes('OMNIA_TEST_PASS:'+marker))passed=true;
+  },
+  verify(source,testSource){
+   if(!failed||!passed)throw Error('Missing ordered Codex test evidence: expected a failing test command followed by a passing test command.');
+   if(testSource!==engineeringFixture(marker).testSource)throw Error('The original test was modified.');
+   if(source.trim()!==FIXED_SOURCE.trim())throw Error('Codex did not make the expected arithmetic repair in total.mjs.');
+  },
+  get failed(){return failed;},
+  get passed(){return passed;},
+ };
 }
 
 async function main(){
@@ -127,11 +168,13 @@ async function main(){
  });
  const model=process.env.OMNIA_CODEX_MODEL||'gpt-6.2-sol';
  const selectedWorkspace=process.env.OMNIA_CODEX_WORKSPACE?.trim();
- const repoMode=Boolean(selectedWorkspace);
+ const engineeringMode=process.argv.includes('--engineering');
+ const repoMode=Boolean(selectedWorkspace)&&!engineeringMode;
  const root=await mkdtemp(join(tmpdir(),'omnia-codex-poc-'));
  const home=join(root,'codex');
  let cwd,output;
  const marker=randomUUID();
+ const evidence=engineeringEvidence(marker);
  try{
   await mkdir(home);
   let prompt,sandbox='workspace-write',expectedMarker=marker;
@@ -147,9 +190,16 @@ async function main(){
   }else{
    cwd=join(root,'fixture');
    await mkdir(cwd);
+   if(engineeringMode){
+    const fixture=engineeringFixture(marker);
+    await writeFile(join(cwd,'total.mjs'),fixture.source);
+    await writeFile(join(cwd,'verify.test.mjs'),fixture.testSource);
+    prompt='In this isolated temporary workspace only, first run the existing test using node --test --test-isolation=none verify.test.mjs. If node is not on PATH, use the absolute Node executable '+JSON.stringify(process.execPath)+' (with the shell-appropriate quoting). Observe the failing assertion and exit code before touching any file. Diagnose its cause, then edit only the arithmetic operator in total.mjs; preserve the rest of the source and do not modify the test. Run the same test command again and confirm that it passes. Use real command execution for both test runs, not a simulated result. Do not install dependencies, access the network, request elevated permissions, or access files outside this workspace. Briefly summarize the fix.';
+   }else{
    await writeFile(join(cwd,'proof.txt'),marker+'\n');
    await writeFile(join(cwd,'notes.txt'),'initial\n');
    prompt='In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.';
+   }
   }
   const config=CONFIG.replace('sandbox_mode = "workspace-write"',`sandbox_mode = "${sandbox}"`);
   await writeFile(join(home,'config.toml'),config+(process.platform==='win32'?'\n[windows]\nsandbox = "unelevated"\n':''),{mode:0o600});
@@ -159,18 +209,28 @@ async function main(){
   const onSigint=()=>controller.abort();
   process.once('SIGINT',onSigint);
   try{
-   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onApproval:(method,params)=>({decision:params.cwd===cwd||params.grantRoot===cwd?'accept':'decline'}),signal:controller.signal,redact});
+   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onCommandComplete:item=>{
+    if(!engineeringMode)return;
+    const wasFailed=evidence.failed,wasPassed=evidence.passed;
+    evidence.observe(item);
+    if(!wasFailed&&evidence.failed)console.log('OBSERVED: Codex ran the original test; exit code 1 (failed).');
+    if(!wasPassed&&evidence.passed)console.log('OBSERVED: Codex reran the test; exit code 0 (passed).');
+   },signal:controller.signal,redact});
   }finally{process.removeListener('SIGINT',onSigint);}
   if(repoMode){
    if(!output.includes(expectedMarker)){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not identify the selected repository package name.');}
    console.log('PASS: Codex inspected the selected local Git repository in a read-only sandbox.');
+  }else if(engineeringMode){
+   const [source,testSource]=await Promise.all([readFile(join(cwd,'total.mjs'),'utf8'),readFile(join(cwd,'verify.test.mjs'),'utf8')]);
+   evidence.verify(source,testSource);
+   console.log('PASS: Codex ran a failing test, diagnosed and repaired the source, then reran the unchanged test successfully in the disposable workspace.');
   }else{
    const [notes,result]=await Promise.all([readFile(join(cwd,'notes.txt'),'utf8'),readFile(join(cwd,'result.txt'),'utf8')]);
    if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
    console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
   }
   console.log(`PASS: ${sandbox} sandbox was confirmed; network access was not enabled.`);
-  console.log('PASS: On-request approval policy was enabled; the scoped approval handler is active (no live approval prompt was required for these operations).');
+  console.log('PASS: On-request approval policy was enabled; all escalation requests are declined in this smoke harness.');
   console.log('Press Ctrl+C during a future turn to request graceful Codex interruption.');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}

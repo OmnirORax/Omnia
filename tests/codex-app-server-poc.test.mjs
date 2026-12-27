@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,runWorkspaceWriteTurn} from '../scripts/codex-app-server-poc.mjs';
+import {childEnvironment,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence} from '../scripts/codex-app-server-poc.mjs';
 
 const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
 function fakeServer(handle){
@@ -57,7 +57,7 @@ test('approval callback accepts only the exact disposable workspace',async()=>{
  const child=fakeServer((msg,send)=>{
   start(msg,send);
   if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({id:'in',method:'item/commandExecution/requestApproval',params:{cwd:'/fixture'}});send({id:'out',method:'item/fileChange/requestApproval',params:{grantRoot:'/outside'}});}
-  if(msg.id==='in'||msg.id==='out'){decisions.push(msg.result?.decision);if(decisions.length===2){send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});}}
+  if(msg.id==='in'||msg.id==='out'){decisions.push(msg.result?.decision);if(decisions.length===2){send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'done'}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});}}
  });
  await runWorkspaceWriteTurn(child,{...options,onApproval:(method,params)=>({decision:params.cwd===options.cwd||params.grantRoot===options.cwd?'accept':'decline'})});
  assert.deepEqual(decisions,['accept','decline']);
@@ -89,4 +89,40 @@ test('read-only mode rejects a server that negotiates workspace-write',async()=>
   assert.notEqual(msg.id,2,'a turn must not start when the server returns a write-capable sandbox');
  });
  await assert.rejects(runWorkspaceWriteTurn(child,{...options,sandbox:'read-only'}),/read-only sandbox/);
+});
+
+test('engineering cycle only accepts ordered real command evidence and unchanged tests',()=>{
+ const marker='random-test-witness';
+ const fixture=engineeringFixture(marker),fixed=fixture.source.replace('a - b','a + b');
+ const evidence=engineeringEvidence(marker);
+ const fail={id:'f',command:'node --test --test-isolation=none verify.test.mjs',exitCode:1,aggregatedOutput:'OMNIA_TEST_FAIL:'+marker};
+ const pass={...fail,id:'p',exitCode:0,aggregatedOutput:'OMNIA_TEST_PASS:'+marker};
+ evidence.observe({...pass,id:'early'});
+ evidence.observe({...fail,id:'wrong',aggregatedOutput:'OMNIA_TEST_FAIL:other'});
+ assert.throws(()=>evidence.verify(fixed,fixture.testSource),/Missing ordered/);
+ evidence.observe(fail);
+ evidence.observe({...pass,id:'f'});
+ assert.throws(()=>evidence.verify(fixed,fixture.testSource),/Missing ordered/);
+ evidence.observe(pass);
+ assert.throws(()=>evidence.verify(fixture.source,fixture.testSource),/arithmetic repair/);
+ assert.throws(()=>evidence.verify(fixed,fixture.testSource+'\n'),/test was modified/);
+ evidence.verify(fixed,fixture.testSource);
+ evidence.observe({...fail,id:'later-failure'});
+ assert.throws(()=>evidence.verify(fixed,fixture.testSource),/Missing ordered/);
+});
+
+test('only completed commands on the current thread and turn are forwarded',async()=>{
+ const commands=[];
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){
+   send({id:2,result:{turn:{id:'a'}}});
+   const item={type:'commandExecution',id:'cmd',command:'node --test verify.test.mjs',exitCode:1,aggregatedOutput:'test output'};
+   for(const [method,threadId,turnId] of [['item/started','t','a'],['item/completed','elsewhere','a'],['item/completed','t','other'],['item/completed','t','a']])send({method,params:{threadId,turnId,item}});
+   send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'done'}});
+   send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});
+  }
+ });
+ await runWorkspaceWriteTurn(child,{...options,onCommandComplete:item=>commands.push(item)});
+ assert.equal(commands.length,1);assert.equal(commands[0].exitCode,1);
 });
