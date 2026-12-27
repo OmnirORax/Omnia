@@ -74,6 +74,7 @@ import { label, disposeLabel, labelGeometryKey, updateLabelPaint } from './world
 import { createSceneSession } from './scene/session.ts';
 import type { Document } from './graph/geometryTypes.ts';
 import { type Paint } from './properties/visual.ts';
+import {connectedChatIndicators,type ConnectedChatIndicators} from './text/connectedChatVisuals.ts';
 
 type Point = { x: number; y: number };
 type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;degreeActive?:()=>boolean;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void;saveMainCamera?:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
@@ -98,9 +99,9 @@ type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnl
   rotateCommit:(nodes:Map<string,NodeRotationState>,frame?:{id:string;state:{origin:Vec3;x:Vec3;y:Vec3;z:Vec3}})=>void;
   transform: (origins:readonly Origin[],rotation:Rotation,pivot: {x:number;y:number;z:number},layout:boolean)=>void;
   navigationSettings:()=>void;
-  feedback: (message: string) => void; picking: () => boolean };
+  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin)=>{owner:number;source:number} };
 type Visual = { node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
-  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string };
+  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string };
 const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export function createWorld(host: HTMLElement, input: Input) {
@@ -296,11 +297,42 @@ export function createWorld(host: HTMLElement, input: Input) {
   let movementVisible=false;
   let visibleGraph=false;
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
+  let aiContextStates=new Map<string,ConnectedChatIndicators>();
+  let aiBadgeTexts=new Map<string,string>();
+  function updateAIIndicators(candidate:World){
+    const owners=new Map<string,Origin>();
+    for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow')owners.set(key(relation.from.origin),relation.from.origin);
+    const states=new Map<string,ConnectedChatIndicators>(),badges=new Map<string,string>();
+    const aggregate=new Map<string,{included:number;partial:number;excluded:number;cached:number;stale:number}>();
+    for(const [ownerKey,owner] of owners){
+      const state=connectedChatIndicators(candidate,owner);if(!state)continue;
+      states.set(ownerKey,state);
+      let included=0,partial=0,excluded=0,cached=0,stale=0;
+      for(const source of state.sources){
+        if(source.inclusion==='included')included++;else if(source.inclusion==='partial')partial++;else excluded++;
+        if(source.cacheTtl)cached++;if(source.stale)stale++;
+        const sourceKey=key(source.origin),counts=aggregate.get(sourceKey)??{included:0,partial:0,excluded:0,cached:0,stale:0};
+        counts[source.inclusion==='included'?'included':source.inclusion==='partial'?'partial':'excluded']++;
+        if(source.cacheTtl)counts.cached++;if(source.stale)counts.stale++;
+        aggregate.set(sourceKey,counts);
+      }
+      const pending=input.aiReviewCounts(owner).owner;
+      const parts=[included?'●'+included:'',partial?'◐'+partial:'',excluded?'○'+excluded:'',cached?'◷'+cached:'',stale?'!'+stale:'',pending?'✎'+pending:''].filter(Boolean);
+      if(parts.length)badges.set(ownerKey,'AI '+parts.join(' '));
+    }
+    for(const [sourceKey,counts] of aggregate){
+      const pending=input.aiReviewCounts(JSON.parse(sourceKey) as Origin).source;
+      const parts=[counts.included?'●'+counts.included:'',counts.partial?'◐'+counts.partial:'',counts.excluded?'○'+counts.excluded:'',counts.cached?'◷'+counts.cached:'',counts.stale?'!'+counts.stale:'',pending?'✎'+pending:''].filter(Boolean);
+      if(parts.length)badges.set(sourceKey,'AI '+parts.join(' '));
+    }
+    aiContextStates=states;aiBadgeTexts=badges;
+  }
   function presentation() {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
     for (const [id,v] of visuals) {
       const chosen=selectedKeys.has(id),show=nodeContentVisible(retained,id,world.settings?.names,chosen,hover===id,relocating.has(id)||drive.owns(id));
       v.text.visible=!!v.caption.trim()&&show&&v.actual.visual?.showText!==false;
+      if(v.aiBadge)v.aiBadge.visible=!!v.aiBadgeText&&v.group.visible;
       if(v.group.visible&&show)glyph(v,performance.now());
       if(v.object)v.object.visible=show;
       if(!show&&v.object?.userData.omnic){v.presentation.remove(v.object);disposeVisual(v.object);v.object=undefined;}
@@ -347,8 +379,19 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(arrow.material,!active&&automatic,sourcePaint.brightness,'binders');
     const autoGlow=ruleAutoGlow(world.appearance?.imageColors?.default,'binderGlow');
     spatialPaint.applyGlow(material,autoGlow,'binderGlow');spatialPaint.applyGlow(arrow.material,autoGlow,'binderGlow');
-    if (text) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
-      if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
+    let displayText=text;
+    if(edge.kind==='relationship'){
+      const relation=world.relationships?.[edge.index];
+      if(relation&&(relation.kind==='ai-context'||relation.kind==='ai-context-off')&&relation.from.mode==='follow'){
+        const state=aiContextStates.get(key(relation.from.origin)),sourceState=state?.sources.find(item=>sameOrigin(item.origin,target.origin));
+        if(sourceState){
+          const pending=input.aiReviewCounts(target.origin).source;
+          displayText=[sourceState.inclusion==='included'?'●':sourceState.inclusion==='partial'?'◐':'○',sourceState.cacheTtl?'◷'+sourceState.cacheTtl:'',sourceState.stale?'!':'',pending?'✎'+pending:''].filter(Boolean).join(' ');
+        }
+      }
+    }
+    if (displayText) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([displayText,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
+      if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(displayText,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
       const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5)); caption.userData.edge = edge; caption.userData.ends=[a,b]; edges.add(caption); }
     line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;line.userData.spatialAutomatic=automatic;line.userData.spatialBrightness=sourcePaint.brightness;
     connectors.push({key:JSON.stringify(edge),source:source.origin,line,arrow});
@@ -423,8 +466,9 @@ export function createWorld(host: HTMLElement, input: Input) {
     if (nextScale !== scale) { const shift = controls.target.clone().multiplyScalar(nextScale/scale-1); controls.target.add(shift); camera.position.add(shift); navigator.rescale(nextScale/scale); scale=nextScale; controls.minDistance=Math.min(.2,scale/4); camera.near=Math.max(1e-9,scale*.001); camera.updateProjectionMatrix(); controls.update(); }
     axisView.update(operationWorld(next),scale);
     const textNodes=new Map(next.nodes.map(node=>[key(node.origin),node])),present=new Set(textNodes.keys());
-    for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
+    for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if(visual.aiBadge)disposeLabel(visual.aiBadge);if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
     updateSpatialField(next);
+    updateAIIndicators(next);
     const inherit=createInheritanceReader(next);
     for (const node of next.nodes) {
       const inheritedNode=inherit(node),actual = resolveNodeAppearance(next,inheritedNode), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
@@ -437,6 +481,13 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       if (visual.caption!==caption || visual.textKey!==textKey) { visual.presentation.remove(visual.text);disposeLabel(visual.text);visual.text=label(caption,textPaint);visual.text.userData.requestRender=request;visual.presentation.add(visual.text);visual.caption=caption; }
       visual.textKey=textKey;
+      const aiBadgeText=aiBadgeTexts.get(id)??'';
+      if(visual.aiBadgeText!==aiBadgeText){
+        if(visual.aiBadge){visual.presentation.remove(visual.aiBadge);disposeLabel(visual.aiBadge);visual.aiBadge=undefined;}
+        if(aiBadgeText){visual.aiBadge=label(aiBadgeText,textPaint);visual.aiBadge.scale.multiplyScalar(.45);visual.aiBadge.userData.requestRender=request;visual.presentation.add(visual.aiBadge);}
+        visual.aiBadgeText=aiBadgeText;
+      }
+      if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);}
       const visualKey=JSON.stringify([actual.visual ?? null,actual.visual?.character?textKey:null]);
       if (visual.visualKey!==visualKey) {
         if (visual.object) {visual.presentation.remove(visual.object);disposeVisual(visual.object);visual.object=undefined;}

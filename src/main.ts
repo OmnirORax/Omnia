@@ -498,6 +498,7 @@ const view = (() => {
   try {
     return createWorld(element('world'), {
       toggleAllContent(){store.change(world=>{world.settings??={latticeScale:1,names:'selection'};world.settings.names=world.settings.names==='all'?'selection':'all';});},
+      aiReviewCounts:origin=>({owner:connectedChatSession.forOwner(origin).length,source:connectedChatSession.forSource(origin).length}),
       cameraChanged:state=>{if(!comparisonTransition)store.setCamera(state);},
       saveMainCamera:state=>store.saveMainCamera(state),
       placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},

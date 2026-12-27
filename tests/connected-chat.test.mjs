@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
 import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,setConnectedContextFrozen,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
+import {connectedChatIndicators} from '../src/text/connectedChatVisuals.ts';
 
 test('native AI and Delta nodes preserve the source order and append only changes',()=>{
  const world=emptyWorld(),a=addStructure(world,[0,0,0],1),b=addStructure(world,[2,0,0],2);
@@ -170,4 +171,29 @@ test('pending reviews restore across sessions and disappear when resolved',async
  assert.equal(createConnectedChatSession(storage).forOwner(owner).length,1);
  restored.resolve(item.id);
  assert.equal(createConnectedChatSession(storage).forOwner(owner).length,0);
+});
+
+
+test('world indicators distinguish inclusion, passage, cache policy and stale snapshots without syncing',()=>{
+ const world=emptyWorld(),source=addStructure(world,[0,0,0],1);
+ source.text=normalizeText(['before blue after']);
+ const ai=createConnectedChat(world,[source.origin]);
+ setContextSelection(world,ai,source.origin,[{from:7,to:11}]);
+ setConnectedCacheTtl(world,ai,source.origin,'12h');
+ source.text=normalizeText(['before red after']);
+ let state=connectedChatIndicators(world,ai);
+ assert.equal(state.sources[0].inclusion,'partial');
+ assert.equal(state.sources[0].cacheTtl,'12h');
+ assert.equal(state.sources[0].stale,true);
+ syncConnectedChat(world,ai,0);
+ state=connectedChatIndicators(world,ai);
+ assert.equal(state.sources[0].stale,false);
+ source.text=normalizeText(['before green after']);
+ assert.equal(connectedChatIndicators(world,ai).sources[0].stale,true);
+ toggleConnectedSource(world,ai,source.origin);
+ state=connectedChatIndicators(world,ai);
+ assert.equal(state.sources[0].inclusion,'excluded');
+ assert.equal(state.sources[0].stale,false);
+ assert.equal(state.sources[0].cacheTtl,'12h');
+ validateWorld(world);
 });
