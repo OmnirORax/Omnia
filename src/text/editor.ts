@@ -116,11 +116,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
     Attach:['M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L15 3.5a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8'],
-    Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']
+    Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0'],
+    'Web search':['M11 3a8 8 0 1 0 0 16a8 8 0 0 0 0-16','M21 21l-4.35-4.35','M3 11h16','M11 3a14 14 0 0 1 0 16','M11 3a14 14 0 0 0 0 16'],
+    'Workspace tools':['M3 7h18v13H3z','M7 7V4h10v3','M8 12h8','M12 8v8'],
+    'Reasoning summary':['M9 18h6','M10 22h4','M8 14c-1.5-1.1-2.5-2.8-2.5-4.8a6.5 6.5 0 0 1 13 0c0 2-1 3.7-2.5 4.8-.8.6-1 1.1-1 2H9c0-.9-.2-1.4-1-2z'],
+    'Generate image':['M4 4h16v16H4z','M4 16l5-5 4 4 3-3 4 4','M9 8h.01']
   };
-  function setIcon(button:HTMLButtonElement,label:string){
-    if(button.getAttribute('aria-label')===label&&button.firstElementChild?.tagName.toLowerCase()==='svg')return;
-    button.title=label;button.setAttribute('aria-label',label);button.classList.add('document-chat-icon');
+  function setIcon(button:HTMLButtonElement,label:string,accessibleLabel=label){
+    if(button.getAttribute('aria-label')===accessibleLabel&&button.firstElementChild?.tagName.toLowerCase()==='svg')return;
+    button.title=accessibleLabel;button.setAttribute('aria-label',accessibleLabel);button.classList.add('document-chat-icon');
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
     for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
@@ -170,12 +174,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     fallbackBudget.hidden=fallbackAccount.hidden||!fallbackAccount.value;
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
-    webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;
-    generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();
+    webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;setIcon(webSearch,'Web search','Web search '+(webSearchEnabled?'on':'off'));webSearch.setAttribute('aria-pressed',String(webSearchEnabled));
+    generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();setIcon(generateImageButton,'Generate image');
     workspaceToolsButton.hidden=selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
-    workspaceToolsButton.disabled=busy;workspaceToolsButton.textContent='Workspace tools '+(workspaceToolsEnabled?'on':'off');workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
+    workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
-    reasoningSummaryButton.disabled=busy;reasoningSummaryButton.textContent='Reasoning summary '+(reasoningSummaryEnabled?'on':'off');reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
+    reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
