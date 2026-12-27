@@ -3,7 +3,7 @@ import {spawn,execFile as execFileCallback} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createInterface} from 'node:readline';
 import {tmpdir,homedir} from 'node:os';
-import {join,delimiter,relative,sep} from 'node:path';
+import {join,delimiter,relative,sep,isAbsolute} from 'node:path';
 import {mkdtemp,mkdir,writeFile,rm,access,readdir,lstat,realpath} from 'node:fs/promises';
 import {LOCAL_REPO_TOOLS,localRepositoryTools,createLocalRepositorySnapshot} from './codex-local-repository.mjs';
 
@@ -134,12 +134,12 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
     if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,[message.error.message||message.error.data?.message,stderr].filter(Boolean).join(' ')));
     if(message.id===0&&stage===0&&message.result){
      stage=1;send({method:'initialized',params:{}});
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',permissions:'omnia_read',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
     }else if(message.id===1&&stage===1){
      const result=message.result;
      if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.activePermissionProfile?.id!=='omnia_read')return finish(CODEX_ERRORS[2]);
      threadId=result.thread.id;stage=2;
-     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),permissions:'omnia_read'}});
+     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{})}});
     }else if(message.id===2&&stage===2){
      if(!message.result?.turn?.id)return finish(FAILURE);
      turnId=message.result.turn.id;stage=3;

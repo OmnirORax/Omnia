@@ -54,7 +54,7 @@ try{
  if(!selected)throw Error('App-server model/list returned no selectable models: '+JSON.stringify(catalog).slice(0,800));
  const model=selected.model||selected.id;
  console.log('Model catalog: PASS ('+model+')');
- const thread=await request('thread/start',{model,modelProvider:CODEX_PROVIDER,cwd,approvalPolicy:'on-request',permissions:'omnia_read',ephemeral:true});
+ const thread=await request('thread/start',{model,modelProvider:CODEX_PROVIDER,cwd,approvalPolicy:'on-request'});
  if(thread.activePermissionProfile?.id!=='omnia_read')throw Error('Thread started without the requested omnia_read permission profile: '+JSON.stringify(thread.activePermissionProfile||null));
  console.log('Named permission profile: PASS ('+thread.activePermissionProfile.id+')');
  console.log('Codex CLI config parser and app-server RPC baseline: PASS');
