@@ -124,7 +124,11 @@ test('multi-file approval can create a new nested file without overwriting colli
  assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 43;\n');
  // A fresh repository scope (as after disconnect/reconnect or an account switch)
  // discovers approved untracked files from per-worktree Git metadata.
- const reconnected=await inspectLocalRepository(root);
+ const grants=localRepositoryGrants(),profile={clientId:'client',subject:'sub'},document=[1,2,3,4];
+ const firstAccount=await grants.connect(root,1,profile,document);
+ grants.disconnect(firstAccount.id,1,profile,document);
+ const secondAccount=await grants.connect(root,2,{clientId:'other-client',subject:'other-subject'},[4,3,2,1]);
+ const reconnected=grants.resolve(secondAccount.id,2,{clientId:'other-client',subject:'other-subject'},[4,3,2,1]);
  const afterReconnect=localRepositoryTools(reconnected);
  assert.ok((await afterReconnect('omnia_list_repository',{prefix:'src/',offset:0})).paths.includes('src/generated.ts'));
  assert.equal((await afterReconnect('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 43;\n');
