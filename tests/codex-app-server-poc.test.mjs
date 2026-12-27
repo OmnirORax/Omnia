@@ -51,3 +51,24 @@ test('failed turn does not report success and provider error is redacted',async(
  const child=fakeServer((msg,send)=>{start(msg,send);if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'failed',error:{message:'failure secret'}}}});}});
  await assert.rejects(runWorkspaceWriteTurn(child,{...options,redact:s=>s.replaceAll('secret','[redacted]')}),/failure \[redacted\]/);
 });
+
+test('approval callback accepts only the exact disposable workspace',async()=>{
+ const decisions=[];
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({id:'in',method:'item/commandExecution/requestApproval',params:{cwd:'/fixture'}});send({id:'out',method:'item/fileChange/requestApproval',params:{grantRoot:'/outside'}});}
+  if(msg.id==='in'||msg.id==='out'){decisions.push(msg.result?.decision);if(decisions.length===2){send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});}}
+ });
+ await runWorkspaceWriteTurn(child,{...options,onApproval:(method,params)=>({decision:params.cwd===options.cwd||params.grantRoot===options.cwd?'accept':'decline'})});
+ assert.deepEqual(decisions,['accept','decline']);
+});
+test('AbortSignal interrupts the active Codex turn and waits for completion',async()=>{
+ const controller=new AbortController();let interrupted=false;
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});controller.abort();}
+  if(msg.id===3){assert.equal(msg.method,'turn/interrupt');assert.deepEqual(msg.params,{threadId:'t',turnId:'a'});send({id:3,result:{}});interrupted=true;send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'interrupted'}}});}
+ });
+ await assert.rejects(runWorkspaceWriteTurn(child,{...options,signal:controller.signal}),/cancelled; the active turn was interrupted cleanly/);
+ assert.equal(interrupted,true);assert.equal(child.killed,true);
+});

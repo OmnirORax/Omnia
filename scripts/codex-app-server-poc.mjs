@@ -48,17 +48,26 @@ async function codexCommand(){
  throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
 }
 
-export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},onApproval=()=>({decision:'decline'}),redact=value=>value}){
+export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
-  let settled=false,stage='initialize',threadId,turnId,output='';
+  let settled=false,stage='initialize',threadId,turnId,output='',interrupting=false;
   const streamed=new Set();
   const finish=(error)=>{
-   if(settled)return;settled=true;clearTimeout(timer);rl.close();
+   if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);rl.close();
    child.stdin.end();child.kill();
    if(error)reject(Error(redact(error)));else resolve(output);
   };
   const timer=setTimeout(()=>finish('Codex timed out during '+stage+'.'),timeoutMs);
+  const abort=()=>{
+   if(settled)return;
+   if(!threadId||!turnId){finish('Codex operation cancelled before the turn started.');return;}
+   if(interrupting)return;
+   interrupting=true;stage='turn/interrupt';
+   send({method:'turn/interrupt',id:3,params:{threadId,turnId}});
+  };
+  if(signal?.aborted){abort();return;}
+  signal?.addEventListener('abort',abort,{once:true});
   const send=message=>{if(!settled)child.stdin.write(JSON.stringify(message)+'\n');};
   child.once('error',error=>finish(error.code==='ENOENT'?'Codex CLI not found. Install with: npm install -g @openai/codex':'Codex could not start.'));
   child.stdin.on('error',()=>finish('Codex input closed during '+stage+'.'));
@@ -73,7 +82,8 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,
      const allowed=decision&&typeof decision==='object'&&['accept','acceptForSession','decline','cancel'].includes(decision.decision);
      send({id:message.id,result:{decision:allowed?decision.decision:'decline'}});return;
     }
-    if(message.error&&[0,1,2].includes(message.id))return finish(stage+': '+(message.error.message||'request failed'));
+    if(message.error&&[0,1,2,3].includes(message.id))return finish(stage+': '+(message.error.message||'request failed'));
+    if(message.id===3&&stage==='turn/interrupt')return;
     if(message.id===0&&stage==='initialize'&&message.result){
      send({method:'initialized',params:{}});stage='thread/start';
      send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'workspace-write',approvalPolicy:'on-request',ephemeral:true}});
@@ -90,6 +100,7 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='agentMessage'&&!streamed.has(p.item.id)){
      if(typeof p.item.text==='string'){output+=p.item.text;onDelta(p.item.text);}
     }else if(message.method==='turn/completed'&&p?.threadId===threadId&&p.turn?.id===turnId&&turnId){
+     if(interrupting&&p.turn.status==='interrupted')return finish('Codex operation cancelled; the active turn was interrupted cleanly.');
      if(p.turn.status!=='completed')return finish('Codex turn '+p.turn.status+': '+(p.turn.error?.message||'inference did not complete'));
      if(!output.trim())return finish('Codex completed without an assistant message.');
      finish();
@@ -129,7 +140,7 @@ async function main(){
   if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
   console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
   console.log('PASS: Workspace-write sandbox was confirmed; network access was not enabled.');
-  console.log('PASS: On-request approval flow was enabled; only requests scoped to the temporary fixture were accepted.');
+  console.log('PASS: On-request approval policy was enabled; the scoped approval handler is active (no live approval prompt was required for these in-sandbox edits).');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
