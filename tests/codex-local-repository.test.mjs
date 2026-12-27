@@ -116,7 +116,7 @@ test('multi-file approval can create a new nested file without overwriting colli
  // Approved new files remain readable and editable in later turns without git add.
  const followup=localRepositoryTools(scope);
  assert.ok((await followup('omnia_list_repository',{prefix:'src/',offset:0})).paths.includes('src/generated.ts'));
- assert.equal((await followup('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 42;\\n');
+ assert.equal((await followup('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 42;\n');
  let second;
  const next=localRepositoryTools(scope,undefined,files=>{second=files;});
  assert.equal((await next('omnia_propose_repository_edit',{edits:[{path:'src/generated.ts',before:'42',after:'43'}]})).prepared,true);
