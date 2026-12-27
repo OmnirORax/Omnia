@@ -1,7 +1,8 @@
 import {documentChat} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,EDIT_INSTRUCTION,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,EDIT_INSTRUCTION,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
+import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
@@ -234,6 +235,49 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   controls.append(accountToggle,model,effort,regenerate,contextButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
+  const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
+  let contextOwner:Origin|undefined,excludeContext=false;
+  function paintContext(){
+    if(!editor)return;
+    let ranges:ContextRange[]=[];
+    if(contextOwner&&workspace)try{ranges=contextSelection(read(),contextOwner,origin)??[];}catch(error){feedback(error instanceof Error?error.message:String(error));}
+    editor.dispatch({effects:setContextMarks.of(ranges),annotations:Transaction.addToHistory.of(false)});
+  }
+  function renderContextTools(){
+    contextTools.hidden=!contextOwner||!workspace;
+    if(!contextOwner||!workspace)return;
+    const owner=contextOwner,add=makeButton('Include'),remove=makeButton('Exclude'),whole=makeButton('Whole document'),reset=makeButton('Clear'),done=makeButton('Done');
+    add.disabled=!excludeContext;remove.disabled=excludeContext;
+    add.onclick=()=>{excludeContext=false;renderContextTools();editor?.focus();};
+    remove.onclick=()=>{excludeContext=true;renderContextTools();editor?.focus();};
+    function replaceSelection(ranges:ContextRange[]|undefined){
+      try{workspace!.change(world=>setContextSelection(world,owner,origin,ranges));paintContext();}
+      catch(error){feedback(error instanceof Error?error.message:String(error));}
+    }
+    whole.onclick=()=>{replaceSelection(undefined);};
+    reset.onclick=()=>{replaceSelection([]);};
+    done.onclick=()=>{contextOwner=undefined;contextTools.hidden=true;editor?.dispatch({effects:setContextMarks.of([]),annotations:Transaction.addToHistory.of(false)});};
+    contextTools.replaceChildren(add,remove,whole,reset,done);
+  }
+  function captureContext(){
+    if(!contextOwner||!workspace||!editor)return;
+    const owner=contextOwner,selected=editor.state.selection.ranges.filter(r=>!r.empty).map(r=>({from:r.from,to:r.to}));
+    if(!selected.length)return;
+    if(editor.state.field(glyphField).length){feedback('Passage selection currently requires a document without glyphs.');return;}
+    try{
+      const current=contextSelection(read(),owner,origin);
+      let ranges:ContextRange[]=current??[];
+      if(excludeContext){
+        if(!current){feedback('Choose Include passages first, or select the whole document.');return;}
+        for(const cut of selected)ranges=ranges.flatMap(r=>r.to<=cut.from||r.from>=cut.to?[r]:[
+          ...(r.from<cut.from?[{from:r.from,to:cut.from}]:[]),...(r.to>cut.to?[{from:cut.to,to:r.to}]:[])]);
+      }else ranges=[...ranges,...selected];
+      workspace.change(world=>setContextSelection(world,owner,origin,ranges));
+      editor.dispatch({selection:{anchor:selected.at(-1)!.to},annotations:Transaction.addToHistory.of(false)});paintContext();
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+  }
+  host.addEventListener('pointerup',()=>queueMicrotask(captureContext));
+  host.addEventListener('keyup',event=>{if(event.key==='Shift'||(!event.shiftKey&&(event.key.startsWith('Arrow')||event.key.toLowerCase()==='a')))queueMicrotask(captureContext);});
   const sourceReviews=document.createElement('div');sourceReviews.className='document-chat-attachments document-chat-reviews';sourceReviews.hidden=true;
   view.body.append(sourceReviews);
   let sourceItems:ReviewItem[]=[],reviewRelations:World['relationships']|undefined,reviewQueued=false,preferredReview:number|undefined;
@@ -253,8 +297,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       check.onchange=()=>changeLinked(world=>toggleConnectedSource(world,origin,node.origin));
       const open=makeButton(inherited(node,read()).label||'Source');open.onclick=()=>workspace.open(node.origin);
       label.append(check,open);
+      const selectPassages=makeButton('Passages');selectPassages.disabled=chatting||!enabled;
+      selectPassages.onclick=()=>workspace.open(node.origin,{kind:'select-context',owner:origin});label.append(selectPassages);
       if(last){const coverage=coverageByNode.get(JSON.stringify(node.origin));
-        if(coverage){const amount=makeButton(coverage.included?'100%':'0%');amount.disabled=!coverage.included;amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
+        if(coverage){const amount=makeButton(!coverage.included?'0%':coverage.ranges?'Selected':'100%');amount.disabled=!coverage.included;amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
       }
       buttons.push(label);
     }
@@ -474,7 +520,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
-    EditorState.allowMultipleSelections.of(true), documentAiReview, glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
+    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
     syntaxHighlighting(HighlightStyle.define([
@@ -580,10 +626,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function revealLinked(focus:LinkedFocus){
     if(!editor)return;
     let from=0,to=0;
-    if(focus.kind==='context'){
+    if(focus.kind==='select-context'){
+      if(editor.state.field(glyphField).length){feedback('Passage selection currently requires a document without glyphs.');return;}
+      if(!workspace)return;
+      try{if(!connectedChat(read(),focus.owner)?.sources.some(s=>JSON.stringify(s.node.origin)===JSON.stringify(origin)))throw Error('Source connection is missing.');}catch(error){feedback(error instanceof Error?error.message:String(error));return;}
+      contextOwner=focus.owner;excludeContext=false;renderContextTools();paintContext();editor.focus();return;
+    }else if(focus.kind==='context'){
       const expected=focus.source.expected;
       if(!focus.source.included||!expected||JSON.stringify(fromSource(sliceSource(editor.state)))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
-      to=editor.state.doc.length;
+      from=focus.source.ranges?.[0]?.from??0;to=focus.source.ranges?.[0]?.to??editor.state.doc.length;
     }else{
       const item=workspace?.session.forSource(origin).find(value=>value.id===focus.item.id);
       const range=item&&!editor.state.field(glyphField).length?sourceReviewRange(item,editor.state.doc.toString()):undefined;

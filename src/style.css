@@ -315,3 +315,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-reviews > div { min-width:0; overflow-wrap:anywhere; }
 
 .document-ai-review-marker { white-space:pre-wrap; overflow-wrap:anywhere; color:inherit; font:inherit; text-shadow:inherit; }
+
+.cm-ai-context-selection { background: color-mix(in srgb, #45b982 25%, transparent); box-shadow: inset 0 -1px #45b982; }
+.document-context-tools[hidden] { display: none; }

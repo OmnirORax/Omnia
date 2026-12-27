@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
-import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal} from '../src/text/connectedChat.ts';
+import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
 
 test('native AI and Delta nodes preserve the source order and append only changes',()=>{
@@ -71,4 +71,41 @@ test('coverage describes the current reconstructed source, not historical delta 
  const [proposal]=readEditProposals(world,ai,'OMNIUM_EDIT: '+JSON.stringify({node:JSON.stringify(a.origin),old:'new😀',replacement:'new😁'}));
  assert.deepEqual(proposalRange(proposal,'new😀'),{from:3,to:5,added:'😁'});
  assert.equal(proposalRange(proposal,'other'),undefined);
+});
+
+test('passages belong to each AI connection and never send unselected source text',()=>{
+ const world=emptyWorld(),source=addStructure(world,[0,0,0],1);
+ source.text=normalizeText(['secret | blue sky | private | green field | end']);
+ const first=createConnectedChat(world,[source.origin]),second=createConnectedChat(world,[source.origin]);
+ setContextSelection(world,first,source.origin,[{from:9,to:17},{from:30,to:41}]);
+ assert.deepEqual(contextSelection(world,first,source.origin),[{from:9,to:17},{from:30,to:41}]);
+ assert.equal(contextSelection(world,second,source.origin),undefined);
+ const prepared=prepareConnectedChat(world,first,0);
+ assert.equal(prepared.coverage[0].characters,19);
+ assert.ok(prepared.messages.some(m=>m.content.includes('blue sky')));
+ assert.ok(prepared.messages.every(m=>!m.content.includes('secret')&&!m.content.includes('private')));
+ const propose=old=>'OMNIUM_EDIT: '+JSON.stringify({node:JSON.stringify(source.origin),old,replacement:'changed'});
+ assert.equal(readEditProposals(world,first,propose('private')).length,0);
+ assert.equal(readEditProposals(world,first,propose('blue')).length,1);
+ consolidateConnectedChat(world,first);
+ assert.deepEqual(contextSelection(world,first,source.origin),[{from:9,to:17},{from:30,to:41}]);
+ setContextSelection(world,first,source.origin,[]);
+ assert.equal(prepareConnectedChat(world,first,0).coverage[0].characters,0);
+ setContextSelection(world,first,source.origin,undefined);
+ assert.ok(prepareConnectedChat(world,first,0).messages.some(m=>m.content.includes('secret')));
+});
+
+test('passage anchors follow source changes and reject ambiguous stale boundaries',()=>{
+ const world=emptyWorld(),source=addStructure(world,[0,0,0],1);
+ source.text=normalizeText(['before [blue sky] after']);
+ const ai=createConnectedChat(world,[source.origin]);
+ setContextSelection(world,ai,source.origin,[{from:8,to:16}]);
+ source.text=normalizeText(['extra before [blue sky] after']);
+ assert.deepEqual(contextSelection(world,ai,source.origin),[{from:14,to:22}]);
+ syncConnectedChat(world,ai,1);
+ source.text=normalizeText(['extra before [red sky] after']);
+ const prepared=prepareConnectedChat(world,ai,2);
+ assert.ok(prepared.messages.some(m=>m.content.includes('"added":"red"')));
+ source.text=normalizeText(['no matching boundaries']);
+ assert.throws(()=>prepareConnectedChat(world,ai,3),/stale/);
 });

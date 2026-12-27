@@ -3,7 +3,7 @@ import type {Origin} from '../core/model.ts';
 
 const id=(origin:Origin)=>JSON.stringify(origin);
 export type ReviewItem={id:number;owner:Origin;proposal:EditProposal};
-export type LinkedFocus={kind:'review';item:ReviewItem}|{kind:'context';source:SourceCoverage};
+export type LinkedFocus={kind:'review';item:ReviewItem}|{kind:'context';source:SourceCoverage}|{kind:'select-context';owner:Origin};
 /** Transient review and last-request context belong to the workspace session,
  * not to a particular open window or to the canonical source document. */
 export function createConnectedChatSession(){
