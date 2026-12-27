@@ -1,5 +1,5 @@
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
@@ -641,6 +641,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(replaceFrom===undefined)return;
     const original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;
+    const requestWorldForDisplay=read(),hideEditProtocol=!!connectedChat(requestWorldForDisplay,origin);
+    let displayedLength=0;
     let received='',pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
     function transient(insert:string){
       syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert},annotations:Transaction.addToHistory.of(false),selection:{anchor:at+insert.length},scrollIntoView:true});}finally{syncing=false;}
@@ -648,7 +650,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     function flush(){
       timer=undefined;if(!view.root.isConnected||controller.signal.aborted)return;
       if(!shown){streaming=true;shown=true;transient(prefix);}
-      if(pending){const delta=pending;pending='';syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}
+      if(pending){pending='';const visible=hideEditProtocol?visibleEditReply(received,false):received;const delta=visible.slice(displayedLength);displayedLength=visible.length;if(delta){syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}}
     }
     function restore(){
       if(timer!==undefined)clearTimeout(timer);
@@ -716,11 +718,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
       const sources=requestCitations.length?'\n\n**Web sources**\n'+requestCitations.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+']('+c.url+')').join('\n')+'\n':'';
-      const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+result.text+sources+'\n\n';
+      const proposals=workspace&&coverage&&!connectedChat(requestWorld,origin)?.frozen?readEditProposals(requestWorld,origin,result.text):[];
+      const clean=coverage?visibleEditReply(result.text).trimEnd():result.text;
+      const reply=clean||(proposals.length?'Edit proposed. Review the highlighted changes.':'No readable reply.');
+      const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+reply+sources+'\n\n';
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
-        if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,connectedChat(requestWorld,origin)?.frozen?[]:readEditProposals(requestWorld,origin,result.text));if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
+        if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,proposals);if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
         input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
@@ -733,7 +738,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         else if(controller.signal.aborted){
           const node=locate(read(),origin);
           if(node&&JSON.stringify(inherited(node,read()).text??{version:1,content:[]})===original&&target.state.doc.eq(before)){
-            const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+received:'')+'\n\n';
+            const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+(connectedChat(requestWorldForDisplay,origin)?visibleEditReply(received,false):received):'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
               if(!failed){input.value='';}

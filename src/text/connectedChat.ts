@@ -271,6 +271,11 @@ export function syncConnectedChat(world:World,origin:Origin,after:number,syncNow
  if(update)locate(world,update.origin)!.text=update.text;
  return messages;
 }
+export function visibleEditReply(response:string,complete=true){
+ const marker='OMNIUM_EDIT:';
+ const lines=response.split('\n');
+ return lines.filter((line,index)=>!line.startsWith(marker)&&(complete||index!==lines.length-1||!marker.startsWith(line))).join('\n');
+}
 export const EDIT_INSTRUCTION='To propose edits to connected Omnium source documents, output one line per edit as OMNIUM_EDIT: followed by a JSON object with node (exact source node ID), old (unique exact text in the source, empty only for an empty document), and replacement (new text or empty string). Do not claim edits were applied. All proposals require user approval.';
 function plainEditable(world:World,node:Structure){
  const text=inherited(node,world).text?.content??[];

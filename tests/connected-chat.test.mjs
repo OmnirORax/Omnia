@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
-import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,setConnectedContextFrozen,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
+import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,setConnectedContextFrozen,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,visibleEditReply,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
 import {connectedChatIndicators} from '../src/text/connectedChatVisuals.ts';
 
@@ -230,3 +230,10 @@ test('configured cache prefix follows Delta order, independent of relationship o
  assert.equal(connectedChatIndicators(w,other).sources[0].cachePrefix,false);
  toggleConnectedSource(w,owner,b.origin);assert.equal(connectedChatIndicators(w,owner).sources.some(s=>s.cachePrefix),false);
 });
+
+ test('edit protocol lines stay out of readable replies, including partial streaming markers',()=>{
+ assert.equal(visibleEditReply('Proposed.\nOMNIUM_EDIT:{"node":"x"}\nDone.'),'Proposed.\nDone.');
+ assert.equal(visibleEditReply('Proposed.\nOMNIUM_ED',false),'Proposed.');
+ assert.equal(visibleEditReply('Ordinary text',false),'Ordinary text');
+ assert.equal(visibleEditReply('OMNIUM_EDIT:{',false),'');
+ });
