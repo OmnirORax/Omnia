@@ -31,14 +31,14 @@ test('the existing bounded inference loop executes only explicitly enabled GitHu
   return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'Done'})+'\n\ndata: '+JSON.stringify({type:'response.completed',response:{output:[]}})+'\n\n',{headers:{'content-type':'text/event-stream'}});
  },undefined,undefined,undefined,undefined,undefined,undefined,{githubScope:scope,githubRead:async(sc,raw)=>{assert.deepEqual(sc,scope);paths.push(JSON.parse(raw).path);return {text:'hello'};},onToolStatus:value=>statuses.push(value)});
  assert.equal(result,'Done');assert.deepEqual(paths,['README.md']);assert.deepEqual(statuses.map(s=>s.status),['running','completed']);
- await assert.rejects(infer({scopes:['chatgpt.tokens.use.direct']},'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{githubScope:scope}),/GitHub tools are unavailable/);
+ await assert.rejects(infer({provider:'subscription',accessToken:'token',scopes:['chatgpt.tokens.use.direct']},'unsupported-model','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{githubScope:scope}),/GitHub tools are unavailable/);
 });
 
 test('ChatGPT subscription supports client-executed GitHub function tools through additional_tools',async()=>{
  const subscription={provider:'subscription',accessToken:'subscription-token',scopes:['chatgpt.tokens.use.direct']};
  const scope={repository:'owner/project',ref:'main',sha:'a'.repeat(40)};
  let calls=0,secondInput;
- const events=items=>new Response(items.map(item=>'data: '+JSON.stringify(item)+'\\n\\n').join(''),{headers:{'content-type':'text/event-stream'}});
+ const events=items=>new Response(items.map(item=>'data: '+JSON.stringify(item)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
  const result=await infer(subscription,'gpt-6.2-sol','read the README',()=>{},async(_url,req)=>{
   const body=JSON.parse(req.body);
   assert.equal(body.store,false);assert.equal(body.stream,true);
