@@ -22,7 +22,7 @@ function start(msg,send,overrides={}){
   assert.deepEqual(msg.params,{model,modelProvider:'openai_chatgpt_plan',cwd:'/fixture',sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true});
   send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false},...overrides}});
  }
- if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');if(msg.params.sandboxPolicy)assert.deepEqual(msg.params.sandboxPolicy,{type:'readOnly',access:{type:'restricted',readableRoots:['/snapshot','/snapshot/node_modules']}});send({id:2,result:{turn:{id:'a'}}});}
+ if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');assert.equal(msg.params.permissionProfile,'omnia_read');assert.equal(msg.params.sandboxPolicy,undefined);send({id:2,result:{turn:{id:'a'}}});}
 }
 const event=(method,params={})=>({method,params:{threadId:'t',turnId:'a',...params}});
 const completed=status=>({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status}}});

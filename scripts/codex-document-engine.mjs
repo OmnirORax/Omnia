@@ -2,7 +2,7 @@
 import {spawn,execFile as execFileCallback} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createInterface} from 'node:readline';
-import {tmpdir} from 'node:os';
+import {tmpdir,homedir} from 'node:os';
 import {join,delimiter,relative,sep} from 'node:path';
 import {mkdtemp,mkdir,writeFile,rm,access,readdir,lstat,realpath} from 'node:fs/promises';
 import {LOCAL_REPO_TOOLS,localRepositoryTools,createLocalRepositorySnapshot} from './codex-local-repository.mjs';
@@ -48,12 +48,11 @@ export function childEnvironment(source,home,token){
 
 // Keep the command environment empty except for the Windows OS root required
 // by Node/OpenSSL at startup. Never inherit the app-server's ACCESS_TOKEN.
-export function sandboxConfig(platform,source){
- const config=CONFIG;
- if(platform!=='win32')return config;
- const root=Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1];
- if(!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
- return config.replace('[features]',`[shell_environment_policy.set]\nSystemRoot = ${JSON.stringify(root)}\n[features]`)+'\n[windows]\nsandbox = "unelevated"\n';
+export function sandboxConfig(platform,source,workspace){
+ const root=platform==='win32'?Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1]:undefined;
+ if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
+ const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\\n[permissions.omnia_read]\\nextends = ":read-only"\\n[permissions.omnia_read.filesystem]\\n'+[workspace.root,...workspace.readableRoots.filter(path=>path!==workspace.root)].map(path=>JSON.stringify(path)+' = "read"').join('\\n'));
+ return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\\nSystemRoot = ${JSON.stringify(root)}\\n[features]`)+'\\n[windows]\\nsandbox = "unelevated"\\n';
 }
 
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
@@ -134,7 +133,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
      const result=message.result;
      if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='readOnly'||result.sandbox.networkAccess===true)return finish(CODEX_ERRORS[2]);
      threadId=result.thread.id;stage=2;
-     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),...(sandboxWorkspace?{cwd:sandboxWorkspace.root,sandboxPolicy:{type:'readOnly',access:{type:'restricted',readableRoots:sandboxWorkspace.readableRoots}}}:{})}});
+     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),...(sandboxWorkspace?{cwd:sandboxWorkspace.root,permissionProfile:'omnia_read'}:{})}});
     }else if(message.id===2&&stage===2){
      if(!message.result?.turn?.id)return finish(FAILURE);
      turnId=message.result.turn.id;stage=3;
@@ -169,11 +168,13 @@ export async function inferCodexDocument(profile,model,input,onDelta,effort,sign
  const root=await mkdtemp(join(tmpdir(),'omnia-codex-chat-'));
  let child,closed;
  try{
-  const documentCwd=join(root,'document'),home=join(root,'codex'),workspace=join(root,'workspace');
-  await mkdir(documentCwd);await mkdir(home);
+  const documentCwd=join(root,'document'),workspace=join(root,'workspace');
+  const homeBase=process.platform==='win32'?(Object.entries(process.env).find(([key,value])=>key.toUpperCase()==='LOCALAPPDATA'&&typeof value==='string'&&value.trim())?.[1]??join(homedir(),'AppData','Local')):join(homedir(),'.local','share');
+  const home=join(homeBase,'Omnia','CodexRuntime');
+  await mkdir(documentCwd);await mkdir(home,{recursive:true});
   const sandboxWorkspace=repository?await createLocalRepositorySnapshot(repository,workspace,signal):undefined;
   const cwd=sandboxWorkspace?.root??documentCwd;
-  await writeFile(join(home,'config.toml'),sandboxConfig(process.platform,process.env),{mode:0o600});
+  await writeFile(join(home,'config.toml'),sandboxConfig(process.platform,process.env,sandboxWorkspace??{root:documentCwd,readableRoots:[documentCwd]}),{mode:0o600});
   const prompt=documentPrompt(input,!!repository);
   signal?.throwIfAborted();
   child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,profile.accessToken),stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true});
