@@ -34,5 +34,9 @@
   "development-workflow": {
     "description": "Repository development organization, agent instructions and system classification.",
     "issue": 131
+  },
+  "workspace-transfer": {
+    "description": "Workspace file import/export, selective transfer, validation and dependency preservation. Owners: src/core/transferParts.ts and src/ui/workspace.ts.",
+    "issue": 142
   }
 }

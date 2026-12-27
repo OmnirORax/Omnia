@@ -94,3 +94,24 @@ test('manual recovery never treats a graph with rejected dependencies as valid c
  assert.equal(excluded[0].label,'Content (nodes, assets, relationships)');
  assert.deepEqual(file.world.nodes,[]);assert.equal(file.parts.settings,true);
 });
+
+
+test('partial import metadata follows selected settings and content', () => {
+  const source=emptyWorld(),first=addStructure(source,[0,0,0],1);
+  addStructure(source,[2,0,0],2);
+  const full=createPartsFile(source,fullChoice(source));
+  for(const choice of [
+    {nodes:[],settings:true,scene:false,appearance:false},
+    {nodes:[],settings:false,scene:true,appearance:false},
+    {nodes:[],settings:false,scene:false,appearance:true},
+    content([first]),
+  ]){
+    const selected=createPartsFile(full.world,choice);
+    const parsed=parsePartsFile(JSON.stringify(selected));
+    assert.deepEqual(availableChoice(parsed),selected.parts);
+    const current=emptyWorld();
+    addStructure(current,[8,0,0],3);
+    const imported=preparePartsImport(current,parsed,choice,false);
+    assert.equal(imported.nodes.length,current.nodes.length+choice.nodes.length);
+  }
+});

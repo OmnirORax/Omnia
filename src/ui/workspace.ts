@@ -116,7 +116,9 @@ export function workspacePanel(host: Host) {
       if (!hasChoice(choice)) throw Error('Choose at least one part.');
       if (replace && !confirm('Replace workspace content? The previous workspace is kept for recovery.')) return;
       const required = scenesForChoice(source, choice);
-      const selection={...source,world:createPartsFile(source.world,choice).world,scenes:source.scenes.filter(image=>required.has(image.id))};
+      const selection=createPartsFile(source.world,choice);
+      selection.scenes=source.scenes.filter(image=>required.has(image.id));
+      if(source.parts?.complete===false)selection.parts!.complete=false;
       const {file:selectedFile,prepared}=sourcePictures?await prepareBinaryWorkspaceImages(selection,sourcePictures):await prepareWorkspaceImages(selection);
       const world = preparePartsImport(baseline, selectedFile, choice, replace);
       if (host.read() !== baseline) throw Error('Workspace changed during import. Retry.');
