@@ -125,28 +125,51 @@ async function main(){
   return refreshed.accessToken;
  });
  const model=process.env.OMNIA_CODEX_MODEL||'gpt-6.2-sol';
+ const selectedWorkspace=process.env.OMNIA_CODEX_WORKSPACE?.trim();
+ const repoMode=Boolean(selectedWorkspace);
  const root=await mkdtemp(join(tmpdir(),'omnia-codex-poc-'));
- const home=join(root,'codex'),cwd=join(root,'fixture');
+ const home=join(root,'codex');
+ let cwd,output;
  const marker=randomUUID();
  try{
-  await mkdir(home);await mkdir(cwd);
-  await writeFile(join(home,'config.toml'),CONFIG+(process.platform==='win32'?'\n[windows]\nsandbox = \"unelevated\"\n':''),{mode:0o600});
-  await writeFile(join(cwd,'proof.txt'),marker+'\n');
-  await writeFile(join(cwd,'notes.txt'),'initial\n');
+  await mkdir(home);
+  let prompt,sandbox='workspace-write',expectedMarker=marker;
+  if(repoMode){
+   cwd=await realpath(resolve(selectedWorkspace));
+   const gitRoot=execFileSync('git',['-C',cwd,'rev-parse','--show-toplevel'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+   if(await realpath(gitRoot)!==cwd)throw Error('OMNIA_CODEX_WORKSPACE must point to the Git repository root, not a subdirectory.');
+   const packageJson=JSON.parse(await readFile(join(cwd,'package.json'),'utf8'));
+   if(typeof packageJson.name!=='string'||!packageJson.scripts||typeof packageJson.scripts!=='object')throw Error('Selected repository has no usable package.json scripts.');
+   expectedMarker=packageJson.name;
+   sandbox='read-only';
+   prompt='Inspect package.json in the selected repository root. Return the exact package name on its own line, then list the names of its available npm scripts. Do not modify files, run commands, access network resources, or inspect anything outside this repository.';
+  }else{
+   cwd=join(root,'fixture');
+   await mkdir(cwd);
+   await writeFile(join(cwd,'proof.txt'),marker+'\n');
+   await writeFile(join(cwd,'notes.txt'),'initial\n');
+   prompt='In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.';
+  }
+  const config=CONFIG.replace('sandbox_mode = "workspace-write"',`sandbox_mode = "${sandbox}"`);
+  await writeFile(join(home,'config.toml'),config+(process.platform==='win32'?'\n[windows]\nsandbox = "unelevated"\n':''),{mode:0o600});
   const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
   const redact=value=>String(value).replaceAll(token,'[redacted]');
   const controller=new AbortController();
   const onSigint=()=>controller.abort();
   process.once('SIGINT',onSigint);
-  let output;
   try{
-   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt:'In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.',onApproval:(method,params)=>({decision:params.cwd===cwd||params.grantRoot===cwd?'accept':'decline'}),signal:controller.signal,redact});
+   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onApproval:(method,params)=>({decision:params.cwd===cwd||params.grantRoot===cwd?'accept':'decline'}),signal:controller.signal,redact});
   }finally{process.removeListener('SIGINT',onSigint);}
-  const [notes,result]=await Promise.all([readFile(join(cwd,'notes.txt'),'utf8'),readFile(join(cwd,'result.txt'),'utf8')]);
-  if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
-  console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
-  console.log('PASS: Workspace-write sandbox was confirmed; network access was not enabled.');
-  console.log('PASS: On-request approval policy was enabled; the scoped approval handler is active (no live approval prompt was required for these in-sandbox edits).');
+  if(repoMode){
+   if(!output.includes(expectedMarker)){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not identify the selected repository package name.');}
+   console.log('PASS: Codex inspected the selected local Git repository in a read-only sandbox.');
+  }else{
+   const [notes,result]=await Promise.all([readFile(join(cwd,'notes.txt'),'utf8'),readFile(join(cwd,'result.txt'),'utf8')]);
+   if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
+   console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
+  }
+  console.log(`PASS: ${sandbox} sandbox was confirmed; network access was not enabled.`);
+  console.log('PASS: On-request approval policy was enabled; the scoped approval handler is active (no live approval prompt was required for these operations).');
   console.log('Press Ctrl+C during a future turn to request graceful Codex interruption.');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
