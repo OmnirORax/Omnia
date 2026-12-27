@@ -1,3 +1,4 @@
+import {resolveGithubScope,validGithubScope} from './github-chat-tools.mjs';
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
 import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
@@ -12,7 +13,7 @@ import {localConversation,validDocument,validText,removeAccountConversations} fr
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
+ const known=['Install GitHub CLI and run gh auth login first.','GitHub request failed. Check gh auth status and repository access.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
  else if(known.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
@@ -111,6 +112,7 @@ export function localChatGPTPlugin(){
     let size=0;const chunks=[];
     for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>17000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if(body.action==='github-connect'){stage='GitHub connection';return reply(200,await resolveGithubScope(body.githubScope,controller.signal));}
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
      if(body.action==='accounts')return {data:connectionSnapshot(state)};
@@ -167,6 +169,7 @@ export function localChatGPTPlugin(){
       return {data};
      }
      if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt)||body.webSearch!==undefined&&typeof body.webSearch!=='boolean'||body.webSearch===true&&(!api||!supportsWebSearch(body.model))||body.reasoningSummary!==undefined&&typeof body.reasoningSummary!=='boolean'||body.reasoningSummary===true&&(!api||!reasoningChoices(body.model).length)||body.workspaceTools!==undefined&&typeof body.workspaceTools!=='boolean'||body.workspaceTools===true&&(!api||!supportsFunctionTools(body.model)))return {status:400,data:{error:'Invalid chat request or unsupported web search provider.'}};
+     if(body.githubScope!==undefined&&(!api||!supportsFunctionTools(body.model)||!validGithubScope(body.githubScope)))return {status:400,data:{error:'Invalid or unsupported GitHub repository scope.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
      if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
      if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
@@ -177,7 +180,7 @@ export function localChatGPTPlugin(){
      if(images.length+files.length>4)throw Error('Invalid document attachment.');
      if(images.length||files.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images,...files]};
      if(body.maxEstimatedCost!==undefined){
-      if(!api||body.action!=='chat'||images.length||files.length||body.workspaceTools===true||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){
+      if(!api||body.action!=='chat'||images.length||files.length||body.workspaceTools===true||body.githubScope!==undefined||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){
        return {status:400,data:{error:'Paid fallback requires a positive estimated spending limit, an output cap, and text-only input.'}};
       }
       const quote=previewApiCost(body.model,context.used,body.maxOutput,'marked',supportsCacheBreakpoints(body.model));
@@ -192,6 +195,7 @@ export function localChatGPTPlugin(){
       const quote=api&&!images.length&&!files.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
       return {data:{context,omitted,prefix,quote,images:images.length,files:files.length}};
      }
+     const githubScope=body.githubScope===undefined?undefined:await resolveGithubScope(body.githubScope,controller.signal);
      stage='inference';
      controller.signal.throwIfAborted();
      const ledger=await usageLedger(directory,index,profile).catch(()=>undefined);
@@ -203,7 +207,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;

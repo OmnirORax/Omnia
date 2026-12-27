@@ -54,7 +54,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    chatAbort?.abort();imageGenerationAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -137,7 +137,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
-    if(selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value))workspaceToolsEnabled=false;
+    const githubEligible=selectedAccount()?.provider==='api'&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
+    if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;githubPanel.hidden=true;}
+    githubButton.hidden=!githubEligible;githubButton.disabled=busy;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:'GitHub';
+    githubRepo.disabled=githubRef.disabled=busy||!!githubScope;githubConnect.disabled=busy;githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
     if(selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0))reasoningSummaryEnabled=false;
     const fallbackChoice=fallbackAccount.value;
     options(fallbackAccount,[{value:'',label:'Paid fallback off'},...accounts.filter(a=>a.connected&&a.provider==='api').map(a=>({value:String(a.index),label:'Fallback: '+a.name}))]);
@@ -519,6 +522,25 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
   const workspaceToolsButton=makeButton('Workspace tools off');workspaceToolsButton.title='Allow read-only search of workspace node labels and positions. Tool calls may add API usage.';workspaceToolsButton.hidden=true;
   let workspaceToolsEnabled=false;
+  const githubButton=makeButton('GitHub');githubButton.hidden=true;
+  const githubPanel=document.createElement('div');githubPanel.className='document-tools document-chat-controls';githubPanel.hidden=true;
+  const githubRepo=document.createElement('input'),githubRef=document.createElement('input'),githubConnect=makeButton('Connect read-only');githubConnect.title='Uses your local GitHub CLI login. Repository contents may be sent to the paid AI model; tool calls add usage.';
+  githubRepo.placeholder='owner/repository';githubRepo.setAttribute('aria-label','GitHub repository');githubRef.placeholder='Branch (default if blank)';githubRef.setAttribute('aria-label','GitHub branch');
+  githubPanel.append(githubRepo,githubRef,githubConnect);githubPanel.addEventListener('keydown',event=>event.stopPropagation());
+  let githubScope:Awaited<ReturnType<typeof chat.githubConnect>>|undefined,githubConnectAbort:AbortController|undefined;
+  githubButton.onclick=()=>{githubPanel.hidden=!githubPanel.hidden;};
+  githubConnect.onclick=async()=>{
+    if(chatting||loading)return;
+    if(githubScope){githubScope=undefined;updateControls();feedback('GitHub disconnected from this chat.');return;}
+    const repository=githubRepo.value.trim(),ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
+    const controller=new AbortController();githubConnectAbort=controller;loading=true;updateControls();
+    try{
+      githubScope=await chat.githubConnect({repository,ref:ref||undefined},controller.signal);
+      if(controller.signal.aborted)return;
+      githubRef.value=githubScope.ref;feedback('GitHub connected read-only. Requested repository contents may be sent to the paid AI model.');githubPanel.hidden=true;
+    }catch(error){if(!controller.signal.aborted)feedback(error instanceof Error?error.message:String(error));}
+    finally{githubConnectAbort=undefined;loading=false;updateControls();}
+  };
   const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
   const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
   const reasoningSummaryTitle=document.createElement('summary');reasoningSummaryTitle.textContent='Reasoning summary';
@@ -557,7 +579,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
   };
-  composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,input,send);
+  composer.append(attach,picker,webSearch,workspaceToolsButton,githubButton,reasoningSummaryButton,generateImageButton,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -566,7 +588,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,linkedControls,reviews,attachmentList,reasoningSummaryPanel,imagePreview,composer);
+  chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -584,8 +606,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       generatedImage={dataUrl:result.dataUrl,model:result.model,prompt};
       const preview=document.createElement('img');preview.alt='Generated image preview';preview.src=result.dataUrl;preview.className='document-chat-generated-image';preview.style.maxWidth='100%';preview.style.maxHeight='320px';preview.style.objectFit='contain';
       const details=document.createElement('span');details.textContent=result.model+' · 1024 × 1024 · Medium quality · API billed';
+      const download=makeButton('Download WebP');download.onclick=()=>{const link=document.createElement('a');link.href=result.dataUrl;link.download='ai-image.webp';link.click();};
       const insert=makeButton('Insert into workspace');insert.onclick=()=>{if(!generatedImage||chatting||loading)return;void insertGeneratedImage();};
-      imagePreview.replaceChildren(preview,details,insert);imagePreview.hidden=false;feedback('Image generated. Review it, then choose Insert into workspace.');
+      imagePreview.replaceChildren(preview,details,download,insert);imagePreview.hidden=false;feedback('Image generated. Review it, then choose Insert into workspace.');
     }catch(error){if(!controller.signal.aborted)feedback(error instanceof Error?error.message:String(error));}
     finally{if(imageGenerationAbort===controller)imageGenerationAbort=undefined;loading=false;updateControls();}
   }
@@ -695,12 +718,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?'Searching workspace nodes…':'Workspace search complete. ChatGPT is responding…');});
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},route==='api'&&githubScope?{repository:githubScope.repository,ref:githubScope.ref}:undefined);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
         const quota=error instanceof Error&&error.message.startsWith('ChatGPT inference: ')&&(/ChatGPT plan usage limit or rate limit reached\.|\(HTTP 429;|; error code=subscription_sharing_usage_limit_exceeded[;)]/.test(error.message));
-        if(!quota||fallback===undefined||received||images.length||documents.length||workspaceToolsEnabled||controller.signal.aborted)throw error;
+        if(!quota||fallback===undefined||received||images.length||documents.length||workspaceToolsEnabled||githubScope||controller.signal.aborted)throw error;
         if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
         const catalog=await chat.models(fallback);
         const apiModel=catalog.find(candidate=>candidate.slug===requestModel);

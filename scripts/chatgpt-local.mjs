@@ -11,6 +11,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {apiModels,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
+import {githubReadTool,readGithubRepository,validGithubScope} from './github-chat-tools.mjs';
 
 // Match platform trust without disabling certificate or hostname verification.
 // Initialize only on real ChatGPT network use, not on import or synthetic tests.
@@ -298,29 +299,31 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
  assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
  assert(options.workspaceTools===undefined||options.workspaceTools===false||api&&supportsFunctionTools(model)&&Array.isArray(options.workspaceNodes),'Workspace tools are unavailable for this account or model.');
+ assert(options.githubScope===undefined||api&&supportsFunctionTools(model)&&validGithubScope(options.githubScope),'GitHub tools are unavailable for this account or model.');
+ const functionTools=Boolean(options.workspaceTools||options.githubScope);
  assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
  assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const secrets=[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:Array.isArray(m.content)?m.content.flatMap(part=>[part.text,part.image_url,part.file_data]):[]))];
  const initial=typeof input==='string'?[{role:'user',content:input}]:input;
- const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[])];
+ const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[]),...(options.githubScope?[githubReadTool]:[])];
  let cumulativeOutput=0;
  const run=async(requestInput)=>{
-  const requestMaxOutput=options.workspaceTools&&maxOutput!==undefined?maxOutput-cumulativeOutput:maxOutput;
-  if(options.workspaceTools&&requestMaxOutput!==undefined&&requestMaxOutput<16)throw Error('Workspace tool call output budget reached.');
+  const requestMaxOutput=functionTools&&maxOutput!==undefined?maxOutput-cumulativeOutput:maxOutput;
+  if(functionTools&&requestMaxOutput!==undefined&&requestMaxOutput<16)throw Error('Workspace tool call output budget reached.');
   let roundUsage;
   const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
    headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
-   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(tools.length?{tools,tool_choice:'auto',...(options.workspaceTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
+   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(tools.length?{tools,tool_choice:'auto',...(functionTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
   let outputItems=[];
   const text=await streamText(response,onDelta,secrets,value=>{roundUsage=value;onUsage?.(value);},{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
-  if(options.workspaceTools&&maxOutput!==undefined&&outputItems.some(item=>item?.type==='function_call')&&roundUsage?.output===undefined)throw Error('Workspace tool call usage unavailable; cannot enforce output budget.');
+  if(functionTools&&maxOutput!==undefined&&outputItems.some(item=>item?.type==='function_call')&&roundUsage?.output===undefined)throw Error('Workspace tool call usage unavailable; cannot enforce output budget.');
   cumulativeOutput+=roundUsage?.output??0;
-  if(options.workspaceTools&&maxOutput!==undefined&&cumulativeOutput>maxOutput)throw Error('Workspace tool call output budget reached.');
+  if(functionTools&&maxOutput!==undefined&&cumulativeOutput>maxOutput)throw Error('Workspace tool call output budget reached.');
   return {text,outputItems};
  };
- if(!options.workspaceTools)return (await run(initial)).text;
+ if(!functionTools)return (await run(initial)).text;
  const history=[...initial];let answer='',toolCount=0;
  for(let turn=0;turn<5;turn++){
   signal?.throwIfAborted();
@@ -331,10 +334,11 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
   for(const call of calls){
    if(typeof call.call_id!=='string'||!call.call_id||call.call_id.length>200)throw Error('Invalid workspace tool call.');
    if(++toolCount>4)throw Error('Workspace tool call limit reached.');
-   const known=call.name==='search_workspace_nodes';if(known)options.onToolStatus?.({name:'search_workspace_nodes',status:'running'});
-   const output=known?searchWorkspaceNodes(options.workspaceNodes,call.arguments):{error:'Unknown workspace tool.'};
+   const workspace=options.workspaceTools&&call.name==='search_workspace_nodes',github=options.githubScope&&call.name==='read_github_repository',known=workspace||github;
+   if(known)options.onToolStatus?.({name:call.name,status:'running'});
+   const output=workspace?searchWorkspaceNodes(options.workspaceNodes,call.arguments):github?await (options.githubRead??readGithubRepository)(options.githubScope,call.arguments,signal):{error:'Unknown or disabled tool.'};
    history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});
-   if(known)options.onToolStatus?.({name:'search_workspace_nodes',status:'completed'});
+   if(known)options.onToolStatus?.({name:call.name,status:'completed'});
   }
  }
  throw Error('Workspace tool call limit reached.');

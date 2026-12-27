@@ -5,6 +5,8 @@ export type ChatPrefix={available:boolean;matching?:number;previous?:number;curr
 export type ChatQuote={inputProxy:number;outputLimit:number;explicitLimit:boolean;uncachedInput:number;cachedInput?:number;possibleWriteInput?:number;outputAtLimit:number};
 export type ChatUsage={input?:number;output?:number;cached?:number;reasoning?:number;total?:number;cacheWrite?:number;cacheWrite30m?:number;cacheWrite12h?:number;cost?:number;ledger?:UsageLedger;missingUsage?:boolean};
 export type ChatContext={used:number;budget:number;window:number;start:number;offset:number};
+export type GithubScope={repository:string;ref?:string};
+type ToolStatus={name:'search_workspace_nodes'|'read_github_repository';status:'running'|'completed'};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
 type Connections={accounts:Account[];selection:Selection|null;selected?:number;revoked?:boolean};
@@ -15,7 +17,7 @@ async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
 }
-async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,onUsage?:(usage:ChatUsage)=>void,onCitations?:(citations:{url:string;title:string}[])=>void,onReasoningSummary?:(delta:string)=>void,onToolStatus?:(status:{name:'search_workspace_nodes';status:'running'|'completed'})=>void):Promise<{text:string;revision:string;limited:boolean;citations:{url:string;title:string}[]}>{
+async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,onUsage?:(usage:ChatUsage)=>void,onCitations?:(citations:{url:string;title:string}[])=>void,onReasoningSummary?:(delta:string)=>void,onToolStatus?:(status:ToolStatus)=>void):Promise<{text:string;revision:string;limited:boolean;citations:{url:string;title:string}[]}>{
  const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
@@ -29,7 +31,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   if(item.usage)onUsage?.(item.usage);
   if(Array.isArray(item.citations)){const safe=item.citations.filter((c:any)=>c&&typeof c.url==='string'&&/^https:\/\//i.test(c.url)&&typeof c.title==='string');citations.push(...safe);onCitations?.(safe);}
   if(typeof item.reasoningSummary==='string')onReasoningSummary?.(item.reasoningSummary);
-  if(item.toolStatus?.name==='search_workspace_nodes'&&(item.toolStatus.status==='running'||item.toolStatus.status==='completed'))onToolStatus?.(item.toolStatus);
+  if((item.toolStatus?.name==='search_workspace_nodes'||item.toolStatus?.name==='read_github_repository')&&(item.toolStatus.status==='running'||item.toolStatus.status==='completed'))onToolStatus?.(item.toolStatus);
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;limited=item.limited===true;}
  }
@@ -55,6 +57,7 @@ export function documentChat(origin:Origin){
   async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off',files:{name:string;data:string}[]=[]){
    return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
+  async githubConnect(githubScope:GithubScope,signal:AbortSignal){return request<{repository:string;ref:string;sha:string}>({action:'github-connect',githubScope},signal);},
   async accounts(){return request<Connections>({action:'accounts'});},
   async generateImage(prompt:string,signal:AbortSignal,account:number,size:'1024x1024'|'1024x1536'|'1536x1024',quality:'low'|'medium'|'high'){
    return request<{dataUrl:string;model:string;size:string;quality:string}>({action:'image-generate',account,prompt,size,quality},signal);
@@ -64,8 +67,8 @@ export function documentChat(origin:Origin){
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void,files:{name:string;data:string}[]=[],reasoningSummary=false,onReasoningSummary?:(delta:string)=>void,workspaceTools=false,workspaceNodes?:{label:string;position:number[];origin:{born:number;at:number[]}}[],onToolStatus?:(status:{name:'search_workspace_nodes';status:'running'|'completed'})=>void){
-   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,files,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch,reasoningSummary,workspaceTools,workspaceNodes},onDelta,signal,onContext,onUsage,onCitations,onReasoningSummary,onToolStatus);
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void,files:{name:string;data:string}[]=[],reasoningSummary=false,onReasoningSummary?:(delta:string)=>void,workspaceTools=false,workspaceNodes?:{label:string;position:number[];origin:{born:number;at:number[]}}[],onToolStatus?:(status:ToolStatus)=>void,githubScope?:GithubScope){
+   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,files,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch,reasoningSummary,workspaceTools,workspaceNodes,githubScope},onDelta,signal,onContext,onUsage,onCitations,onReasoningSummary,onToolStatus);
    if(!text.trim())throw Error(limited?'Output token limit reached before visible text was generated. Increase the limit.':'Empty ChatGPT response.');
    return {text,limited,citations,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }
