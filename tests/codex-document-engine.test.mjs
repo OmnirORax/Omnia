@@ -19,7 +19,7 @@ function fakeServer(handle){
 function start(msg,send,overrides={}){
  if(msg.id===0){assert.equal(msg.params.clientInfo.name,'Omnia');send({id:0,result:{}});}
  if(msg.id===1){
-  assert.deepEqual(msg.params,{model,modelProvider:'openai_chatgpt_plan',cwd:'/fixture',sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true});
+  assert.deepEqual(msg.params,{model,modelProvider:'openai_chatgpt_plan',cwd:'/fixture',approvalPolicy:'on-request',ephemeral:true});
   send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false},...overrides}});
  }
  if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');assert.equal(msg.params.permissionProfile,'omnia_read');assert.equal(msg.params.sandboxPolicy,undefined);send({id:2,result:{turn:{id:'a'}}});}
@@ -41,9 +41,9 @@ test('ordered bounded transcript stays data and provider credentials stay outsid
  const prompt=documentPrompt(messages);assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf('\n')+1)),messages);
  assert.throws(()=>documentPrompt([{role:'user',content:[{type:'input_image'}]}]));
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
- const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'},{root:'C:\\snapshot',readableRoots:['C:\\snapshot','C:\\snapshot\\node_modules']});
- for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read.filesystem]','\":minimal\" = \"read\"','"C:\\\\snapshot" = "read"','"C:\\\\snapshot\\\\node_modules" = "read"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
- assert.doesNotMatch(cfg,/sandbox_mode\s*=/);
+ const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'});
+ for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem.\":workspace_roots\"]','"." = "read"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ assert.doesNotMatch(cfg,/sandbox_mode\s*=|sandbox = "read-only"/);
  assert.match(cfg,/SystemRoot = "C:/);
 });
 

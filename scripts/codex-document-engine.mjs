@@ -48,11 +48,11 @@ export function childEnvironment(source,home,token){
 
 // Keep the command environment empty except for the Windows OS root required
 // by Node/OpenSSL at startup. Never inherit the app-server's ACCESS_TOKEN.
-export function sandboxConfig(platform,source,workspace){
+export function sandboxConfig(platform,source){
  const root=platform==='win32'?Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1]:undefined;
  if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
- const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\n[permissions.omnia_read.filesystem]\n":minimal" = "read"\n'+[workspace.root,...workspace.readableRoots.filter(path=>path!==workspace.root)].map(path=>JSON.stringify(path)+' = "read"').join('\n'));
- return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\nSystemRoot = ${JSON.stringify(root)}\n[features]`)+'\n[windows]\nsandbox = "unelevated"\n';
+ const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\\n[permissions.omnia_read]\\nextends = ":read-only"\\n[permissions.omnia_read.filesystem.":workspace_roots"]\\n"." = "read"');
+ return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\\nSystemRoot = ${JSON.stringify(root)}\\n[features]`)+'\\n[windows]\\nsandbox = "unelevated"\\n';
 }
 
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
@@ -128,12 +128,12 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
     if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,message.error.message||message.error.data?.message));
     if(message.id===0&&stage===0&&message.result){
      stage=1;send({method:'initialized',params:{}});
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
     }else if(message.id===1&&stage===1){
      const result=message.result;
      if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='readOnly'||result.sandbox.networkAccess===true)return finish(CODEX_ERRORS[2]);
      threadId=result.thread.id;stage=2;
-     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),...(sandboxWorkspace?{cwd:sandboxWorkspace.root,permissionProfile:'omnia_read'}:{})}});
+     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),permissionProfile:'omnia_read'}});
     }else if(message.id===2&&stage===2){
      if(!message.result?.turn?.id)return finish(FAILURE);
      turnId=message.result.turn.id;stage=3;
