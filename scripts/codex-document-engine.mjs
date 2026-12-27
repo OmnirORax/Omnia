@@ -37,9 +37,6 @@ view_image = false
 shell_snapshot = false
 [agents]
 enabled = false
-goals = false
-hooks = false
-skill_mcp_dependency_install = false
 `;
 
 // Only platform necessities, not credentials or existing Codex/AI settings.
