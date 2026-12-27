@@ -318,3 +318,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .cm-ai-context-selection { background: color-mix(in srgb, #45b982 25%, transparent); box-shadow: inset 0 -1px #45b982; }
 .document-context-tools[hidden] { display: none; }
+
+.document-chat-cache-state,.document-chat-cache-legend { font-size: .75em; opacity: .8; white-space: nowrap; }
+.document-chat-cache-legend { font-variant-numeric: tabular-nums; }

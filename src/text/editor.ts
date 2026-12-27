@@ -315,6 +315,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function changeLinked(edit:(world:World)=>void){
     try{workspace?.change(edit);renderLinked();}catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
+  let lastCacheUsage='Cache reuse: not measured';
   function renderLinked(){
     previousRelations=read().relationships;
     const linked=connectedChat(read(),origin);
@@ -325,12 +326,25 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     cacheModeSelect.value=cacheModeChoice??(linked?.sources.some(s=>cacheSettings.has(JSON.stringify(s.node.origin)))?'marked':'auto');
     if(!linked||!workspace)return;
     const buttons:HTMLElement[]=[];
+    const cacheLegend=document.createElement('span');cacheLegend.className='document-chat-cache-legend';
+    cacheLegend.textContent=lastCacheUsage;
+    cacheLegend.title='Provider-reported reuse is aggregate across the prompt, not a per-source measurement.';
+    buttons.push(cacheLegend);
+    const enabledSources=linked.sources.filter(s=>s.enabled);
+    const lastMarked=cacheModeSelect.value==='marked'?enabledSources.reduce((n,s,i)=>cacheSettings.has(JSON.stringify(s.node.origin))?i:n,-1):-1;
     const last=workspace.session.context(origin),coverageByNode=new Map<string,SourceCoverage>(last?.map(item=>[JSON.stringify(item.origin),item] as const));
     for(const {node,enabled} of linked.sources){
       const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=enabled;check.disabled=chatting;
       check.onchange=()=>changeLinked(world=>toggleConnectedSource(world,origin,node.origin));
       const open=makeButton(inherited(node,read()).label||'Source');open.onclick=()=>workspace.open(node.origin);
       label.append(check,open);
+      const cacheState=document.createElement('span');cacheState.className='document-chat-cache-state';
+      const sourceIndex=enabledSources.findIndex(s=>JSON.stringify(s.node.origin)===JSON.stringify(node.origin));
+      const marked=cacheSettings.has(JSON.stringify(node.origin));
+      const mode=cacheAvailable?cacheModeSelect.value:'auto';
+      cacheState.textContent=!enabled?'Excluded':mode==='off'?'Cache off':mode==='auto'?'Auto eligible':marked?'Breakpoint':sourceIndex<=lastMarked?'Prefix eligible':'Unmarked';
+      cacheState.title='Planned snapshot eligibility only; actual reuse is reported for the whole request. Provider prefix limits and intervening messages may affect eligibility.';
+      label.append(cacheState);
       const selectPassages=makeButton('Passages');selectPassages.disabled=chatting||!enabled;
       selectPassages.onclick=()=>workspace.open(node.origin,{kind:'select-context',owner:origin});label.append(selectPassages);
       if(cacheAvailable){
@@ -503,6 +517,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       streaming=false;shown=false;
     }
     let usageReceived=false;
+    lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent='Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
@@ -524,6 +539,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
       },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
         usageReceived=true;
+        lastCacheUsage=usage.cached===undefined?'Last request cache reuse: unavailable':'Last request cache reuse: '+usage.cached+' / '+(usage.input??'unknown')+' tokens'+(usage.input?' ('+Math.round(usage.cached/usage.input*100)+'%)':'');
+        renderLinked();
         const fresh=usage.input!==undefined&&usage.cached!==undefined?usage.input-usage.cached:undefined;
         const usd=(v:number|undefined)=>v===undefined?'—':'$'+v.toFixed(6);
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
