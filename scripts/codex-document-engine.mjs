@@ -71,7 +71,7 @@ async function codexCommand(){
 }
 
 const FAILURE='Codex could not complete the document turn. Check the installed CLI, model and subscription allowance.';
-function diagnostic(value){if(typeof value!=='string')return '';return value.replace(/Bearer\\s+\\S+/gi,'Bearer [redacted]').replace(/(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)(\\s*[=:]\\s*)[^\\s,;]+/gi,'$1$2[redacted]').replace(/[\\r\\n\\t]+/g,' ').slice(0,1200).trim();}
+function diagnostic(value){if(typeof value!=='string')return '';return value.replace(/Bearer\s+\S+/gi,'Bearer [redacted]').replace(/(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)(\s*[=:]\s*)[^\s,;]+/gi,'$1$2[redacted]').replace(/[\r\n\t]+/g,' ').slice(0,1200).trim();}
 function failureDetail(base,detail){const safe=diagnostic(detail);return safe?base+' Details: '+safe:base;}
 export const CODEX_ERRORS=[FAILURE,'Codex CLI not found. Install with: npm install -g @openai/codex','Codex did not confirm the requested subscription provider and read-only sandbox.','Codex document turn timed out.','Codex document turn interrupted.','Codex document mode supports subscription text chat only. Disconnect GitHub and remove image/document attachments first.','Unsupported reasoning effort for this model.'];
 export function validateCodexRequest(body,profile){
