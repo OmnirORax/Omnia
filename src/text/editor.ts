@@ -144,6 +144,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     fallbackBudget.hidden=fallbackAccount.hidden||!fallbackAccount.value;
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
+    webSearch.hidden=selectedAccount()?.provider!=='api';webSearch.disabled=busy;
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -508,6 +509,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
+  const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
+  let webSearchEnabled=false;
+  webSearch.onclick=()=>{if(!chatting){webSearchEnabled=!webSearchEnabled;webSearch.textContent='Web search '+(webSearchEnabled?'on':'off');webSearch.setAttribute('aria-pressed',String(webSearchEnabled));}};
   const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
   let attachments:{name:string;text?:string;image?:string}[]=[];
   function renderAttachments(){
@@ -533,7 +537,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
   };
-  composer.append(attach,picker,input,send);
+  composer.append(attach,picker,webSearch,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -624,7 +628,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit);
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{if(!view.root.isConnected)return;const unique=[...new Map(citations.map(c=>[c.url,c])).values()];if(!unique.length)return;const sourceText='\n\n**Web sources**\n'+unique.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+']('+c.url+')').join('\n')+'\n';received+=sourceText;pending+=sourceText;if(timer===undefined)timer=setTimeout(flush,50);});
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){

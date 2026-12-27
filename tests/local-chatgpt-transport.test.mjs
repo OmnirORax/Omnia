@@ -59,6 +59,19 @@ test('native connections persist safe metadata and selection without exposing cr
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
+test('web search is opt-in and passed only to eligible paid API inference',async()=>{
+ const {infer}=await import('../scripts/chatgpt-local.mjs');
+ const api={provider:'api',apiKey:'sk-synthetic-key'},subscription={scopes:['chatgpt.tokens.use.direct']};
+ let body;
+ await infer(api,'gpt-6.2-sol','find recent facts',()=>{},async(_url,request)=>{
+  body=JSON.parse(request.body);
+  return new Response('data: '+JSON.stringify({type:'response.completed',response:{usage:{input_tokens:1,output_tokens:1,input_tokens_details:{cached_tokens:0}}}})+'\\n\\n',{headers:{'content-type':'text/event-stream'}});
+ },undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true});
+ assert.deepEqual(body.tools,[{type:'web_search',search_context_size:'medium'}]);
+ assert.equal(body.tool_choice,'auto');
+ await assert.rejects(infer(subscription,'gpt-6.2-sol','hello',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/ChatGPT plan usage/);
+});
+
 test('image attachment input validates data URLs and rejects remote URLs',async()=>{
  const {imageInputs}=await import('../scripts/local-chatgpt-transport.mjs');
  assert.deepEqual(imageInputs(['data:image/png;base64,YQ==']),[{type:'input_image',image_url:'data:image/png;base64,YQ==',detail:'auto'}]);
