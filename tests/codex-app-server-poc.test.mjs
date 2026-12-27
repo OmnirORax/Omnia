@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,sandboxConfig,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence,proveThreadResume} from '../scripts/codex-app-server-poc.mjs';
+import {childEnvironment,sandboxConfig,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence,proveThreadResume,proveControls} from '../scripts/codex-app-server-poc.mjs';
 
 const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
 function fakeServer(handle){
@@ -56,7 +56,7 @@ test('approval callback accepts only the exact disposable workspace',async()=>{
  const decisions=[];
  const child=fakeServer((msg,send)=>{
   start(msg,send);
-  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({id:'in',method:'item/commandExecution/requestApproval',params:{cwd:'/fixture'}});send({id:'out',method:'item/fileChange/requestApproval',params:{grantRoot:'/outside'}});}
+  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({id:'in',method:'item/commandExecution/requestApproval',params:{threadId:'t',turnId:'a',cwd:'/fixture'}});send({id:'out',method:'item/fileChange/requestApproval',params:{threadId:'t',turnId:'a',grantRoot:'/outside'}});}
   if(msg.id==='in'||msg.id==='out'){decisions.push(msg.result?.decision);if(decisions.length===2){send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'done'}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});}}
  });
  await runWorkspaceWriteTurn(child,{...options,onApproval:(method,params)=>({decision:params.cwd===options.cwd||params.grantRoot===options.cwd?'accept':'decline'})});
@@ -179,4 +179,59 @@ test('conversation proof sends witness once and requires exact recall',async()=>
  };
  await proveThreadResume(run,marker,()=>{saved=true;});assert.equal(count,2);
  await assert.rejects(proveThreadResume(async params=>{if(params.onThread){params.onThread('stored-id');return 'ACK';}return 'wrong';},marker),/did not recall/);
+});
+
+test('approval decisions are scoped to active turn and unknown requests fail closed',async()=>{
+ const decisions=[];let called=0;
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){
+   send({id:2,result:{turn:{id:'a'}}});
+   send({id:'other',method:'item/commandExecution/requestApproval',params:{threadId:'t',turnId:'wrong'}});
+   send({id:'unknown',method:'item/permissions/requestApproval',params:{threadId:'t',turnId:'a'}});
+   send({id:'ours',method:'item/fileChange/requestApproval',params:{threadId:'t',turnId:'a'}});
+  }
+  if(['other','unknown','ours'].includes(msg.id)){
+   decisions.push(msg.result?.decision??msg.error?.code);
+   if(decisions.length===3){
+    send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'done'}});
+    send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});
+   }
+  }
+ });
+ await runWorkspaceWriteTurn(child,{...options,onApproval:()=>{called++;return {decision:'accept'};}});
+ assert.deepEqual(decisions,['decline',-32601,'accept']);assert.equal(called,1);
+});
+test('controls proof requires matched denial, unchanged file and interrupted live command',async()=>{
+ const marker='random-control-witness';
+ let calls=0;
+ const run=async params=>{
+  calls++;
+  if(calls===1){
+   assert.equal(params.onApproval('item/fileChange/requestApproval',{itemId:'f'}).decision,'decline');
+   params.onItemComplete({id:'f',status:'declined'});return 'declined';
+  }
+  params.onCommandOutput('c','OMNIA_INTERRUPT:'+marker);
+  assert.equal(params.signal.aborted,true);
+  throw Error('Codex operation cancelled; the active turn was interrupted cleanly.');
+ };
+ await proveControls(run,{marker,readWitness:async()=>marker+'\n'});
+ assert.equal(calls,2);
+ await assert.rejects(proveControls(async()=> 'unverified',{marker,readWitness:async()=>marker+'\n'}),/Missing matching live approval/);
+ await assert.rejects(proveControls(async params=>{
+  params.onApproval('item/fileChange/requestApproval',{itemId:'f'});params.onItemComplete({id:'f',status:'declined'});
+ },{marker,readWitness:async()=> 'CHANGED'}),/changed the protected fixture/);
+});
+test('live command output can trigger interrupt immediately',async()=>{
+ const controller=new AbortController(),chunks=[];
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){
+   send({id:2,result:{turn:{id:'a'}}});
+   for(const delta of ['wit','ness'])send({method:'item/commandExecution/outputDelta',params:{threadId:'t',turnId:'a',itemId:'c',delta}});
+  }
+  if(msg.id===3){send({id:3,result:{}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'interrupted'}}});}
+ });
+ await assert.rejects(runWorkspaceWriteTurn(child,{...options,signal:controller.signal,onCommandOutput:(id,output)=>{chunks.push(output);if(output==='witness')controller.abort();}}),/interrupted cleanly/);
+ assert.deepEqual(chunks,['wit','witness']);
 });
