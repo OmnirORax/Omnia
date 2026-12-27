@@ -285,7 +285,7 @@ export async function generateImage(profile,prompt,{size='1024x1024',quality='me
  return {dataUrl:'data:image/webp;base64,'+encoded,model:typeof result.model==='string'?result.model:'gpt-image-2.6-flare',size,quality};
 }
 export const supportsFunctionTools=slug=>['gpt-6.2-sol','gpt-6.3-astra'].includes(slug);
-const workspaceSearchTool={type:'function',name:'search_workspace_nodes',description:'Search Omnium workspace nodes by their visible labels. This tool is read-only and returns matching node labels, positions and stable origins.',parameters:{type:'object',properties:{query:{type:'string',minLength:1,maxLength:120},limit:{type:'integer',minimum:1,maximum:20}},required:['query','limit'],additionalProperties:false},strict:true};
+const workspaceSearchTool={type:'function',name:'search_workspace_nodes',description:'Search Omnium workspace nodes by their visible labels. This tool is read-only and returns matching node labels, positions and stable origins.',parameters:{type:'object',properties:{query:{type:'string'},limit:{type:'integer'}},required:['query','limit'],additionalProperties:false},strict:true};
 function searchWorkspaceNodes(nodes,raw){
  let args;try{args=JSON.parse(raw);}catch{return {error:'Invalid tool arguments.'};}
  if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==2||typeof args.query!=='string'||!args.query.trim()||args.query.length>120||!Number.isInteger(args.limit)||args.limit<1||args.limit>20)return {error:'Invalid tool arguments.'};
@@ -315,13 +315,14 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  };
  if(!options.workspaceTools)return (await run(initial)).text;
  const history=[...initial];let answer='',toolCount=0;
- for(let turn=0;turn<4;turn++){
+ for(let turn=0;turn<5;turn++){
   signal?.throwIfAborted();
   const result=await run(history);answer+=result.text;
   const calls=result.outputItems.filter(item=>item?.type==='function_call');
   if(!calls.length)return answer;
   history.push(...result.outputItems);
   for(const call of calls){
+   if(typeof call.call_id!=='string'||!call.call_id||call.call_id.length>200)throw Error('Invalid workspace tool call.');
    if(++toolCount>4)throw Error('Workspace tool call limit reached.');
    const output=call.name==='search_workspace_nodes'?searchWorkspaceNodes(options.workspaceNodes,call.arguments):{error:'Unknown workspace tool.'};
    history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});

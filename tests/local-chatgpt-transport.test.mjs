@@ -59,6 +59,14 @@ test('native connections persist safe metadata and selection without exposing cr
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
+test('workspace tool node metadata is bounded and normalized before inference',async()=>{
+ const {workspaceNodeInputs}=await import('../scripts/local-chatgpt-transport.mjs');
+ const nodes=[{label:'Portal',position:[1,2,3],origin:{born:5,at:[1,2,3]}}];
+ assert.deepEqual(workspaceNodeInputs(nodes),nodes);
+ assert.throws(()=>workspaceNodeInputs([{label:'bad',position:[Infinity,0,0],origin:{born:1,at:[0,0,0]}}]),/Invalid workspace tool context/);
+ assert.throws(()=>workspaceNodeInputs(Array(4001).fill(nodes[0])),/Invalid workspace tool context/);
+});
+
 test('reasoning summaries are opt-in and forwarded only to supported paid API models',async()=>{
  const {infer}=await import('../scripts/chatgpt-local.mjs');const api={provider:'api',apiKey:'sk-test'};let seen;
  await infer(api,'gpt-6.2-sol','summarize reasoning',()=>{},async(_url,request)=>{
