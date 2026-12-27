@@ -34,7 +34,7 @@ plugins = false
 shell_tool = true
 view_image = false
 shell_snapshot = false
-multi_agent = false
+[agents]\nenabled = false
 goals = false
 hooks = false
 skill_mcp_dependency_install = false
@@ -128,12 +128,12 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
     if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,[message.error.message||message.error.data?.message,stderr].filter(Boolean).join(' ')));
     if(message.id===0&&stage===0&&message.result){
      stage=1;send({method:'initialized',params:{}});
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',permissions:'omnia_read',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
     }else if(message.id===1&&stage===1){
      const result=message.result;
-     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='readOnly'||result.sandbox.networkAccess===true)return finish(CODEX_ERRORS[2]);
+     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.activePermissionProfile?.id!=='omnia_read')return finish(CODEX_ERRORS[2]);
      threadId=result.thread.id;stage=2;
-     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),permissionProfile:'omnia_read'}});
+     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(effort?{effort}:{}),permissions:'omnia_read'}});
     }else if(message.id===2&&stage===2){
      if(!message.result?.turn?.id)return finish(FAILURE);
      turnId=message.result.turn.id;stage=3;
@@ -157,7 +157,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
   });
   signal?.addEventListener('abort',abort,{once:true});
   if(signal?.aborted)return abort();
-  send({method:'initialize',id:0,params:{clientInfo:CLIENT,...(repositoryTool?{capabilities:{experimentalApi:true}}:{})}});
+  send({method:'initialize',id:0,params:{clientInfo:CLIENT,capabilities:{experimentalApi:true}}});
  });
 }
 
