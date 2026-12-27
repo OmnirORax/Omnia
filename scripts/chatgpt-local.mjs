@@ -1,4 +1,4 @@
-// Local-only subscription inference. No token reaches Omnia's browser or workspace.
+// Local-only subscription and API inference. Saved credentials never enter workspace JSON or account responses.
 // Protocol: https://developers.openai.com/siwc/token-sharing-open-source
 import {createHash, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -10,6 +10,7 @@ import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline/promises';
+import {apiModels,validOutputLimit} from './openai-api-models.mjs';
 
 // Match platform trust without disabling certificate or hostname verification.
 // Initialize only on real ChatGPT network use, not on import or synthetic tests.
@@ -75,9 +76,9 @@ export function verifyIdentity(token,keys,clientId,nonce,now=Date.now()/1000){
  return {subject:claims.sub,email:typeof claims.email==='string'?claims.email:''};
 }
 
-async function json(url,options={},fetcher=platformFetch){
+async function json(url,options={},fetcher=platformFetch,api=false){
  const response=await fetcher(url,{...options,redirect:'error',signal:options.signal??timeout()});
- if(!response.ok)throw Error(response.status===429?'ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.':'OpenAI request failed (HTTP '+response.status+').');
+ if(!response.ok)throw Error(response.status===429&&!api?'ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.':'OpenAI request failed (HTTP '+response.status+').');
  return response.json();
 }
 async function tokenRequest(params,fetcher){
@@ -122,6 +123,12 @@ export async function signOut(profile,save,fetcher=platformFetch){
  return revoked;
 }
 export async function listModels(profile,fetcher=platformFetch){
+ if(profile.provider==='api'){
+  const data=await json(RESOURCE+'/models',{headers:{authorization:'Bearer '+profile.apiKey}},fetcher,true);
+  assert(Array.isArray(data.data),'Unexpected model catalog.');
+  const available=new Set(data.data.map(m=>m.id));
+  return apiModels.filter(m=>available.has(m.slug));
+ }
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const data=await json(RESOURCE+'/models',{headers:{authorization:'Bearer '+profile.accessToken}},fetcher);
  assert(Array.isArray(data.models),'Unexpected model catalog.');
@@ -145,7 +152,7 @@ function responseMetadata(response){
  const requestId=id&&/^req_[a-zA-Z0-9-]{1,80}$/.test(id)?'; request ID='+id:'';
  return {media,description:'HTTP '+response.status+'; Content-Type='+media+requestId};
 }
-async function unexpectedResponse(response,metadata){
+async function unexpectedResponse(response,metadata,api=false){
  let shape='empty',code='none';
  if(response.body){
   const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -173,7 +180,7 @@ async function unexpectedResponse(response,metadata){
   }catch{shape='unreadable';}finally{await reader.cancel().catch(()=>{});}
  }
  const usage=response.status===429||code==='subscription_sharing_usage_limit_exceeded'||code==='subscription_sharing_usage_unavailable';
- return Error((response.ok?'Expected an inference event stream.':'Inference request failed.')+' ('+metadata.description+'; body='+shape+'; error code='+code+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
+ return Error((response.ok?'Expected an inference event stream.':'Inference request failed.')+' ('+metadata.description+'; body='+shape+'; error code='+code+').'+(usage?(api?' Manage usage at https://platform.openai.com/usage.':' Manage usage at https://chatgpt.com/settings/usage.'):''));
 }
 async function inspectMissingContentType(response){
  const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -208,16 +215,16 @@ function safeInferenceMessage(value,secrets){
   .replace(/\b[A-Za-z0-9_+\/=-]{24,}\b/g,'[redacted]')
   .slice(0,240);
 }
-export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{}){
+export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{},{api=false,onLimit=()=>{}}={}){
  let metadata=responseMetadata(response);
  if(response.ok&&response.body&&metadata.media==='missing'){
   const inspected=await inspectMissingContentType(response);
   response=inspected.response;
-  if(!inspected.isSse)throw await unexpectedResponse(response,metadata);
+  if(!inspected.isSse)throw await unexpectedResponse(response,metadata,api);
   // Some subscription-inference responses arrive as valid SSE without a Content-Type header.
   metadata={...metadata,media:'text/event-stream'};
  }
- if(!response.ok||!response.body||metadata.media!=='text/event-stream')throw await unexpectedResponse(response,metadata);
+ if(!response.ok||!response.body||metadata.media!=='text/event-stream')throw await unexpectedResponse(response,metadata,api);
  const decoder=new TextDecoder();let buffer='',lines=[],text='',complete=false;
  function event(){
   if(!lines.length)return;
@@ -225,13 +232,20 @@ export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>
   if(data==='[DONE]')return;
   let item;try{item=JSON.parse(data);}catch{throw Error('Invalid inference event JSON. ('+metadata.description+').');}
   if(item.type==='response.output_text.delta'&&typeof item.delta==='string'){text+=item.delta;onDelta(item.delta);}
-  if(item.type==='response.completed'){complete=true;const u=item.response?.usage;if(u){const count=v=>Number.isSafeInteger(v)&&v>=0?v:undefined;onUsage({input:count(u.input_tokens),output:count(u.output_tokens),cached:count(u.input_tokens_details?.cached_tokens),reasoning:count(u.output_tokens_details?.reasoning_tokens),total:count(u.total_tokens)});}}
+  if(['response.completed','response.incomplete','response.failed'].includes(item.type)){
+   const u=item.response?.usage;
+   if(u){const count=v=>Number.isSafeInteger(v)&&v>=0?v:undefined,d=u.input_tokens_details;
+    onUsage({input:count(u.input_tokens),output:count(u.output_tokens),cached:count(d?.cached_tokens),reasoning:count(u.output_tokens_details?.reasoning_tokens),total:count(u.total_tokens),...(api?{cacheWrite:count(d?.cache_write_tokens),cacheWrite30m:count(d?.cache_write_tokens_details?.ttl_30m_tokens),cacheWrite12h:count(d?.cache_write_tokens_details?.ttl_12h_tokens)}:{})});
+   }
+   if(item.type==='response.completed')complete=true;
+   if(api&&item.type==='response.incomplete'&&item.response?.incomplete_details?.reason==='max_output_tokens'){complete=true;onLimit();return;}
+  }
   if(['response.failed','response.incomplete','error'].includes(item.type)){
    const nested=item.response?.error??item.error;
    const code=nested?.code??item.code;
    const message=safeInferenceMessage(nested?.message??item.message??item.detail?.message??item.detail??(typeof nested==='string'?nested:undefined),secrets);
    const usage=['subscription_sharing_usage_limit_exceeded','subscription_sharing_usage_unavailable'].includes(code);
-   throw Error('Inference did not complete successfully. ('+metadata.description+'; event='+item.type+'; error code='+errorCode(code)+(message?'; message='+message:'')+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
+   throw Error('Inference did not complete successfully. ('+metadata.description+'; event='+item.type+'; error code='+errorCode(code)+(message?'; message='+message:'')+').'+(usage?(api?' Manage usage at https://platform.openai.com/usage.':' Manage usage at https://chatgpt.com/settings/usage.'):''));
   }
  }
  function line(value){if(value.endsWith('\r'))value=value.slice(0,-1);if(value==='')event();else if(value.startsWith('data:'))lines.push(value.slice(5).replace(/^ /,''));}
@@ -252,13 +266,15 @@ export function reasoningChoices(slug){
  return [];
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
-export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage){
+export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage,maxOutput,onLimit){
+ const api=profile.provider==='api';
+ assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
- assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
+ assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
-  headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
-  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))],onUsage);
+  headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
+  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(api?{service_tier:'default',...(maxOutput===undefined?{}:{max_output_tokens:maxOutput})}:{}),...(effort===undefined?{}:{reasoning:{effort}})})});
+ return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))],onUsage,{api,onLimit});
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents
@@ -362,10 +378,10 @@ async function main(){
   const terminal=createInterface({input:process.stdin,output:process.stdout});
   try{
    console.log('Omnia — local ChatGPT plan connection');
-   state.profiles.forEach((p,i)=>p.clientId&&console.log((i+1)+'. Connection '+(i+1)+(p.email?' — '+p.email.replace(/[\x00-\x1f\x7f]/g,''):' (registration pending)')));
+   state.profiles.forEach((p,i)=>p.provider!=='api'&&p.clientId&&console.log((i+1)+'. Connection '+(i+1)+(p.email?' — '+p.email.replace(/[\x00-\x1f\x7f]/g,''):' (registration pending)')));
    const choice=(await terminal.question('Select connection by number, or Enter to add a new one: ')).trim();
    const index=choice===''?state.profiles.length:Number(choice)-1;
-   assert(Number.isInteger(index)&&index>=0&&index<=state.profiles.length&&(choice===''||Boolean(state.profiles[index]?.clientId)),'Invalid connection choice.');
+   assert(Number.isInteger(index)&&index>=0&&index<=state.profiles.length&&(choice===''||Boolean(state.profiles[index]?.clientId&&state.profiles[index]?.provider!=='api')),'Invalid connection choice.');
    let profile=state.profiles[index];
    const persist=async value=>{state.profiles[index]=value;await save();};
    if(process.argv.includes('--sign-out')){

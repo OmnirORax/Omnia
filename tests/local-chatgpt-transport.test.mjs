@@ -64,3 +64,36 @@ test('image attachment input validates data URLs and rejects remote URLs',async(
  assert.deepEqual(imageInputs(['data:image/png;base64,YQ==']),[{type:'input_image',image_url:'data:image/png;base64,YQ==',detail:'auto'}]);
  assert.throws(()=>imageInputs(['https://example.com/image.png']),/Invalid image attachment/);
 });
+
+test('API connection remains local, distinct from OAuth and removable without revoking OAuth',async()=>{
+ const state={profiles:[{clientId:'oauth',subject:'sub',accessToken:'token',scopes:['chatgpt.tokens.use.direct']}]};
+ const key='sk-test-synthetic-123456789';
+ const snapshot=await changeConnection(state,async()=>{}, {action:'add-api',key},undefined,{validateApi:async p=>{assert.equal(p.apiKey,key);return [{slug:'chat-latest'}];}});
+ assert.equal(snapshot.selected,1);
+ assert.deepEqual(snapshot.accounts.map(a=>a.provider),['subscription','api']);
+ assert.ok(!JSON.stringify(snapshot).includes(key));
+ const catalog=modelCatalog(async()=>[{slug:'chat-latest'}]);await catalog.refresh(state.profiles[1]);
+ assert.equal(await saveSelection(state,async()=>{},{account:1,model:'chat-latest',effort:''},catalog),true);
+ assert.equal(await changeConnection(state,async()=>{},{action:'reconnect',account:1},undefined,{login:()=>assert.fail()}),null);
+ await changeConnection(state,async()=>{},{action:'remove',account:1},undefined,{logout:()=>assert.fail()});
+ assert.deepEqual(state.profiles[1],{});assert.equal(state.profiles[0].accessToken,'token');
+ assert.equal(state.selection,undefined);
+});
+
+test('API profile and selection round trip through local credential store',async()=>{
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const {withLocalStore}=await import('../scripts/chatgpt-local.mjs');
+ const folder=await mkdtemp(join(tmpdir(),'omnium-api-'));
+ try{
+  await withLocalStore(folder,async(state,save)=>{
+   await changeConnection(state,save,{action:'add-api',key:'sk-test-synthetic-123456789'},undefined,{validateApi:async()=>[{slug:'chat-latest'}]});
+   const catalog=modelCatalog(async()=>[{slug:'chat-latest'}]);await catalog.refresh(state.profiles[0]);
+   assert.equal(await saveSelection(state,save,{account:0,model:'chat-latest',effort:''},catalog),true);
+  });
+  await withLocalStore(folder,async state=>{
+   assert.equal(state.profiles[0].provider,'api');assert.equal(state.selection.model,'chat-latest');
+   assert.doesNotMatch(JSON.stringify(connectionSnapshot(state)),/sk-test/);
+  });
+ }finally{await rm(folder,{recursive:true,force:true});}
+});

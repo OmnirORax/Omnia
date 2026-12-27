@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {estimateApiCost,validOutputLimit} from './openai-api-models.mjs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {withLocalStore,accessProfile,listModels,infer,reasoningChoices,signIn,signOut} from './chatgpt-local.mjs';
@@ -8,7 +10,7 @@ import {localConversation,validDocument,validText,removeAccountConversations} fr
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
+ const known=['Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
  else if(known.includes(message)||/^OpenAI request failed \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
@@ -34,23 +36,38 @@ export function modelCatalog(load=listModels){
  };
 }
 
-const connected=p=>Boolean(p?.accessToken&&p.scopes?.includes('chatgpt.tokens.use.direct'));
+const connected=p=>p?.provider==='api'?Boolean(p.apiKey):Boolean(p?.accessToken&&p.scopes?.includes('chatgpt.tokens.use.direct'));
 export function connectionSnapshot(state){
- const accounts=state.profiles.flatMap((p,index)=>p.clientId?[{index,name:p.email||'Connection '+(index+1),connected:connected(p)}]:[]);
+ const accounts=state.profiles.flatMap((p,index)=>p.clientId?[{index,name:p.provider==='api'?'API key '+(index+1):p.email||'Connection '+(index+1),connected:connected(p),provider:p.provider==='api'?'api':'subscription'}]:[]);
  const selection=state.selection;
  return {accounts,selection:selection&&typeof selection.model==='string'&&typeof selection.effort==='string'&&accounts.some(a=>a.index===selection.account&&a.connected)?{account:selection.account,model:selection.model,effort:selection.effort}:null};
 }
 // Keep profile indices stable across open documents. Empty slots carry no credentials.
-export async function changeConnection(state,save,body,signal,{login=signIn,logout=signOut,removeHistory=async()=>{}}={}){
- const index=body.action==='add'?state.profiles.length:body.account;
- if(!Number.isInteger(index)||index<0||(body.action!=='add'&&!state.profiles[index]?.clientId))return null;
+export async function changeConnection(state,save,body,signal,{login=signIn,logout=signOut,removeHistory=async()=>{},validateApi=listModels}={}){
+ const adding=body.action==='add'||body.action==='add-api';
+ const index=adding?state.profiles.length:body.account;
+ if(!Number.isInteger(index)||index<0||(!adding&&!state.profiles[index]?.clientId))return null;
  const profile=state.profiles[index];
  const persist=async value=>{state.profiles[index]=value;await save();};
+ if(body.action==='add-api'){
+  const key=body.key;
+  if(typeof key!=='string'||!/^sk-[A-Za-z0-9_-]{10,500}$/.test(key))throw Error('Invalid OpenAI API key.');
+  const value={provider:'api',clientId:'openai-api',subject:randomUUID(),apiKey:key};
+  const models=await validateApi(value);
+  if(!models.length)throw Error('No supported API chat models are available for this key.');
+  await persist(value);
+  return {...connectionSnapshot(state),selected:index};
+ }
  if(body.action==='remove'){
   await removeHistory(index,profile);
+  if(profile.provider==='api'){
+   state.profiles[index]={};if(state.selection?.account===index)delete state.selection;await save();
+   return {...connectionSnapshot(state),revoked:false};
+  }
   const revoked=await logout(profile,async()=>{state.profiles[index]={};if(state.selection?.account===index)delete state.selection;await save();});
   return {...connectionSnapshot(state),revoked};
  }
+ if(profile?.provider==='api')return null;
  const result=await login(state,profile,async clientId=>{if(!profile)await persist({clientId});},signal);
  await persist(result);
  return {...connectionSnapshot(state),selected:index};
@@ -61,7 +78,7 @@ export async function saveSelection(state,save,body,catalog){
  state.selection={account,model,effort};await save();return true;
 }
 export function localChatGPTPlugin(){
- const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt');
+ const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),spending=new Map();
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
    if(req.url!=='/api/local-chatgpt')return next();
@@ -76,9 +93,9 @@ export function localChatGPTPlugin(){
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
      if(body.action==='accounts')return {data:connectionSnapshot(state)};
-     if(['add','reconnect','remove'].includes(body.action)){
+     if(['add','add-api','reconnect','remove'].includes(body.action)){
       stage=body.action==='remove'?'sign-out':'sign-in';
-      const data=await changeConnection(state,save,body,controller.signal,{removeHistory:(index,profile)=>removeAccountConversations(directory,index,profile)});
+      const data=await changeConnection(state,save,body,controller.signal,{removeHistory:async(index,profile)=>{await removeAccountConversations(directory,index,profile);spending.delete(profile.subject);}});
       return data?{data}:{status:400,data:{error:'Select a saved ChatGPT connection.'}};
      }
      if(body.action==='selection'){
@@ -86,7 +103,7 @@ export function localChatGPTPlugin(){
       return {data:{ok:true}};
      }
      const index=body.account;
-     if(!Number.isInteger(index)||!state.profiles[index]?.accessToken)return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
+     if(!Number.isInteger(index)||!connected(state.profiles[index]))return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
      if(['accept','sync'].includes(body.action)){
       stage='conversation history';
       if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
@@ -96,15 +113,18 @@ export function localChatGPTPlugin(){
       return {data:{ok:true}};
      }
      stage='authorization';
-     const profile=await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
+     const api=state.profiles[index].provider==='api';
+     const profile=api?state.profiles[index]:await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
      if(body.action==='models'){
       stage='model catalog';
       const models=await catalog.refresh(profile);
       return {data:{models:models.map(m=>({...m,efforts:reasoningChoices(m.slug)}))}};
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
+     if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
+     if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
      stage='conversation history';
-     const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked);
+     const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0);
      const images=imageInputs(body.images);
      if(images.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images]};
      stage='inference';
@@ -113,8 +133,20 @@ export function localChatGPTPlugin(){
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
      emit({omitted,context});
-     const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,usage=>emit({usage}));
-     emit({text:result,revision});
+     let limited=false,reported=false;
+     const totals=api?(spending.get(profile.subject)??{known:0,unknown:0}):undefined;
+     if(totals)spending.set(profile.subject,totals);
+     try{
+      const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,usage=>{
+       if(reported)return;reported=true;
+       if(totals){
+        const cost=estimateApiCost(body.model,usage);
+        if(cost===undefined)totals.unknown++;else totals.known+=cost;
+        emit({usage:{...usage,cost,sessionCost:totals.known,unknownCosts:totals.unknown}});
+       }else emit({usage});
+      },body.maxOutput,()=>{limited=true;});
+      emit({text:result,revision,limited});
+     }finally{if(totals&&!reported)totals.unknown++;}
     });
     if(!res.destroyed){if(result)reply(result.status??200,result.data);else res.end();}
    }catch(error){if(!res.destroyed&&!res.headersSent)reply(502,{error:chatFailure(error,stage)});else if(!res.destroyed)res.end(JSON.stringify({error:chatFailure(error,stage)})+'\n');}

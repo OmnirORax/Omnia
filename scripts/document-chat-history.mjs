@@ -30,7 +30,7 @@ export function localConversation(directory,index,profile,document){
   const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
  }
  return {
-  async input(prompt,position,contextWindow,linked=[]){
+  async input(prompt,position,contextWindow,linked=[],outputReserve=0){
    if(!validText(prompt))throw Error('Invalid ChatGPT message.');
    const current=await read();
    const {revision}=current;
@@ -41,7 +41,7 @@ export function localConversation(directory,index,profile,document){
    const contextMessages=linked.map(entry=>({role:'user',content:entry.content}));
    const linkedBytes=contextMessages.reduce((total,entry)=>total+Buffer.byteLength(JSON.stringify(entry))+1,0);
    const message={role:'user',content:prompt};
-   const budget=contextWindow===undefined?MAX_BYTES:Math.min(MAX_BYTES,Math.floor(contextWindow*0.75));
+   const budget=contextWindow===undefined?MAX_BYTES:Math.min(MAX_BYTES,Math.floor(contextWindow*0.75),contextWindow-outputReserve);
    // UTF-8 bytes plus JSON framing are a conservative token proxy, not a tokenizer.
    let remaining=budget-2-Buffer.byteLength(JSON.stringify(message))-linkedBytes,start=turns.length;
    if(linkedBytes&&remaining<0)throw Error('Connected context exceeds the estimated model input budget. Disable sources or consolidate context.');

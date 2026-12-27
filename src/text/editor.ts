@@ -119,7 +119,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   accountPanel.className='document-chat-account';accountPanel.hidden=true;
   setIcon(accountToggle,'Account');accountToggle.setAttribute('aria-expanded','false');
   accountToggle.onclick=()=>{accountPanel.hidden=!accountPanel.hidden;accountToggle.setAttribute('aria-expanded',String(!accountPanel.hidden));};
-  accountPanel.append(connect,account,add,reconnect,remove);
+  const apiToggle=makeButton('Add API key'),apiKey=document.createElement('input'),saveApi=makeButton('Save key');
+  apiKey.type='password';apiKey.placeholder='OpenAI API key';apiKey.setAttribute('aria-label','OpenAI API key');apiKey.autocomplete='off';apiKey.hidden=saveApi.hidden=true;
+  apiToggle.onclick=()=>{apiKey.hidden=saveApi.hidden=!apiKey.hidden;if(!apiKey.hidden)apiKey.focus();else apiKey.value='';};
+  accountPanel.append(connect,account,add,reconnect,remove,apiToggle,apiKey,saveApi);
+  const outputLimit=document.createElement('input');outputLimit.type='number';outputLimit.min='16';outputLimit.max='128000';outputLimit.step='1';outputLimit.placeholder='Output limit';outputLimit.setAttribute('aria-label','API maximum output tokens including reasoning');outputLimit.title='API maximum generated tokens (including reasoning); blank uses provider default';outputLimit.hidden=true;outputLimit.style.width='8em';
   setIcon(send,'Send');
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
   let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
@@ -129,7 +133,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
-    reconnect.disabled=remove.disabled=busy||!selectedAccount();
+    remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
+    apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
+    usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=loading||(!chatting&&!model.value);
     setIcon(send,chatting?'Stop':'Send');
   }
@@ -153,8 +159,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function showAccounts(data:Awaited<ReturnType<typeof chat.accounts>>,preferred?:number){
     accounts=data.accounts;
-    options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:a.name+(a.connected?'':' (sign in required)')}))]);
-    const next=preferred??data.selection?.account??accounts.find(a=>a.connected)?.index??accounts[0]?.index;
+    options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:(a.provider==='api'?'Paid API · ':'Subscription · ')+a.name+(a.connected?'':' (sign in required)')}))]);
+    const next=preferred??data.selection?.account??accounts.find(a=>a.connected&&a.provider!=='api')?.index??accounts.find(a=>a.provider!=='api')?.index;
     if(next!==undefined&&accounts.some(a=>a.index===next))account.value=String(next);
     return data.selection?.account===Number(account.value)&&account.value?data.selection:null;
   }
@@ -187,7 +193,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const preferred=showAccounts(data,data.selected);
       await loadModels(preferred?.model,preferred?.effort);
       await persistSelection();
-      if(action==='remove')feedback(data.revoked?'ChatGPT connection removed.':'Connection removed locally; remote revocation not confirmed.');
+      if(action==='remove')feedback(selected?.provider==='api'?'API key removed locally. Revoke it in OpenAI settings if needed.':data.revoked?'ChatGPT connection removed.':'Connection removed locally; remote revocation not confirmed.');
       else feedback(selectedAccount()?.connected?'ChatGPT connected.':'Sign in again and approve ChatGPT plan usage.');
     }catch(error){if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT sign-in cancelled.':error instanceof Error?error.message:String(error));}
     finally{connectionAbort=undefined;loading=false;updateControls();}
@@ -198,6 +204,22 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     try{await persistSelection();}catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();}
   }
+  async function addApi(){
+    if(loading||chatting)return;
+    const key=apiKey.value.trim();if(!key)return;
+    apiKey.value='';
+    const controller=new AbortController();connectionAbort=controller;
+    loading=true;updateControls();
+    try{
+      const data=await chat.addApi(key,controller.signal);
+      if(!view.root.isConnected)return;
+      showAccounts(data,data.selected);await loadModels();await persistSelection();
+      apiKey.hidden=saveApi.hidden=true;feedback('Paid OpenAI API account connected.');
+    }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    finally{connectionAbort=undefined;loading=false;updateControls();}
+  }
+  saveApi.onclick=()=>{void addApi();};
+  apiKey.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void addApi();}});
   connect.onclick=()=>{void configure(true);};
   add.onclick=()=>{if(connectionAbort){connectionAbort.abort();return;}void manage('add');};
   reconnect.onclick=()=>{void manage('reconnect');};
@@ -228,11 +250,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     void sendChat(messages[p].content,p);
   };
   const contextButton=makeButton('Context');contextButton.disabled=true;
-  const usageButton=makeButton('Usage');usageButton.title='Open official ChatGPT allowance and usage';usageButton.onclick=()=>window.open('https://chatgpt.com/settings/usage','_blank','noopener,noreferrer');
+  const usageButton=makeButton('Usage');usageButton.title='Open official ChatGPT allowance and usage';usageButton.onclick=()=>window.open(selectedAccount()?.provider==='api'?'https://platform.openai.com/usage':'https://chatgpt.com/settings/usage','_blank','noopener,noreferrer');
   let contextAnchor:number|undefined,contextSource:string|undefined;
   contextButton.onclick=()=>{if(!editor||contextAnchor===undefined||contextSource===undefined)return;const current=editor.state.doc.toString();if(!current.startsWith(contextSource)){feedback('Document changed. Send another message to refresh context.');return;}editor.dispatch({selection:{anchor:Math.min(contextAnchor,current.length)},scrollIntoView:true});editor.focus();};
   const usageDetail=document.createElement('span');usageDetail.className='document-chat-usage';usageDetail.textContent='Request usage unavailable';
-  controls.append(accountToggle,model,effort,regenerate,contextButton,usageButton,usageDetail,accountPanel);
+  const billingLabel=document.createElement('span');billingLabel.className='document-chat-usage';
+  controls.append(accountToggle,billingLabel,model,effort,outputLimit,regenerate,contextButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -423,6 +446,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   });
   async function sendChat(override?:string,position?:number){
     if(!editor||chatting||loading||!model.value)return;
+    const billing=selectedAccount()?.provider==='api'?'api':'subscription',requestModel=model.value;
+    const maxOutput=billing==='api'&&outputLimit.value!==''?Number(outputLimit.value):undefined;
+    if(maxOutput!==undefined&&(!Number.isSafeInteger(maxOutput)||maxOutput<16||maxOutput>128000)){feedback('Enter an API output limit between 16 and 128000 tokens.');return;}
     const target=editor;
     const files=override===undefined?attachments.slice():[];
     const images=files.flatMap(file=>file.image?[file.image]:[]);
@@ -451,6 +477,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
+    let usageReceived=false;
     usageDetail.textContent='Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
@@ -469,7 +496,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{usageDetail.textContent='Input '+(usage.input??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—');},linked);
+      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
+        usageReceived=true;
+        const fresh=usage.input!==undefined&&usage.cached!==undefined?usage.input-usage.cached:undefined;
+        const usd=(v:number|undefined)=>v===undefined?'—':'$'+v.toFixed(6);
+        usageDetail.textContent=(billing==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(billing==='api'?' · Writes '+(usage.cacheWrite??'—')+' · Est. '+usd(usage.cost)+' · Runtime '+usd(usage.sessionCost)+(usage.unknownCosts?' (+ '+usage.unknownCosts+' unknown)':''):'');
+      },linked,billing,maxOutput);
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
@@ -482,6 +514,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
+      if(result.limited)feedback('API output limit reached. Partial response saved.');
       input.focus();
      }catch(error){
       restore();
@@ -499,7 +532,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    finally{if(!usageReceived)usageDetail.textContent='Request usage unavailable'+(billing==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
