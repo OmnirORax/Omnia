@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveGithubScope,readGithubRepository,validGithubScope} from '../scripts/github-chat-tools.mjs';
+import {resolveGithubScope,readGithubRepository,proposeGithubEdit,validGithubScope} from '../scripts/github-chat-tools.mjs';
 import {infer} from '../scripts/chatgpt-local.mjs';
 const sha='a'.repeat(40),scope={repository:'owner/project',ref:'feature/branch',sha};
 const args=(path,start_line=1,line_count=2)=>JSON.stringify({path,start_line,line_count});
@@ -25,7 +25,7 @@ test('the existing bounded inference loop executes only explicitly enabled GitHu
  const api={provider:'api',apiKey:'sk-synthetic-key'},paths=[],statuses=[];let calls=0;
  function event(data){return new Response('data: '+JSON.stringify(data)+'\n\n',{headers:{'content-type':'text/event-stream'}});}
  const result=await infer(api,'gpt-6.2-sol','read code',()=>{},async(_url,req)=>{
-  const body=JSON.parse(req.body);assert.deepEqual(body.tools.map(t=>t.name),['read_github_repository']);
+  const body=JSON.parse(req.body);assert.deepEqual(body.tools.map(t=>t.name),['read_github_repository','propose_github_edit']);
   if(++calls===1)return event({type:'response.completed',response:{output:[{type:'function_call',name:'read_github_repository',call_id:'1',arguments:args('README.md')}]}});
   assert.deepEqual(JSON.parse(body.input.find(i=>i.type==='function_call_output').output),{text:'hello'});
   return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'Done'})+'\n\ndata: '+JSON.stringify({type:'response.completed',response:{output:[]}})+'\n\n',{headers:{'content-type':'text/event-stream'}});
@@ -47,7 +47,7 @@ test('ChatGPT subscription supports client-executed GitHub function tools throug
   if(++calls===1){
    const declaration=body.input.find(item=>item.type==='additional_tools');
    assert.equal(declaration.role,'developer');
-   assert.deepEqual(declaration.tools.map(tool=>tool.name),['read_github_repository']);
+   assert.deepEqual(declaration.tools.map(tool=>tool.name),['read_github_repository','propose_github_edit']);
    return events([{type:'response.completed',response:{output:[{type:'function_call',name:'read_github_repository',call_id:'sub-call-1',arguments:args('README.md')}]}}]);
   }
   secondInput=body.input;
@@ -56,4 +56,14 @@ test('ChatGPT subscription supports client-executed GitHub function tools throug
  assert.equal(result,'Read it.');assert.equal(calls,2);
  assert.ok(secondInput.some(item=>item.type==='additional_tools'));
  assert.ok(secondInput.some(item=>item.type==='function_call_output'&&item.call_id==='sub-call-1'));
+});
+
+test('GitHub edit proposals are pinned, bounded, and never write repository content',async()=>{
+ const original='one\\ntwo\\n';
+ let endpoint;
+ const proposal=await proposeGithubEdit(scope,JSON.stringify({path:'src/file.ts',content:'one\\nchanged\\n',summary:'Update the value'}),undefined,async path=>{endpoint=path;return {type:'file',encoding:'base64',content:Buffer.from(original).toString('base64')};});
+ assert.equal(endpoint,'/repos/owner/project/contents/src/file.ts?ref='+sha);
+ assert.deepEqual({type:proposal.type,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed},{type:'github_edit_proposal',path:'src/file.ts',summary:'Update the value',original,proposed:'one\\nchanged\\n'});
+ for(const raw of [JSON.stringify({path:'../secret',content:'x',summary:'x'}),JSON.stringify({path:'x',content:'x',summary:''}),JSON.stringify({path:'x',content:'x',summary:'x',branch:'main'})])assert.ok((await proposeGithubEdit(scope,raw,undefined,()=>assert.fail())).error);
+ assert.ok((await proposeGithubEdit(scope,JSON.stringify({path:'src/file.ts',content:original,summary:'No change'}),undefined,async()=>({type:'file',encoding:'base64',content:Buffer.from(original).toString('base64')}))).error);
 });
