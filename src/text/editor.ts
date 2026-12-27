@@ -1,4 +1,5 @@
 import {documentChat} from './documentChat.ts';
+import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,textPatch,EDIT_INSTRUCTION,type EditProposal,type LinkedMessage} from './connectedChat.ts';
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
@@ -41,7 +42,7 @@ import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
-export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void) {
+export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;open:(origin:Origin)=>void;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
   let releaseActions:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
@@ -229,6 +230,47 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   contextButton.onclick=()=>{if(!editor||contextAnchor===undefined||contextSource===undefined)return;const current=editor.state.doc.toString();if(!current.startsWith(contextSource)){feedback('Document changed. Send another message to refresh context.');return;}editor.dispatch({selection:{anchor:Math.min(contextAnchor,current.length)},scrollIntoView:true});editor.focus();};
   const usageDetail=document.createElement('span');usageDetail.className='document-chat-usage';usageDetail.textContent='Request usage unavailable';
   controls.append(accountToggle,model,effort,regenerate,contextButton,usageButton,usageDetail,accountPanel);
+  const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
+  const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
+  let proposals:EditProposal[]=[];
+  let previousRelations:World['relationships']|undefined;
+  function changeLinked(edit:(world:World)=>void){
+    try{workspace?.change(edit);renderLinked();}catch(error){feedback(error instanceof Error?error.message:String(error));}
+  }
+  function renderLinked(){
+    previousRelations=read().relationships;
+    const linked=connectedChat(read(),origin);
+    linkedControls.hidden=!linked||!workspace;
+    if(!linked||!workspace)return;
+    const buttons:HTMLElement[]=[];
+    for(const {node,enabled} of linked.sources){
+      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=enabled;check.disabled=chatting;
+      check.onchange=()=>changeLinked(world=>toggleConnectedSource(world,origin,node.origin));
+      const open=makeButton(inherited(node,read()).label||'Source');open.onclick=()=>workspace.open(node.origin);
+      label.append(check,open);buttons.push(label);
+    }
+    const addSource=makeButton('+ Source');addSource.disabled=chatting;
+    addSource.onclick=()=>workspace.add(editor?visibleMessages(editor.state.doc.toString()).length:0);
+    const delta=makeButton('Delta');delta.disabled=!linked.delta;
+    delta.onclick=()=>{if(linked.delta)workspace.open(linked.delta.origin);};
+    const consolidate=makeButton('Consolidate');consolidate.disabled=chatting||!linked.delta;
+    consolidate.onclick=()=>{if(confirm('Replace the old source snapshots and deltas with current source text? This changes the cache prefix.'))changeLinked(world=>consolidateConnectedChat(world,origin));};
+    linkedControls.replaceChildren(...buttons,addSource,delta,consolidate);
+  }
+  function showProposals(){
+    reviews.hidden=!proposals.length;
+    reviews.replaceChildren(...proposals.map(proposal=>{
+      const row=document.createElement('div'),preview=document.createElement('div');preview.style.whiteSpace='pre-wrap';
+      const change=textPatch(proposal.old,proposal.replacement);
+      preview.textContent=(change.removed?'🟥'+change.removed+'🟥':'')+(change.added?'🟩'+change.added+'🟩':'');
+      const source=connectedChat(read(),origin)?.sources.find(s=>JSON.stringify(s.node.origin)===proposal.node)?.node;
+      const title=makeButton(source?.label||'Source');title.disabled=!source;title.onclick=()=>{if(source)workspace?.open(source.origin);};
+      const accept=makeButton('Accept'),reject=makeButton('Reject');
+      const dismiss=()=>{proposals=proposals.filter(p=>p!==proposal);showProposals();};
+      accept.onclick=()=>{if(chatting)return;try{workspace?.change(world=>applyEditProposal(world,origin,proposal));dismiss();}catch(error){feedback(error instanceof Error?error.message:String(error));}};
+      reject.onclick=dismiss;row.append(title,preview,accept,reject);return row;
+    }));
+  }
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
@@ -264,9 +306,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  function showChat(open:boolean){chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,attachmentList,composer);
+  chatPanel.append(controls,linkedControls,reviews,attachmentList,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -307,6 +349,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     usageDetail.textContent='Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
+      let linked:LinkedMessage[]=[];
+      if(workspace&&connectedChat(read(),origin)){
+        const prepared=prepareConnectedChat(read(),origin,messages.length);
+        linked=prepared.messages;
+        if(prepared.update){const update=prepared.update;workspace.change(world=>{const delta=locate(world,update.origin);if(!delta)throw Error('Delta node was removed.');delta.text=update.text;});}
+        linked.unshift({after:0,content:EDIT_INSTRUCTION});
+      }
+      const requestWorld=read();renderLinked();
       await chat.sync(Number(account.value),visible);
       controller.signal.throwIfAborted();
       let length=0;
@@ -315,7 +365,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{usageDetail.textContent='Input '+(usage.input??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—');});
+      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{usageDetail.textContent='Input '+(usage.input??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—');},linked);
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
@@ -324,6 +374,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
+        if(workspace&&linked.length){proposals=readEditProposals(requestWorld,origin,result.text);showProposals();}
         input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
@@ -344,7 +395,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{chatAbort=undefined;chatting=false;updateControls();renderAttachments();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    finally{chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
@@ -416,6 +467,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
 
     if(!locate(read(),origin))return;
+    if(!chatPanel.hidden&&previousRelations!==read().relationships)renderLinked();
     const dictionary=workspaceLexicon(read());if(dictionary!==previousLexicon){previousLexicon=dictionary;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});});}
     const glyphs=createGlyphPresentation(read());if(glyphs!==previousGlyphs){previousGlyphs=glyphs;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshDocumentGlyphs.of()});});}
     refreshPaint(read());
@@ -466,7 +518,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     editor.focus();
   }
-  refreshAppearance();queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,previewAppearance:refreshPaint};
+  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};

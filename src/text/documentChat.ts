@@ -46,8 +46,8 @@ export function documentChat(origin:Origin){
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void){
-   const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images},onDelta,signal,onContext,onUsage);
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string}[]=[]){
+   const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,linked},onDelta,signal,onContext,onUsage);
    if(!text.trim())throw Error('Empty ChatGPT response.');
    return {text,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }

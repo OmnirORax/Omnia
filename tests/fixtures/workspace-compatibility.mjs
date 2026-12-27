@@ -196,3 +196,10 @@ workspaceFixtures.push({id:'native-slider-text-carrier',edit:world=>{
  const created=createLibraryInkPreset(world,{color:'#12ab34',brightness:.5,transparency:.3,stops:2,spread:7});
  acApplyAppearance(world,created.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
 }});
+
+workspaceFixtures.push({id:'connected-ai-documents',edit:world=>{
+ const source=addStructure(world,[0,0,0],901),ai=addStructure(world,[1,0,0],902),delta=addStructure(world,[1,-1,0],903);
+ source.label='Source';source.text={version:1,content:['hello']};ai.label='AI';delta.label='Delta';
+ delta.text={version:1,content:[JSON.stringify({kind:'snapshot',node:JSON.stringify(source.origin),label:'Source',text:'hello',after:0})]};
+ (world.relationships??=[]).push({from:{mode:'follow',origin:ai.origin},to:{mode:'follow',origin:delta.origin},label:'',kind:'ai-delta'},{from:{mode:'follow',origin:ai.origin},to:{mode:'follow',origin:source.origin},label:'',kind:'ai-context'});
+}});

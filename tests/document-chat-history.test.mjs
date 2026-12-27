@@ -98,3 +98,18 @@ test('model budget reserves output space and preserves the newest context',async
   assert.equal((await chat.inspect()).turns[0].content.length,30000);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('linked snapshots and changes stay ordered around chat turns and count against the budget',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-linked-context-'));
+ try{
+  const chat=localConversation(directory,0,profile,doc),base=[{after:0,content:'source snapshot'}];
+  const first=await chat.input('first',undefined,8192,base);
+  await chat.accept(first.revision,'first','answer');
+  const next=await chat.input('second',undefined,8192,[...base,{after:2,content:'source change'}]);
+  assert.deepEqual(next.input.slice(0,2),first.input);
+  assert.deepEqual(next.input.map(t=>t.content),['source snapshot','first','answer','source change','second']);
+  await assert.rejects(chat.input('next',undefined,8192,[{after:0,content:'x'.repeat(7000)}]),/Connected context exceeds/);
+  const regen=await chat.input('regenerated',0,8192,[...base,{after:2,content:'source change'}]);
+  assert.deepEqual(regen.input.map(t=>t.content),['source snapshot','source change','regenerated']);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});

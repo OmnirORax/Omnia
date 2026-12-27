@@ -30,17 +30,21 @@ export function localConversation(directory,index,profile,document){
   const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
  }
  return {
-  async input(prompt,position,contextWindow){
+  async input(prompt,position,contextWindow,linked=[]){
    if(!validText(prompt))throw Error('Invalid ChatGPT message.');
    const current=await read();
    const {revision}=current;
    if(position!==undefined&&(!Number.isInteger(position)||position<0||position>=current.turns.length))throw Error('Invalid ChatGPT message.');
    const turns=position===undefined?current.turns:current.turns.slice(0,position);
    // Bound inference input independently of the full editable transcript.
+   if(!Array.isArray(linked)||linked.length>10000||linked.some(entry=>!entry||!Number.isSafeInteger(entry.after)||entry.after<0||typeof entry.content!=='string'||!entry.content.trim()))throw Error('Invalid connected context.');
+   const contextMessages=linked.map(entry=>({role:'user',content:entry.content}));
+   const linkedBytes=contextMessages.reduce((total,entry)=>total+Buffer.byteLength(JSON.stringify(entry))+1,0);
    const message={role:'user',content:prompt};
    const budget=contextWindow===undefined?MAX_BYTES:Math.min(MAX_BYTES,Math.floor(contextWindow*0.75));
    // UTF-8 bytes plus JSON framing are a conservative token proxy, not a tokenizer.
-   let remaining=budget-2-Buffer.byteLength(JSON.stringify(message)),start=turns.length;
+   let remaining=budget-2-Buffer.byteLength(JSON.stringify(message))-linkedBytes,start=turns.length;
+   if(linkedBytes&&remaining<0)throw Error('Connected context exceeds the estimated model input budget. Disable sources or consolidate context.');
    if(remaining<0)throw Error('Current message exceeds the estimated model input budget.');
    const selected=[];let offset=0;
    for(let i=turns.length-1;i>=0;i--){
@@ -53,7 +57,14 @@ export function localConversation(directory,index,profile,document){
     }
     break;
    }
-   const input=[...selected,message];
+   const input=[];let cursor=0;
+   const first=turns.length-selected.length;
+   // Preserve the append-only order of source events, even after regeneration.
+   for(let i=0;i<=selected.length;i++){
+    while(cursor<linked.length&&Math.min(linked[cursor].after,turns.length)<=first+i)input.push(contextMessages[cursor++]);
+    if(i<selected.length)input.push(selected[i]);
+   }
+   input.push(...contextMessages.slice(cursor),message);
    return {revision,input,omitted:start,...(contextWindow===undefined?{}:{context:{used:Buffer.byteLength(JSON.stringify(input)),budget,window:contextWindow,start:turns.length-selected.length,offset}})};
   },
   async accept(revision,prompt,text,position){
