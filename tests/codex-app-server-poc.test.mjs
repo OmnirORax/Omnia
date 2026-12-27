@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence} from '../scripts/codex-app-server-poc.mjs';
+import {childEnvironment,sandboxConfig,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence} from '../scripts/codex-app-server-poc.mjs';
 
 const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
 function fakeServer(handle){
@@ -125,4 +125,16 @@ test('only completed commands on the current thread and turn are forwarded',asyn
  });
  await runWorkspaceWriteTurn(child,{...options,onCommandComplete:item=>commands.push(item)});
  assert.equal(commands.length,1);assert.equal(commands[0].exitCode,1);
+});
+
+test('Windows sandbox restores only SystemRoot without inheriting credentials',()=>{
+ const source={sYsTeMrOoT:'D:\\Windows',ACCESS_TOKEN:'secret',OPENAI_API_KEY:'paid',PATH:'arbitrary',NODE_OPTIONS:'--require malicious'};
+ const config=sandboxConfig('workspace-write','win32',source);
+ assert.ok(config.includes('inherit = "none"'));
+ assert.ok(config.includes('[shell_environment_policy.set]\nSystemRoot = '+JSON.stringify(source.sYsTeMrOoT)+'\n[features]'));
+ assert.ok(config.includes('sandbox = "unelevated"'));
+ assert.ok(!config.includes('secret')&&!config.includes('paid')&&!config.includes('malicious')&&!config.includes('arbitrary'));
+ assert.ok(sandboxConfig('read-only','win32',source).includes('sandbox_mode = "read-only"'));
+ assert.ok(!sandboxConfig('workspace-write','linux',source).includes('[shell_environment_policy.set]'));
+ assert.throws(()=>sandboxConfig('workspace-write','win32',{}),/SystemRoot is missing/);
 });

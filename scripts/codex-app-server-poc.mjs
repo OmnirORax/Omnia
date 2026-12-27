@@ -34,6 +34,16 @@ export function childEnvironment(source,home,token){
  return {...Object.fromEntries(Object.entries(source).filter(([key])=>allowed.has(key.toUpperCase()))),CODEX_HOME:home,ACCESS_TOKEN:token};
 }
 
+// Keep the command environment empty except for the Windows OS root required
+// by Node/OpenSSL at startup. Never inherit the app-server's ACCESS_TOKEN.
+export function sandboxConfig(sandbox,platform,source){
+ const config=CONFIG.replace('sandbox_mode = "workspace-write"',`sandbox_mode = "${sandbox}"`);
+ if(platform!=='win32')return config;
+ const root=Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1];
+ if(!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
+ return config.replace('[features]',`[shell_environment_policy.set]\nSystemRoot = ${JSON.stringify(root)}\n[features]`)+'\n[windows]\nsandbox = "unelevated"\n';
+}
+
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
 // at this JS entry; native installations can also provide codex.exe on PATH.
 async function codexCommand(){
@@ -211,8 +221,7 @@ async function main(){
    prompt='In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.';
    }
   }
-  const config=CONFIG.replace('sandbox_mode = "workspace-write"',`sandbox_mode = "${sandbox}"`);
-  await writeFile(join(home,'config.toml'),config+(process.platform==='win32'?'\n[windows]\nsandbox = "unelevated"\n':''),{mode:0o600});
+  await writeFile(join(home,'config.toml'),sandboxConfig(sandbox,process.platform,process.env),{mode:0o600});
   const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
   const redact=value=>String(value).replaceAll(token,'[redacted]');
   const controller=new AbortController();
