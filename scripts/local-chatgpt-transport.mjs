@@ -103,6 +103,7 @@ export async function saveSelection(state,save,body,catalog){
 export function localChatGPTPlugin(){
  const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker(),githubDevice=githubDeviceFlow();
  let githubAllowed;
+ const githubProposals=new Map();
  const allowedGithub=(credential,scope)=>{if(githubAllowed?.connection!==credential.connection||!githubAllowed.repositories.has(scope?.repository))throw Error('Select an installed GitHub repository after refreshing repositories.');};
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
