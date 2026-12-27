@@ -31,6 +31,14 @@ export function githubApi(token,fetcher=platformFetch){
   return json(api+path,{method:'GET',headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium'}},signal,fetcher);
  };
 }
+export function githubWriteApi(token,fetcher=platformFetch){
+ if(!tokenValid(token,'ghu_'))throw Error('Authorize the GitHub App first.');
+ return (path,method,body,signal)=>{
+  if(typeof path!=='string'||!/^\\/repos\\/[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+\\//.test(path)||path.includes('\\\\')||!['POST','PUT'].includes(method))throw Error('Invalid GitHub write request.');
+  return json(api+path,{method,headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium','content-type':'application/json'},body:JSON.stringify(body)},signal,fetcher);
+ };
+}
+
 function credential(result,clientId,identity,now){
  if(!tokenValid(result?.access_token,'ghu_')||!tokenValid(result?.refresh_token,'ghr_')||!Number.isFinite(result.expires_in)||result.expires_in<=0||!Number.isFinite(result.refresh_token_expires_in)||result.refresh_token_expires_in<=0)throw Error('GitHub App must use expiring user access tokens.');
  return {...identity,clientId,accessToken:result.access_token,refreshToken:result.refresh_token,expiresAt:now+result.expires_in*1000,refreshExpiresAt:now+result.refresh_token_expires_in*1000};
