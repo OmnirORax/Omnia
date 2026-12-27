@@ -137,6 +137,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
+    if(selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value))workspaceToolsEnabled=false;
+    if(selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0))reasoningSummaryEnabled=false;
     const fallbackChoice=fallbackAccount.value;
     options(fallbackAccount,[{value:'',label:'Paid fallback off'},...accounts.filter(a=>a.connected&&a.provider==='api').map(a=>({value:String(a.index),label:'Fallback: '+a.name}))]);
     if([...fallbackAccount.options].some(option=>option.value===fallbackChoice))fallbackAccount.value=fallbackChoice;
@@ -515,7 +517,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
-  const workspaceToolsButton=makeButton('Workspace tools off');workspaceToolsButton.title='Allow the model to search workspace node labels and positions (read-only)';workspaceToolsButton.hidden=true;
+  const workspaceToolsButton=makeButton('Workspace tools off');workspaceToolsButton.title='Allow read-only search of workspace node labels and positions. Tool calls may add API usage.';workspaceToolsButton.hidden=true;
   let workspaceToolsEnabled=false;
   const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
   const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
@@ -696,7 +698,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
         const quota=error instanceof Error&&error.message.startsWith('ChatGPT inference: ')&&(/ChatGPT plan usage limit or rate limit reached\.|\(HTTP 429;|; error code=subscription_sharing_usage_limit_exceeded[;)]/.test(error.message));
-        if(!quota||fallback===undefined||received||images.length||documents.length||controller.signal.aborted)throw error;
+        if(!quota||fallback===undefined||received||images.length||documents.length||workspaceToolsEnabled||controller.signal.aborted)throw error;
         if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
         const catalog=await chat.models(fallback);
         const apiModel=catalog.find(candidate=>candidate.slug===requestModel);
