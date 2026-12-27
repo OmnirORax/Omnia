@@ -34,7 +34,7 @@ export function githubApi(token,fetcher=platformFetch){
 export function githubWriteApi(token,fetcher=platformFetch){
  if(!tokenValid(token,'ghu_'))throw Error('Authorize the GitHub App first.');
  return (path,method,body,signal)=>{
-  if(typeof path!=='string'||!/^\\/repos\\/[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+\\//.test(path)||path.includes('\\\\')||!['POST','PUT'].includes(method))throw Error('Invalid GitHub write request.');
+  if(typeof path!=='string'||!/^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\//.test(path)||path.includes('\\\\')||!['POST','PUT'].includes(method))throw Error('Invalid GitHub write request.');
   return json(api+path,{method,headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium','content-type':'application/json'},body:JSON.stringify(body)},signal,fetcher);
  };
 }
