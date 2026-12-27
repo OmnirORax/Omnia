@@ -153,7 +153,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
-    const githubEligible=selectedAccount()?.provider==='api'&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
+    const githubEligible=!!selectedAccount()?.connected&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;}
     // GitHub account authorization is independent of the inference provider.
     // Only actual repository use is gated on models with function tools.
@@ -161,7 +161,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     githubButton.setAttribute('aria-expanded',String(!githubPanel.hidden));
     githubRepo.disabled=githubRef.disabled=busy||!!githubScope;
     githubConnect.disabled=busy||!githubAuth.connected||(!githubScope&&(!githubEligible||!githubRepo.value));githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
-    githubSupport.hidden=!githubAuth.connected||githubEligible;githubSupport.textContent='Select a paid API GPT-6.2 Sol or GPT-6.3 Astra model to use this repository in chat.';
+    githubSupport.hidden=!githubAuth.connected||githubEligible;githubSupport.textContent='Select GPT-6.2 Sol or GPT-6.3 Astra on a connected ChatGPT subscription or API account to use this repository in chat.';
     githubClientId.disabled=busy;githubClientId.hidden=githubAuth.connected;
     githubAuthorize.disabled=busy&&!githubAuthorizing;githubAuthorize.textContent=githubAuthorizing?'Cancel':githubAuth.connected?'Reauthorize GitHub':'Authorize GitHub';
     githubForget.hidden=githubRefresh.hidden=!githubAuth.connected;githubForget.disabled=busy;githubRefresh.disabled=busy||!!githubScope;
@@ -592,7 +592,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   githubConnect.onclick=()=>{
     if(chatting||loading)return;
     if(githubScope){githubScope=undefined;updateControls();feedback('GitHub disconnected from this chat.');return;}
-    if(selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value))return;
+    if(!selectedAccount()?.connected||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value))return;
     const repository=githubRepo.value,ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
     void githubTask(async signal=>{
       githubScope=await chat.githubConnect({repository,ref:ref||undefined},signal);if(signal.aborted)return;
@@ -777,7 +777,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},route==='api'&&githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined);
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
