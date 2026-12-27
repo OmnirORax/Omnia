@@ -29,3 +29,17 @@ export async function readGithubRepository(scope,raw,signal,get){
   return {repository,sha,path,start_line:args.start_line,total_lines:lines.length,text:selected.slice(0,20000),truncated:selected.length>20000||args.start_line-1+args.line_count<lines.length};
  }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'GitHub read failed; check the path and repository access.'};}
 }
+
+export const githubProposeEditTool={type:'function',name:'propose_github_edit',description:'Prepare a review-only edit to one text file in the user-selected GitHub repository at the pinned revision. This NEVER writes to GitHub. Provide the complete proposed file content and a concise summary. The user must review and explicitly approve before any commit.',strict:true,parameters:{type:'object',properties:{path:{type:'string'},content:{type:'string'},summary:{type:'string'}},required:['path','content','summary'],additionalProperties:false}};
+export async function proposeGithubEdit(scope,raw,signal,get){
+ let args;try{args=JSON.parse(raw);}catch{return {error:'Invalid GitHub edit proposal.'};}
+ if(!validGithubScope(scope)||!/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.sha??'')||!args||Object.keys(args).length!==3||!validPath(args.path)||!args.path||typeof args.content!=='string'||args.content.length>500000||typeof args.summary!=='string'||!args.summary.trim()||args.summary.length>500)return {error:'Invalid GitHub edit proposal.'};
+ try{
+  const result=await get('/repos/'+scope.repository+'/contents/'+encodePath(args.path)+'?ref='+scope.sha,signal);
+  if(result?.type!=='file'||result.encoding!=='base64'||typeof result.content!=='string')return {error:'Only existing UTF-8 text files can be proposed for editing.'};
+  const bytes=Buffer.from(result.content,'base64');if(bytes.length>500000||bytes.includes(0))return {error:'Only UTF-8 text files up to 500 KB can be proposed.'};
+  let original;try{original=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{return {error:'File is not UTF-8 text.'};}
+  if(original===args.content)return {error:'The proposed content is identical to the current file.'};
+  return {type:'github_edit_proposal',repository:scope.repository,ref:scope.ref,baseSha:scope.sha,path:args.path,summary:args.summary.trim(),original,proposed:args.content};
+ }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not prepare the edit; check the file path and repository access.'};}
+}
