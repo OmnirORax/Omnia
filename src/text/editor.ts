@@ -586,7 +586,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
-    let usageReceived=false,requestPrefix:ChatPrefix|undefined;
+    let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined;
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
     try{
@@ -637,7 +637,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         controller.signal.throwIfAborted();
         if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
         feedback('Subscription usage limit reached. Checking paid API fallback…');
-        result=await sendRequest(fallback,'api',512,fallbackLimit);
+        usageReceived=false;usageRoute='api';usageDetail.textContent='API fallback request usage pending';
+         result=await sendRequest(fallback,'api',512,fallbackLimit);
       }
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
@@ -670,7 +671,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(billing==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
