@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,runReadOnlyTurn} from '../scripts/codex-app-server-poc.mjs';
+import {childEnvironment,runWorkspaceWriteTurn} from '../scripts/codex-app-server-poc.mjs';
 
 const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
 function fakeServer(handle){
@@ -16,7 +16,7 @@ function fakeServer(handle){
 }
 function start(msg,send,overrides={}){
  if(msg.id===0){assert.equal(msg.method,'initialize');send({id:0,result:{}});}
- if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.approvalPolicy,'never');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'readOnly',networkAccess:false},...overrides}});}
+ if(msg.id===1){assert.equal(msg.params.sandbox,'workspace-write');assert.equal(msg.params.approvalPolicy,'never');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'workspaceWrite',networkAccess:false},...overrides}});}
 }
 test('credentials and existing configuration are not inherited',()=>{
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
@@ -39,7 +39,7 @@ test('JSONL handshake, streaming and refusal of server permission request',async
  assert.equal(await runReadOnlyTurn(child,{...options,onDelta:delta=>deltas.push(delta)}),'hello');assert.deepEqual(deltas,['hello']);assert.equal(refused,true);assert.equal(child.killed,true);
 });
 test('wrong provider or permission policy prevents inference',async()=>{
- for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'on-request'},{sandbox:{type:'readOnly',networkAccess:true}}]){
+ for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'on-request'},{sandbox:{type:'workspaceWrite',networkAccess:true}}]){
   const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,overrides);});
   await assert.rejects(runReadOnlyTurn(child,options),/No turn started/);
  }
