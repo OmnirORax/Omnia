@@ -1,9 +1,9 @@
 // Isolated subscription-only Codex app-server proof of concept.
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {homedir,tmpdir} from 'node:os';
 import {join,delimiter,resolve} from 'node:path';
-import {mkdtemp,mkdir,writeFile,readFile,rm,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,access,realpath} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 
@@ -89,7 +89,7 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,timeoutMs=180_000,
      send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'workspace-write',approvalPolicy:'on-request',ephemeral:true}});
     }else if(message.id===1&&stage==='thread/start'){
      const result=message.result;
-     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='workspaceWrite'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and workspace-write sandbox. No turn started.');
+     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!=='workspaceWrite'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and '+sandbox+' sandbox. No turn started.');
      threadId=result.thread.id;stage='turn/start';
      send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}]}});
     }else if(message.id===2&&stage==='turn/start'){

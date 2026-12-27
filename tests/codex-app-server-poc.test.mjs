@@ -72,3 +72,12 @@ test('AbortSignal interrupts the active Codex turn and waits for completion',asy
  await assert.rejects(runWorkspaceWriteTurn(child,{...options,signal:controller.signal}),/cancelled; the active turn was interrupted cleanly/);
  assert.equal(interrupted,true);assert.equal(child.killed,true);
 });
+
+test('read-only selected-repository mode is explicitly negotiated',async()=>{
+ const child=fakeServer((msg,send)=>{
+  if(msg.id===0){assert.equal(msg.method,'initialize');send({id:0,result:{}});}
+  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.approvalPolicy,'on-request');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false}}});}
+  if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'omnia'}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});}
+ });
+ assert.equal(await runWorkspaceWriteTurn(child,{...options,sandbox:'read-only'}),'omnia');
+});
