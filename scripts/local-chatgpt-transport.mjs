@@ -165,7 +165,7 @@ export function localChatGPTPlugin(){
      stage='conversation history';
      const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0,body.cacheMode);
      const images=imageInputs(body.images),files=fileInputs(body.files);
-     if(images.length+files.length>4throw Error('Invalid document attachment.');
+     if(images.length+files.length>4)throw Error('Invalid document attachment.');
      if(images.length||files.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images,...files]};
      if(body.maxEstimatedCost!==undefined){
       if(!api||body.action!=='chat'||images.length||files.length||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){
