@@ -54,7 +54,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    chatAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();imageGenerationAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -567,7 +567,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const result=await chat.generateImage(prompt,controller.signal,accountIndex,'1024x1024','medium');
       if(controller.signal.aborted)return;
       generatedImage={dataUrl:result.dataUrl,model:result.model,prompt};
-      const preview=document.createElement('img');preview.alt='Generated image preview';preview.src=result.dataUrl;preview.className='document-chat-generated-image';
+      const preview=document.createElement('img');preview.alt='Generated image preview';preview.src=result.dataUrl;preview.className='document-chat-generated-image';preview.style.maxWidth='100%';preview.style.maxHeight='320px';preview.style.objectFit='contain';
       const details=document.createElement('span');details.textContent=result.model+' · 1024 × 1024 · Medium quality · API billed';
       const insert=makeButton('Insert into workspace');insert.onclick=()=>{if(!generatedImage||chatting||loading)return;void insertGeneratedImage();};
       imagePreview.replaceChildren(preview,details,insert);imagePreview.hidden=false;feedback('Image generated. Review it, then choose Insert into workspace.');

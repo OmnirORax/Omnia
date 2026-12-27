@@ -15,7 +15,7 @@ export function chatFailure(error,stage){
  const known=['Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
- else if(known.includes(message)||/^OpenAI request failed \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
+ else if(known.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
  else if(error?.name==='TimeoutError'||error?.name==='AbortError')detail='Request timed out or was interrupted.';
  else if(message==='fetch failed'){
   const code=error.cause?.code;
@@ -133,13 +133,13 @@ export function localChatGPTPlugin(){
      }
      stage='authorization';
      const api=state.profiles[index].provider==='api';
-     const profile=api?state.profiles[index]:await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
      if(body.action==='image-generate'){
       if(!api)return {status:400,data:{error:'Image generation requires a paid API account.'}};
       stage='image generation';
-      const generated=await generateImage(profile,body.prompt,{size:body.size,quality:body.quality,signal:controller.signal});
+      const generated=await generateImage(state.profiles[index],body.prompt,{size:body.size,quality:body.quality,signal:controller.signal});
       return {data:generated};
      }
+     const profile=api?state.profiles[index]:await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
      if(body.action==='models'){
       stage='model catalog';
       const models=await catalog.refresh(profile);
