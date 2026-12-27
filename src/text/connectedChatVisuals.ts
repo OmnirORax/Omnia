@@ -38,12 +38,12 @@ export function connectedChatIndicators(world:World,origin:Origin):ConnectedChat
  const sources=connected.sources.map(({node,enabled})=>{
   const key=id(node.origin),full=plainNodeText(inherited(node,world).text??{version:1,content:[]},reference=>labels.get(reference));
   let ranges:ContextRange[]|undefined;
-  try{ranges=contextSelection(world,origin,node.origin);}catch{return {origin:node.origin,inclusion:enabled?'partial':'excluded',cacheTtl:cache.get(key),stale:enabled};}
+  try{ranges=contextSelection(world,origin,node.origin);}catch{return {origin:node.origin,inclusion:(enabled?'partial':'excluded') as ConnectedSourceIndicator['inclusion'],cacheTtl:cache.get(key),stale:enabled};}
   const selected=ranges===undefined?full:ranges.map(range=>full.slice(range.from,range.to)).join('\n\n');
   const snapshot=snapshots.get(key);
   return {
    origin:node.origin,
-   inclusion:!enabled?'excluded':ranges!==undefined&&selected.length<full.length?'partial':'included',
+   inclusion:(!enabled?'excluded':ranges!==undefined&&selected.length<full.length?'partial':'included') as ConnectedSourceIndicator['inclusion'],
    ...(cache.has(key)?{cacheTtl:cache.get(key)}:{}),
    stale:enabled&&(snapshot===undefined||snapshot!==selected)
   };
