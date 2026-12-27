@@ -37,7 +37,7 @@ import { TEXT_CLIPBOARD } from './dom.ts';
 import { normalizeText, plainNodeText, validateNodeText, type NodeText, type TextPart } from './model.ts';
 import type { Origin, World } from '../core/model.ts';
 import { inherited } from '../core/lattice.ts';
-import { locate } from '../core/model.ts';
+import { locate,addStructure } from '../core/model.ts';
 import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, sourceRefreshSpec, toSource, type Edit } from './source.ts';
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
@@ -145,6 +145,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;
+    generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -510,6 +511,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
+  const generateImageButton=makeButton('Generate image · API billed');generateImageButton.title='Generate an image using the selected paid API account';
+  const imagePreview=document.createElement('div');imagePreview.className='document-chat-attachments document-chat-image-preview';imagePreview.hidden=true;
+  let generatedImage:{dataUrl:string;model:string;prompt:string}|undefined;let imageGenerationAbort:AbortController|undefined;
   let webSearchEnabled=false;
   webSearch.onclick=()=>{if(!chatting){webSearchEnabled=!webSearchEnabled;webSearch.textContent='Web search '+(webSearchEnabled?'on':'off');webSearch.setAttribute('aria-pressed',String(webSearchEnabled));}};
   const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
@@ -540,7 +544,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
   };
-  composer.append(attach,picker,webSearch,input,send);
+  composer.append(attach,picker,webSearch,generateImageButton,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -549,11 +553,52 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,linkedControls,reviews,attachmentList,composer);
+  chatPanel.append(controls,linkedControls,reviews,attachmentList,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
-  view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}},true);
+  input.addEventListener('input',updateControls);
+  generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
+  async function generateWorkspaceImage(){
+    const prompt=input.value.trim(),accountIndex=Number(account.value);
+    if(!prompt||selectedAccount()?.provider!=='api'||!selectedAccount()?.connected)return;
+    const controller=new AbortController();imageGenerationAbort=controller;loading=true;updateControls();feedback('Generating image with the paid API…');
+    try{
+      const result=await chat.generateImage(prompt,controller.signal,accountIndex,'1024x1024','medium');
+      if(controller.signal.aborted)return;
+      generatedImage={dataUrl:result.dataUrl,model:result.model,prompt};
+      const preview=document.createElement('img');preview.alt='Generated image preview';preview.src=result.dataUrl;preview.className='document-chat-generated-image';
+      const details=document.createElement('span');details.textContent=result.model+' · 1024 × 1024 · Medium quality · API billed';
+      const insert=makeButton('Insert into workspace');insert.onclick=()=>{if(!generatedImage||chatting||loading)return;void insertGeneratedImage();};
+      imagePreview.replaceChildren(preview,details,insert);imagePreview.hidden=false;feedback('Image generated. Review it, then choose Insert into workspace.');
+    }catch(error){if(!controller.signal.aborted)feedback(error instanceof Error?error.message:String(error));}
+    finally{if(imageGenerationAbort===controller)imageGenerationAbort=undefined;loading=false;updateControls();}
+  }
+  async function insertGeneratedImage(){
+    if(!generatedImage||!workspace){feedback('Workspace insertion is unavailable.');return;}
+    try{
+      const blob=await (await fetch(generatedImage.dataUrl)).blob();
+      const bitmap=await createImageBitmap(blob);let width=bitmap.width,height=bitmap.height,quality=0.82,packed:Blob|null=null;
+      const canvas=document.createElement('canvas'),context=canvas.getContext('2d');if(!context)throw Error('Image conversion is unavailable.');
+      for(let attempt=0;attempt<8;attempt++){
+        canvas.width=width;canvas.height=height;context.clearRect(0,0,width,height);context.drawImage(bitmap,0,0,width,height);
+        packed=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+        if(packed&&packed.size<=900000)break;
+        width=Math.max(256,Math.round(width*0.82));height=Math.max(256,Math.round(height*0.82));quality=Math.max(0.48,quality-0.06);
+      }
+      bitmap.close();if(!packed||packed.size>900000)throw Error('Generated image could not be compressed below the workspace 900 KB asset limit.');
+      const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not prepare generated image.'));reader.readAsDataURL(packed!);});
+      const name='AI image '+new Date().toLocaleString();
+      workspace.change(world=>{
+        const owner=locate(world,origin);if(!owner)throw Error('The document node no longer exists.');
+        const assets=world.assets??(world.assets=[]);if(assets.length>=100)throw Error('The workspace visual library is full.');
+        const id='ai-image-'+crypto.randomUUID();assets.push({id,name,kind:'image',dataUrl});
+        const node=addStructure(world,[owner.position[0]+1,owner.position[1],owner.position[2]]);node.label=generatedImage!.prompt.slice(0,120)||name;node.visual={assetId:id,size:1.4};
+      });
+      generatedImage=undefined;imagePreview.replaceChildren();imagePreview.hidden=true;feedback('Generated image inserted as a new visual node.');
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+  }
+  view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
   composer.addEventListener('keydown',event=>{
     event.stopPropagation();
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}

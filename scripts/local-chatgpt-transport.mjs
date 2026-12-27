@@ -4,7 +4,7 @@ import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
 import {estimateApiCost,previewApiCost,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
-import {withLocalStore,accessProfile,listModels,infer,reasoningChoices,supportsWebSearch,signIn,signOut} from './chatgpt-local.mjs';
+import {withLocalStore,accessProfile,listModels,infer,generateImage,reasoningChoices,supportsWebSearch,signIn,signOut} from './chatgpt-local.mjs';
 import {trustedLocal} from './local-draft-transport.mjs';
 import {localConversation,validDocument,validText,removeAccountConversations} from './document-chat-history.mjs';
 
@@ -134,6 +134,12 @@ export function localChatGPTPlugin(){
      stage='authorization';
      const api=state.profiles[index].provider==='api';
      const profile=api?state.profiles[index]:await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
+     if(body.action==='image-generate'){
+      if(!api)return {status:400,data:{error:'Image generation requires a paid API account.'}};
+      stage='image generation';
+      const generated=await generateImage(profile,body.prompt,{size:body.size,quality:body.quality,signal:controller.signal});
+      return {data:generated};
+     }
      if(body.action==='models'){
       stage='model catalog';
       const models=await catalog.refresh(profile);
@@ -158,7 +164,8 @@ export function localChatGPTPlugin(){
      if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
      stage='conversation history';
      const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0,body.cacheMode);
-     const images=imageInputs(body.images),files=fileInputs(body.files);\n     if(images.length+files.length>4)throw Error('Invalid document attachment.');
+     const images=imageInputs(body.images),files=fileInputs(body.files);
+     if(images.length+files.length>4throw Error('Invalid document attachment.');
      if(images.length||files.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images,...files]};
      if(body.maxEstimatedCost!==undefined){
       if(!api||body.action!=='chat'||images.length||files.length||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){

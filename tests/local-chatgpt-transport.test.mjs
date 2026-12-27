@@ -79,7 +79,8 @@ test('document file inputs validate supported Office and PDF data URLs',async()=
  const pdf='data:application/pdf;base64,JVBERi0xLjQ=';
  assert.deepEqual(fileInputs([{name:'brief.pdf',data:pdf}]),[{type:'input_file',filename:'brief.pdf',file_data:pdf,detail:'auto'}]);
  const docx='data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,YQ==';
- assert.equal(fileInputs([{name:'brief.docx',data:docx}])[0].type,'input_file');\n assert.equal(fileInputs([{name:'sheet.tsv',data:'data:text/tsv;base64,YQ=='}])[0].type,'input_file');
+ assert.equal(fileInputs([{name:'brief.docx',data:docx}])[0].type,'input_file');
+ assert.equal(fileInputs([{name:'sheet.tsv',data:'data:text/tsv;base64,YQ=='}])[0].type,'input_file');
  assert.throws(()=>fileInputs([{name:'bad.exe',data:pdf}]),/Invalid document attachment/);
  assert.throws(()=>fileInputs([{name:'brief.pdf',data:'https://example.com/brief.pdf'}]),/Invalid document attachment/);
  assert.throws(()=>fileInputs([{name:'brief.pdf',data:'data:text/plain;base64,YQ=='}]),/Invalid document attachment/);

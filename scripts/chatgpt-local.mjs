@@ -271,6 +271,16 @@ export function reasoningChoices(slug){
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
 export const supportsWebSearch=slug=>['gpt-6.2-sol','gpt-6.3-astra'].includes(slug);
+export async function generateImage(profile,prompt,{size='1024x1024',quality='medium',signal}={},fetcher=platformFetch){
+ assert(profile?.provider==='api'&&nonempty(profile.apiKey),'Image generation requires a paid API account.');
+ assert(typeof prompt==='string'&&prompt.trim().length>0&&prompt.length<=4000,'Enter an image prompt of at most 4,000 characters.');
+ assert(['1024x1024','1024x1536','1536x1024'].includes(size)&&['low','medium','high'].includes(quality),'Invalid image generation settings.');
+ const response=await fetcher(RESOURCE+'/images/generations',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),headers:{authorization:'Bearer '+profile.apiKey,'content-type':'application/json'},body:JSON.stringify({model:'gpt-image-2.6-flare',prompt:prompt.trim(),n:1,size,quality,output_format:'webp',output_compression:80})});
+ if(!response.ok)throw Error('Image generation request failed (HTTP '+response.status+').');
+ const result=await response.json(),encoded=result?.data?.[0]?.b64_json;
+ assert(typeof encoded==='string'&&encoded.length>0&&encoded.length<=16000000&&/^[A-Za-z0-9+/]+={0,2}$/.test(encoded),'Image generation returned invalid image data.');
+ return {dataUrl:'data:image/webp;base64,'+encoded,model:typeof result.model==='string'?result.model:'gpt-image-2.6-flare',size,quality};
+}
 export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage,maxOutput,onLimit,cacheMode,options={}){
  const api=profile.provider==='api';
  assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');

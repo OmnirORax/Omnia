@@ -54,6 +54,9 @@ export function documentChat(origin:Origin){
    return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
   async accounts(){return request<Connections>({action:'accounts'});},
+  async generateImage(prompt:string,signal:AbortSignal,account:number,size:'1024x1024'|'1024x1536'|'1536x1024',quality:'low'|'medium'|'high'){
+   return request<{dataUrl:string;model:string;size:string;quality:string}>({action:'image-generate',account,prompt,size,quality},signal);
+  },
   async addApi(key:string,signal:AbortSignal){return request<Connections>({action:'add-api',key},signal);},
   async connection(action:'add'|'reconnect'|'remove',account:number,signal:AbortSignal){return request<Connections>({action,account},signal);},
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},

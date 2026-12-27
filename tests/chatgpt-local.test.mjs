@@ -4,10 +4,24 @@ import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {mkdtemp,readFile,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {authorization,readCallback,verifyIdentity,credentials,accessProfile,signOut,listModels,infer,streamText,promptForInference,withLocalStore} from '../scripts/chatgpt-local.mjs';
+import {authorization,readCallback,verifyIdentity,credentials,accessProfile,signOut,listModels,infer,generateImage,streamText,promptForInference,withLocalStore} from '../scripts/chatgpt-local.mjs';
 
 const plan='chatgpt.tokens.use.direct',now=1700000000;
 const profile={clientId:'oaiapp_test',accessToken:'synthetic',refreshToken:'old',idToken:'id',scopes:[plan],expiresAt:0,subject:'subject'};
+test('image generation uses the paid API key, bounded settings and returns WebP data',async()=>{
+ const api={provider:'api',apiKey:'sk-synthetic-key'};let request;
+ const result=await generateImage(api,'A clean blue geometric flower',{size:'1024x1024',quality:'medium'},async(url,options)=>{
+  request={url,headers:options.headers,body:JSON.parse(options.body)};
+  return Response.json({model:'gpt-image-2.6-flare',data:[{b64_json:'UklGRg=='}]});
+ });
+ assert.equal(request.url,'https://api.openai.com/v1/images/generations');
+ assert.equal(request.headers.authorization,'Bearer '+api.apiKey);
+ assert.deepEqual(request.body,{model:'gpt-image-2.6-flare',prompt:'A clean blue geometric flower',n:1,size:'1024x1024',quality:'medium',output_format:'webp',output_compression:80});
+ assert.equal(result.dataUrl,'data:image/webp;base64,UklGRg==');
+ await assert.rejects(generateImage(profile,'make an image'),/paid API account/);
+ await assert.rejects(generateImage(api,'x'.repeat(4001)),/4,000 characters/);
+});
+
 test('registration uses PKCE and accepts only its own issued callback',()=>{
  const attempt=authorization({hostId:'urn:uuid:test',redirectUri:'http://127.0.0.1:1024/auth/callback'});
  const params=attempt.url.searchParams;
