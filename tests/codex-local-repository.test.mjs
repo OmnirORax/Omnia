@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm,symlink,link,readFile,realpath} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {inspectLocalRepository,localRepositoryGrants,localRepositoryTools} from '../scripts/codex-local-repository.mjs';
+
+async function fixture(t){
+ const temp=await mkdtemp(join(tmpdir(),'omnia-repo-test-')),root=join(temp,'repo');
+ t.after(()=>rm(temp,{recursive:true,force:true}));
+ await mkdir(root);await mkdir(join(root,'src'));
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'ignore'});
+ git('init','-q');
+ await writeFile(join(root,'package.json'),'{"name":"fixture"}\n');
+ await writeFile(join(root,'src','main.ts'),'first\nsecond\nthird\n');
+ await writeFile(join(root,'.env'),'secret=private\n');
+ await writeFile(join(root,'untracked.txt'),'not tracked');
+ await writeFile(join(temp,'outside.txt'),'outside secret');
+ git('add','package.json','src/main.ts','.env');
+ // A dirty tracked file is the local working copy, not the staged blob.
+ await writeFile(join(root,'src','main.ts'),'first\nupdated\nthird\n');
+ return {temp,root,git};
+}
+
+test('only an absolute Git root can be explicitly connected; grants bind identity and expire',async t=>{
+ const {root,temp}=await fixture(t);let now=100;
+ const grants=localRepositoryGrants(()=>now),profile={clientId:'client',subject:'sub'},doc=[1,2,3,4];
+ const connected=await grants.connect(root,1,profile,doc);
+ assert.equal(connected.path,await realpath(root));
+ for(const path of [temp,join(root,'src'),'relative'])await assert.rejects(inspectLocalRepository(path));
+ assert.equal(grants.resolve(connected.id,1,profile,doc).root,connected.path);
+ assert.throws(()=>grants.resolve(connected.id,2,profile,doc));
+ assert.throws(()=>grants.resolve(connected.id,1,{...profile,subject:'other'},doc));
+ assert.throws(()=>grants.resolve(connected.id,1,profile,[0,0,0,0]));
+ grants.disconnect(connected.id,2,profile,doc);assert.ok(grants.resolve(connected.id,1,profile,doc));
+ grants.disconnect(connected.id,1,profile,doc);assert.throws(()=>grants.resolve(connected.id,1,profile,doc));
+ const renewed=await grants.connect(root,1,profile,doc);
+ now+=3600001;assert.throws(()=>grants.resolve(renewed.id,1,profile,doc),/expired/);
+});
+test('repository list and read expose tracked current text only; no traversal or secret dotfiles',async t=>{
+ const {root,temp}=await fixture(t);
+ const tools=localRepositoryTools(await inspectLocalRepository(root));
+ assert.deepEqual(await tools('omnia_list_repository',{prefix:'',offset:0}),{paths:['package.json','src/main.ts'],total:2,next_offset:null});
+ assert.deepEqual((await tools('omnia_list_repository',{prefix:'src/',offset:0})).paths,['src/main.ts']);
+ assert.equal((await tools('omnia_read_repository_file',{path:'src/main.ts',start_line:2,line_count:1})).text,'updated');
+ for(const path of ['untracked.txt','.env','../outside.txt',join(temp,'outside.txt'),'.git/config','src/main.ts:secret','src\\main.ts'])assert.ok((await tools('omnia_read_repository_file',{path,start_line:1,line_count:5})).error,path);
+ assert.ok((await tools('run_command',{command:'git status'})).error);
+ assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\nupdated\nthird\n');
+});
+test('tracked entries replaced by links or external directory aliases are not followed',async t=>{
+ const {root,temp}=await fixture(t);
+ const scope=await inspectLocalRepository(root);
+ const tools=localRepositoryTools(scope);
+ await rm(join(root,'src','main.ts'));
+ await link(join(temp,'outside.txt'),join(root,'src','main.ts'));
+ assert.ok((await tools('omnia_read_repository_file',{path:'src/main.ts',start_line:1,line_count:5})).error);
+ await rm(join(root,'src'),{recursive:true});
+ // Junctions work on Windows without requiring symlink administrator privilege.
+ await mkdir(join(temp,'external'));await writeFile(join(temp,'external','main.ts'),'outside');
+ await symlink(join(temp,'external'),join(root,'src'),process.platform==='win32'?'junction':'dir');
+ assert.ok((await tools('omnia_read_repository_file',{path:'src/main.ts',start_line:1,line_count:5})).error);
+});
+test('tool call count is bounded and cancellation stops further reads',async t=>{
+ const {root}=await fixture(t);const controller=new AbortController();
+ const scope=await inspectLocalRepository(root);
+ const tools=localRepositoryTools(scope,controller.signal);
+ for(let i=0;i<32;i++)assert.equal((await tools('omnia_list_repository',{prefix:'',offset:0})).total,2);
+ assert.match((await tools('omnia_list_repository',{prefix:'',offset:0})).error,/budget/);
+ const fresh=localRepositoryTools(scope,controller.signal);
+ controller.abort();await assert.rejects(fresh('omnia_list_repository',{prefix:'',offset:0}),/abort/i);
+});

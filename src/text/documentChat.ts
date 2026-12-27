@@ -7,7 +7,7 @@ export type ChatUsage={input?:number;output?:number;cached?:number;reasoning?:nu
 export type ChatContext={used:number;budget:number;window:number;start:number;offset:number};
 export type GithubScope={repository:string;ref?:string;connection?:string};
 export type GithubAuthStatus={connected:boolean;login?:string;clientId?:string;connection?:string};
-type ToolStatus={name:'search_workspace_nodes'|'read_github_repository'|'propose_github_edit';status:'running'|'completed'};
+type ToolStatus={name:'search_workspace_nodes'|'read_github_repository'|'propose_github_edit'|'read_local_repository';status:'running'|'completed'};
 export type GithubEditProposal={id:string;repository:string;ref:string;path:string;summary:string;original:string;proposed:string};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
@@ -33,7 +33,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   if(item.usage)onUsage?.(item.usage);
   if(Array.isArray(item.citations)){const safe=item.citations.filter((c:any)=>c&&typeof c.url==='string'&&/^https:\/\//i.test(c.url)&&typeof c.title==='string');citations.push(...safe);onCitations?.(safe);}
   if(typeof item.reasoningSummary==='string')onReasoningSummary?.(item.reasoningSummary);
-  if((item.toolStatus?.name==='search_workspace_nodes'||item.toolStatus?.name==='read_github_repository'||item.toolStatus?.name==='propose_github_edit')&&(item.toolStatus.status==='running'||item.toolStatus.status==='completed'))onToolStatus?.(item.toolStatus);
+  if((item.toolStatus?.name==='search_workspace_nodes'||item.toolStatus?.name==='read_github_repository'||item.toolStatus?.name==='propose_github_edit'||item.toolStatus?.name==='read_local_repository')&&(item.toolStatus.status==='running'||item.toolStatus.status==='completed'))onToolStatus?.(item.toolStatus);
    if(item.githubProposal&&typeof item.githubProposal.id==='string'&&typeof item.githubProposal.repository==='string'&&typeof item.githubProposal.path==='string'&&typeof item.githubProposal.original==='string'&&typeof item.githubProposal.proposed==='string')onGithubProposal?.(item.githubProposal);
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;limited=item.limited===true;}
@@ -60,6 +60,8 @@ export function documentChat(origin:Origin){
   async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off',files:{name:string;data:string}[]=[]){
    return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
+  async codexRepositoryConnect(account:number,path:string,signal:AbortSignal){return request<{id:string;path:string;account:number}>({action:'codex-repository-connect',account,document,path,confirmRead:true},signal);},
+  async codexRepositoryDisconnect(account:number,id:string,signal?:AbortSignal){return request<{ok:boolean}>({action:'codex-repository-disconnect',account,document,id},signal);},
   async githubStatus(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-status'},signal);},
   async githubDeviceStart(clientId:string,signal:AbortSignal){return request<{id:string;userCode:string;verificationUri:string;expiresAt:number}>({action:'github-device-start',clientId},signal);},
   async githubDeviceFinish(id:string,signal:AbortSignal){return request<GithubAuthStatus>({action:'github-device-finish',id},signal);},
@@ -77,8 +79,8 @@ export function documentChat(origin:Origin){
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void,files:{name:string;data:string}[]=[],reasoningSummary=false,onReasoningSummary?:(delta:string)=>void,workspaceTools=false,workspaceNodes?:{label:string;position:number[];origin:{born:number;at:number[]}}[],onToolStatus?:(status:ToolStatus)=>void,githubScope?:GithubScope,onGithubProposal?:(proposal:GithubEditProposal)=>void,engine:'direct'|'codex'='direct'){
-   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,files,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch,reasoningSummary,workspaceTools,workspaceNodes,githubScope,engine},onDelta,signal,onContext,onUsage,onCitations,onReasoningSummary,onToolStatus,onGithubProposal);
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void,files:{name:string;data:string}[]=[],reasoningSummary=false,onReasoningSummary?:(delta:string)=>void,workspaceTools=false,workspaceNodes?:{label:string;position:number[];origin:{born:number;at:number[]}}[],onToolStatus?:(status:ToolStatus)=>void,githubScope?:GithubScope,onGithubProposal?:(proposal:GithubEditProposal)=>void,engine:'direct'|'codex'='direct',codexRepository?:string){
+   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,files,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch,reasoningSummary,workspaceTools,workspaceNodes,githubScope,engine,codexRepository},onDelta,signal,onContext,onUsage,onCitations,onReasoningSummary,onToolStatus,onGithubProposal);
    if(!text.trim())throw Error(limited?'Output token limit reached before visible text was generated. Increase the limit.':'Empty ChatGPT response.');
    return {text,limited,citations,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }

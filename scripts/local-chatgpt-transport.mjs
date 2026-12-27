@@ -1,3 +1,4 @@
+import {localRepositoryGrants,REPO_ERRORS} from './codex-local-repository.mjs';
 import {inferCodexDocument,validateCodexRequest,CODEX_ERRORS} from './codex-document-engine.mjs';
 import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
 import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit} from './github-chat-tools.mjs';
@@ -18,7 +19,7 @@ export function chatFailure(error,stage){
  const known=['Authorize the GitHub App first.','Enter the GitHub App Client ID.','GitHub request failed. Check authorization and repository access.','GitHub App must use expiring user access tokens.','GitHub authorization expired. Authorize again.','GitHub authorization cancelled or expired. Authorize again.','GitHub authorization is already in progress.','Could not start GitHub authorization. Enable device flow for the GitHub App.','Could not identify the GitHub account.','GitHub repository discovery failed.','GitHub account changed. Reconnect the repository.','Windows GitHub credential protection failed.','Select an installed GitHub repository after refreshing repositories.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
- else if(known.includes(message)||CODEX_ERRORS.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
+ else if(known.includes(message)||CODEX_ERRORS.includes(message)||REPO_ERRORS.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
  else if(error?.name==='TimeoutError'||error?.name==='AbortError')detail='Request timed out or was interrupted.';
  else if(message==='fetch failed'){
   const code=error.cause?.code;
@@ -104,7 +105,7 @@ export async function saveSelection(state,save,body,catalog){
 export function localChatGPTPlugin(){
  const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker(),githubDevice=githubDeviceFlow();
  let githubAllowed;
- const githubProposals=new Map();
+ const githubProposals=new Map(),codexRepositories=localRepositoryGrants();
  const allowedGithub=(credential,scope)=>{if(githubAllowed?.connection!==credential.connection||!githubAllowed.repositories.has(scope?.repository))throw Error('Select an installed GitHub repository after refreshing repositories.');};
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
@@ -171,6 +172,14 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!connected(state.profiles[index]))return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
+     if(['codex-repository-connect','codex-repository-disconnect'].includes(body.action)){
+      stage='Codex repository selection';
+      const profile=state.profiles[index];
+      if(profile.provider==='api'||!validDocument(body.document))return {status:400,data:{error:'Select a subscription account and document.'}};
+      if(body.action==='codex-repository-disconnect'){codexRepositories.disconnect(body.id,index,profile,body.document);return {data:{ok:true}};}
+      if(body.confirmRead!==true)return {status:400,data:{error:'Confirm read-only repository access.'}};
+      return {data:await codexRepositories.connect(body.path,index,profile,body.document,controller.signal)};
+     }
      if(['accept','sync'].includes(body.action)){
       stage='conversation history';
       if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
@@ -214,6 +223,7 @@ export function localChatGPTPlugin(){
      }
      if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt)||body.webSearch!==undefined&&typeof body.webSearch!=='boolean'||body.webSearch===true&&(!api||!supportsWebSearch(body.model))||body.reasoningSummary!==undefined&&typeof body.reasoningSummary!=='boolean'||body.reasoningSummary===true&&(!api||!reasoningChoices(body.model).length)||body.workspaceTools!==undefined&&typeof body.workspaceTools!=='boolean'||body.workspaceTools===true&&(!api||!supportsFunctionTools(body.model)))return {status:400,data:{error:'Invalid chat request or unsupported web search provider.'}};
      const codex=validateCodexRequest(body,profile);
+     const codexRepository=codex&&body.codexRepository!==undefined?codexRepositories.resolve(body.codexRepository,index,profile,body.document):undefined;
      if(codex&&body.effort!==undefined&&!reasoningChoices(body.model).includes(body.effort))throw Error('Unsupported reasoning effort for this model.');
      if(body.githubScope!==undefined&&(!supportsFunctionTools(body.model)||!validGithubScope(body.githubScope)))return {status:400,data:{error:'Invalid or unsupported GitHub repository scope.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
@@ -259,7 +269,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status})):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;

@@ -57,7 +57,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();codexRepoAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -151,13 +151,37 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
   const supportsManualCache=()=>selectedAccount()?.provider==='api'&&models.some(m=>m.slug===model.value&&m.cacheBreakpoints===true);
   const engine=document.createElement('select');engine.setAttribute('aria-label','Execution engine');
-  options(engine,[{value:'direct',label:'ChatGPT'},{value:'codex',label:'Codex (text only)'}]);
+  options(engine,[{value:'direct',label:'ChatGPT'},{value:'codex',label:'Codex'}]);
   engine.onchange=updateControls;
+  const codexRepoButton=makeButton('Local repo'),codexRepoPanel=document.createElement('div'),codexRepoPath=document.createElement('input'),codexRepoConnect=makeButton('Connect read-only');
+  codexRepoPanel.className='document-tools document-chat-controls';codexRepoPanel.hidden=true;
+  codexRepoPath.placeholder='Local Git repository root';codexRepoPath.setAttribute('aria-label','Local Git repository root');codexRepoPanel.append(codexRepoPath,codexRepoConnect);
+  codexRepoPanel.addEventListener('keydown',event=>event.stopPropagation());
+  let codexRepo:Awaited<ReturnType<typeof chat.codexRepositoryConnect>>|undefined,codexRepoAbort:AbortController|undefined;
+  codexRepoButton.onclick=()=>{codexRepoPanel.hidden=!codexRepoPanel.hidden;updateControls();if(!codexRepoPanel.hidden&&!codexRepo)codexRepoPath.focus();};
+  codexRepoPath.oninput=updateControls;
+  codexRepoConnect.onclick=async()=>{
+    if(chatting||loading||!selectedAccount()?.connected)return;
+    const controller=new AbortController();codexRepoAbort=controller;
+    const selected=selectedAccount()!,path=codexRepoPath.value.trim();
+    if(!codexRepo&&(!path||!confirm('Allow Codex to read tracked text files, including uncommitted changes, in '+path+'? Relevant file contents may be sent to your ChatGPT subscription model. Do not select repositories containing sensitive tracked data. No writes or terminal access are enabled.'))){codexRepoAbort=undefined;return;}
+    loading=true;updateControls();
+    try{
+      if(codexRepo){await chat.codexRepositoryDisconnect(codexRepo.account,codexRepo.id,controller.signal);codexRepo=undefined;feedback('Local repository disconnected.');}
+      else{codexRepo=await chat.codexRepositoryConnect(selected.index,path,controller.signal);codexRepoPath.value=codexRepo.path;feedback('Local repository connected read-only.');codexRepoPanel.hidden=true;}
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+    finally{codexRepoAbort=undefined;loading=false;if(view.root.isConnected)updateControls();}
+  };
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
     engine.hidden=selectedAccount()?.provider!=='subscription';if(engine.hidden)engine.value='direct';engine.disabled=busy;
     const codex=engine.value==='codex';
+    if(codexRepo&&codexRepo.account!==selectedAccount()?.index)codexRepo=undefined;
+    codexRepoButton.hidden=!codex;if(!codex)codexRepoPanel.hidden=true;
+    codexRepoButton.disabled=busy||!selectedAccount()?.connected;
+    codexRepoButton.textContent=codexRepo?'Local repo ✓':'Local repo';codexRepoButton.title=codexRepo?.path??'Select local Git repository';codexRepoButton.setAttribute('aria-expanded',String(!codexRepoPanel.hidden));
+    codexRepoPath.disabled=busy||!!codexRepo;codexRepoConnect.disabled=busy||(!codexRepo&&!codexRepoPath.value.trim());codexRepoConnect.textContent=codexRepo?'Disconnect':'Connect read-only';
     const githubEligible=!!selectedAccount()?.connected&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;}
     // GitHub account authorization is independent of the inference provider.
@@ -361,7 +385,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,billingLabel,engine,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,engine,codexRepoButton,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -664,7 +688,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  chatPanel.append(controls,codexRepoPanel,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -798,7 +822,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':status.name==='propose_github_edit'?'Preparing GitHub edit proposal…':'Searching workspace nodes…'):(status.name==='propose_github_edit'?'GitHub edit proposal ready for review.':'Tool complete. ChatGPT is responding…'));},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined,proposal=>{if(view.root.isConnected)showGithubProposal(proposal);},codex?'codex':'direct');
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_local_repository'?'Reading local repository…':status.name==='read_github_repository'?'Reading GitHub repository…':status.name==='propose_github_edit'?'Preparing GitHub edit proposal…':'Searching workspace nodes…'):(status.name==='propose_github_edit'?'GitHub edit proposal ready for review.':codex?'Tool complete. Codex is responding…':'Tool complete. ChatGPT is responding…'));},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined,proposal=>{if(view.root.isConnected)showGithubProposal(proposal);},codex?'codex':'direct',codex?codexRepo?.id:undefined);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
