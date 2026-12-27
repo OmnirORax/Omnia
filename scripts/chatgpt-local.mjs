@@ -305,12 +305,18 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  const secrets=[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:Array.isArray(m.content)?m.content.flatMap(part=>[part.text,part.image_url,part.file_data]):[]))];
  const initial=typeof input==='string'?[{role:'user',content:input}]:input;
  const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[])];
+ let cumulativeOutput=0;
  const run=async(requestInput)=>{
+  const requestMaxOutput=options.workspaceTools&&maxOutput!==undefined?maxOutput-cumulativeOutput:maxOutput;
+  if(options.workspaceTools&&requestMaxOutput!==undefined&&requestMaxOutput<16)throw Error('Workspace tool call output budget reached.');
+  let roundUsage;
   const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
    headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
-   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(tools.length?{tools,tool_choice:'auto',...(options.workspaceTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
+   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(tools.length?{tools,tool_choice:'auto',...(options.workspaceTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
   let outputItems=[];
-  const text=await streamText(response,onDelta,secrets,onUsage,{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
+  const text=await streamText(response,onDelta,secrets,value=>{roundUsage=value;onUsage(value);},{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
+  cumulativeOutput+=roundUsage?.output??0;
+  if(options.workspaceTools&&maxOutput!==undefined&&cumulativeOutput>maxOutput)throw Error('Workspace tool call output budget reached.');
   return {text,outputItems};
  };
  if(!options.workspaceTools)return (await run(initial)).text;
