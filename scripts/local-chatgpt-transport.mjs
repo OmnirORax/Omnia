@@ -1,5 +1,5 @@
 import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
-import {resolveGithubScope,validGithubScope,readGithubRepository} from './github-chat-tools.mjs';
+import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit} from './github-chat-tools.mjs';
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
 import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
@@ -228,7 +228,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>emit({githubProposal:{repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}}),onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
