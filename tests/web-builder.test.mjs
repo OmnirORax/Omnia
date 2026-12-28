@@ -60,17 +60,17 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false}){
  let listener,focused,sent=0,clock=100_000;const reports=[];
- const send=new FixtureNode('button',sendAttrs);
+ const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
  const root=new FixtureNode('main',{},delay?[]:[wrapper]);
- for(const field of fields)field.onFocus=()=>{focused=field;};
+ for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=()=>{if(sendAfterInput)send.hidden=false;};}
  send.click=()=>{sent++;const user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=focused.value??focused.innerText;const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';const turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);root.children.push(user,turn);};
  const done=new Promise(resolve=>{
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   document:{querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;return true;}},
+   document:{querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:()=>({visibility:'visible'}),
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
   });
@@ -103,4 +103,22 @@ test('content script ignores a generic standalone editor without composer identi
  const editor=new FixtureNode('div',{contenteditable:'true','aria-label':'Search'});
  const result=await pageFixture({fields:[editor],form:false});
  assert.equal(result.sent,0);assert.equal(editor.innerText,'');assert.match(result.result.message,/No prompt was sent/);
+});
+
+test('empty composer without Send is recognized and submitted after text reveals Send',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],sendAttrs:{'aria-label':'Send'},sendAfterInput:true});
+ assert.equal(result.sent,1);assert.equal(result.focused,input);assert.equal(result.result.type,'complete');
+});
+test('standalone unique chat textbox can be recognized without a visible send control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],form:false,sendAttrs:{title:'Send message'},sendAfterInput:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete');
+});
+test('scoped form submit is accepted after insertion, but an unknown toolbar button is not',async()=>{
+ const input=new FixtureTextarea();
+ const submitted=await pageFixture({fields:[input],sendAttrs:{type:'submit'},sendAfterInput:true});
+ assert.equal(submitted.sent,1);
+ const unknown=await pageFixture({fields:[new FixtureTextarea()],sendAttrs:{'aria-label':'Voice mode'}});
+ assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
 });

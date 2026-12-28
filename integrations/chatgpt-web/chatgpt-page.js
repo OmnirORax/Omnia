@@ -4,10 +4,10 @@
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
- const sendSelector='button[data-testid="send-button"],button[data-testid="composer-send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button#composer-submit-button:not([data-testid="stop-button"]):not([aria-label^="Stop"])';
+ const sendSelector='button[data-testid="send-button"],button[data-testid="composer-send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button[aria-label="Send"],button[title="Send"],button[title="Send message"],button[data-testid="composer-submit-button"]:not([aria-label^="Stop"]):not([data-testid="stop-button"]),button#composer-submit-button:not([data-testid="stop-button"]):not([aria-label^="Stop"])';
  const stopSelector='button[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"],button#composer-submit-button[aria-label^="Stop"]';
  const visible=node=>Boolean(node?.isConnected&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&!node.closest('[inert],[aria-hidden="true"]'));
- const usable=node=>visible(node)&&node.matches(editable)&&!node.disabled&&!node.readOnly&&node.getAttribute('aria-disabled')!=='true'&&!node.closest('[role="dialog"],[data-message-author-role]');
+ const usable=node=>visible(node)&&node.matches(editable)&&!node.disabled&&!node.readOnly&&node.getAttribute('aria-disabled')!=='true'&&!node.closest('[role="dialog"],[data-message-author-role],nav,aside,header,[role="navigation"],[role="search"]');
  const unique=nodes=>[...new Set(nodes)];
  const one=nodes=>nodes.length===1?nodes[0]:undefined;
  const visibleMatches=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
@@ -15,24 +15,35 @@
   // Prefer known prompt identities (including a wrapper around the actual input).
   const explicit=unique([...document.querySelectorAll(explicitComposer)].flatMap(node=>node.matches(editable)?[node]:[...node.querySelectorAll(editable)]).filter(usable));
   if(explicit.length)return one(explicit);
-  // Otherwise require a single editable inside a region with a known send control
-  // or an explicitly identified composer. Never pick a generic search/editor field.
-  const scoped=unique([...document.querySelectorAll(composerRegion)].flatMap(region=>{
-   if(region.tagName==='FORM'&&!visibleMatches(region,sendSelector+','+stopSelector).length)return [];
-   return [...region.querySelectorAll(editable)].filter(usable);
-  }));
+  // Empty composers can expose voice controls instead of Send. Identify the
+  // input independently; require a unique chat-region or semantically chat input.
+  const scoped=unique([...document.querySelectorAll(composerRegion)].flatMap(region=>
+   [...region.querySelectorAll(editable)].filter(node=>usable(node)&&!unrelatedInput(node))));
   if(scoped.length)return one(scoped);
-  // Some layouts use a standalone accessible input outside a form.
-  return one([...document.querySelectorAll(editable)].filter(node=>usable(node)&&
-   /^(ask anything|message chatgpt|message|type a message|send a message|ask chatgpt|write a message)[.!…]?$/i.test(node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'')&&
-   visibleMatches(document,sendSelector+','+stopSelector).length===1));
+  const candidates=[...document.querySelectorAll(editable)].filter(node=>usable(node)&&!unrelatedInput(node));
+  const named=candidates.filter(node=>/^(ask anything|message chatgpt|message|type a message|send a message|ask chatgpt|write a message|what can i help with)[.!?…]?$/i.test(inputLabel(node)));
+  if(named.length)return one(named);
+  // A single multiline editor in the conversation's main region is sufficient:
+  // pairing is explicit, but generic sidebar/search/document editors are excluded.
+  return candidates.length===1&&candidates[0].closest('main,[role="main"]')&&
+   (candidates[0].tagName==='TEXTAREA'||candidates[0].getAttribute('role')==='textbox'||document.querySelectorAll('[data-message-author-role]').length>0)?candidates[0]:undefined;
  }
+ function inputLabel(node){return node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'';}
+ function unrelatedInput(node){return /search|filter|rename|title|canvas|document editor/i.test(inputLabel(node))||node.getAttribute('role')==='searchbox';}
  function sendButton(box){
   const region=box.closest(composerRegion);
   const local=region?visibleMatches(region,sendSelector):[];
   // A replacement composer / ambiguous toolbar is never clicked.
   if(local.length)return one(local);
-  return composer()===box?one(visibleMatches(document,sendSelector)):undefined;
+  const global=visibleMatches(document,sendSelector);
+  if(global.length)return composer()===box?one(global):undefined;
+  // A genuine submit button is acceptable only inside the same form, not
+  // an unidentified toolbar button or a voice/attachment control.
+  const form=box.closest('form');
+  return form?one(visibleMatches(form,'button[type="submit"],input[type="submit"]').filter(node=>{
+   const label=node.getAttribute('aria-label')||node.getAttribute('title')||'';
+   return !node.matches(stopSelector)&&(!label||/^(send|submit)( prompt| message)?$/i.test(label));
+  })):undefined;
  }
  const generating=()=>visibleMatches(document,stopSelector).length>0;
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
@@ -65,7 +76,7 @@
    putPrompt(box,prompt);
    let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
    if(active!==job)return;
-   if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('ChatGPT send control is unavailable. Check the draft in the paired tab.');
+   if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('Prompt inserted, but no unique enabled ChatGPT Send control was found. The prompt is still a draft in the paired tab; no automatic submission was attempted.');
    if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…'});
