@@ -38,7 +38,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 }
 
 export type BuilderSyncEvent=
- | {type:'ready'}
+ | {type:'ready'|'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
@@ -62,6 +62,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     if(closed||!value||typeof value!=='object')return;
     const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string};
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
+    if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
      clearTimeout(deadline);
      // A live MV3 port alone does not keep its service worker awake.

@@ -6,6 +6,7 @@ import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,conversatio
 import {sendBuilder,subscribeBuilder,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
+ assert.equal(manifest.action.default_popup,undefined);
  const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
  assert.equal(id,BUILDER_EXTENSION_ID);
  assert.equal(isOmnium('http://127.0.0.1:5174/?rev=abc'),true);
@@ -435,12 +436,16 @@ test('document subscription forwards validated manual events and stops on unlink
  }finally{delete globalThis.chrome;}
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
- const handlers={},messages=[],tabMessages=[];
+ const handlers={},messages=[],tabMessages=[],badges=new Map();
+ const pair={source:1,target:2,wantSource:true,wantTarget:true};
+ const sourceTab={id:1,url:'http://127.0.0.1:5174',status:'complete'};
+ const targetTab={id:2,url:'https://chatgpt.com/c/test',status:'complete'};
  const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
-  action:{onClicked:channel('action')},storage:{local:{get:async()=>({source:1,target:2}),set:async()=>{},remove:async()=>{}}},
-  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async()=>({url:'https://chatgpt.com/c/test',status:'complete'}),sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
+  action:{onClicked:channel('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
+  storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
+  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
  }});
  const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
@@ -465,6 +470,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.deepEqual(messages.filter(m=>m.type==='manual-delta').map(m=>m.text),['partial reply','partial reply continued']);
  assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
  await handlers.updated(2,{status:'loading'});
+ assert.equal(messages.at(-1).type,'pending');
  await handlers.updated(2,{status:'complete'});
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-start');
  assert.equal(messages.filter(m=>m.type==='ready').length,2);
@@ -472,6 +478,12 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
  handlers.report({...job,phase:'manual-start'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
+ await handlers.action(targetTab);
+ assert.equal(badges.get(2),'');
+ assert.equal(badges.get(1),'○');
+ await handlers.action(targetTab);
+ assert.equal(badges.get(2),'●');
+ assert.equal(badges.get(1),'●');
 });
 
 test('plain-layout manual streaming emits a partial body before the response Copy action exists',async()=>{
