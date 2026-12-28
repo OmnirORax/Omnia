@@ -655,13 +655,24 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const reasoningSummaryText=document.createElement('div');reasoningSummaryText.className='document-chat-reasoning-text';reasoningSummaryPanel.append(reasoningSummaryTitle,reasoningSummaryText);
   const githubProposalPanel=document.createElement('details');githubProposalPanel.className='document-chat-reasoning-summary';githubProposalPanel.hidden=true;
   const githubProposalTitle=document.createElement('summary');githubProposalTitle.textContent='GitHub edit proposal · review only';
-  const githubProposalMeta=document.createElement('div'),githubProposalDiff=document.createElement('pre'),githubProposalApprove=makeButton('Approve and commit to new branch'),githubProposalPr=makeButton('Open pull request');githubProposalPr.hidden=true;githubProposalMeta.className='document-chat-reasoning-text';githubProposalDiff.className='document-chat-reasoning-text';githubProposalDiff.style.whiteSpace='pre-wrap';githubProposalDiff.style.userSelect='text';githubProposalDiff.style.maxHeight='24rem';githubProposalDiff.style.overflow='auto';githubProposalPanel.append(githubProposalTitle,githubProposalMeta,githubProposalDiff,githubProposalApprove,githubProposalPr);
+  const githubProposalMeta=document.createElement('div'),githubProposalDiff=document.createElement('div'),githubProposalApprove=makeButton('Approve and commit to new branch'),githubProposalPr=makeButton('Open pull request');githubProposalPr.hidden=true;githubProposalMeta.className='document-chat-reasoning-text';githubProposalDiff.className='document-chat-github-review';githubProposalPanel.append(githubProposalTitle,githubProposalMeta,githubProposalDiff,githubProposalApprove,githubProposalPr);
   let pendingGithubProposal:GithubEditProposal|undefined;
   githubProposalApprove.onclick=()=>{if(!pendingGithubProposal||chatting||loading)return;const proposal=pendingGithubProposal;void githubTask(async signal=>{const result=await chat.githubApprove(proposal.id,signal);pendingGithubProposal=undefined;githubProposalApprove.disabled=true;githubProposalPr.hidden=false;githubProposalPr.disabled=false;githubProposalPr.onclick=()=>{void githubTask(async prSignal=>{const pr=await chat.githubOpenPullRequest({repository:result.repository,head:result.branch,base:result.base,title:'AI: '+result.summary.slice(0,170),body:'## Summary\\n'+result.summary+'\\n\\nCreated from an explicitly approved Omnium AI edit.\\n\\nCommit: '+(result.commitSha??'')},prSignal);githubProposalPr.disabled=true;githubProposalPr.textContent='Pull request #'+pr.number+' opened';githubProposalMeta.textContent+='\\n'+pr.url;});};githubProposalMeta.textContent='Committed to '+result.repository+' / '+result.branch+' · '+(result.commitSha??'commit SHA unavailable')+(result.url?'\\n'+result.url:'');githubProposalDiff.textContent='The approved change is now on its own branch. The base branch was not modified.';});};
   function showGithubProposal(proposal:GithubEditProposal){pendingGithubProposal=proposal;githubProposalApprove.disabled=false;githubProposalPr.hidden=true;githubProposalTitle.textContent='Review GitHub changes ('+proposal.files.length+' files)';
     githubProposalPanel.hidden=false;githubProposalPanel.open=true;
     githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.files.length+' files\n'+proposal.summary+'\nNo repository changes have been made. Review this before requesting approval.';
-    githubProposalDiff.textContent=proposal.files.map(file=>'--- '+file.path+' (current)\n+++ '+file.path+' (proposed)\n'+file.original.split('\n').map(line=>'- '+line).join('\n')+'\n'+file.proposed.split('\n').map(line=>'+ '+line).join('\n')).join('\n\n');
+    githubProposalDiff.replaceChildren(...proposal.files.map(file=>{
+      const section=document.createElement('section');section.className='document-chat-github-file';
+      const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path;
+      const comparison=document.createElement('div');comparison.className='document-chat-github-comparison';
+      for(const [label,value,kind] of [['BEFORE',file.original,'before'],['AFTER',file.proposed,'after']]){
+        const pane=document.createElement('div');pane.className='document-chat-github-version '+kind;
+        const title=document.createElement('div');title.className='document-chat-github-version-title';title.textContent=label;
+        const content=document.createElement('pre');content.textContent=value;content.style.whiteSpace='pre-wrap';content.style.overflowWrap='anywhere';content.style.wordBreak='break-word';content.style.userSelect='text';content.style.maxHeight='14rem';content.style.overflow='auto';content.style.margin='0';
+        pane.append(title,content);comparison.append(pane);
+      }
+      section.append(heading,comparison);return section;
+    }));
   }
   let reasoningSummaryEnabled=false;
   const generateImageButton=makeButton('Generate image · API billed');generateImageButton.title='Generate an image using the selected paid API account';
