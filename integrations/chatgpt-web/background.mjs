@@ -64,7 +64,7 @@ function stopBinding(link,message,updateBadge=true){
 chrome.tabs.onUpdated.addListener(async(id,change)=>{
  const link=binding;
  if(link?.target===id){
-  if(change.url&&conversationPath(change.url)!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
+  if(change.url){const nextPath=conversationPath(change.url);if(link.path==='/'&&nextPath?.startsWith('/c/')){link.path=nextPath;void chrome.tabs.sendMessage(id,{type:'omnium-sync-navigate',id:link.id,path:nextPath}).catch(()=>{});}else if(nextPath!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}}
   if(change.status==='loading'){
    void refreshPairState('pending','A paired tab is loading. Waiting for it to finish.');
    link.suspended=true;
@@ -109,7 +109,6 @@ function connectSync(port){
    if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Builder extension toolbar button.');
    const {tab,path}=await readyChatGPTTab(pair.target);
    if(closed)return;
-   if(!path)throw Error('Open an existing conversation in the paired ChatGPT tab, then link it.');
    if(binding)throw Error('Another document is linked to Builder. Unlink it first.');
    link={id:crypto.randomUUID(),source:pair.source,target:pair.target,path,port};binding=link;
    const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path});

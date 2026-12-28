@@ -572,11 +572,12 @@
  chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-sync-start'){
-   if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open an existing ChatGPT conversation before linking.'});return;}
+   if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
    stopSync();sync={id:message.id,path:message.path};
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
    respond({accepted:true});return;
   }
+  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/^\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type!=='omnium-send')return;
