@@ -105,7 +105,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   deltaToggle.onclick=()=>{if(!managedDelta)return;if(!deltaUnlocked&&!confirm('Advanced editing: manual changes can corrupt AI context and invalidate cached input. Unlock this Delta document until it is locked or closed?'))return;deltaUnlocked=!deltaUnlocked;updateDeltaAccess();};
   updateDeltaAccess();
   const chat=documentChat(origin);let chatting=false,builderRunning=false;
-  let stopBuilderSync:(()=>void)|undefined,builderLinked=false;
+  let stopBuilderSync:(()=>void)|undefined,builderLinked=false,builderLinkWanted=false,builderLinkRetry:ReturnType<typeof setTimeout>|undefined;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
@@ -196,9 +196,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     send.disabled=!chatting&&(loading||!model.value);
     builderButton.disabled=!builderRunning&&(busy||!input.value.trim());
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
-    builderSyncButton.disabled=managedDelta||(!stopBuilderSync&&busy);
-    setIcon(builderSyncButton,'Builder link',builderLinked?'Unlink ChatGPT conversation':stopBuilderSync?'Cancel linking ChatGPT conversation':'Link ChatGPT conversation to this document');
+    builderSyncButton.disabled=managedDelta||(!builderLinkWanted&&busy);
+    setIcon(builderSyncButton,'Builder link',builderLinked?'Unlink ChatGPT conversation':builderLinkWanted?'Cancel pending ChatGPT connection':'Link ChatGPT conversation to this document');
     builderSyncButton.setAttribute('aria-pressed',String(builderLinked));
+    builderSyncButton.style.borderColor=builderLinked?'#22c55e':builderLinkWanted?'#22c55e':'';
+    builderSyncButton.style.boxShadow=builderLinked?'inset 0 0 0 1px #22c55e':builderLinkWanted?'inset 0 0 0 1px #22c55e':'';
+    builderSyncButton.style.backgroundColor=builderLinked?'rgba(34,197,94,.16)':builderLinkWanted?'rgba(34,197,94,.07)':'';
     estimateButton.disabled=busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
     const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
@@ -710,7 +713,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
-  builderSyncButton.onclick=()=>{if(stopBuilderSync)unlinkBuilder();else linkBuilder();};
+  builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   input.addEventListener('input',updateControls);
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
@@ -833,14 +836,23 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
-    if(!preserveIntent)try{sessionStorage.removeItem(builderLinkKey);}catch{}
+    if(!preserveIntent){builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   function linkBuilder(announce=true){
-    if(stopBuilderSync||!editor||managedDelta||builderButton.hidden)return;
+    builderLinkWanted=true;
     try{sessionStorage.setItem(builderLinkKey,'1');}catch{}
-    stopBuilderSync=subscribeBuilder(event=>handleBuilderEvent(event,announce));
+    if(stopBuilderSync||!editor||managedDelta||builderButton.hidden)return;
+    clearTimeout(builderLinkRetry);
+    stopBuilderSync=subscribeBuilder(event=>{
+      handleBuilderEvent(event,announce);
+      if(event.type==='error'&&builderLinkWanted){
+        builderLinked=false;updateControls();
+        stopBuilderSync=undefined;
+        builderLinkRetry=setTimeout(()=>{if(builderLinkWanted&&view.root.isConnected)linkBuilder(false);},1200);
+      }
+    });
     updateControls();
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
