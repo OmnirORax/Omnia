@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
+import {sendBuilder,subscribeBuilder,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
@@ -66,8 +66,8 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false}){
- let listener,focused,sent=0,clock=100_000;const reports=[];
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false}){
+ let listener,focused,sent=0,clock=100_000;const reports=[],events=new Map(),location={pathname:'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
@@ -126,12 +126,32 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const done=new Promise(resolve=>{
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   document:{body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
+   location,crypto:{randomUUID:()=> 'manual-job'},
+   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
   });
  });
- listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
+ if(manualMode){
+  if(manualMode!=='unlinked')listener({type:'omnium-sync-start',id:'binding',path:'/c/test'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  if(manualMode==='unlinked'||manualMode==='untrusted'||wrongPath||manualMode==='draft'||manualMode==='shift'){
+   if(wrongPath)location.pathname='/c/other';
+   fields[0].value=prompt; fields[0].focus();
+   events.get('keydown')?.({type:'keydown',key:manualMode==='draft'?'a':'Enter',shiftKey:manualMode==='shift',target:fields[0],isTrusted:manualMode!=='untrusted'});
+   if(manualMode!=='draft'&&manualMode!=='shift')send.click();
+   await Promise.resolve();
+   return {reports,sent};
+  }
+  if(manualMode==='outbound')listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  else{
+   fields[0].value=prompt;fields[0].focus();
+   if(manualMode==='click')events.get('click')({type:'click',target:send,isTrusted:true});
+   else events.get('keydown')({type:'keydown',key:'Enter',target:fields[0],isTrusted:true});
+   // The native send gesture can produce both keyboard and click events.
+   events.get('click')({type:'click',target:send,isTrusted:true});
+   if(manualMode!=='failed')send.click();
+  }
+ }else listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
  return {result,sent,reports,focused,elapsed:clock-100_000};
 }
@@ -313,4 +333,87 @@ test('two empty action rows refuse multiple distinct content bodies between Copy
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');
  assert.match(result.result.message,/between: 2/);
+});
+
+test('linked native click and Enter use the same response correlation without echo or second send',async()=>{
+ for(const manualMode of ['click','enter']){
+  for(const turnLayout of ['legacy','plainBoundary']){
+   const result=await pageFixture({fields:[new FixtureTextarea()],manualMode,turnLayout});
+   assert.equal(result.sent,1);
+   assert.equal(result.result.type,'complete',result.result.message);
+   assert.equal(result.result.binding,'binding');
+   assert.equal(result.result.text,'Done');
+   assert.equal(result.reports.filter(r=>r.phase==='manual-start').length,1);
+   assert.deepEqual(result.reports.filter(r=>r.prompt).map(r=>r.prompt),['inspect repository']);
+  }
+ }
+});
+test('drafts, untrusted gestures, unlinked or other conversations are not mirrored',async()=>{
+ for(const options of [{manualMode:'draft'},{manualMode:'shift'},{manualMode:'unlinked'},{manualMode:'untrusted'},{manualMode:'click',wrongPath:true}]){
+  const result=await pageFixture({fields:[new FixtureTextarea()],...options});
+  assert.equal(result.reports.length,0);
+ }
+});
+test('native gesture that does not result in a new turn does not transmit a prompt',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'failed'});
+ assert.equal(result.sent,0);
+ assert.equal(result.result.type,'error');
+ assert.equal(result.reports.filter(r=>r.prompt).length,0);
+});
+test('existing outbound route remains distinct when the document is also linked',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'outbound'});
+ assert.equal(result.sent,1);
+ assert.equal(result.result.type,'complete');
+ assert.equal(result.reports.some(r=>r.binding),false);
+});
+test('sync accepts only exact paired conversation, binding and tab',()=>{
+ const link={target:5,id:'link',path:'/c/abc'},sender={tab:{id:5},url:'https://chatgpt.com/c/abc?foo=1'},message={binding:'link',id:'job',type:'progress'};
+ assert.equal(conversationPath('https://chatgpt.com/'),undefined);
+ assert.equal(conversationPath('https://chatgpt.com/g/project/c/abc'),'/g/project/c/abc');
+ assert.equal(isSyncResult(sender,link,message),true);
+ assert.equal(isSyncResult({...sender,url:'https://chatgpt.com/c/other'},link,message),false);
+ assert.equal(isSyncResult({...sender,tab:{id:8}},link,message),false);
+ assert.equal(isSyncResult(sender,link,{...message,binding:'old'}),false);
+});
+test('document subscription forwards validated manual events and stops on unlink',async()=>{
+ let receive,disconnect;const sent=[],events=[];
+ globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,SYNC_PORT_NAME);return {postMessage:m=>sent.push(m),disconnect:()=>disconnect?.(),onDisconnect:{addListener:cb=>disconnect=cb},onMessage:{addListener:cb=>receive=cb}};}}};
+ try{
+  const close=subscribeBuilder(e=>events.push(e));await Promise.resolve();
+  assert.deepEqual(sent,[{type:'bind'}]);
+  receive({type:'ready'});
+  receive({type:'manual-start',id:'job'});
+  receive({type:'manual-submitted',id:'job',prompt:'hello'});
+  receive({type:'manual-complete',id:'job',text:'world'});
+  receive({type:'manual-submitted',id:'job',prompt:''});
+  close();receive({type:'manual-start',id:'later'});
+  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-complete']);
+ }finally{delete globalThis.chrome;}
+});
+test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
+ const handlers={},messages=[],tabMessages=[];
+ const channel=name=>({addListener(cb){handlers[name]=cb;}});
+ const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
+  action:{onClicked:channel('action')},storage:{session:{get:async()=>({source:1,target:2})}},
+  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async()=>({url:'https://chatgpt.com/c/test'}),sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
+  runtime:{onConnectExternal:channel('connect'),onMessage:channel('report')}
+ }});
+ const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
+ handlers.connect(port);await handlers.bind({type:'bind'});
+ assert.equal(messages[0].type,'ready');
+ const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
+ handlers.report({...job,phase:'manual-start'},sender);
+ handlers.report({...job,phase:'identified',prompt:'wrong'},{...sender,url:'https://chatgpt.com/c/other'});
+ handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,type:'complete',text:'world'},sender);
+ handlers.report({...job,type:'complete',text:'duplicate'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-submitted').length,1);
+ assert.equal(messages.find(m=>m.type==='manual-submitted').prompt,'hello');
+ assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
+ handlers.updated(2,{url:'https://chatgpt.com/c/other'});
+ assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
+ handlers.report({...job,phase:'manual-start'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
 });

@@ -1,6 +1,6 @@
 // Operate only the visible public ChatGPT interface, never cookies or private endpoints.
 (()=>{
- let active;
+ let active,sync;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -285,7 +285,12 @@
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
+ const conversation=()=>location.pathname;
+ const report=(job,type,data={})=>{
+  const binding=job.binding;
+  if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
+  return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});
+ };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
  function putPrompt(box,prompt){
   box.focus();
@@ -305,10 +310,7 @@
     throw Error('Builder could not uniquely locate the ChatGPT message input (visible editable fields: '+inputs+', send controls: '+sends+'). No prompt was sent. Check the paired tab.');
    }
    if(generating()||(box instanceof HTMLTextAreaElement?box.value.trim():textOf(box)))throw Error('The paired ChatGPT tab is busy or contains a draft. Finish it first.');
-   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
-   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
-   const beforeCopies=new Set(visibleMatches(document,copySelector));
-   const allowPlainFallback=before.length===0;
+   const snapshot=beforeTurn(prompt);
    void report(job,'progress',{message:'Inserting the prompt…'});
    putPrompt(box,prompt);
    let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
@@ -317,8 +319,20 @@
    if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
+   await waitForReply(job,prompt,snapshot);
+  }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+ }
+ function beforeTurn(prompt){
+  const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
+  const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
+  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
+ }
+ async function waitForReply(job,prompt,snapshot){
+  try{
+   const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    while(active===job&&Date.now()-start<20*60_000){
+    if(job.binding&&(!sync||sync.id!==job.binding||conversation()!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now();
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -382,8 +396,40 @@
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
+ // Watch only explicit native submit gestures, never drafts or unrelated input.
+ // Native ChatGPT handles the actual send; confirmation still requires a new turn.
+ function captureManual(event){
+  if(!sync||active||!event.isTrusted||conversation()!==sync.path)return;
+  if(event.type==='keydown'&&(event.key!=='Enter'||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.repeat))return;
+  const box=composer();if(!box)return;
+  if(event.type==='keydown'&&!box.contains(event.target))return;
+  const button=sendButton(box);
+  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||generating())return;
+  if(event.type==='click'&&!button.contains(event.target))return;
+  const prompt=(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim();
+  if(!prompt||prompt.length>200_000)return;
+  const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt};
+  active=job;
+  void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
+  // Defer reading until the native event has been handled.
+  void pause(0).then(()=>{if(active===job)return waitForReply(job,prompt,snapshot);});
+ }
+ function stopSync(){
+  if(!sync)return;
+  if(active?.binding===sync.id)active=undefined;
+  sync=undefined;
+  document.removeEventListener('click',captureManual,true);
+  document.removeEventListener('keydown',captureManual,true);
+ }
  chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='omnium-sync-start'){
+   if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open an existing ChatGPT conversation before linking.'});return;}
+   stopSync();sync={id:message.id,path:message.path};
+   document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+   respond({accepted:true});return;
+  }
+  if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type!=='omnium-send')return;
   if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt is invalid.'});return;}

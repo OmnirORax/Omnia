@@ -1,5 +1,5 @@
-import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult} from './bridge-protocol.mjs';
-let active;
+import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
+let active,binding;
 const pairing=async()=>await chrome.storage.session.get(['source','target']);
 const notify=(port,message)=>{try{port.postMessage(message);}catch{/* disconnected */}};
 function release(job,cancel=false){
@@ -7,28 +7,67 @@ function release(job,cancel=false){
  active=undefined;
  if(cancel&&job.target!==undefined)void chrome.tabs.sendMessage(job.target,{type:'omnium-cancel',id:job.id}).catch(()=>{});
 }
+function stopBinding(link,message){
+ if(binding!==link)return;
+ binding=undefined;
+ if(message)notify(link.port,{type:'error',message});
+ if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
+ try{link.port.disconnect();}catch{}
+}
+chrome.tabs.onUpdated.addListener((id,change)=>{
+ if(binding?.target===id&&(change.status==='loading'||(change.url&&conversationPath(change.url)!==binding.path)))stopBinding(binding,'ChatGPT conversation changed or reloaded. Link it again.');
+ if(binding?.source===id&&change.status==='loading')stopBinding(binding);
+});
+function connectSync(port){
+ let link,closed=false,used=false;
+ port.onDisconnect.addListener(()=>{closed=true;if(link)stopBinding(link);});
+ port.onMessage.addListener(async message=>{
+  if(used)return;used=true;
+  if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
+  try{
+   const pair=await pairing();
+   if(closed)return;
+   if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Builder extension toolbar button.');
+   const tab=await chrome.tabs.get(pair.target),path=conversationPath(tab.url);
+   if(closed)return;
+   if(!path)throw Error('Open an existing conversation in the paired ChatGPT tab, then link it.');
+   if(binding)throw Error('Another document is linked to Builder. Unlink it first.');
+   link={id:crypto.randomUUID(),source:pair.source,target:pair.target,path,port};binding=link;
+   const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-sync-start',id:link.id,path});
+   if(binding!==link)return;
+   if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
+   notify(port,{type:'ready'});
+  }catch(error){
+   if(link&&binding===link)stopBinding(link,error.message);
+   else if(!closed){notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
+  }
+ });
+}
 chrome.action.onClicked.addListener(async tab=>{
  if(active||!Number.isInteger(tab.id))return;
  const kind=isOmnium(tab.url)?'source':isChatGPT(tab.url)?'target':undefined;
  if(!kind)return;
+ if(binding&&binding[kind]!==tab.id)stopBinding(binding,'Builder tabs re-paired. Link the document again.');
  await chrome.storage.session.set({[kind]:tab.id});
  await chrome.action.setBadgeText({tabId:tab.id,text:kind==='source'?'OM':'GPT'});
  await chrome.action.setTitle({tabId:tab.id,title:kind==='source'?'Paired Omnium source':'Paired ChatGPT destination'});
 });
 chrome.tabs.onRemoved.addListener(async id=>{
+ if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
  const pair=await pairing();
  if(pair.source===id)await chrome.storage.session.remove('source');
  if(pair.target===id)await chrome.storage.session.remove('target');
  if(active&&(active.target===id||active.source===id)){notify(active.port,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(active,true);}
 });
 chrome.runtime.onConnectExternal.addListener(port=>{
+ if(port.name===SYNC_PORT_NAME&&isOmnium(port.sender?.url)){connectSync(port);return;}
  if(port.name!==PORT_NAME||!isOmnium(port.sender?.url)){port.disconnect();return;}
  let used=false,job;
  port.onDisconnect.addListener(()=>{if(job)release(job,true);});
  port.onMessage.addListener(async message=>{
   if(used)return;used=true;
   if(message?.type!=='send'||!validPrompt(message.prompt)){notify(port,{type:'error',message:'Invalid or oversized Builder prompt.'});return;}
-  if(active){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
+  if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port};active=job;
   try{
    const pair=await pairing();
@@ -46,6 +85,27 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  });
 });
 chrome.runtime.onMessage.addListener((message,sender)=>{
+ if(message?.binding){
+  const link=binding;
+  if(!isSyncResult(sender,link,message))return;
+  if(message.type==='progress'&&message.phase==='manual-start'){
+   if(!active&&!link.job){link.job={id:message.id,identified:false};notify(link.port,{type:'manual-start',id:message.id});}
+   return;
+  }
+  const manual=link.job;
+  if(!manual||manual.id!==message.id)return;
+  if(message.type==='progress'){
+   if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
+    manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
+   }
+   if(typeof message.message==='string')notify(link.port,{type:'manual-progress',id:manual.id,message:message.message});
+   return;
+  }
+  link.job=undefined;
+  if(message.type==='complete'&&manual.identified&&validPrompt(message.text))notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});
+  else notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});
+  return;
+ }
  const job=active;
  if(!isPairedResult(sender,job,message))return;
  if(message.type==='progress'){notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;}

@@ -34,3 +34,47 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
   }catch{finish(Error('Could not connect to the Builder extension. Install it and pair both tabs.'));}
  });
 }
+
+export type BuilderSyncEvent=
+ | {type:'ready'}
+ | {type:'error';message:string}
+ | {type:'manual-start';id:string}
+ | {type:'manual-submitted';id:string;prompt:string}
+ | {type:'manual-progress'|'manual-error';id:string;message:string}
+ | {type:'manual-complete';id:string;text:string};
+
+/** One live document link, independent of outbound Builder requests. */
+export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>void{
+ const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
+ let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
+ const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);try{port?.disconnect();}catch{}};
+ const fail=(message:string)=>{if(closed)return;close();onEvent({type:'error',message});};
+ // Report startup errors asynchronously so callers can retain the disposer.
+ queueMicrotask(()=>{
+  if(closed)return;
+  if(!runtime?.connect){fail('Install the Omnium Builder Bridge extension and reload Omnium.');return;}
+  try{
+   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});
+   port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
+   port.onMessage.addListener(value=>{
+    if(closed||!value||typeof value!=='object')return;
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string};
+    if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
+    if(event.type==='ready'){
+     clearTimeout(deadline);
+     // A live MV3 port alone does not keep its service worker awake.
+     if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
+     onEvent({type:'ready'});return;
+    }
+    const id=event.id;if(typeof id!=='string')return;
+    if(event.type==='manual-start')onEvent({type:event.type,id});
+    else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
+    else if(event.type==='manual-complete'&&typeof event.text==='string'&&event.text.trim()&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
+    else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
+   });
+   deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),10_000);
+   port.postMessage({type:'bind'});
+  }catch{fail('Could not link the Builder extension.');}
+ });
+ return close;
+}
