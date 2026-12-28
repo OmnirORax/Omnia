@@ -361,7 +361,10 @@
  const report=(job,type,data={})=>{
   const binding=job.binding;
   if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
-  return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});
+  // Extension reloads invalidate existing content-script contexts. The
+  // sendMessage call may then throw synchronously before returning a Promise.
+  try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
+  catch{return Promise.resolve();}
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
  function putPrompt(box,prompt){
