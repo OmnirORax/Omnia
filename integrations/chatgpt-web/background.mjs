@@ -64,7 +64,7 @@ function stopBinding(link,message,updateBadge=true){
 chrome.tabs.onUpdated.addListener(async(id,change)=>{
  const link=binding;
  if(link?.target===id){
-  if(change.url){const nextPath=conversationPath(change.url);if(link.path==='/'&&nextPath?.startsWith('/c/')){link.path=nextPath;void chrome.tabs.sendMessage(id,{type:'omnium-sync-navigate',id:link.id,path:nextPath}).catch(()=>{});}else if(nextPath!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}}
+  if(change.url){const nextPath=conversationPath(change.url);if(link.path==='/'&&nextPath&&nextPath!=='/'){link.path=nextPath;void chrome.tabs.sendMessage(id,{type:'omnium-sync-navigate',id:link.id,path:nextPath}).catch(()=>{});}else if(nextPath!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}}
   if(change.status==='loading'){
    void refreshPairState('pending','A paired tab is loading. Waiting for it to finish.');
    link.suspended=true;
@@ -219,6 +219,10 @@ chrome.runtime.onConnectExternal.addListener(port=>{
 chrome.runtime.onMessage.addListener((message,sender)=>{
  if(message?.binding){
   const link=binding;
+  if(link?.path==='/'&&link.job?.id===message.id&&message.binding===link.id&&sender?.tab?.id===link.target){
+   const nextPath=conversationPath(sender.url);
+   if(nextPath&&nextPath!=='/')link.path=nextPath;
+  }
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
    if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0};notify(link.port,{type:'manual-start',id:message.id});}
@@ -261,3 +265,4 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);
 });
+

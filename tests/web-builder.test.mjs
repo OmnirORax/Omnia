@@ -67,16 +67,16 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft}){
- let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:'/c/test'};
- const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false}){
+ let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+ const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=()=>{if(sendAfterInput)send.hidden=false;};}
  send.click=()=>{
-  sent++;const input=focused??fields[0];const userText=input.value??input.innerText;
+  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=input.value??input.innerText;
   let user,turn;
   if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
    const plain=turnLayout!=='transient';
@@ -142,13 +142,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,crypto:{randomUUID:()=> 'manual-job'},
-   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
+   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
-   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
   });
  });
  if(manualMode){
-  if(manualMode!=='unlinked')listener({type:'omnium-sync-start',id:'binding',path:'/c/test'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  if(manualMode!=='unlinked')listener({type:'omnium-sync-start',id:'binding',path:location.pathname},{id:'bridge'},result=>assert.equal(result.accepted,true));
   if(manualMode==='unlinked'||manualMode==='untrusted'||wrongPath||manualMode==='draft'||manualMode==='shift'){
    if(wrongPath)location.pathname='/c/other';
    fields[0].value=prompt; fields[0].focus();
@@ -411,7 +411,7 @@ test('existing outbound route remains distinct when the document is also linked'
 });
 test('sync accepts only exact paired conversation, binding and tab',()=>{
  const link={target:5,id:'link',path:'/c/abc'},sender={tab:{id:5},url:'https://chatgpt.com/c/abc?foo=1'},message={binding:'link',id:'job',type:'progress'};
- assert.equal(conversationPath('https://chatgpt.com/'),undefined);
+ assert.equal(conversationPath('https://chatgpt.com/'),'/');
  assert.equal(conversationPath('https://chatgpt.com/g/project/c/abc'),'/g/project/c/abc');
  assert.equal(isSyncResult(sender,link,message),true);
  assert.equal(isSyncResult({...sender,url:'https://chatgpt.com/c/other'},link,message),false);
@@ -439,7 +439,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  const handlers={},messages=[],tabMessages=[],badges=new Map();
  const pair={source:1,target:2,wantSource:true,wantTarget:true};
  const sourceTab={id:1,url:'http://127.0.0.1:5174',status:'complete'};
- const targetTab={id:2,url:'https://chatgpt.com/c/test',status:'complete'};
+ const targetTab={id:2,url:'https://chatgpt.com/',status:'complete'};
  const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
@@ -452,9 +452,11 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  handlers.connect(port);await handlers.bind({type:'keepalive'});await handlers.bind({type:'bind'});
  assert.equal(messages[0].type,'ready');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
- handlers.report({...job,phase:'manual-start'},sender);
+ handlers.report({...job,phase:'manual-start'},{...sender,url:'https://chatgpt.com/'});
+ targetTab.url=sender.url;
  handlers.report({...job,phase:'diagnostic',message:'LIVE DIAG t=1000ms; generating=yes; extractedChars=12'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-progress').length,1);
+ await handlers.updated(2,{url:targetTab.url});
  assert.match(messages.find(m=>m.type==='manual-progress').message,/bridgeSeq=1; bridgeDeltaCount=0; bridgeReceivedAt=/);
  handlers.report({...job,phase:'identified',prompt:'wrong'},{...sender,url:'https://chatgpt.com/c/other'});
  handlers.report({...job,phase:'delta',text:'partial reply'},sender);
@@ -507,7 +509,7 @@ test('outbound Builder forwards cumulative deltas only after submission',async()
  }finally{delete globalThis.chrome;}
 });
 
-test('Builder inserts actual newlines and individual characters, reconciles final text and waits for drain',async()=>{
+test('Builder inserts actual newlines, respects paced chunks, reconciles final text and waits for drain',async()=>{
  const {stripTypeScriptTypes}=await import('node:module');
  const source=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  const body=source.slice(source.indexOf('  function builderTranscript('),source.indexOf('  let manualBuilder:'));
@@ -520,11 +522,12 @@ test('Builder inserts actual newlines and individual characters, reconciles fina
  class TestMessageChannel{
   constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
  }
- const context={editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
+ let renderClock=0;
+ const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
   inherited:()=>({text:value}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
- const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);cb();};
+ const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
  const tx=create(editor,'question');tx.submit();
  assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
  tx.update('Partial');tick();tick();
@@ -533,5 +536,22 @@ test('Builder inserts actual newlines and individual characters, reconciles fina
  while(timers.size)tick();
  await completion;assert.equal(finished,true);
  assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
- assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length===1));
+ assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
+});
+
+
+test('fresh home composer may remount on first draft; send exactly once and receive complete reply',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const {sent,result}=await pageFixture({fields:[input],sendAfterInput:true,fresh:true,remount:true});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);assert.equal(result.text,'Done');
+});
+test('linked fresh native turn follows newly assigned conversation URL',async()=>{
+ const {sent,result,reports}=await pageFixture({fields:[new FixtureTextarea()],fresh:true,manualMode:'click'});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);assert.equal(reports.filter(r=>r.phase==='manual-start').length,1);
+});
+
+test('fresh composer waits for Send instead of clicking the voice-mode submit control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const {sent,result}=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button'},fresh:true,voiceSwap:true});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
 });

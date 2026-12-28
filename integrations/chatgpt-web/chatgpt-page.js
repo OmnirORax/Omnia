@@ -31,11 +31,17 @@
  function inputLabel(node){return node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'';}
  function unrelatedInput(node){return /search|filter|rename|title|canvas|document editor/i.test(inputLabel(node))||node.getAttribute('role')==='searchbox';}
  function sendButton(box){
+  // The home composer can reuse its submit-control identity for voice until
+  // the framework has processed the draft. Never click a non-Send mode.
+  const isSend=node=>{
+   const label=(node.getAttribute('aria-label')||node.getAttribute('title')||'').trim();
+   return !label||/^(send|submit)( (prompt|message))?$/i.test(label);
+  };
   const region=box.closest(composerRegion);
-  const local=region?visibleMatches(region,sendSelector):[];
+  const local=region?visibleMatches(region,sendSelector).filter(isSend):[];
   // A replacement composer / ambiguous toolbar is never clicked.
   if(local.length)return one(local);
-  const global=visibleMatches(document,sendSelector);
+  const global=visibleMatches(document,sendSelector).filter(isSend);
   if(global.length)return composer()===box?one(global):undefined;
   // A genuine submit button is acceptable only inside the same form, not
   // an unidentified toolbar button or a voice/attachment control.
@@ -400,7 +406,21 @@
    const snapshot=beforeTurn(prompt);
    if(hasDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
    else{void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
-   let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
+   let button;for(let i=0;i<40&&active===job;i++){
+    const current=composer();
+    // A fresh home composer may be mounted again when its empty state
+    // becomes a draft. Reacquire the actual editor before looking for Send.
+    if(!current){button=undefined;await pause(100);continue;}
+    if(current!==box){
+     box=current;
+     const draft=box instanceof HTMLTextAreaElement?box.value:textOf(box);
+     if(draft.trim()&&normalized(draft)!==normalized(prompt))throw Error('ChatGPT replaced its message input with a different draft. Nothing was submitted.');
+     if(!draft.trim())putPrompt(box,prompt);
+    }
+    button=sendButton(box);
+    if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;
+    await pause(100);
+   }
    if(active!==job)return;
    if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('Prompt inserted, but no unique enabled ChatGPT Send control was found. The prompt is still a draft in the paired tab; no automatic submission was attempted.');
    if(generating())throw Error('ChatGPT started generating before the prompt could be submitted. No second message was sent.');
@@ -458,7 +478,12 @@
     observer.observe(document.body,{subtree:true,childList:true,characterData:true});
    }
    while(active===job&&Date.now()-start<20*60_000){
-    if(job.binding&&(!sync||sync.id!==job.binding||conversation()!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
+    if(job.binding){
+     // The first native prompt creates a conversation URL asynchronously;
+     // the page can observe it before the worker's tab update arrives.
+     if(sync?.id===job.binding&&sync.path==='/'&&/\/c\/[^/]+\/?$/.test(conversation()))sync.path=conversation();
+     if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
+    }
     const now=Date.now();
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -501,8 +526,9 @@
      const busy=generating();
      // When ChatGPT's plain layout never yields a uniquely associated Copy
      // action, the exact-prompt-anchored body may still be finalized after it
-     // stops generating and remains unchanged for the full stability window.
-     const result=replyBody(match.answer?.text||(!busy&&preview&&preview===streamed?preview:''));
+     // stops generating, displays multiple new non-code response controls,
+     // and remains unchanged for the full stability window.
+     const result=replyBody(match.answer?.text||(!busy&&match.newCopies>=3&&preview&&preview===streamed?preview:''));
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const snapshot=result||preview;
@@ -577,7 +603,7 @@
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
    respond({accepted:true});return;
   }
-  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/^\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type!=='omnium-send')return;
@@ -585,3 +611,4 @@
   const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt);
  });
 })();
+
