@@ -708,9 +708,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     return out;
   }
-  function appendGithubDiffText(parent:HTMLElement,before:string,after:string){
-    for(const part of githubInlineDiff(before,after)){
-      const span=document.createElement('span');span.className='document-chat-github-inline-'+part.kind;span.textContent=part.text;parent.append(span);
+  function appendGithubDiffText(parent:HTMLElement,parts:ReturnType<typeof githubInlineDiff>,side:'remove'|'add'){
+    for(const part of parts){
+      if(part.kind==='same')parent.append(part.text);
+      else if(part.kind===side){
+        const span=document.createElement('span');
+        span.className='document-chat-github-inline-'+side;
+        span.textContent=part.text;
+        parent.append(span);
+      }
     }
   }
   function showGithubProposal(proposal:GithubEditProposal){pendingGithubProposal=proposal;githubProposalApprove.disabled=false;githubProposalPr.hidden=true;githubProposalTitle.textContent='Review GitHub changes ('+proposal.files.length+' files)';
@@ -721,19 +727,33 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path;
       const diff=document.createElement('pre');diff.className='document-chat-github-diff';
       const rows=githubChangedLines(file.original,file.proposed);
-      for(let i=0;i<rows.length;i++){
-        const row=rows[i],next=rows[i+1];
-        const paired=(row.kind==='remove'&&next?.kind==='add')||(row.kind==='add'&&next?.kind==='remove');
-        const makeLine=(item:typeof row,pairedItem?:typeof row)=>{
-          const line=document.createElement('div');line.className='document-chat-github-diff-line '+item.kind;
-          const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=item.kind==='add'?'+':item.kind==='remove'?'−':item.kind==='same'?' ':'';
-          const text=document.createElement('span');
-          if(pairedItem)appendGithubDiffText(text,item.kind==='remove'?item.line:pairedItem.line,item.kind==='add'?item.line:pairedItem.line);
-          else text.textContent=item.line||' ';
-          line.append(marker,text);diff.append(line);
-        };
-        if(paired){makeLine(row,next);makeLine(next,row);i++;}
-        else makeLine(row);
+      const appendLine=(item:typeof rows[number],parts?:ReturnType<typeof githubInlineDiff>)=>{
+        const line=document.createElement('div');line.className='document-chat-github-diff-line '+item.kind;
+        const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=item.kind==='add'?'+':item.kind==='remove'?'−':item.kind==='same'?' ':'';
+        const text=document.createElement('span');
+        if(parts&&item.line&&(item.kind==='add'||item.kind==='remove'))appendGithubDiffText(text,parts,item.kind);
+        else text.textContent=item.line||' ';
+        line.append(marker,text);diff.append(line);
+      };
+      for(let i=0;i<rows.length;){
+        if(rows[i].kind!=='remove'&&rows[i].kind!=='add'){
+          appendLine(rows[i++]);
+          continue;
+        }
+        const start=i,removed:number[]=[],added:number[]=[];
+        while(i<rows.length&&(rows[i].kind==='remove'||rows[i].kind==='add')){
+          (rows[i].kind==='remove'?removed:added).push(i++);
+        }
+        const inline=new Map<number,ReturnType<typeof githubInlineDiff>>();
+        if(removed.length===added.length){
+          removed.forEach((oldIndex,index)=>{
+            const newIndex=added[index];
+            const parts=githubInlineDiff(rows[oldIndex].line,rows[newIndex].line);
+            inline.set(oldIndex,parts);
+            inline.set(newIndex,parts);
+          });
+        }
+        for(let index=start;index<i;index++)appendLine(rows[index],inline.get(index));
       }
       section.append(heading,diff);return section;
     }));
