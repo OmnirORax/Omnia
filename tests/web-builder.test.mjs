@@ -40,6 +40,7 @@ const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
  get parentElement(){return this.parent??null;}
+ compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
  getAttribute(name){return this.attrs[name]??null;}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  matches(selector){return selector.split(',').some(part=>{
@@ -48,6 +49,7 @@ class FixtureNode {
   if(excluded.some(s=>this.matches(s)))return false;
   const tag=rule.match(/^[a-z][a-z0-9-]*/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
   const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
+  const cls=rule.match(/\.([\w-]+)/)?.[1];if(cls&&!(this.attrs.class||'').split(/\s+/).includes(cls))return false;
   return [...rule.matchAll(/\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):this.getAttribute(name)!==null);
  });}
  closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
@@ -71,7 +73,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(turnLayout==='turn'||turnLayout==='unlabeled'){
+  if(turnLayout==='actions'){
+   const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
+   user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Edit message'})]);
+   const answer=new FixtureNode('div',{class:'markdown'});answer.innerText='Done';
+   turn=new FixtureNode('div',{},[answer,new FixtureNode('button',{'aria-label':'Copy response'})]);
+  }else if(turnLayout==='turn'||turnLayout==='unlabeled'){
    const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText.replace(/ /g,'\n');
    user=new FixtureNode('article',turnLayout==='unlabeled'?{'data-testid':'conversation-turn-2'}:{'data-testid':'conversation-turn-2','data-turn':'user'},[body]);
    const answer=new FixtureNode('div',{'data-testid':'message-content'});answer.innerText='Done';
@@ -168,4 +175,33 @@ test('code block copy alone is not evidence that a response has completed',async
 test('return path correlates an unlabeled turn by its full exact prompt body',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'unlabeled'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+
+test('unmarked message rows correlate through user Edit and assistant response controls',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'actions'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('foreground identification deadline disconnects an unrecognized submitted turn',async(t)=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const fake=fakeRuntime();
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,()=>{});
+  fake.receive({type:'progress',phase:'submitted',message:'Waiting for submitted turn (user: 0)'});
+  const rejected=assert.rejects(result,/25 seconds.*user: 0/);
+  t.mock.timers.tick(25000);
+  await rejected;assert.equal(fake.sent.length,1);assert.equal(fake.closed(),1);
+ }finally{delete globalThis.chrome;t.mock.timers.reset();}
+});
+test('identified turn clears the short timeout and can still complete a long task',async(t)=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const fake=fakeRuntime();
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,()=>{});
+  fake.receive({type:'progress',phase:'submitted',message:'Submitted'});
+  t.mock.timers.tick(10000);
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  t.mock.timers.tick(30000);
+  fake.receive({type:'complete',text:'Done'});
+  assert.equal(await result,'Done');
+ }finally{delete globalThis.chrome;t.mock.timers.reset();}
 });

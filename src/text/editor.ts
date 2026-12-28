@@ -103,7 +103,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   deltaToggle.onclick=()=>{if(!managedDelta)return;if(!deltaUnlocked&&!confirm('Advanced editing: manual changes can corrupt AI context and invalidate cached input. Unlock this Delta document until it is locked or closed?'))return;deltaUnlocked=!deltaUnlocked;updateDeltaAccess();};
   updateDeltaAccess();
-  const chat=documentChat(origin);let chatting=false;
+  const chat=documentChat(origin);let chatting=false,builderRunning=false;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
@@ -188,8 +188,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=loading||(!chatting&&!model.value);
-    builderButton.disabled=busy||!input.value.trim();
+    send.disabled=!chatting&&(loading||!model.value);
+    builderButton.disabled=!builderRunning&&(busy||!input.value.trim());
+    builderButton.textContent=builderRunning?'Stop Builder':'Builder';
+    builderButton.setAttribute('aria-label',builderRunning?'Stop waiting for Builder':'Builder');
     estimateButton.disabled=busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
     const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
@@ -666,7 +668,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
-  builderButton.onclick=()=>{void buildWithWeb();};
+  builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   input.addEventListener('input',updateControls);
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
@@ -717,12 +719,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
   async function buildWithWeb(){
-    const prompt=input.value.trim();
+    const draft=input.value,prompt=draft.trim();
     if(!editor||chatting||loading||!prompt||builderButton.hidden)return;
     if(attachments.length){feedback('Builder currently sends text only. Remove attachments or use native ChatGPT.');return;}
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const target=editor,before=target.state.doc,original=JSON.stringify(fromSource(sliceSource(target.state)));
-    const controller=new AbortController();chatAbort=controller;chatting=true;input.readOnly=true;updateControls();renderAttachments();
+    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
     feedback('Connecting to paired ChatGPT Web…');
     try{
       const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);});
@@ -733,10 +735,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       const insert=(before.length?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n'+reply+'\n\n';
       target.dispatch({changes:{from:before.length,insert},selection:{anchor:before.length+insert.length},scrollIntoView:true});
-      if(!failed)input.value='';
+      if(!failed&&input.value===draft)input.value='';
       feedback('Builder response received from ChatGPT Web.');
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{chatAbort=undefined;chatting=false;input.readOnly=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
+    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
   async function sendChat(override?:string,position?:number,preview=false){
     if(!editor||chatting||loading||!model.value)return;

@@ -56,7 +56,9 @@
  const wrapperSelector=actionWrapperSelector+', [data-testid="user-message"],[data-testid="assistant-message"],[data-testid="chat-message-user"],[data-testid="chat-message-assistant"],[data-testid="message-user"],[data-testid="message-assistant"],[data-testid="conversation-user-message"],[data-testid="conversation-assistant-message"],[data-message-id]';
  const turnSelector=roleSelector+','+wrapperSelector;
  const copySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"],button[aria-label="Copy"]';
- const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"]';
+ const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown';
+ const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
+ const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
  const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
  function explicitRole(node){
   for(const attr of roleAttrs){
@@ -107,6 +109,25 @@
    // In real DOM nested nodes are represented by their established outer turn.
    selected.add(node);records.push({node,content,role,id});
   }
+  // Some layouts omit turn attributes entirely. A message-level Edit or
+  // response action paired with a single message body supplies an independent
+  // structural signal. Never fall back to a random last text block.
+  for(const [selector,role] of [[editActionSelector,'user'],[replyActionSelector,'assistant']]){
+   for(const action of visibleMatches(document,selector).slice(-12)){
+    let scope=action.parentElement;
+    for(let depth=0;scope&&depth<8;depth++,scope=scope.parentElement){
+     if(scope.matches('main,body,html,[role="main"],nav,aside')||scope.querySelector(editable))break;
+     if(records.some(r=>r.node.contains?.(scope)||scope.contains?.(r.node)))break;
+     const bodies=visibleMatches(scope,contentSelector).filter(body=>!body.contains?.(action));
+     if(bodies.length>1)break;
+     if(bodies.length!==1)continue;
+     const content=bodies[0];
+     records.push({node:scope,content,role,id:content.getAttribute('data-message-id')||scope.getAttribute('data-turn-id'),action});
+     break;
+    }
+   }
+  }
+  if(records.some(r=>r.action))records.sort((a,b)=>a.node===b.node?0:(a.node.compareDocumentPosition(b.node)&4)?-1:1);
   return records;
  }
  function matchesPrompt(record,prompt){
@@ -119,7 +140,7 @@
  }
  function completedCopy(record){
   const {node,content}=record;
-  const wrapper=node.closest(actionWrapperSelector)||node;
+  const wrapper=record.action?node:node.closest(actionWrapperSelector)||node;
   // Exact response-level actions are safe even when the response is nested.
   const explicit='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
   const exact=visibleMatches(wrapper,explicit);
@@ -127,9 +148,9 @@
   // A generic copy button inside the message may belong to a code block.
   return visibleMatches(wrapper,'button[aria-label="Copy"]').some(button=>!button.closest('pre,code')&&(!content.contains?.(button)||button.closest('[data-testid="turn-actions"],[data-testid="response-actions"]')));
  }
- function turnDiagnostics(prompt){
-  const turns=readTurns(prompt);
-  return 'recognized user: '+turns.filter(r=>r.role==='user').length+', assistant: '+turns.filter(r=>r.role==='assistant').length+', turn containers: '+visibleMatches(document,wrapperSelector).length+', response copy controls: '+visibleMatches(document,copySelector).length;
+ function turnDiagnostics(prompt,turns=readTurns(prompt)){
+  const users=turns.filter(r=>r.role==='user');
+  return 'user: '+users.length+', matching: '+users.filter(r=>matchesPrompt(r,prompt)).length+', assistant: '+turns.filter(r=>r.role==='assistant').length+', containers: '+visibleMatches(document,wrapperSelector).length+', copy: '+visibleMatches(document,copySelector).length+', edit: '+visibleMatches(document,editActionSelector).length;
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
@@ -160,16 +181,17 @@
    if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('Prompt inserted, but no unique enabled ChatGPT Send control was found. The prompt is still a draft in the paired tab; no automatic submission was attempted.');
    if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
-   void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…'});
+   void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
    const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser;
    while(active===job&&Date.now()-start<20*60_000){
     const now=Date.now();
-    if(now-lastProgress>=8000){lastProgress=now;void report(job,'progress',{message:ourUser?'ChatGPT is working…':'Waiting for the submitted turn…'});}
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt)){
      ourUser=lastUser;
+     void report(job,'progress',{message:'ChatGPT turn identified; waiting for reply…',phase:'identified'});
     }
+    if(now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:ourUser?'ChatGPT is working…':'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+')…',phase:ourUser?'identified':'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
      if(index>=0){
@@ -182,7 +204,7 @@
        else if(now-stableAt>=1500){active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
-    }else if(now-start>60_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+'). Do not resend until you check the paired tab.');
+    }else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+'). Do not resend until you check the paired tab.');
     await pause(500);
    }
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
