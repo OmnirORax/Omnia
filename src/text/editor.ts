@@ -761,37 +761,59 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
   function builderTranscript(target:EditorView,prompt:string){
-    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='';
+    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderTimer:ReturnType<typeof setTimeout>|undefined,completionPending=false,invalidated=false;
+    const charsPerTick=2,tickMs=16;
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===JSON.stringify(fromSource(sliceSource(target.state)));
     }
+    function renderNext(){
+      renderTimer=undefined;
+      if(invalidated||!recorded||!expectedDoc)return;
+      if(!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
+        invalidated=true;feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
+      }
+      if(responseText.length<receivedText.length){
+        responseText=receivedText.slice(0,Math.min(receivedText.length,responseText.length+charsPerTick));
+        target.dispatch({changes:{from:responseFrom,to:responseTo,insert:responseText},selection:{anchor:responseFrom+responseText.length},scrollIntoView:true});
+        if(failed){invalidated=true;feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
+        responseTo=responseFrom+responseText.length;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
+      }
+      if(responseText.length<receivedText.length){renderTimer=setTimeout(renderNext,tickMs);return;}
+      if(completionPending){
+        const at=responseTo,insert='\\n\\n';
+        target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+        if(!failed)feedback('Builder response received from ChatGPT Web.');
+        completionPending=false;return;
+      }
+    }
+    function scheduleRender(){if(renderTimer===undefined&&!invalidated)renderTimer=setTimeout(renderNext,0);}
     return {
       submit(){
         if(recorded)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
-        const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
+        const at=target.state.doc.length,insert=(at?'\\n\\n':'')+'**You**\\n'+prompt+'\\n\\n**Builder**\\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
         responseFrom=target.state.doc.length;responseTo=responseFrom;
         recorded=true;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
       },
       update(reply:string){
-        if(!recorded||!expectedDoc||!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
-          feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return false;
+        if(!recorded||invalidated||!expectedDoc||!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
+          if(!invalidated)feedback('Document changed. Builder response remains in the paired ChatGPT tab.');
+          invalidated=true;return false;
         }
-        if(reply===responseText)return true;
-        target.dispatch({changes:{from:responseFrom,to:responseTo,insert:reply},selection:{anchor:responseFrom+reply.length},scrollIntoView:true});
-        if(failed){feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return false;}
-        responseText=reply;responseTo=responseFrom+reply.length;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
-        return true;
+        if(reply.length<receivedText.length||!reply.startsWith(receivedText)){
+          // Cumulative snapshots must be monotonic. A changed prefix indicates
+          // an upstream correction; replace the queued target without losing order.
+          if(reply.length<responseText.length||!reply.startsWith(responseText)){invalidated=true;feedback('Builder revised already displayed text. Read the final response in the paired ChatGPT tab.');return false;}
+        }
+        receivedText=reply;scheduleRender();return true;
       },
       complete(reply:string){
         if(!this.update(reply))return;
-        const at=responseTo,insert='\n\n';
-        target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
-        if(!failed)feedback('Builder response received from ChatGPT Web.');
+        completionPending=true;scheduleRender();
       }
     };
   }
