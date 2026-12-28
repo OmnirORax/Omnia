@@ -764,7 +764,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderTimer:ReturnType<typeof setTimeout>|undefined,completionPending=false,invalidated=false;
     // Reveal in small character batches at a high cadence: smooth at display-frame
     // granularity without making long responses take minutes to drain.
-    const charsPerTick=4,tickMs=4;
+    const charsPerTick=1,tickMs=1;
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
