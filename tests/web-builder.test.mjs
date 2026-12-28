@@ -444,7 +444,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report')}
  }});
  const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
- handlers.connect(port);await handlers.bind({type:'bind'});
+ handlers.connect(port);await handlers.bind({type:'keepalive'});await handlers.bind({type:'bind'});
  assert.equal(messages[0].type,'ready');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
  handlers.report({...job,phase:'manual-start'},sender);
@@ -464,6 +464,10 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages.filter(m=>m.type==='manual-delta').length,2);
  assert.deepEqual(messages.filter(m=>m.type==='manual-delta').map(m=>m.text),['partial reply','partial reply continued']);
  assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
+ await handlers.updated(2,{status:'loading'});
+ await handlers.updated(2,{status:'complete'});
+ assert.equal(tabMessages.at(-1).message.type,'omnium-sync-start');
+ assert.equal(messages.filter(m=>m.type==='ready').length,2);
  handlers.updated(2,{url:'https://chatgpt.com/c/other'});
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
  handlers.report({...job,phase:'manual-start'},sender);
