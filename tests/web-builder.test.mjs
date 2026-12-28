@@ -505,7 +505,10 @@ test('Builder inserts actual newlines and individual characters, reconciles fina
   changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
   this.state={doc:makeDoc(value)};
  }};
- const context={editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,
+ class TestMessageChannel{
+  constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
+ }
+ const context={editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
   inherited:()=>({text:value}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
