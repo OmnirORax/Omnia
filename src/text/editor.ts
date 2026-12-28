@@ -824,7 +824,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!letter){scheduleRender();return;}
         if(Number.isFinite(credit))credit-=Array.from(letter).length;
         target.dispatch({changes:{from:responseTo,insert:letter},selection:{anchor:responseTo+letter.length}});
-        responseText+=letter;responseTo+=letter.length;keepCaretVisible(responseTo);
+        responseText+=letter;responseTo+=letter.length;keepCaretVisible();
       }
       if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
       expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
