@@ -357,10 +357,11 @@
   return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
  }
  async function waitForReply(job,prompt,snapshot){
+  let observer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
-   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,observer;
+   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0;
    const inResponseContent=node=>{let element=node?.nodeType===1?node:node?.parentElement;return Boolean(element&&(element.matches?.(contentSelector)||element.closest?.(contentSelector)));};
    if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
     observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;}});
@@ -437,6 +438,7 @@
     }
     await pause(500);
    }
+   observer?.disconnect();
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
   }catch(error){observer?.disconnect();fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
