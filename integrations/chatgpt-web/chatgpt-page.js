@@ -432,6 +432,7 @@
    };
    if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
     observer=new MutationObserver(records=>{
+     let streamBranchChanged=false;
      for(const record of records){
       pageMutations++;lastMutationAt=Date.now();
       if(record.type==='characterData')characterMutations++;
@@ -439,9 +440,17 @@
       if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;
       const target=record.target?.nodeType===1?record.target:record.target?.parentElement;
       if(plainStreamNode&&target&&(plainStreamNode===target||plainStreamNode.contains(target))){
-       plainStreamMutations++;plainStreamLastMutationAt=Date.now();
+       plainStreamMutations++;plainStreamLastMutationAt=Date.now();streamBranchChanged=true;
        if(record.type==='characterData')plainStreamTextMutations++;
        if(record.type==='childList')plainStreamChildMutations++;
+      }
+      else if(plainUser)streamBranchChanged=true;
+     }
+     if(streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
+      const preview=plainStreamingText(plainUser,beforeCopies);
+      if(preview&&preview!==streamed&&preview.length<=200_000){
+       streamed=preview;plainStreamCaptureAt=Date.now();
+       void report(job,'progress',{phase:'delta',text:preview});
       }
      }
     });
