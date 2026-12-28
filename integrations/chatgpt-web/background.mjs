@@ -2,6 +2,18 @@ import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPaire
 let active,binding;
 // Keep explicit tab pairing across extension service-worker and extension reloads.
 const pairing=async()=>await chrome.storage.local.get(['source','target']);
+const setTabState=async(tabId,text,color,title)=>{
+ if(!Number.isInteger(tabId))return;
+ try{await chrome.action.setBadgeText({tabId,text});await chrome.action.setBadgeBackgroundColor({tabId,color});await chrome.action.setTitle({tabId,title});}catch{}
+};
+async function refreshPairState(state='paired',detail='Both tabs paired. Open the document and choose Link to ChatGPT.'){
+ const pair=await pairing();
+ const live=state==='live',error=state==='error',waiting=state==='waiting';
+ const text=live?'LIVE':error?'!':waiting?'…':pair.source!==undefined&&pair.target!==undefined?'PAIR':pair.source!==undefined?'OM':pair.target!==undefined?'GPT':'';
+ const color=live?'#16803c':error?'#b42318':waiting?'#b7791f':'#2563eb';
+ const title=live?'Omnium Builder: live document connection':error?'Omnium Builder: '+detail:waiting?'Omnium Builder: '+detail:'Omnium Builder: '+detail;
+ await Promise.all([setTabState(pair.source,text,color,title),setTabState(pair.target,text,color,title)]);
+}
 const notify=(port,message)=>{try{port.postMessage(message);return true;}catch{return false;}};
 function release(job,cancel=false){
  if(active!==job)return;
@@ -12,6 +24,7 @@ function stopBinding(link,message){
  if(binding!==link)return;
  binding=undefined;
  if(message)notify(link.port,{type:'error',message});
+ void refreshPairState(message?'error':'paired',message||'Document link closed. Both tabs remain paired; link again from Omnium.');
  if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
  try{link.port.disconnect();}catch{}
 }
@@ -21,6 +34,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
  if(link.target===id){
   if(change.url&&conversationPath(change.url)!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
   if(change.status==='loading'){
+   void refreshPairState('waiting','A paired tab is loading. Waiting for it to finish.');
    link.suspended=true;
    if(link.job){
     notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
@@ -39,6 +53,14 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
     notify(link.port,{type:'ready'});
    }catch(error){if(binding===link)stopBinding(link,'Could not restore the ChatGPT document link after reload: '+(error?.message||'unknown error'));}
   }
+ }
+});
+chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
+ if(change.status!=='complete')return;
+ const pair=await pairing();
+ if(pair.source===id||pair.target===id){
+  if(binding)return;
+  await refreshPairState('paired','Both tabs are paired. Open the Omnium document and choose Link to ChatGPT.');
  }
 });
 function connectSync(port){
@@ -62,6 +84,8 @@ function connectSync(port){
    const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-sync-start',id:link.id,path});
    if(binding!==link)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
+   await refreshPairState('live');
+   await refreshPairState('live');
    notify(port,{type:'ready'});
   }catch(error){
    if(link&&binding===link)stopBinding(link,error.message);
@@ -70,13 +94,13 @@ function connectSync(port){
  });
 }
 chrome.action.onClicked.addListener(async tab=>{
- if(active||!Number.isInteger(tab.id))return;
+ if(!Number.isInteger(tab.id))return;
  const kind=isOmnium(tab.url)?'source':isChatGPT(tab.url)?'target':undefined;
- if(!kind)return;
+ if(!kind){await setTabState(tab.id,'?','#b7791f','Open Omnium at 127.0.0.1:5174 or ChatGPT at chatgpt.com, then pair this tab.');return;}
+ if(active){await setTabState(tab.id,'…','#b7791f','A Builder task is active. Wait for it to finish before re-pairing.');return;}
  if(binding&&binding[kind]!==tab.id)stopBinding(binding,'Builder tabs re-paired. Link the document again.');
  await chrome.storage.local.set({[kind]:tab.id});
- await chrome.action.setBadgeText({tabId:tab.id,text:kind==='source'?'OM':'GPT'});
- await chrome.action.setTitle({tabId:tab.id,title:kind==='source'?'Paired Omnium source':'Paired ChatGPT destination'});
+ await refreshPairState('paired', 'Paired. '+(kind==='source'?'Now click the extension on the ChatGPT tab.':'Now click the extension on the Omnium tab.')+' Then link from the document.');
 });
 chrome.tabs.onRemoved.addListener(async id=>{
  if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
