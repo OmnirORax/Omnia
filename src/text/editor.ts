@@ -659,7 +659,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let pendingGithubProposal:GithubEditProposal|undefined;
   githubProposalApprove.onclick=()=>{if(!pendingGithubProposal||chatting||loading)return;const proposal=pendingGithubProposal;void githubTask(async signal=>{const result=await chat.githubApprove(proposal.id,signal);pendingGithubProposal=undefined;githubProposalApprove.disabled=true;githubProposalPr.hidden=false;githubProposalPr.disabled=false;githubProposalPr.onclick=()=>{void githubTask(async prSignal=>{const pr=await chat.githubOpenPullRequest({repository:result.repository,head:result.branch,base:result.base,title:'AI: '+result.summary.slice(0,170),body:'## Summary\\n'+result.summary+'\\n\\nCreated from an explicitly approved Omnium AI edit.\\n\\nCommit: '+(result.commitSha??'')},prSignal);githubProposalPr.disabled=true;githubProposalPr.textContent='Pull request #'+pr.number+' opened';githubProposalMeta.textContent+='\\n'+pr.url;});};githubProposalMeta.textContent='Committed to '+result.repository+' / '+result.branch+' · '+(result.commitSha??'commit SHA unavailable')+(result.url?'\\n'+result.url:'');githubProposalDiff.textContent='The approved change is now on its own branch. The base branch was not modified.';});};
   function githubChangedLines(before:string,after:string,context=2){
-    const a=before.replace(/\\r\\n/g,'\\n').split('\\n'),b=after.replace(/\\r\\n/g,'\\n').split('\\n');
+    const a=before.replace(/\r\n/g,'\n').split('\n'),b=after.replace(/\r\n/g,'\n').split('\n');
     if(a.at(-1)===''&&b.at(-1)===''){a.pop();b.pop();}
     const n=a.length,m=b.length,ops:{kind:'same'|'remove'|'add';line:string}[]=[];
     if(n*m<=1200000){
