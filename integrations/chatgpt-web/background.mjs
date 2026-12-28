@@ -48,11 +48,11 @@ function release(job,cancel=false){
  active=undefined;
  if(cancel&&job.target!==undefined)void chrome.tabs.sendMessage(job.target,{type:'omnium-cancel',id:job.id}).catch(()=>{});
 }
-function stopBinding(link,message){
+function stopBinding(link,message,updateBadge=true){
  if(binding!==link)return;
  binding=undefined;
  if(message)notify(link.port,{type:'error',message});
- void refreshPairState(message?'error':'paired',message||'Document link closed. Both tabs remain paired; link again from Omnium.');
+ if(updateBadge)void refreshPairState(message?'error':'paired',message||'Document link closed. Both tabs remain paired; link again from Omnium.');
  if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
  try{link.port.disconnect();}catch{}
 }
@@ -130,7 +130,7 @@ async function pairTab(tab){
  // Pairing is replaceable, never a one-way lock. Re-selecting the same tab
  // is an explicit revalidation; selecting another replaces the old endpoint.
  if(binding&&(binding[kind]!==tab.id||binding.source!==pair.source||binding.target!==pair.target))
-  stopBinding(binding,'Tab pairing changed. The document link was safely reset; pair both tabs again.');
+  stopBinding(binding,'Tab pairing changed. The document link was safely reset; pair both tabs again.',false);
  if(active&&(active[kind]!==tab.id||active.source!==pair.source||active.target!==pair.target)){
   notify(active.port,{type:'error',message:'Tab pairing changed during the task. Check the ChatGPT tab before sending another prompt.'});
   release(active,true);
@@ -143,7 +143,7 @@ async function pairTab(tab){
 }
 async function clearPairing(){
  const oldPair=await pairing();
- if(binding)stopBinding(binding,'Pairing was reset. Both tabs are unlocked; pair them again in either order.');
+ if(binding)stopBinding(binding,'Pairing was reset. Both tabs are unlocked; pair them again in either order.',false);
  if(active){notify(active.port,{type:'error',message:'Pairing was reset. Check the ChatGPT tab before retrying.'});release(active,true);}
  await chrome.storage.local.remove(['source','target']);
  await Promise.all([clearTabState(oldPair.source),clearTabState(oldPair.target)]);
@@ -176,7 +176,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
 chrome.runtime.onInstalled.addListener(()=>{void refreshPairState('paired','Extension ready. Pair the Omnium and ChatGPT tabs in either order.');});
 chrome.runtime.onStartup.addListener(()=>{void refreshPairState('paired','Extension ready. Pair the Omnium and ChatGPT tabs in either order.');});
 chrome.tabs.onRemoved.addListener(async id=>{
- if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
+ if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.',false);
  const pair=await pairing();
  if(pair.source===id){await chrome.storage.local.remove('source');await clearTabState(id);}
  if(pair.target===id){await chrome.storage.local.remove('target');await clearTabState(id);}
