@@ -67,7 +67,7 @@ class FixtureTextarea extends FixtureNode{
  set value(value){this._value=value;}
 }
 async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft}){
- let listener,focused,sent=0,clock=100_000;const reports=[],events=new Map(),location={pathname:'/c/test'};
+ let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
@@ -77,7 +77,15 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra'].includes(turnLayout)){
+  if(turnLayout==='transient'||turnLayout==='plainTransient'){
+   const plain=turnLayout==='plainTransient';
+   user=plain?new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]):new FixtureNode('article',{'data-turn':'user'},[new FixtureNode('div',{'data-testid':'message-content'})]);
+   if(plain)user.innerText=userText;else user.children[0].innerText=userText;
+   const answer=new FixtureNode('div',{class:'markdown'});answer.innerText='Partial answer';
+   turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
+   const stop=new FixtureNode('button',{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
+   transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});turn.children.push(copy);copy.parent=turn;};
+  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
@@ -130,7 +138,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    location,crypto:{randomUUID:()=> 'manual-job'},
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
-   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
   });
  });
  if(manualMode){
@@ -198,6 +206,17 @@ test('scoped form submit is accepted after insertion, but an unknown toolbar but
  assert.equal(submitted.sent,1);
  const unknown=await pageFixture({fields:[new FixtureTextarea()],sendAttrs:{'aria-label':'Voice mode'}});
  assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
+});
+
+test('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+test('transient Stop-button disappearance cannot complete an unmarked turn before its new Copy action appears',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainTransient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
 });
 
 test('return path recognizes outer turn roles without legacy message-author attributes and normalized whitespace',async()=>{

@@ -401,6 +401,9 @@
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+      // A quiet DOM and a missing Stop button are not completion evidence.
+      // Require ChatGPT's response-level actions first, then retain the full
+      // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
        else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
@@ -421,6 +424,9 @@
      }else{unreadableSignature='';unreadableAt=0;}
      if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+     // In an unmarked layout, adjacentReply only yields text after finding a
+     // newly-created response-level Copy action. Keep that semantic gate and
+     // require a quiet final snapshot before publishing it.
      if(result&&!busy){
       if(result!==stable){stable=result;stableAt=now;}
       else if(now-stableAt>=1500){
