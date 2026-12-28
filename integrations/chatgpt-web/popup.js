@@ -19,7 +19,7 @@ async function refresh(){
  $('headline').textContent=live?'Document link live':ready?'Both tabs paired':both?'Waiting for tabs to finish loading':result.source?.valid?'Waiting for ChatGPT tab':result.target?.valid?'Waiting for Omnium tab':'Pair your two tabs';
  $('detail').textContent=live?'Ready to send and receive messages':ready?'Open the Omnium document and choose Link to ChatGPT':both?'Pairing is saved. No reload needed.':'Click Pair this tab on each supported page, in either order.';
  const [active]=await chrome.tabs.query({active:true,currentWindow:true});
- const isSupported=!!active?.url&&(active.url.startsWith('http://127.0.0.1:')||active.url.startsWith('http://localhost:')||active.url.startsWith('https://chatgpt.com/'));
+ let isSupported=false;try{const origin=new URL(active?.url||'').origin;isSupported=origin==='http://127.0.0.1:5174'||origin==='https://chatgpt.com';}catch{}
  $('pair').disabled=!isSupported;
  $('pair').textContent=active?.url?.startsWith('https://chatgpt.com/')?'Pair this ChatGPT tab':'Pair this Omnium tab';
 }
