@@ -87,7 +87,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
 chrome.tabs.onUpdated.addListener(async(id,change)=>{
  const pair=await pairing();
  if(pair.source!==id&&pair.target!==id)return;
- if(change.status==='loading'&&binding&&(binding.source===id||binding.target===id))stopBinding(binding,'A requested tab is reloading. Automatic reconnection will resume when it is ready.',false);
+ if(change.status==='loading'&&binding&&binding.source===id&&binding.target!==id)stopBinding(binding,'The Omnium tab is reloading. Its document connector will automatically retry when the page returns.',false);
  if(change.status==='complete')await syncDesiredPairing();
 });
 function connectSync(port){
