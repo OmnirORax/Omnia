@@ -192,16 +192,26 @@
  // only the first visible message body after the exact correlated user turn.
  function streamingAssistantTextAfter(userRecord){
   if(!userRecord?.node?.isConnected)return '';
-  const following=visibleMatches(document,actionWrapperSelector).filter(node=>{
-   if(node===userRecord.node||node.contains(userRecord.node)||userRecord.node.contains(node))return false;
-   return Boolean(userRecord.node.compareDocumentPosition(node)&4);
-  });
+  // Do not wait for ChatGPT to add a turn wrapper, author marker or action
+  // toolbar. The rendered message body itself is enough to observe streaming.
+  // Anchor it to the exact submitted user turn and inspect only later visible
+  // message-content nodes, in document order.
+  const afterUser=node=>node!==userRecord.node&&!node.contains(userRecord.node)&&
+   Boolean(userRecord.node.compareDocumentPosition(node)&4);
+  const candidates=visibleMatches(document,contentSelector).filter(node=>
+   afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
+  for(const content of candidates){
+   const value=contentText(content).trim();
+   if(value)return value;
+  }
+  // Alternate layouts may expose the message body only inside a turn wrapper.
+  const following=visibleMatches(document,actionWrapperSelector).filter(node=>
+   afterUser(node)&&turnRole(node)!=='user');
   for(const node of following){
-   if(turnRole(node)==='user')continue;
    const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
    if(!content||content.contains(userRecord.node))continue;
-   const value=contentText(content);
-   if(value)return value.trim();
+   const value=contentText(content).trim();
+   if(value)return value;
   }
   return '';
  }
@@ -375,7 +385,7 @@
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const result=(answer?turnText(answer,'assistant'):'')||streamingAssistantTextAfter(ourUser),busy=generating(),ready=!!answer&&completedCopy(answer);
+      const result=streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'') ,busy=generating(),ready=!!answer&&completedCopy(answer);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
