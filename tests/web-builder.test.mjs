@@ -436,7 +436,7 @@ test('document subscription forwards validated manual events and stops on unlink
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
  const handlers={},messages=[],tabMessages=[];
- const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>{let result;for(const listener of listeners)result=listener(...args);return result;};dispatch.listeners=listeners;handlers[name]=dispatch;}});
+ const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
   action:{onClicked:channel('action')},storage:{local:{get:async()=>({source:1,target:2}),set:async()=>{},remove:async()=>{}}},
