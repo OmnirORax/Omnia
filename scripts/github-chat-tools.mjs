@@ -44,9 +44,74 @@ export async function proposeGithubEdit(scope,raw,signal,get){
  }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not prepare the edit; check the file path and repository access.'};}
 }
 
+// Codex batches existing text-file edits; the direct provider retains its
+// established single-file tool contract.
+const batchTool={name:githubProposeEditTool.name,description:'Prepare one review-only batch of 1–8 existing UTF-8 text files at the pinned revision. Provide each path and complete proposed content. Nothing is written until the user approves the whole batch.',inputSchema:{type:'object',properties:{summary:{type:'string'},files:{type:'array',minItems:1,maxItems:8,items:{type:'object',properties:{path:{type:'string'},content:{type:'string'}},required:['path','content'],additionalProperties:false}}},required:['summary','files'],additionalProperties:false}};
+export async function proposeGithubBatch(scope,args,signal,get){
+ if(!args||Object.keys(args).length!==2||typeof args.summary!=='string'||!args.summary.trim()||args.summary.length>500||!Array.isArray(args.files)||args.files.length<1||args.files.length>8)return {error:'Invalid GitHub edit batch.'};
+ const seen=new Set();let bytes=0;
+ for(const file of args.files){
+  if(!file||Object.keys(file).length!==2||!validPath(file.path)||!file.path||typeof file.content!=='string'||seen.has(file.path))return {error:'Invalid or duplicate GitHub edit path.'};
+  seen.add(file.path);bytes+=Buffer.byteLength(file.content);
+  if(bytes>500000)return {error:'GitHub edit batch exceeds 500 KB.'};
+ }
+ const files=[];let reviewBytes=bytes;
+ for(const file of args.files){
+  const proposal=await proposeGithubEdit(scope,JSON.stringify({...file,summary:args.summary}),signal,get);
+  if(proposal.error)return {error:proposal.error,path:file.path};
+  if(!/^[a-f0-9]{40}$/.test(proposal.originalSha??''))return {error:'Invalid GitHub file revision.'};
+  reviewBytes+=Buffer.byteLength(proposal.original);
+  if(reviewBytes>1000000)return {error:'GitHub edit review exceeds 1 MB.'};
+  const {path,originalSha,original,proposed}=proposal;files.push({path,originalSha,original,proposed});
+ }
+ return {type:'github_edit_proposal',repository:scope.repository,ref:scope.ref,baseSha:scope.sha,summary:args.summary.trim(),files};
+}
+
+// Normalize old direct-provider proposals to the same approval path.
+export const githubProposalFiles=proposal=>proposal.files??[{path:proposal.path,originalSha:proposal.originalSha,original:proposal.original,proposed:proposal.proposed}];
+
+// The commit is created before publishing its new branch. No existing ref is
+// changed, and a failed tree/commit creation cannot expose a partial batch.
+export async function approveGithubBatch(pending,branch,signal,get,write){
+ const prefix='/repos/'+pending.repository;
+ const current=await resolveGithubScope({repository:pending.repository,ref:pending.ref},signal,get);
+ if(current.sha!==pending.baseSha)throw Error('The GitHub branch changed since this proposal was prepared. Request a fresh proposal.');
+ const base=await get(prefix+'/git/commits/'+pending.baseSha,signal);
+ const validSha=sha=>typeof sha==='string'&&/^[a-f0-9]{40}$/.test(sha);
+ if(!validSha(base?.tree?.sha))throw Error('GitHub commit preparation failed.');
+ const cache=new Map();
+ async function tree(sha){
+  if(!cache.has(sha)){
+   const result=await get(prefix+'/git/trees/'+sha,signal);
+   if(!Array.isArray(result?.tree)||result.truncated)throw Error('GitHub commit preparation failed.');
+   cache.set(sha,result.tree);
+  }
+  return cache.get(sha);
+ }
+ const entries=[];
+ for(const file of githubProposalFiles(pending)){
+  let sha=base.tree.sha;const parts=file.path.split('/');
+  for(const name of parts.slice(0,-1)){
+   const dir=(await tree(sha)).find(e=>e.path===name);
+   if(dir?.type!=='tree'||!validSha(dir.sha))throw Error('GitHub commit preparation failed.');
+   sha=dir.sha;
+  }
+  const blob=(await tree(sha)).find(e=>e.path===parts.at(-1));
+  if(blob?.type!=='blob'||!['100644','100755'].includes(blob.mode)||blob.sha!==file.originalSha)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
+  entries.push({path:file.path,mode:blob.mode,type:'blob',content:file.proposed});
+ }
+ const createdTree=await write(prefix+'/git/trees','POST',{base_tree:base.tree.sha,tree:entries},signal);
+ if(!validSha(createdTree?.sha))throw Error('GitHub commit preparation failed.');
+ const commit=await write(prefix+'/git/commits','POST',{message:'AI: '+pending.summary.slice(0,60),tree:createdTree.sha,parents:[pending.baseSha]},signal);
+ if(!validSha(commit?.sha))throw Error('GitHub commit preparation failed.');
+ signal?.throwIfAborted();
+ await write(prefix+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:commit.sha},signal);
+ return {repository:pending.repository,branch,base:pending.ref,summary:pending.summary,commitSha:commit.sha,url:'https://github.com/'+pending.repository+'/commit/'+commit.sha};
+}
+
 // Adapt the existing GitHub tools to Codex's dynamic-tool protocol. The host
 // owns the pinned scope and authenticated GET client; neither is model input.
-export const CODEX_GITHUB_TOOLS=[githubReadTool,githubProposeEditTool].map(({name,description,parameters})=>({name,description,inputSchema:parameters}));
+export const CODEX_GITHUB_TOOLS=[{name:githubReadTool.name,description:githubReadTool.description,inputSchema:githubReadTool.parameters},batchTool];
 export function codexGithubTools(scope,get,signal,onProposal){
  let calls=0,output=0,prepared=false,preparing=false;
  return async(name,args)=>{
@@ -59,11 +124,11 @@ export function codexGithubTools(scope,get,signal,onProposal){
   else if(name===githubProposeEditTool.name){
    if(prepared||preparing)return {error:'Only one GitHub proposal may be prepared per turn. Finish the turn so the user can review it.'};
    preparing=true;
-   try{result=await proposeGithubEdit(scope,raw,signal,get);}finally{preparing=false;}
+   try{result=await proposeGithubBatch(scope,args,signal,get);}finally{preparing=false;}
    if(result.type==='github_edit_proposal'){
     signal?.throwIfAborted();
     const proposal=result;
-    result={prepared:true,path:proposal.path,summary:proposal.summary,sha:proposal.baseSha};
+    result={prepared:true,paths:proposal.files.map(file=>file.path),summary:proposal.summary,sha:proposal.baseSha};
     const length=Buffer.byteLength(JSON.stringify(result));
     if(output+length>160_000){output=160_000;return {error:'GitHub tool budget reached.'};}
     onProposal(proposal);prepared=true;

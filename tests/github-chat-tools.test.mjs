@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveGithubScope,readGithubRepository,proposeGithubEdit,validGithubScope} from '../scripts/github-chat-tools.mjs';
+import {resolveGithubScope,readGithubRepository,proposeGithubEdit,validGithubScope,proposeGithubBatch,approveGithubBatch} from '../scripts/github-chat-tools.mjs';
 import {infer} from '../scripts/chatgpt-local.mjs';
 const sha='a'.repeat(40),scope={repository:'owner/project',ref:'feature/branch',sha};
 const args=(path,start_line=1,line_count=2)=>JSON.stringify({path,start_line,line_count});
@@ -66,4 +66,36 @@ test('GitHub edit proposals are pinned, bounded, and never write repository cont
  assert.deepEqual({type:proposal.type,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed},{type:'github_edit_proposal',path:'src/file.ts',summary:'Update the value',original,proposed:'one\\nchanged\\n'});
  for(const raw of [JSON.stringify({path:'../secret',content:'x',summary:'x'}),JSON.stringify({path:'x',content:'x',summary:''}),JSON.stringify({path:'x',content:'x',summary:'x',branch:'main'})])assert.ok((await proposeGithubEdit(scope,raw,undefined,()=>assert.fail())).error);
  assert.ok((await proposeGithubEdit(scope,JSON.stringify({path:'src/file.ts',content:original,summary:'No change'}),undefined,async()=>({type:'file',encoding:'base64',content:Buffer.from(original).toString('base64')}))).error);
+});
+
+test('Codex GitHub batches review all files or none and reject duplicates before reading',async()=>{
+ const files=[{path:'README.md',content:'new readme'},{path:'src/run.sh',content:'new script'}];
+ const get=async endpoint=>({type:'file',encoding:'base64',sha:'b'.repeat(40),content:Buffer.from('original').toString('base64')});
+ const batch=await proposeGithubBatch(scope,{summary:'Both files',files},undefined,get);
+ assert.equal(batch.files.length,2);
+ assert.deepEqual(batch.files.map(f=>f.path),files.map(f=>f.path));
+ assert.ok((await proposeGithubBatch(scope,{summary:'Both',files:[files[0],files[0]]},undefined,()=>assert.fail())).error);
+ assert.ok((await proposeGithubBatch(scope,{summary:'Both',files},undefined,endpoint=>endpoint.includes('README')?get(endpoint):Promise.reject(Error('not found')))).error);
+});
+test('GitHub approval creates one commit preserving file modes, then publishes only the new ref',async()=>{
+ const blob='b'.repeat(40),tree='c'.repeat(40),sub='d'.repeat(40),newTree='e'.repeat(40),commit='f'.repeat(40),writes=[];
+ const get=async endpoint=>{
+  if(endpoint==='/repos/owner/project')return {default_branch:'main'};
+  if(endpoint.includes('/commits/feature'))return {sha};
+  if(endpoint.includes('/git/commits/'))return {tree:{sha:tree}};
+  if(endpoint.endsWith(tree))return {tree:[{path:'README.md',type:'blob',mode:'100644',sha:blob},{path:'src',type:'tree',sha:sub}]};
+  if(endpoint.endsWith(sub))return {tree:[{path:'run.sh',type:'blob',mode:'100755',sha:blob}]};
+  assert.fail(endpoint);
+ };
+ const pending={repository:scope.repository,ref:scope.ref,baseSha:sha,summary:'Both files',files:[{path:'README.md',originalSha:blob,proposed:'one'},{path:'src/run.sh',originalSha:blob,proposed:'two'}]};
+ const write=async(path,method,body)=>{writes.push({path,method,body});return {sha:path.endsWith('/trees')?newTree:commit};};
+ const result=await approveGithubBatch(pending,'omnia/ai-test',undefined,get,write);
+ assert.equal(result.commitSha,commit);
+ assert.deepEqual(writes.map(w=>w.path.split('/').at(-1)),['trees','commits','refs']);
+ assert.deepEqual(writes[0].body,{base_tree:tree,tree:[{path:'README.md',type:'blob',mode:'100644',content:'one'},{path:'src/run.sh',type:'blob',mode:'100755',content:'two'}]});
+ assert.deepEqual(writes[1].body.parents,[sha]);
+ assert.deepEqual(writes[2].body,{ref:'refs/heads/omnia/ai-test',sha:commit});
+ await assert.rejects(approveGithubBatch({...pending,baseSha:commit},'omnia/ai-test',undefined,get,()=>assert.fail()),/branch changed/);
+ await assert.rejects(approveGithubBatch(pending,'omnia/ai-test',undefined,get,(path)=>{assert.ok(!path.endsWith('/refs'));throw Error('write failed');}),/write failed/);
+ await assert.rejects(approveGithubBatch({...pending,files:[{...pending.files[0],originalSha:commit}]},'omnia/ai-test',undefined,get,()=>assert.fail()),/file changed/);
 });
