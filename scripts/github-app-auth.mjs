@@ -11,16 +11,22 @@ function platformFetch(url,options){
  if(!trustReady){if(typeof tls.getCACertificates==='function'&&typeof tls.setDefaultCACertificates==='function')tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'),...tls.getCACertificates('system')])]);trustReady=true;}
  return fetch(url,options);
 }
-async function json(url,options,signal,fetcher){
+class GithubHttpFailure extends Error {}
+
+async function json(url,options,signal,fetcher,operation){
  try{
   const response=await fetcher(url,{...options,redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
-  if(!response.ok)throw Error('GitHub request failed. Check authorization and repository access.');
+  if(!response.ok){
+   await response.body?.cancel().catch(()=>{});
+   if(operation)throw new GithubHttpFailure('GitHub '+operation+' failed (HTTP '+response.status+').');
+   throw Error('GitHub request failed. Check authorization and repository access.');
+  }
   // Bound provider data before parsing, including chunked responses.
   const reader=response.body?.getReader();if(!reader)throw Error('Invalid GitHub response.');
   const chunks=[];let total=0;
   try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>2*1024*1024)throw Error('GitHub response too large.');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
- }catch(error){if(signal?.aborted)signal.throwIfAborted();throw Error('GitHub request failed. Check authorization and repository access.');}
+ }catch(error){if(signal?.aborted)signal.throwIfAborted();if(error instanceof GithubHttpFailure)throw error;throw Error('GitHub request failed. Check authorization and repository access.');}
 }
 const post=(path,body,signal,fetcher)=>json(oauth+path,{method:'POST',headers:{accept:'application/json','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)},signal,fetcher);
 export function githubApi(token,fetcher=platformFetch){
@@ -28,14 +34,16 @@ export function githubApi(token,fetcher=platformFetch){
  return (path,signal)=>{
   // The trusted application constructs paths. Reject absolute or cross-origin input.
   if(typeof path!=='string'||!/^\/(repos\/|user(?:[/?]|$))/.test(path)||path.includes('\\'))throw Error('Invalid GitHub API path.');
-  return json(api+path,{method:'GET',headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium'}},signal,fetcher);
+  const operation=/\/git\/(commits|trees)\//.test(path)?'read commit or tree':undefined;
+  return json(api+path,{method:'GET',headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium'}},signal,fetcher,operation);
  };
 }
 export function githubWriteApi(token,fetcher=platformFetch){
  if(!tokenValid(token,'ghu_'))throw Error('Authorize the GitHub App first.');
  return (path,method,body,signal)=>{
   if(typeof path!=='string'||!/^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\//.test(path)||path.includes('\\\\')||!['POST','PUT'].includes(method))throw Error('Invalid GitHub write request.');
-  return json(api+path,{method,headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium','content-type':'application/json'},body:JSON.stringify(body)},signal,fetcher);
+  const operation=path.endsWith('/git/trees')?'create tree':path.endsWith('/git/commits')?'create commit':path.endsWith('/git/refs')?'publish branch':path.endsWith('/pulls')?'open pull request':'write';
+  return json(api+path,{method,headers:{accept:'application/vnd.github+json',authorization:'Bearer '+token,'x-github-api-version':'2022-11-28','user-agent':'Omnium','content-type':'application/json'},body:JSON.stringify(body)},signal,fetcher,operation);
  };
 }
 
