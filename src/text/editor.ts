@@ -832,8 +832,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
-  function unlinkBuilder(announce=true){
-    try{sessionStorage.removeItem(builderLinkKey);}catch{}
+  function unlinkBuilder(announce=true,preserveIntent=false){
+    if(!preserveIntent)try{sessionStorage.removeItem(builderLinkKey);}catch{}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
@@ -846,7 +846,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
-      if(event.type==='error'){unlinkBuilder(false);feedback(event.message);return;}
+      if(event.type==='error'){unlinkBuilder(false,true);feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
         builderDiagnosticSamples=[];builderDiagnostics.hidden=false;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
