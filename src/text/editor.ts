@@ -625,7 +625,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     githubProposalPanel.hidden=false;githubProposalPanel.open=true;
     githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.path+'\\n'+proposal.summary+'\\nNo repository changes have been made. Review this before requesting approval.';
     const before=proposal.original.split('\\n'),after=proposal.proposed.split('\\n');
-    githubProposalDiff.textContent='--- '+proposal.path+' (current)\\n+++ '+proposal.path+' (proposed)\\n'+before.map(line=>'- '+line).join('\\n')+'\\n'+after.map(line=>'+ '+line).join('\\n');
+    githubProposalDiff.textContent='--- '+proposal.path+' (current)\\n+++ '+proposal.path+' (proposed)\\n'+before.map(line=>'- '+line).join(String.fromCharCode(10))+'\\n'+after.map(line=>'+ '+line).join('\\n');
   }
   let reasoningSummaryEnabled=false;
   const generateImageButton=makeButton('Generate image · API billed');generateImageButton.title='Generate an image using the selected paid API account';
