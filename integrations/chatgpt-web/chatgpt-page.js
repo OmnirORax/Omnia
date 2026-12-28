@@ -431,7 +431,34 @@
     return Boolean(element.closest?.('[data-message-author-role="assistant"],[data-turn="assistant"],article[data-turn="assistant"],section[data-turn="assistant"],[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"]'));
    };
    if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
-    observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;const target=record.target?.nodeType===1?record.target:record.target?.parentElement;if(plainStreamNode&&target&&(plainStreamNode===target||plainStreamNode.contains(target))){plainStreamMutations++;plainStreamLastMutationAt=Date.now();if(record.type==='characterData')plainStreamTextMutations++;if(record.type==='childList')plainStreamChildMutations++;}}});
+    observer=new MutationObserver(records=>{
+     let streamBranchChanged=false;
+     for(const record of records){
+      pageMutations++;lastMutationAt=Date.now();
+      if(record.type==='characterData')characterMutations++;
+      if(record.type==='childList')childMutations++;
+      if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;
+      const target=record.target?.nodeType===1?record.target:record.target?.parentElement;
+      if(plainStreamNode&&target&&(plainStreamNode===target||plainStreamNode.contains(target))){
+       plainStreamMutations++;plainStreamLastMutationAt=Date.now();streamBranchChanged=true;
+       if(record.type==='characterData')plainStreamTextMutations++;
+       if(record.type==='childList')plainStreamChildMutations++;
+      }
+      // The response can be re-parented/replaced during generation. While the
+      // exact submitted prompt is known, any page mutation may require a fresh
+      // prompt-anchored lookup until the response branch has been identified.
+      else if(plainUser)streamBranchChanged=true;
+     }
+     // Capture in the MutationObserver microtask, not on the 500ms polling
+     // cadence. Keep the polling read as a recovery path for missed mutations.
+     if(streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
+      const preview=plainStreamingText(plainUser,beforeCopies);
+      if(preview&&preview!==streamed&&preview.length<=200_000){
+       streamed=preview;plainStreamCaptureAt=Date.now();
+       void report(job,'progress',{phase:'delta',text:preview});
+      }
+     }
+    });
     observer.observe(document.body,{subtree:true,childList:true,characterData:true});
    }
    while(active===job&&Date.now()-start<20*60_000){
