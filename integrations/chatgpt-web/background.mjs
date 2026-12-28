@@ -1,6 +1,7 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
 let active,binding;
-const pairing=async()=>await chrome.storage.session.get(['source','target']);
+// Keep explicit tab pairing across extension service-worker and extension reloads.
+const pairing=async()=>await chrome.storage.local.get(['source','target']);
 const notify=(port,message)=>{try{port.postMessage(message);return true;}catch{return false;}};
 function release(job,cancel=false){
  if(active!==job)return;
@@ -73,15 +74,15 @@ chrome.action.onClicked.addListener(async tab=>{
  const kind=isOmnium(tab.url)?'source':isChatGPT(tab.url)?'target':undefined;
  if(!kind)return;
  if(binding&&binding[kind]!==tab.id)stopBinding(binding,'Builder tabs re-paired. Link the document again.');
- await chrome.storage.session.set({[kind]:tab.id});
+ await chrome.storage.local.set({[kind]:tab.id});
  await chrome.action.setBadgeText({tabId:tab.id,text:kind==='source'?'OM':'GPT'});
  await chrome.action.setTitle({tabId:tab.id,title:kind==='source'?'Paired Omnium source':'Paired ChatGPT destination'});
 });
 chrome.tabs.onRemoved.addListener(async id=>{
  if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
  const pair=await pairing();
- if(pair.source===id)await chrome.storage.session.remove('source');
- if(pair.target===id)await chrome.storage.session.remove('target');
+ if(pair.source===id)await chrome.storage.local.remove('source');
+ if(pair.target===id)await chrome.storage.local.remove('target');
  if(active&&(active.target===id||active.source===id)){notify(active.port,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(active,true);}
 });
 chrome.runtime.onConnectExternal.addListener(port=>{
