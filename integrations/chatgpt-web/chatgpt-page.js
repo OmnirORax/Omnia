@@ -187,6 +187,25 @@
   if(visible(node)&&!node.querySelector(chromeOnly))return textOf(node);
   return [...node.childNodes].map(contentText).filter(t=>t.trim()).join('\n');
  }
+ // During generation ChatGPT can render the assistant body before its turn
+ // receives the response toolbar/author markers used by readTurns(). Capture
+ // only the first visible message body after the exact correlated user turn.
+ function streamingAssistantTextAfter(userRecord){
+  if(!userRecord?.node?.isConnected)return '';
+  const following=visibleMatches(document,actionWrapperSelector).filter(node=>{
+   if(node===userRecord.node||node.contains(userRecord.node)||userRecord.node.contains(node))return false;
+   return Boolean(userRecord.node.compareDocumentPosition(node)&4);
+  });
+  for(const node of following){
+   if(turnRole(node)==='user')continue;
+   const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
+   if(!content||content.contains(userRecord.node))continue;
+   const value=contentText(content);
+   if(value)return value.trim();
+  }
+  return '';
+ }
+
  function precedingText(row,copy){
   const parts=[];
   for(let child=copy;child&&child!==row;child=child.parentElement){
@@ -356,7 +375,7 @@
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const result=answer?turnText(answer,'assistant'):'',busy=generating(),ready=!!answer&&completedCopy(answer);
+      const result=(answer?turnText(answer,'assistant'):'')||streamingAssistantTextAfter(ourUser),busy=generating(),ready=!!answer&&completedCopy(answer);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
