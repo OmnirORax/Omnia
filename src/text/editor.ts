@@ -666,14 +666,23 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=true;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
+  const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
+  const builderDiagnosticsCopy=document.createElement('button');builderDiagnosticsCopy.type='button';builderDiagnosticsCopy.textContent='Copy diagnostics';builderDiagnosticsCopy.title='Copy the complete available Builder diagnostic trace';
+  builderDiagnosticsCopy.addEventListener('click',async()=>{
+    const text=[builderDiagnosticsSummary.textContent||'',...builderDiagnosticSamples].join('\\n');
+    try{await navigator.clipboard.writeText(text);builderDiagnosticsCopy.textContent='Copied';}
+    catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const copied=document.execCommand('copy');area.remove();builderDiagnosticsCopy.textContent=copied?'Copied':'Select diagnostics to copy';}
+    setTimeout(()=>{builderDiagnosticsCopy.textContent='Copy diagnostics';},1600);
+  });
+  builderDiagnosticsActions.append(builderDiagnosticsCopy);
   const builderDiagnosticsHistory=document.createElement('pre');builderDiagnosticsHistory.className='document-builder-diagnostics-history';
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
-  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsLatest,builderDiagnosticsHistory);
+  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   function showBuilderDiagnostic(message:string){
     if(!message.startsWith('LIVE DIAG '))return false;
     builderDiagnostics.hidden=false;
-    const sample=message.slice('LIVE DIAG '.length);
+    const sample=message.slice('LIVE DIAG '.length)+'; appReceivedAt='+Math.round(performance.now())+'ms';
     builderDiagnosticSamples.push(sample);
     if(builderDiagnosticSamples.length>24)builderDiagnosticSamples=builderDiagnosticSamples.slice(-24);
     builderDiagnosticsSummary.textContent='Builder diagnostics · '+(manualBuilder?'generating / observing':'last run');
