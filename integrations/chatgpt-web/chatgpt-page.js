@@ -338,14 +338,19 @@
     const sends=visibleMatches(document,sendSelector).length;
     throw Error('Builder could not uniquely locate the ChatGPT message input (visible editable fields: '+inputs+', send controls: '+sends+'). No prompt was sent. Check the paired tab.');
    }
-   if(generating()||(box instanceof HTMLTextAreaElement?box.value.trim():textOf(box)))throw Error('The paired ChatGPT tab is busy or contains a draft. Finish it first.');
+   const isGenerating=generating();
+   if(isGenerating)throw Error('ChatGPT is still generating in the paired tab. Wait for its response to finish, then retry.');
+   const existingDraft=box instanceof HTMLTextAreaElement?box.value:textOf(box);
+   const hasDraft=Boolean(existingDraft.trim());
+   if(hasDraft&&normalized(existingDraft)!==normalized(prompt))throw Error('The ChatGPT composer contains a different unsent draft ('+existingDraft.length+' characters). It was preserved. Clear or send that draft, then retry.');
    const snapshot=beforeTurn(prompt);
-   void report(job,'progress',{message:'Inserting the prompt…'});
-   putPrompt(box,prompt);
+   if(hasDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
+   else{void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
    let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
    if(active!==job)return;
    if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('Prompt inserted, but no unique enabled ChatGPT Send control was found. The prompt is still a draft in the paired tab; no automatic submission was attempted.');
-   if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
+   if(generating())throw Error('ChatGPT started generating before the prompt could be submitted. No second message was sent.');
+   if(normalized(box instanceof HTMLTextAreaElement?box.value:textOf(box))!==normalized(prompt))throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
    await waitForReply(job,prompt,snapshot);

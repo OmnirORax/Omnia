@@ -66,9 +66,10 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft}){
  let listener,focused,sent=0,clock=100_000;const reports=[],events=new Map(),location={pathname:'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
+ if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
@@ -167,7 +168,7 @@ test('content script uses the visible input, not a hidden legacy textarea',async
  const result=await pageFixture({fields:[old,current]});
  assert.equal(result.sent,1);assert.equal(result.focused,current);assert.equal(old.value,'');
 });
-test('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
+test('content script resumes the exact matching unsent prompt without inserting it twice',async()=>{\n const input=new FixtureTextarea();\n const result=await pageFixture({fields:[input],existingDraft:'inspect repository'});\n assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);\n assert.ok(result.reports.some(r=>r.message.includes('resuming without duplicating')));\n});\n\ntest('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
  const a=new FixtureTextarea(),b=new FixtureTextarea();
  const ambiguous=await pageFixture({fields:[a,b]});
  assert.equal(ambiguous.sent,0);assert.match(ambiguous.result.message,/visible editable fields: 2, send controls: 1/);
