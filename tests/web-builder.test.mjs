@@ -441,7 +441,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
   action:{onClicked:channel('action')},storage:{local:{get:async()=>({source:1,target:2}),set:async()=>{},remove:async()=>{}}},
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async()=>({url:'https://chatgpt.com/c/test'}),sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
-  runtime:{onConnectExternal:channel('connect'),onMessage:channel('report')}
+  runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
  }});
  const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
  handlers.connect(port);await handlers.bind({type:'keepalive'});await handlers.bind({type:'bind'});
