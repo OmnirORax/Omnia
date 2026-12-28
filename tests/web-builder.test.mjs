@@ -85,7 +85,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
    const stop=new FixtureNode('button',turnLayout==='proseTransient'?{'aria-label':'Stop'}:{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
    transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});turn.children.push(copy);copy.parent=turn;};
-  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
+  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
@@ -100,7 +100,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainEmpty'){answer.innerText='';}
    if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
-    user=new FixtureNode('div',{},children);turn=toolbar;
+    user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?answer:toolbar;
     if(turnLayout==='plainBoundaryStreaming'){
      answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
      const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
@@ -366,7 +366,7 @@ test('two empty action rows recover a single visible body between prompt Copy an
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
 });
-test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
+test('prompt-anchored plain streaming completes without any response Copy control',async()=>{\n const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryNoResponseCopy'});\n assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');\n});\n\ntest('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');
  assert.match(result.result.message,/between: 2/);
