@@ -1,0 +1,93 @@
+// Run from the repository root with Node 24 and Chromium.
+import {spawn} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {build} from 'esbuild';
+
+const chrome = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium'].find(path => path && existsSync(path));
+if (!chrome) throw Error('Set CHROME_BIN to a Chromium executable.');
+
+const {outputFiles} = await build({
+  entryPoints: ['scripts/world-ac/fixture.ts'],
+  outfile: 'fixture.js', write: false, bundle: true, jsx: 'automatic', format: 'esm',
+});
+const script = outputFiles.find(file => file.path.endsWith('.js')).contents;
+const server = createServer((request, response) => {
+  if (request.url === '/fixture.js') {
+    response.setHeader('content-type', 'text/javascript');
+    response.end(script);
+  } else {
+    response.setHeader('content-type', 'text/html');
+    response.end('<!doctype html><meta charset="utf-8"><script type="module" src="/fixture.js"></script>');
+  }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}/`;
+const profile = mkdtempSync(join(tmpdir(), 'omnium-svg-'));
+const timeLimit = setTimeout(() => {
+  console.error('Chromium experiment timed out.');
+  browser.kill();
+  process.exitCode = 1;
+}, 90_000).unref();
+const browser = spawn(chrome, [
+  '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking',
+  '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+  '--remote-debugging-port=0', `--user-data-dir=${profile}`, url,
+], {stdio: 'ignore'});
+let socket;
+try {
+  let tab;
+  for (let attempt = 0; attempt < 100 && !tab; attempt++) {
+    try {
+      const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      tab = pages.find(page => page.type === 'page');
+    } catch { await delay(100); }
+  }
+  if (!tab) throw Error('Chromium debugging endpoint did not start.');
+  socket = new WebSocket(tab.webSocketDebuggerUrl);
+  const pending = new Map();
+  let next = 0;
+  socket.onmessage = ({data}) => {
+    const {id, result, error} = JSON.parse(data);
+    if (!pending.has(id)) return;
+    const {resolve, reject} = pending.get(id);
+    pending.delete(id);
+    if (error) reject(Error(error.message)); else resolve(result);
+  };
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = reject;
+  });
+  socket.onclose = () => {
+    for (const {reject} of pending.values()) reject(Error('Chromium disconnected.'));
+  };
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++next;
+    pending.set(id, {resolve, reject});
+    socket.send(JSON.stringify({id, method, params}));
+  });
+  async function evaluate(expression) {
+    const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  }
+  await call('Page.enable');
+  await call('Emulation.setDefaultBackgroundColorOverride', {color: {r: 0, g: 0, b: 0, a: 0}});
+  for (let attempt=0;attempt<100&&!await evaluate('!!window.worldACExperiment');attempt++)await delay(100);
+  if(!await evaluate('!!window.worldACExperiment'))throw Error('World fixture did not load.');
+  console.log(JSON.stringify({browser:await evaluate('navigator.userAgent'),results:await evaluate('worldACExperiment()')},null,2));
+} finally {
+  clearTimeout(timeLimit);
+  socket?.close();
+  const stopped = new Promise(resolve => browser.once('exit', resolve));
+  if (browser.exitCode === null && browser.signalCode === null) {
+    browser.kill();
+    await Promise.race([stopped, delay(2000, undefined, {ref: false})]);
+  }
+  server.close();
+  rmSync(profile, {recursive: true, force: true});
+}

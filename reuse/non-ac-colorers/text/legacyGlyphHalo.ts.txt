@@ -1,0 +1,16 @@
+// Extracted from src/text/documentGpuGlow.ts at 234a06b7963d166c3fcc6f5de5d6873c0412280d
+if(!ac&&composite.uniforms.hasGlow.value){
+     if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread||bakedTechnique!==technique){
+      const {width,height}=mask.image;
+      const haloScale=Math.min(1,1/pixelRatio,Math.sqrt(MAX_SURFACE_PIXELS/(width*height)));
+      if(technique==='gaussian'){
+       gaussian??=createGaussianTextGlow(renderer);
+       gaussian.bake(mask,halo,options.spread,pixelRatio,haloScale);
+      }else{
+       glow.bakeCoverage(mask,halo,{...options,glow:1},haloScale);
+      }
+      bakedTechnique=technique;
+      bakedMaskVersion=mask.version;bakedSpread=options.spread;
+     }
+    }
+    

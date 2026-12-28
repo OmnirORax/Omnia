@@ -1,0 +1,133 @@
+name: Omnium Quest APK
+on:
+  pull_request:
+    paths:
+      - 'native/quest-probe/**'
+      - '.github/workflows/quest-native-probe.yml'
+      - 'scripts/quest-update-page.mjs'
+      - 'scripts/cloudflare-preview-check.mjs'
+      - 'scripts/cloudflare-access-probes.mjs'
+  push:
+    branches: [master, chatgpt/webxr-controller-preview]
+    paths:
+      - 'native/quest-probe/**'
+      - '.github/workflows/quest-native-probe.yml'
+      - 'scripts/quest-update-page.mjs'
+      - 'scripts/cloudflare-preview-check.mjs'
+      - 'scripts/cloudflare-access-probes.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quest-native-${{ github.event.pull_request.number || (github.ref == 'refs/heads/chatgpt/webxr-controller-preview' && '121') || github.ref }}
+  cancel-in-progress: true
+env:
+  QUEST_DOWNLOAD_BRANCH: ${{ github.ref == 'refs/heads/master' && 'quest' || format('quest-pr-{0}', github.event.pull_request.number || '121') }}
+  QUEST_SITE_URL: ${{ github.ref == 'refs/heads/master' && 'https://omnium.nexus/' || format('https://pr-{0}.omnia-web-bae.pages.dev/', github.event.pull_request.number || '121') }}
+jobs:
+  apk:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+       github.repository == 'OmnirORax/Omnia' &&
+       (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/chatgpt/webxr-controller-preview'))
+    runs-on: ubuntu-latest
+    outputs:
+      stable-signing: ${{ steps.build.outputs.stable_signing }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+      - name: Build Omnium Quest APK
+        id: build
+        env:
+          QUEST_SIGNING_PFX: ${{ secrets.QUEST_SIGNING_PFX }}
+          QUEST_SIGNING_PASSWORD: ${{ secrets.QUEST_SIGNING_PASSWORD }}
+          QUEST_UPDATE_URL: https://${{ env.QUEST_DOWNLOAD_BRANCH }}.omnia-web-bae.pages.dev/
+        run: |
+          set -euo pipefail
+          if [[ -n "$QUEST_SIGNING_PFX" && -n "$QUEST_SIGNING_PASSWORD" ]]; then
+            umask 077
+            export QUEST_KEYSTORE="$RUNNER_TEMP/quest-signing.p12"
+            trap 'rm -f "$QUEST_KEYSTORE"' EXIT
+            printf '%s' "$QUEST_SIGNING_PFX" | base64 --decode > "$QUEST_KEYSTORE"
+            unset QUEST_SIGNING_PFX
+            echo "stable_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Both permanent Quest signing secrets are required; refusing to publish a conflicting APK."
+            exit 1
+          fi
+          gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs native/quest-probe/app/build/outputs/apk/debug/app-debug.apk
+      - name: Report build classpath on failure
+        if: failure()
+        run: gradle -p native/quest-probe :app:buildEnvironment --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omnium-quest-probe
+          path: native/quest-probe/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  private-download:
+    needs: apk
+    if: needs.apk.outputs.stable-signing == 'true'
+    runs-on: ubuntu-24.04
+    environment:
+      name: cloudflare-preview
+      url: https://${{ env.QUEST_DOWNLOAD_BRANCH }}.omnia-web-bae.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: omnium-quest-probe
+          path: quest-apk
+      - name: Prepare private download
+        env:
+          STABLE_SIGNING: ${{ needs.apk.outputs.stable-signing }}
+          QUEST_BUILD_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/quest-update-page.mjs quest-apk/app-debug.apk dist
+      - name: Verify Access before upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/cloudflare-preview-check.mjs "$QUEST_DOWNLOAD_BRANCH"
+      - name: Install pinned Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/omnia-wrangler" --no-audit --no-fund --package-lock=false wrangler@4.152.0
+      - name: Deploy protected APK download
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: >-
+          "$RUNNER_TEMP/omnia-wrangler/node_modules/.bin/wrangler"
+          pages deploy dist --project-name omnia-web --branch "$QUEST_DOWNLOAD_BRANCH"
+          --commit-hash "${{ github.event.pull_request.head.sha || github.sha }}" --commit-dirty=false
+      - name: Verify resulting private download
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/cloudflare-preview-check.mjs "$QUEST_DOWNLOAD_BRANCH" --uploaded
+          echo "Download on Quest: https://$QUEST_DOWNLOAD_BRANCH.omnia-web-bae.pages.dev/" >> "$GITHUB_STEP_SUMMARY"

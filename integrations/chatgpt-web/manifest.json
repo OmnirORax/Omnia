@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Omnium Builder Bridge",
+  "version": "0.1.26",
+  "description": "Pair a local Omnium tab with an explicitly chosen ChatGPT tab.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlQT00Hezn9LYGtd/s9D8HrLM43ScAT111oogg8EtS4SKKGAHJAqg9T6f+klJskZNoMNPdlFJumvMTAaKMLft9bvbq+QzgOuhfSVe/L11Tm7cyGXlFhZFE0JwWtx+WvDpETqgLcHuVc7ikfB0LaBcfRw6iYYj3dVsqPzsHlhC3WBi77LIFkvcJrzV+lRHVrYfwQypHnEc80dzeks/V3CDn5XwLrklJuFxMm/+SiSNsv5iBwtiP71GpSAsQYSfXsUmj4bQd8x/uL1yq473nCLsrAYFP8dYr3BixjpedJ6DSZuWPP4pZqVmAfclg6ElzjXvmVxzCuWi9mk4VdYzS3HQgwIDAQAB",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "http://127.0.0.1:5174/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://127.0.0.1/*"
+    ]
+  },
+  "background": {
+    "service_worker": "background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Omnium Builder Bridge"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "chatgpt-page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#101622">
+    <LinearLayout android:id="@+id/probe_header" android:layout_width="match_parent" android:layout_height="64dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <Button android:id="@+id/diagnostics" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="Diagnostics"/>
+        <Button android:id="@+id/omnium" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="Omnium"/>
+        <Button android:id="@+id/updates" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="Updates"/>
+        <Button android:id="@+id/ime_mode" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="IME: native"/>
+        <TextView android:id="@+id/raw" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:gravity="center_vertical" android:maxLines="3" android:ellipsize="end" android:textSize="16sp" android:textColor="#FFFFFF"
+            android:text="Raw controller: waiting"/>
+    </LinearLayout>
+    <TextView android:id="@+id/ray" android:layout_width="match_parent" android:layout_height="26dp" android:maxLines="1" android:ellipsize="end"
+        android:paddingHorizontal="10dp" android:textColor="#9AC8FF" android:text="Panel ray: waiting"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <LinearLayout android:id="@+id/native_entry_row" android:layout_width="match_parent" android:layout_height="48dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <EditText android:id="@+id/native_keyboard_test" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="match_parent"
+            android:background="#1F3048" android:paddingHorizontal="12dp"
+            android:inputType="text" android:singleLine="true"
+            android:hint="Native Android keyboard test" android:textColor="#FFFFFF"
+            android:textColorHint="#B3C4DA" android:textSize="16sp"/>
+        <Button android:id="@+id/keyboard_mode" android:layout_width="wrap_content"
+            android:layout_height="match_parent" android:focusable="false" android:text="Show keyboard"/>
+        <Button android:id="@+id/native_transfer" android:layout_width="wrap_content"
+            android:layout_height="match_parent" android:focusable="false" android:text="Type into web"/>
+        <Button android:id="@+id/native_cancel" android:layout_width="wrap_content"
+            android:layout_height="match_parent" android:focusable="false" android:visibility="gone" android:text="Cancel"/>
+        <TextView android:id="@+id/native_count" android:layout_width="300dp"
+            android:layout_height="match_parent" android:gravity="center_vertical"
+            android:paddingHorizontal="10dp" android:textColor="#FFFFFF" android:text="Native: 0 chars"/>
+    </LinearLayout>
+    <TextView android:id="@+id/ime_status" android:layout_width="match_parent" android:layout_height="26dp"
+        android:layout_marginTop="48dp" android:paddingHorizontal="10dp" android:textColor="#9AC8FF" android:maxLines="1"
+        android:text="Web IME: waiting"/>
+    <nexus.omnium.questprobe.ProbeWebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginTop="74dp" android:focusable="true" android:focusableInTouchMode="true"/>
+    </FrameLayout>
+</LinearLayout>

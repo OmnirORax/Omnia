@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Omnium immersive HTML test</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#171b20;color:#e4e9ec}
+body{margin:20px auto;max-width:680px;padding:0 12px}
+button,input{font:inherit;padding:8px;color:inherit;background:#28343d;border:1px solid #718491;border-radius:4px}
+canvas{display:block;width:min(100%,640px);height:auto;margin:12px 0}
+#panel{box-sizing:border-box;width:640px;height:320px;background:#152b3a;color:#fff;padding:22px;font:24px/1.35 system-ui}
+#panel h2{margin:0 0 12px;font-size:30px}
+#panel p{margin:9px 0}
+#panel button{font:inherit;margin-right:8px}
+#panel input{font:inherit;width:100%;box-sizing:border-box}
+</style>
+</head>
+<body>
+<h1>Immersive HTML test · v3 (4m)</h1>
+<p>Enter VR, tap trigger and grip anywhere (no pointing required), then type with your keyboard. The actual HTML below should remain visible and update in VR. Exit VR to read the report.</p>
+<button id="enter">Enter immersive VR</button>
+<output id="report" role="status">Initializing…</output>
+<canvas id="surface" content="drawable" width="640" height="320">
+  <div id="panel" drawable>
+    <h2>Live HTML inside VR · v3</h2>
+    <p id="counts">Trigger: 0 · Grip: 0</p>
+    <button id="trigger">Trigger +1</button><button id="grip">Grip +1</button>
+    <p>Type here with the Bluetooth keyboard:</p>
+    <input id="typing" placeholder="Test typing">
+  </div>
+</canvas>
+<script type="module">
+const $=id=>document.getElementById(id);
+const canvas=$('surface'),panel=$('panel'),report=$('report'),enter=$('enter');
+const gl=canvas.getContext('webgl2',{xrCompatible:true});
+let session=null,entering=false,uploads=0,xrUploads=0,trigger=0,grip=0,lastPaintError='',width=0,height=0;
+function message(text){report.textContent=text;}
+function counts(){ $('counts').textContent='Trigger: '+trigger+' · Grip: '+grip; }
+$('trigger').onclick=()=>{trigger++;counts();};
+$('grip').onclick=()=>{grip++;counts();};
+if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementImageDefaultSize!=='function'){
+ enter.disabled=true;message('Native WebGL HTML-in-Canvas API unavailable.');
+}else{
+ try{
+ const program=gl.createProgram();
+ function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+ gl.attachShader(program,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec2 pos;out vec2 uv;uniform vec2 scale;uniform mat4 mvp;void main(){uv=vec2(pos.x*.5+.5,.5-pos.y*.5);gl_Position=mvp*vec4(pos*scale,0.,1.);}'));
+ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision mediump float;in vec2 uv;out vec4 color;uniform sampler2D image;void main(){color=texture(image,uv);}'));
+ gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+ const vao=gl.createVertexArray();gl.bindVertexArray(vao);const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+ const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+ for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+ for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([33,48,60,255]));
+ const scale=gl.getUniformLocation(program,'scale'),mvp=gl.getUniformLocation(program,'mvp');
+ const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+ function multiply(a,b,out){for(let c=0;c<4;c++)for(let r=0;r<4;r++)out[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return out;}
+ function draw(w,h,viewMatrix){
+  gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+  const a=w/h/2;gl.uniformMatrix4fv(mvp,false,viewMatrix||identity);
+  if(viewMatrix)gl.uniform2f(scale,.7,.35);else gl.uniform2f(scale,Math.min(1,1/a),Math.min(1,a));
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+ }
+ function desktop(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT);draw(canvas.width,canvas.height);}
+ canvas.addEventListener('paint',()=>{
+  try{
+   const size=canvas.getElementImageDefaultSize(panel),w=Math.ceil(size.width),h=Math.ceil(size.height);
+   if(w<1||h<1)return;
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+   if(w!==width||h!==height){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);width=w;height=h;}
+   gl.texElementSubImage2D(gl.TEXTURE_2D,0,0,0,panel);
+   const error=gl.getError();if(error!==gl.NO_ERROR)throw Error('GL '+error);
+   uploads++;if(session)xrUploads++;
+   if(!session){desktop();canvas.updateElementGeometry?.(panel,{canvasTransform:new DOMMatrix().scale(canvas.clientWidth/panel.offsetWidth,canvas.clientHeight/panel.offsetHeight)});if(uploads===1)message('Native HTML painted; ready for VR.');}
+  }catch(error){lastPaintError=String(error);if(!session)message('HTML paint failed: '+lastPaintError);}
+ });
+ enter.onclick=async()=>{
+  if(entering||session)return;entering=true;enter.disabled=true;
+  let active;
+  try{
+   active=await navigator.xr.requestSession('immersive-vr');
+   session=active;xrUploads=0;lastPaintError='';trigger=grip=0;counts();$('typing').value='';$('typing').focus({preventScroll:true});
+   const previous=new Map();
+   active.addEventListener('end',()=>{session=null;entering=false;enter.disabled=false;desktop();message('VR ended. Native uploads in VR: '+xrUploads+' · trigger: '+trigger+' · grip: '+grip+' · typed: '+$('typing').value+(lastPaintError?' · error: '+lastPaintError:''));},{once:true});
+   await gl.makeXRCompatible();
+   const layer=new XRWebGLLayer(active,gl);active.updateRenderState({baseLayer:layer});
+   const space=await active.requestReferenceSpace('local');
+   if(session!==active)return;
+   let model;const viewModel=new Float32Array(16),projectionModel=new Float32Array(16);
+   function frame(time,xr){
+    if(session!==active)return;
+    for(const source of active.inputSources){
+     if(!source.gamepad||source.gamepad.mapping!=='xr-standard')continue;
+     const state=[0,1].map(i=>!!source.gamepad.buttons[i]?.pressed),last=previous.get(source)||[false,false];
+     if(state[0]&&!last[0])$('trigger').click();
+     if(state[1]&&!last[1])$('grip').click();
+     previous.set(source,state);
+    }
+    for(const source of previous.keys())if(!Array.from(active.inputSources).includes(source))previous.delete(source);
+    const pose=xr.getViewerPose(space);
+    if(pose){
+     // Place the 1.4m × 0.7m panel 4m in front of the initial viewer pose.
+     // Keep its world transform fixed; project it independently for each eye.
+     if(!model){const place=new Float32Array(identity);place[14]=-4;model=multiply(pose.transform.matrix,place,new Float32Array(16));}
+     gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+     for(const view of pose.views){const v=layer.getViewport(view);gl.viewport(v.x,v.y,v.width,v.height);multiply(view.transform.inverse.matrix,model,viewModel);multiply(view.projectionMatrix,viewModel,projectionModel);draw(v.width,v.height,projectionModel);}
+    }
+    active.requestAnimationFrame(frame);
+   }
+   active.requestAnimationFrame(frame);
+  }catch(error){if(active)await active.end().catch(()=>{});entering=false;enter.disabled=false;message('VR failed: '+error);}
+ };
+ desktop();message('Waiting for native HTML paint…');
+ }catch(error){enter.disabled=true;message('Setup failed: '+error);}
+}
+</script>
+</body>
+</html>
