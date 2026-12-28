@@ -360,6 +360,12 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,observer;
+   const inResponseContent=node=>{let element=node?.nodeType===1?node:node?.parentElement;return Boolean(element&&(element.matches?.(contentSelector)||element.closest?.(contentSelector)));};
+   if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
+    observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;}});
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+   }
    while(active===job&&Date.now()-start<20*60_000){
     if(job.binding&&(!sync||sync.id!==job.binding||conversation()!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now();
@@ -391,7 +397,7 @@
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){active=undefined;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length===0){
@@ -422,10 +428,17 @@
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
     else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+', exact prompt: '+plainCount+'). Do not resend until you check the paired tab.');
     if((ourUser||plainUser)&&(replyStatus!==lastReplyStatus||now-lastProgress>=5000)){lastReplyStatus=replyStatus;lastProgress=now;void report(job,'progress',{message:replyStatus,phase:'identified'});}
+    if(job.binding&&now-lastDiagnosticAt>=1000){
+     lastDiagnosticAt=now;
+     const candidates=visibleMatches(document,contentSelector);
+     const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     void report(job,'progress',{message:detail,phase:'identified'});
+    }
     await pause(500);
    }
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
-  }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+  }catch(error){observer?.disconnect();fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
  // Watch only explicit native submit gestures, never drafts or unrelated input.
  // Native ChatGPT handles the actual send; confirmation still requires a new turn.
