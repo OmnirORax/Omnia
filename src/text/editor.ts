@@ -831,12 +831,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
+  const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true){
+    try{sessionStorage.removeItem(builderLinkKey);}catch{}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   function linkBuilder(announce=true){
     if(stopBuilderSync||!editor||managedDelta||builderButton.hidden)return;
+    try{sessionStorage.setItem(builderLinkKey,'1');}catch{}
     stopBuilderSync=subscribeBuilder(event=>handleBuilderEvent(event,announce));
     updateControls();
   }
@@ -868,6 +871,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
   }
+  // Restore an explicitly linked document after an Omnium page reload.
+  // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
+  try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
   async function buildWithWeb(){
     const draft=input.value,prompt=draft.trim();
     if(!editor||chatting||loading||!prompt||builderButton.hidden)return;
