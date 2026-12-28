@@ -38,17 +38,17 @@ chrome.runtime.onConnectExternal.addListener(port=>{
    if(active!==job)return;
    if(!isChatGPT(tab.url))throw Error('The paired destination is no longer on ChatGPT.');
    job.target=pair.target;
+   notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});
    const reply=await chrome.tabs.sendMessage(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt});
    if(active!==job)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');
-   notify(port,{type:'progress',message:'Task sent to the paired ChatGPT tab. Review any confirmations there.'});
   }catch(error){if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}}
  });
 });
 chrome.runtime.onMessage.addListener((message,sender)=>{
  const job=active;
  if(!isPairedResult(sender,job,message))return;
- if(message.type==='progress'){notify(job.port,{type:'progress',message:'ChatGPT is working…'});return;}
+ if(message.type==='progress'){notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…'});return;}
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);

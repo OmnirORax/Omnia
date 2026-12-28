@@ -32,3 +32,75 @@ test('Builder forwards a single explicit prompt, waits for completion and return
 test('cancel and disconnect never resend a task',async()=>{
  const fake=fakeRuntime(),controller=new AbortController();try{const result=sendBuilder('make change',controller.signal,()=>{});controller.abort();await assert.rejects(result,/may still be running/);assert.equal(fake.sent.length,1);const next=fakeRuntime();const result2=sendBuilder('second',new AbortController().signal,()=>{});next.disconnect();await assert.rejects(result2,/disconnected/);assert.equal(next.sent.length,1);}finally{delete globalThis.chrome;}
 });
+
+// Exercise the actual content-script message handler with small DOM fixtures.
+// The fixtures represent different public composer layouts, not a live account.
+import {runInNewContext} from 'node:vm';
+const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+class FixtureNode {
+ constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
+ getAttribute(name){return this.attrs[name]??null;}
+ matches(selector){return selector.split(',').some(part=>{
+  let rule=part.trim(),excluded=[];
+  rule=rule.replace(/:not\(([^)]+)\)/g,(_,s)=>{excluded.push(s);return '';});
+  if(excluded.some(s=>this.matches(s)))return false;
+  const tag=rule.match(/^[a-z]+/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
+  const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
+  return [...rule.matchAll(/\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):this.getAttribute(name)!==null);
+ });}
+ closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
+ querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
+ querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
+ getClientRects(){return this.hidden?[]:[{}];}
+ focus(){this.onFocus?.();}
+ dispatchEvent(){}
+}
+class FixtureTextarea extends FixtureNode{
+ constructor(attrs={}){super('textarea',attrs);this.value='';}
+ get value(){return this._value;}
+ set value(value){this._value=value;}
+}
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0}){
+ let listener,focused,sent=0,clock=100_000;const reports=[];
+ const send=new FixtureNode('button',sendAttrs);
+ const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
+ const root=new FixtureNode('main',{},delay?[]:[wrapper]);
+ for(const field of fields)field.onFocus=()=>{focused=field;};
+ send.click=()=>{sent++;const user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=focused.value??focused.innerText;const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';const turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);root.children.push(user,turn);};
+ const done=new Promise(resolve=>{
+  runInNewContext(pageSource,{
+   chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
+   document:{querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;return true;}},
+   HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:()=>({visibility:'visible'}),
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
+  });
+ });
+ listener({type:'omnium-send',id:'job',prompt:'inspect repository'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+ const result=await done;
+ return {result,sent,reports,focused};
+}
+test('content script waits for a new-layout composer and submits once via its scoped send control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button','aria-label':'Send message'},delay:500});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete');assert.equal(result.result.text,'Done');assert.equal(result.focused,input);
+ assert.ok(result.reports.some(r=>r.message==='Prompt submitted; waiting for ChatGPT…'));
+});
+test('content script uses the visible input, not a hidden legacy textarea',async()=>{
+ const old=new FixtureTextarea({id:'prompt-textarea'});old.hidden=true;
+ const current=new FixtureNode('div',{contenteditable:'plaintext-only','data-testid':'composer-input'});
+ const result=await pageFixture({fields:[old,current]});
+ assert.equal(result.sent,1);assert.equal(result.focused,current);assert.equal(old.value,'');
+});
+test('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
+ const a=new FixtureTextarea(),b=new FixtureTextarea();
+ const ambiguous=await pageFixture({fields:[a,b]});
+ assert.equal(ambiguous.sent,0);assert.match(ambiguous.result.message,/visible editable fields: 2, send controls: 1/);
+ const draft=new FixtureTextarea({id:'prompt-textarea'});draft.value='unsent draft';
+ const busy=await pageFixture({fields:[draft]});
+ assert.equal(busy.sent,0);assert.match(busy.result.message,/contains a draft/);assert.equal(draft.value,'unsent draft');
+});
+test('content script ignores a generic standalone editor without composer identity',async()=>{
+ const editor=new FixtureNode('div',{contenteditable:'true','aria-label':'Search'});
+ const result=await pageFixture({fields:[editor],form:false});
+ assert.equal(result.sent,0);assert.equal(editor.innerText,'');assert.match(result.result.message,/No prompt was sent/);
+});

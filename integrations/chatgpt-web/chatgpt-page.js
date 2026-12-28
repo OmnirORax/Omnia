@@ -1,9 +1,40 @@
 // Operate only the visible public ChatGPT interface, never cookies or private endpoints.
 (()=>{
  let active;
- const composer=()=>document.querySelector('#prompt-textarea, [contenteditable="true"][data-testid="prompt-textarea"]');
- const sendButton=()=>document.querySelector('button[data-testid="send-button"],button[aria-label="Send prompt"]');
- const generating=()=>Boolean(document.querySelector('button[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"]'));
+ const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
+ const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
+ const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
+ const sendSelector='button[data-testid="send-button"],button[data-testid="composer-send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button#composer-submit-button:not([data-testid="stop-button"]):not([aria-label^="Stop"])';
+ const stopSelector='button[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"],button#composer-submit-button[aria-label^="Stop"]';
+ const visible=node=>Boolean(node?.isConnected&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&!node.closest('[inert],[aria-hidden="true"]'));
+ const usable=node=>visible(node)&&node.matches(editable)&&!node.disabled&&!node.readOnly&&node.getAttribute('aria-disabled')!=='true'&&!node.closest('[role="dialog"],[data-message-author-role]');
+ const unique=nodes=>[...new Set(nodes)];
+ const one=nodes=>nodes.length===1?nodes[0]:undefined;
+ const visibleMatches=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+ function composer(){
+  // Prefer known prompt identities (including a wrapper around the actual input).
+  const explicit=unique([...document.querySelectorAll(explicitComposer)].flatMap(node=>node.matches(editable)?[node]:[...node.querySelectorAll(editable)]).filter(usable));
+  if(explicit.length)return one(explicit);
+  // Otherwise require a single editable inside a region with a known send control
+  // or an explicitly identified composer. Never pick a generic search/editor field.
+  const scoped=unique([...document.querySelectorAll(composerRegion)].flatMap(region=>{
+   if(region.tagName==='FORM'&&!visibleMatches(region,sendSelector+','+stopSelector).length)return [];
+   return [...region.querySelectorAll(editable)].filter(usable);
+  }));
+  if(scoped.length)return one(scoped);
+  // Some layouts use a standalone accessible input outside a form.
+  return one([...document.querySelectorAll(editable)].filter(node=>usable(node)&&
+   /^(ask anything|message chatgpt|message|type a message|send a message|ask chatgpt|write a message)[.!…]?$/i.test(node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'')&&
+   visibleMatches(document,sendSelector+','+stopSelector).length===1));
+ }
+ function sendButton(box){
+  const region=box.closest(composerRegion);
+  const local=region?visibleMatches(region,sendSelector):[];
+  // A replacement composer / ambiguous toolbar is never clicked.
+  if(local.length)return one(local);
+  return composer()===box?one(visibleMatches(document,sendSelector)):undefined;
+ }
+ const generating=()=>visibleMatches(document,stopSelector).length>0;
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
  const userMessages=()=>[...document.querySelectorAll('[data-message-author-role="user"]')];
  const allMessages=()=>[...document.querySelectorAll('[data-message-author-role="user"],[data-message-author-role="assistant"]')];
@@ -19,18 +50,29 @@
  }
  async function run(job,prompt){
   try{
-   const box=composer();if(!box)throw Error('Open an authenticated ChatGPT conversation in the paired tab.');
+   let box;
+   void report(job,'progress',{message:'Locating the ChatGPT message input…'});
+   for(let i=0;i<30&&active===job;i++){box=composer();if(box)break;await pause(250);}
+   if(active!==job)return;
+   if(!box){
+    const inputs=[...document.querySelectorAll(editable)].filter(usable).length;
+    const sends=visibleMatches(document,sendSelector).length;
+    throw Error('Builder could not uniquely locate the ChatGPT message input (visible editable fields: '+inputs+', send controls: '+sends+'). No prompt was sent. Check the paired tab.');
+   }
    if(generating()||(box instanceof HTMLTextAreaElement?box.value.trim():textOf(box)))throw Error('The paired ChatGPT tab is busy or contains a draft. Finish it first.');
    const before=new Set(userMessages()),ids=new Set([...before].map(messageId).filter(Boolean));
+   void report(job,'progress',{message:'Inserting the prompt…'});
    putPrompt(box,prompt);
-   let button;for(let i=0;i<20&&active===job;i++){button=sendButton();if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
+   let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
    if(active!==job)return;
    if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')throw Error('ChatGPT send control is unavailable. Check the draft in the paired tab.');
+   if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
+   void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…'});
    const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser;
    while(active===job&&Date.now()-start<20*60_000){
     const now=Date.now();
-    if(now-lastProgress>=8000){lastProgress=now;void report(job,'progress');}
+    if(now-lastProgress>=8000){lastProgress=now;void report(job,'progress',{message:ourUser?'ChatGPT is working…':'Waiting for the submitted turn…'});}
     const messages=allMessages(),lastUser=messages.findLast(node=>node.getAttribute('data-message-author-role')==='user');
     if(!ourUser&&lastUser&&!before.has(lastUser)&&!ids.has(messageId(lastUser))&&textOf(lastUser)===prompt.trim())ourUser=lastUser;
     if(ourUser){
