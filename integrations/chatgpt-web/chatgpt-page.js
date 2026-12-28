@@ -325,7 +325,7 @@
  // Anchor the preview to the unique new prompt action, and inspect only its
  // following sibling interval inside the conversation. Completion still
  // is anchored to the exact prompt row, independent of response actions.
- let plainStreamStatus='not-run';
+ let plainStreamStatus='not-run',plainStreamNode=null;
  function plainStreamingText(promptLeaf,beforeCopies){
   if(!promptLeaf?.isConnected){plainStreamStatus='prompt-disconnected';return '';}
   // Anchor to the Copy action belonging to the exact submitted prompt, not
@@ -357,6 +357,7 @@
     if(!value)continue;
     if(normalized(value)===normalized(textOf(promptLeaf)))continue;
     const composerCount=branch.nodeType===1?visibleMatches(branch,editable).length:0;
+    plainStreamNode=branch.nodeType===1?branch:branch.parentElement;
     plainStreamStatus='body-found; chars='+value.length+'; anchorDepth='+anchorDepth+'; siblings='+examined+'; composerSkipped='+composerCount;
     return value;
    }
@@ -418,7 +419,7 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
-   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0;
+   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -429,7 +430,7 @@
     return Boolean(element.closest?.('[data-message-author-role="assistant"],[data-turn="assistant"],article[data-turn="assistant"],section[data-turn="assistant"],[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"]'));
    };
    if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
-    observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;}});
+    observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;const target=record.target?.nodeType===1?record.target:record.target?.parentElement;if(plainStreamNode&&target&&(plainStreamNode===target||plainStreamNode.contains(target))){plainStreamMutations++;plainStreamLastMutationAt=Date.now();if(record.type==='characterData')plainStreamTextMutations++;if(record.type==='childList')plainStreamChildMutations++;}}});
     observer.observe(document.body,{subtree:true,childList:true,characterData:true});
    }
    while(active===job&&Date.now()-start<20*60_000){
@@ -478,7 +479,7 @@
      const result=match.answer?.text||preview;
      const busy=generating();if(result||busy||preview!==streamed&&preview)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     if(job.binding&&preview&&preview!==streamed){streamed=preview;void report(job,'progress',{phase:'delta',text:preview});}
+     if(job.binding&&preview&&preview!==streamed){streamed=preview;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:preview});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
@@ -508,7 +509,7 @@
      lastDiagnosticAt=now;
      const candidates=visibleMatches(document,contentSelector);
      const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
-     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?contentText(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
     await pause(500);
