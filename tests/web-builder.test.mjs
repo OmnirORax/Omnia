@@ -439,7 +439,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  const channel=name=>({addListener(cb){handlers[name]=cb;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
-  action:{onClicked:channel('action')},storage:{session:{get:async()=>({source:1,target:2})}},
+  action:{onClicked:channel('action')},storage:{local:{get:async()=>({source:1,target:2}),set:async()=>{},remove:async()=>{}}},
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async()=>({url:'https://chatgpt.com/c/test'}),sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report')}
  }});
