@@ -89,7 +89,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   const link=binding;
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(!active&&!link.job){link.job={id:message.id,identified:false};notify(link.port,{type:'manual-start',id:message.id});}
+   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:''};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
@@ -97,8 +97,13 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
+    if(manual.pendingText)notify(link.port,{type:'manual-delta',id:manual.id,text:manual.pendingText});
+    manual.pendingText='';
    }
-   if(message.phase==='delta'&&manual.identified&&validPrompt(message.text))notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
+   if(message.phase==='delta'&&validPrompt(message.text)){
+    if(manual.identified)notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
+    else manual.pendingText=message.text;
+   }
    else if(typeof message.message==='string')notify(link.port,{type:'manual-progress',id:manual.id,message:message.message});
    return;
   }
