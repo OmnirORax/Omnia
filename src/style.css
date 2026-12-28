@@ -325,16 +325,3 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-cache-state,.document-chat-cache-legend { font-size: .75em; opacity: .8; white-space: nowrap; }
 .document-chat-cache-legend { font-variant-numeric: tabular-nums; }
-
-.document-chat-github-review { display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
-.document-chat-github-file { min-width:0; padding:7px; border:1px solid color-mix(in srgb,currentColor 24%,transparent); border-radius:6px; }
-.document-chat-github-file-name { margin-bottom:5px; font-weight:700; overflow-wrap:anywhere; }
-.document-chat-github-diff { margin:0; padding:0; max-height:18rem; overflow:auto; font-size:.8em; line-height:1.4; white-space:pre; }
-.document-chat-github-diff-line { display:flex; min-width:max-content; padding:0 5px; }
-.document-chat-github-diff-marker { display:inline-block; width:1.2em; flex:none; font-weight:800; user-select:none; }
-.document-chat-github-diff-line.add,.document-chat-github-diff-line.remove,.document-chat-github-diff-line.same { color:inherit; background:transparent; opacity:1; }
-.document-chat-github-diff-line.skip { justify-content:center; opacity:.58; font-style:italic; font-size:.9em; }
-.document-chat-github-diff-line > span:last-child { white-space:pre; }
-
-.document-chat-github-inline-remove { color:#ff8585; text-decoration:line-through; text-decoration-thickness:1px; }
-.document-chat-github-inline-add { color:#72f0a5; }

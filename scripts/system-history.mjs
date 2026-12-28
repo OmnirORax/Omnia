@@ -11,13 +11,13 @@ const seed = new Map(readFileSync(new URL('../.agents/systems/pr-126.tsv', impor
   }));
 
 function gitRecords(revisions) {
-  const format = '%H%x00%aI%x00%s%x00%(trailers:key=System,valueonly,separator=%x1f)%x00';
+  const format = '%H%x00%aI%x00%s%x00%(trailers:key=System,valueonly,separator=%x1f)%x00%(trailers:key=Active-History,valueonly)%x00';
   const output = execFileSync('git', ['log', '--no-merges', '-z', '--format='+format, ...revisions, '--'], {encoding:'utf8', maxBuffer:64*1024*1024});
   const fields = output.split('\0'), records = [];
-  for (let i=0; i+4<fields.length; i+=5) {
-    const [sha,date,subject,raw] = fields.slice(i,i+4);
+  for (let i=0; i+5<fields.length; i+=6) {
+    const [sha,date,subject,raw,activeHistory] = fields.slice(i,i+5);
     if (!sha) continue;
-    records.push(seed.get(sha) ?? {sha,date,subject,systems:raw ? raw.split('\x1f').map(s=>s.trim()) : []});
+    records.push(seed.get(sha) ?? {sha,date,subject,excludeFromHistory:activeHistory.trim()==='exclude',systems:raw ? raw.split('\x1f').map(s=>s.trim()) : []});
   }
   return records;
 }
@@ -35,7 +35,7 @@ if (command === 'list') {
   if (revision.startsWith('-')) throw new Error('Expected a relevant Git revision');
   const records = new Map();
   for (const record of gitRecords([revision])) if (record.systems.length) records.set(record.sha,record);
-  for (const record of [...records.values()].filter(r=>r.systems.includes(arg)&&!excluded.has(r.sha)).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.sha.localeCompare(b.sha))) {
+  for (const record of [...records.values()].filter(r=>r.systems.includes(arg)&&!excluded.has(r.sha)&&!r.excludeFromHistory).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.sha.localeCompare(b.sha))) {
     console.log([record.date,record.sha,record.pr?'#'+record.pr:'',record.systems.join(','),record.subject].join('\t'));
   }
 } else if (command === 'check' && arg && !arg.startsWith('-')) {

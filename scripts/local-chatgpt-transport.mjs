@@ -1,7 +1,5 @@
-import {localRepositoryGrants,REPO_ERRORS,applyLocalEdits} from './codex-local-repository.mjs';
-import {inferCodexDocument,validateCodexRequest,CODEX_ERRORS} from './codex-document-engine.mjs';
 import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
-import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit,githubProposalFiles,approveGithubBatch} from './github-chat-tools.mjs';
+import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit} from './github-chat-tools.mjs';
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
 import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
@@ -16,10 +14,10 @@ import {localConversation,validDocument,validText,removeAccountConversations} fr
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['The GitHub branch changed since this proposal was prepared. Request a fresh proposal.','GitHub commit preparation failed.','Authorize the GitHub App first.','Enter the GitHub App Client ID.','GitHub request failed. Check authorization and repository access.','GitHub App must use expiring user access tokens.','GitHub authorization expired. Authorize again.','GitHub authorization cancelled or expired. Authorize again.','GitHub authorization is already in progress.','Could not start GitHub authorization. Enable device flow for the GitHub App.','Could not identify the GitHub account.','GitHub repository discovery failed.','GitHub account changed. Reconnect the repository.','Windows GitHub credential protection failed.','Select an installed GitHub repository after refreshing repositories.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
+ const known=['Authorize the GitHub App first.','Enter the GitHub App Client ID.','GitHub request failed. Check authorization and repository access.','GitHub App must use expiring user access tokens.','GitHub authorization expired. Authorize again.','GitHub authorization cancelled or expired. Authorize again.','GitHub authorization is already in progress.','Could not start GitHub authorization. Enable device flow for the GitHub App.','Could not identify the GitHub account.','GitHub repository discovery failed.','GitHub account changed. Reconnect the repository.','Windows GitHub credential protection failed.','Select an installed GitHub repository after refreshing repositories.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
- else if(/^GitHub (read commit or tree|create tree|create commit|publish branch|open pull request|write) failed \(HTTP [45]\d{2}\)\.$/.test(message)||known.includes(message)||CODEX_ERRORS.includes(message)||REPO_ERRORS.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
+ else if(known.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
  else if(error?.name==='TimeoutError'||error?.name==='AbortError')detail='Request timed out or was interrupted.';
  else if(message==='fetch failed'){
   const code=error.cause?.code;
@@ -105,7 +103,7 @@ export async function saveSelection(state,save,body,catalog){
 export function localChatGPTPlugin(){
  const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker(),githubDevice=githubDeviceFlow();
  let githubAllowed;
- const githubProposals=new Map(),codexRepositories=localRepositoryGrants(),localEdits=new Map();
+ const githubProposals=new Map();
  const allowedGithub=(credential,scope)=>{if(githubAllowed?.connection!==credential.connection||!githubAllowed.repositories.has(scope?.repository))throw Error('Select an installed GitHub repository after refreshing repositories.');};
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
@@ -136,17 +134,6 @@ export function localChatGPTPlugin(){
        const created=await write('/repos/'+repository+'/pulls','POST',{title:title.trim(),head,base,body:description},controller.signal);
        return {data:{number:created.number,url:created.html_url,state:created.state}};
       }
-      if(body.action==='github-reject'){
-       stage='GitHub proposal rejection';
-       if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal rejection.'}};
-       const pending=githubProposals.get(body.proposalId);
-       if(!pending||pending.expiresAt<Date.now()){githubProposals.delete(body.proposalId);return {status:409,data:{error:'GitHub proposal expired or was already discarded.'}};}
-       const credential=await activeGithub(state,save,controller.signal);
-       if(credential.connection!==pending.connection)throw Error('GitHub account changed. Reconnect the repository.');
-       allowedGithub(credential,{repository:pending.repository});
-       githubProposals.delete(body.proposalId);
-       return {data:{ok:true}};
-      }
       if(body.action==='github-approve'){
        stage='GitHub approved commit';
        if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal approval.'}};
@@ -156,10 +143,13 @@ export function localChatGPTPlugin(){
        if(credential.connection!==pending.connection)throw Error('GitHub account changed. Reconnect the repository.');
        allowedGithub(credential,{repository:pending.repository});
        const get=githubApi(credential.accessToken),write=githubWriteApi(credential.accessToken);
+       const current=await get('/repos/'+pending.repository+'/contents/'+pending.path.split('/').map(encodeURIComponent).join('/')+'?ref='+pending.baseSha,controller.signal);
+       if(current?.sha!==pending.originalSha)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
        const branch='omnia/ai-'+Date.now().toString(36)+'-'+randomUUID().slice(0,8);
-       const result=await approveGithubBatch(pending,branch,controller.signal,get,write);
+       await write('/repos/'+pending.repository+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:pending.baseSha},controller.signal);
+       const committed=await write('/repos/'+pending.repository+'/contents/'+pending.path.split('/').map(encodeURIComponent).join(''),'PUT',{message:'AI: '+pending.summary.slice(0,60),content:Buffer.from(pending.proposed,'utf8').toString('base64'),sha:pending.originalSha,branch},controller.signal);
        githubProposals.delete(body.proposalId);
-       return {data:result};
+       return {data:{repository:pending.repository,branch,base:pending.ref,summary:pending.summary,commitSha:committed.commit?.sha,url:committed.commit?.html_url}};
       }
      if(body.action==='github-forget'){await forgetGithubCredential(state,save);githubAllowed=undefined;return {data:githubAuthStatus(state)};}
      if(['github-repositories','github-connect'].includes(body.action)){
@@ -180,24 +170,6 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!connected(state.profiles[index]))return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
-     if(body.action==='codex-repository-apply'||body.action==='codex-repository-dismiss'){
-      stage='Codex edit approval';
-      const profile=state.profiles[index];
-      const scope=codexRepositories.resolve(body.repositoryId,index,profile,body.document);
-      const proposal=localEdits.get(body.id);
-      if(!proposal||proposal.scope!==scope||proposal.expires<=Date.now())return {status:409,data:{error:'Local edit proposal expired. Request a fresh proposal.'}};
-      localEdits.delete(body.id);
-      if(body.action==='codex-repository-apply')await applyLocalEdits(scope,proposal.files,controller.signal);
-      return {data:{ok:true}};
-     }
-     if(['codex-repository-connect','codex-repository-disconnect'].includes(body.action)){
-      stage='Codex repository selection';
-      const profile=state.profiles[index];
-      if(profile.provider==='api'||!validDocument(body.document))return {status:400,data:{error:'Select a subscription account and document.'}};
-      if(body.action==='codex-repository-disconnect'){codexRepositories.disconnect(body.id,index,profile,body.document);return {data:{ok:true}};}
-      if(body.confirmRead!==true)return {status:400,data:{error:'Confirm read-only repository access.'}};
-      return {data:await codexRepositories.connect(body.path,index,profile,body.document,controller.signal)};
-     }
      if(['accept','sync'].includes(body.action)){
       stage='conversation history';
       if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
@@ -240,9 +212,6 @@ export function localChatGPTPlugin(){
       return {data};
      }
      if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt)||body.webSearch!==undefined&&typeof body.webSearch!=='boolean'||body.webSearch===true&&(!api||!supportsWebSearch(body.model))||body.reasoningSummary!==undefined&&typeof body.reasoningSummary!=='boolean'||body.reasoningSummary===true&&(!api||!reasoningChoices(body.model).length)||body.workspaceTools!==undefined&&typeof body.workspaceTools!=='boolean'||body.workspaceTools===true&&(!api||!supportsFunctionTools(body.model)))return {status:400,data:{error:'Invalid chat request or unsupported web search provider.'}};
-     const codex=validateCodexRequest(body,profile);
-     const codexRepository=codex&&body.codexRepository!==undefined?codexRepositories.resolve(body.codexRepository,index,profile,body.document):undefined;
-     if(codex&&body.effort!==undefined&&!reasoningChoices(body.model).includes(body.effort))throw Error('Unsupported reasoning effort for this model.');
      if(body.githubScope!==undefined&&(!supportsFunctionTools(body.model)||!validGithubScope(body.githubScope)))return {status:400,data:{error:'Invalid or unsupported GitHub repository scope.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
      if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
@@ -264,31 +233,30 @@ export function localChatGPTPlugin(){
      }
      const settings=[body.model,body.effort??null,body.cacheMode??null];
      const prefixSubject=JSON.stringify([index,profile.subject]);
-     const prefix=codex?{available:false}:prefixes.compare(prefixSubject,body.document,settings,input);
+     const prefix=prefixes.compare(prefixSubject,body.document,settings,input);
      if(body.action==='estimate'){
       const quote=api&&!images.length&&!files.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
       return {data:{context,omitted,prefix,quote,images:images.length,files:files.length}};
      }
-     let githubScope,githubRead,githubPropose,githubGet;
+     let githubScope,githubRead;
      if(body.githubScope!==undefined){
       stage='GitHub connection';const credential=await activeGithub(state,save,controller.signal);
       if(body.githubScope.connection!==credential.connection)throw Error('GitHub account changed. Reconnect the repository.');
       allowedGithub(credential,body.githubScope);
-      githubGet=githubApi(credential.accessToken);githubScope={...await resolveGithubScope(body.githubScope,controller.signal,githubGet),connection:credential.connection};githubRead=(scope,raw,signal)=>readGithubRepository(scope,raw,signal,githubGet);githubPropose=(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,githubGet);
+      const get=githubApi(credential.accessToken);githubScope=await resolveGithubScope(body.githubScope,controller.signal,get);githubRead=(scope,raw,signal)=>readGithubRepository(scope,raw,signal,get);
      }
-     stage=codex?'Codex inference':'inference';
+     stage='inference';
      controller.signal.throwIfAborted();
      const ledger=await usageLedger(directory,index,profile).catch(()=>undefined);
      controller.signal.throwIfAborted();
-     if(!codex)prefixes.remember(prefixSubject,body.document,settings,input);
+     prefixes.remember(prefixSubject,body.document,settings,input);
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
      emit({omitted,context,prefix});
-     let limited=false,usage,result,localProposal,githubProposal;
-     const onGithubProposal=proposal=>{githubProposal=proposal;};
+     let limited=false,usage,result;
      try{
-      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status}),files=>{localProposal=files;},()=>localProposal??[...localEdits.values()].find(value=>value.scope===codexRepository&&value.expires>Date.now())?.files,githubScope?{scope:githubScope,get:githubGet,onProposal:onGithubProposal}:undefined):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubPropose,onGithubProposal,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
@@ -297,22 +265,6 @@ export function localChatGPTPlugin(){
        catch{console.warn('ChatGPT usage ledger unavailable.');}
       }
       emit({usage:{...usage,cost,ledger:totals,missingUsage:!usage}});
-     }
-     if(githubProposal&&!controller.signal.aborted){
-      const id=randomUUID();
-      for(const [key,value] of githubProposals)if(value.expiresAt<=Date.now())githubProposals.delete(key);
-      while(githubProposals.size>=32)githubProposals.delete(githubProposals.keys().next().value);
-      githubProposals.set(id,{...githubProposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});
-      const {repository,ref,summary}=githubProposal;
-      const files=githubProposalFiles(githubProposal).map(({path,originalSha,original,proposed})=>({path,original,proposed,...(originalSha===null?{created:true}:{})}));
-      emit({githubProposal:{id,repository,ref,summary,files}});
-     }
-     if(localProposal&&!controller.signal.aborted){
-      const id=randomUUID();
-      for(const [key,value] of localEdits)if(value.scope===codexRepository||value.expires<=Date.now())localEdits.delete(key);
-      while(localEdits.size>=32)localEdits.delete(localEdits.keys().next().value);
-      localEdits.set(id,{scope:codexRepository,files:localProposal,expires:Date.now()+15*60*1000});
-      emit({localProposal:{id,files:localProposal}});
      }
      emit({text:result,revision,limited});
     });
