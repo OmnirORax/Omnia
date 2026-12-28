@@ -325,31 +325,42 @@
  // Anchor the preview to the unique new prompt action, and inspect only its
  // following sibling interval inside the conversation. Completion still
  // requires the independent adjacentReply Copy proof.
+ let plainStreamStatus='not-run';
  function plainStreamingText(promptLeaf,beforeCopies){
-  const copies=visibleMatches(document,copySelector).filter(copy=>
-   !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
-   Boolean(promptLeaf.compareDocumentPosition(copy)&4));
-  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0)return '';
-  const parts=[];let examined=0;
-  for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
-   const parent=node.parentElement;
-   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
-   const siblings=[...parent.childNodes];
+  if(!promptLeaf?.isConnected){plainStreamStatus='prompt-disconnected';return '';}
+  // Anchor to the Copy action belonging to the exact submitted prompt, not
+  // to a global count of every Copy control created during the response.
+  let anchor,anchorDepth=-1;
+  for(let node=promptLeaf,depth=0;node?.parentElement&&depth<24;node=node.parentElement,depth++){
+   const copies=visibleMatches(node,copySelector).filter(copy=>
+    !copy.closest('pre,code')&&(promptLeaf.compareDocumentPosition(copy)&4));
+   if(copies.length===1){anchor=copies[0];anchorDepth=depth;break;}
+   if(node.matches('main,[role="main"]'))break;
+  }
+  if(!anchor){plainStreamStatus='prompt-copy-anchor-not-unique';return '';}
+  let examined=0;
+  // Walk outward from that prompt action. Ignore action-only siblings, stop at
+  // the next editable/user message, and take the first actual following body.
+  // This remains valid when ChatGPT adds multiple response/code Copy buttons.
+  for(let node=anchor;node?.parentElement;node=node.parentElement){
+   const parent=node.parentElement,siblings=[...parent.childNodes];
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
-    if(++examined>128)return '';
+    if(++examined>256){plainStreamStatus='sibling-limit; anchorDepth='+anchorDepth;return '';}
     if(branch.nodeType===1){
      if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
-     // Never capture the composer or anything beyond it.
-     if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
-     if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
+     if(visibleMatches(branch,editable).length){plainStreamStatus='composer-boundary; anchorDepth='+anchorDepth;return '';}
+     if(visibleMatches(branch,editActionSelector).length){plainStreamStatus='next-user-boundary; anchorDepth='+anchorDepth;return '';}
     }
     const value=contentText(branch).trim();
-    if(value)parts.push(value);
-    if(parts.length>1)return '';
+    if(!value)continue;
+    if(normalized(value)===normalized(textOf(promptLeaf)))continue;
+    plainStreamStatus='body-found; chars='+value.length+'; anchorDepth='+anchorDepth+'; siblings='+examined;
+    return value;
    }
    if(parent.matches('main,[role="main"]'))break;
   }
-  return parts.length===1&&normalized(parts[0])!==normalized(textOf(promptLeaf))?parts[0]:'';
+  plainStreamStatus='no-following-body; anchorDepth='+anchorDepth+'; siblings='+examined;
+  return '';
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
@@ -457,8 +468,11 @@
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
-     const result=match.answer?.text||'';
-     const preview=result||(job.binding&&visible(plainUser)?plainStreamingText(plainUser,beforeCopies):'');
+     const preview=job.binding&&visible(plainUser)?plainStreamingText(plainUser,beforeCopies):'';
+     // The prompt-anchored body extractor is independent of response toolbar
+     // rendering. A Copy control is useful corroboration, never a prerequisite
+     // for streaming or finalizing a uniquely correlated plain-layout reply.
+     const result=match.answer?.text||preview;
      const busy=generating();if(result||busy||preview!==streamed&&preview)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      if(job.binding&&preview&&preview!==streamed){streamed=preview;void report(job,'progress',{phase:'delta',text:preview});}
@@ -492,7 +506,7 @@
      lastDiagnosticAt=now;
      const candidates=visibleMatches(document,contentSelector);
      const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
-     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateCharsNaN+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
     await pause(500);
