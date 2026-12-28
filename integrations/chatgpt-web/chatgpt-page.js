@@ -332,7 +332,15 @@
   const copies=visibleMatches(document,copySelector).filter(copy=>
    !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
    Boolean(promptLeaf.compareDocumentPosition(copy)&4));
-  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0)return '';
+  // Some ChatGPT layouts expose several new generic Copy controls while the
+  // assistant is still streaming. In that case, fall back to the first
+  // visible message-body node after the exact submitted prompt, never to a
+  // page-wide text scrape.
+  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0){
+   const fallback=streamingAssistantTextAfter({node:promptLeaf});
+   if(fallback){plainStreamStatus='body-found-after-prompt; chars='+fallback.length;return replyBody(fallback);}
+   return '';
+  }
   const parts=[];let examined=0;
   for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
    const parent=node.parentElement;
@@ -490,9 +498,12 @@
     }else if(plainUser&&users.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
-     // A preview is not completion evidence. Only a correlated response action can finalize.
-     const result=replyBody(match.answer?.text||'');
-     const busy=generating();if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
+     const busy=generating();
+     // When ChatGPT's plain layout never yields a uniquely associated Copy
+     // action, the exact-prompt-anchored body may still be finalized after it
+     // stops generating and remains unchanged for the full stability window.
+     const result=replyBody(match.answer?.text||(!busy&&preview&&preview===streamed?preview:''));
+     if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const snapshot=result||preview;
      if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
