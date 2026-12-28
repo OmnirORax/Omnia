@@ -6,6 +6,8 @@ const setTabState=async(tabId,text,color,title)=>{
  if(!Number.isInteger(tabId))return;
  try{await chrome.action.setBadgeText({tabId,text});await chrome.action.setBadgeBackgroundColor({tabId,color});await chrome.action.setTitle({tabId,title});}catch{}
 };
+const clearTabState=async tabId=>{if(!Number.isInteger(tabId))return;try{await chrome.action.setBadgeText({tabId,text:''});await chrome.action.setTitle({tabId,title:'Omnium Builder Bridge'});}catch{}};
+
 async function refreshPairState(state='paired',detail='Both tabs paired. Open the document and choose Link to ChatGPT.'){
  const pair=await pairing();
  const live=state==='live',error=state==='error',waiting=state==='waiting';
@@ -124,6 +126,7 @@ async function pairTab(tab){
  const kind=isOmnium(tab.url)?'source':isChatGPT(tab.url)?'target':undefined;
  if(!kind)throw Error('This tab is neither Omnium nor ChatGPT. Open one of the two supported pages first.');
  const pair=await pairing(),previous=pair[kind];
+ if(Number.isInteger(previous)&&previous!==tab.id)await clearTabState(previous);
  // Pairing is replaceable, never a one-way lock. Re-selecting the same tab
  // is an explicit revalidation; selecting another replaces the old endpoint.
  if(binding&&(binding[kind]!==tab.id||binding.source!==pair.source||binding.target!==pair.target))
@@ -139,9 +142,11 @@ async function pairTab(tab){
  return {ok:true,kind,pair:await pairing()};
 }
 async function clearPairing(){
+ const oldPair=await pairing();
  if(binding)stopBinding(binding,'Pairing was reset. Both tabs are unlocked; pair them again in either order.');
  if(active){notify(active.port,{type:'error',message:'Pairing was reset. Check the ChatGPT tab before retrying.'});release(active,true);}
  await chrome.storage.local.remove(['source','target']);
+ await Promise.all([clearTabState(oldPair.source),clearTabState(oldPair.target)]);
  await refreshPairState('paired','Pairing cleared. Pair either Omnium or ChatGPT first.');
  return {ok:true};
 }
@@ -173,8 +178,8 @@ chrome.runtime.onStartup.addListener(()=>{void refreshPairState('paired','Extens
 chrome.tabs.onRemoved.addListener(async id=>{
  if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
  const pair=await pairing();
- if(pair.source===id)await chrome.storage.local.remove('source');
- if(pair.target===id)await chrome.storage.local.remove('target');
+ if(pair.source===id){await chrome.storage.local.remove('source');await clearTabState(id);}
+ if(pair.target===id){await chrome.storage.local.remove('target');await clearTabState(id);}
  if(pair.source===id||pair.target===id)await refreshPairState('paired','A paired tab closed. Pair the remaining tab with a new one.');
  if(active&&(active.target===id||active.source===id)){notify(active.port,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(active,true);}
 });
