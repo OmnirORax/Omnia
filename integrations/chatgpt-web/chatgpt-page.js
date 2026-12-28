@@ -47,13 +47,12 @@
  }
  const generating=()=>{
   if(visibleMatches(document,stopSelector).length)return true;
-  // ChatGPT has changed the Stop control's test id and accessible label across
-  // layouts/locales. Mirror the public DSH adapter's semantic button fallback.
-  return visibleMatches(document,'button').some(button=>
-   /(^|\b)(stop|остановить|停止)(\b|$)/i.test([
-    button.getAttribute('aria-label'),button.getAttribute('title'),button.textContent
-   ].filter(Boolean).join(' ').trim())
-  );
+  // A generic Stop label is meaningful only on the active composer, not
+  // on arbitrary controls elsewhere in a conversation (e.g. audio playback).
+  const box=composer(),region=box?.closest(composerRegion);
+  return Boolean(region&&visibleMatches(region,'button').some(button=>
+   /^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim())
+  ));
  };
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
  // A turn can expose its author on the message itself, on an outer turn
@@ -322,6 +321,36 @@
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
+ // The response toolbar is not yet present while plain-layout text streams.
+ // Anchor the preview to the unique new prompt action, and inspect only its
+ // following sibling interval inside the conversation. Completion still
+ // requires the independent adjacentReply Copy proof.
+ function plainStreamingText(promptLeaf,beforeCopies){
+  const copies=visibleMatches(document,copySelector).filter(copy=>
+   !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
+   Boolean(promptLeaf.compareDocumentPosition(copy)&4));
+  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0)return '';
+  const parts=[];let examined=0;
+  for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
+   const parent=node.parentElement;
+   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
+   const siblings=[...parent.childNodes];
+   for(const branch of siblings.slice(siblings.indexOf(node)+1)){
+    if(++examined>128)return '';
+    if(branch.nodeType===1){
+     if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
+     // Never capture the composer or anything beyond it.
+     if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
+     if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
+    }
+    const value=contentText(branch).trim();
+    if(value)parts.push(value);
+    if(parts.length>1)return '';
+   }
+   if(parent.matches('main,[role="main"]'))break;
+  }
+  return parts.length===1&&normalized(parts[0])!==normalized(textOf(promptLeaf))?parts[0]:'';
+ }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
  const report=(job,type,data={})=>{
@@ -426,11 +455,13 @@
        else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
-    }else if(plainUser&&messages.length===0){
+    }else if(plainUser&&users.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const result=match.answer?.text||'';
-     const busy=generating();if(result||busy)plainEvidenceAt=now;
-     if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
+     const preview=result||(job.binding&&visible(plainUser)?plainStreamingText(plainUser,beforeCopies):'');
+     const busy=generating();if(result||busy||preview!==streamed&&preview)plainEvidenceAt=now;
+     if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+     if(job.binding&&preview&&preview!==streamed){streamed=preview;void report(job,'progress',{phase:'delta',text:preview});}
      const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
@@ -451,7 +482,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       active=undefined;await report(job,'complete',{text:result});return;
+       active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
@@ -462,7 +493,7 @@
      const candidates=visibleMatches(document,contentSelector);
      const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
      const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
-     void report(job,'progress',{message:detail,phase:'identified'});
+     void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
     await pause(500);
    }

@@ -52,7 +52,7 @@ class FixtureNode {
   const tag=rule.match(/^[a-z][a-z0-9-]*/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
   const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
   const cls=rule.match(/\.([\w-]+)/)?.[1];if(cls&&!(this.attrs.class||'').split(/\s+/).includes(cls))return false;
-  return [...rule.matchAll(/\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):this.getAttribute(name)!==null);
+  return [...rule.matchAll(/\[([\w-]+)(?:([\^*]?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):op==='*='?this.getAttribute(name)?.includes(value):this.getAttribute(name)!==null);
  });}
  closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
  querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
@@ -75,7 +75,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const bodyRoot=new FixtureNode('body',{},[root]);
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=()=>{if(sendAfterInput)send.hidden=false;};}
  send.click=()=>{
-  sent++;const userText=focused.value??focused.innerText;
+  sent++;const input=focused??fields[0];const userText=input.value??input.innerText;
   let user,turn;
   if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
    const plain=turnLayout!=='transient';
@@ -85,7 +85,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
    const stop=new FixtureNode('button',turnLayout==='proseTransient'?{'aria-label':'Stop'}:{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
    transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});turn.children.push(copy);copy.parent=turn;};
-  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra'].includes(turnLayout)){
+  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
@@ -98,9 +98,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
    if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
    if(turnLayout==='plainEmpty'){answer.innerText='';}
-   if(turnLayout==='plainBoundary'||turnLayout==='plainBoundaryExtra'){
+   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
     user=new FixtureNode('div',{},children);turn=toolbar;
+    if(turnLayout==='plainBoundaryStreaming'){
+     answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
+     const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
+     transientFinalize=()=>{answer.innerText='Partial answer, now complete.';toolbar.hidden=false;toolbar.children[0].hidden=false;};
+    }
    }
    if(turnLayout==='plainSplit'){const like=new FixtureNode('button',{'aria-label':'Thumbs up'});toolbar.children.push(like);like.parent=toolbar;turn=toolbar;root.pendingBody=answer;}
   }else if(turnLayout==='actions'){
@@ -176,13 +181,20 @@ test('content script uses the visible input, not a hidden legacy textarea',async
  const result=await pageFixture({fields:[old,current]});
  assert.equal(result.sent,1);assert.equal(result.focused,current);assert.equal(old.value,'');
 });
-test('content script resumes the exact matching unsent prompt without inserting it twice',async()=>{\n const input=new FixtureTextarea();\n const result=await pageFixture({fields:[input],existingDraft:'inspect repository'});\n assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);\n assert.ok(result.reports.some(r=>r.message.includes('resuming without duplicating')));\n});\n\ntest('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
+test('content script resumes the exact matching unsent prompt without inserting it twice',async()=>{
+ const input=new FixtureTextarea();
+ const result=await pageFixture({fields:[input],existingDraft:'inspect repository'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.ok(result.reports.some(r=>r.message?.includes('resuming without duplicating')));
+});
+
+test('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
  const a=new FixtureTextarea(),b=new FixtureTextarea();
  const ambiguous=await pageFixture({fields:[a,b]});
  assert.equal(ambiguous.sent,0);assert.match(ambiguous.result.message,/visible editable fields: 2, send controls: 1/);
  const draft=new FixtureTextarea({id:'prompt-textarea'});draft.value='unsent draft';
  const busy=await pageFixture({fields:[draft]});
- assert.equal(busy.sent,0);assert.match(busy.result.message,/contains a draft/);assert.equal(draft.value,'unsent draft');
+ assert.equal(busy.sent,0);assert.match(busy.result.message,/contains a different unsent draft/);assert.equal(draft.value,'unsent draft');
 });
 test('content script ignores a generic standalone editor without composer identity',async()=>{
  const editor=new FixtureNode('div',{contenteditable:'true','aria-label':'Search'});
@@ -208,7 +220,12 @@ test('scoped form submit is accepted after insertion, but an unknown toolbar but
  assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
 });
 
-test('current ChatGPT prose body and semantic Stop label are recognized during unmarked streaming',async()=>{\n const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'proseTransient'});\n assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);\n assert.equal(result.result.text,'Partial answer, now complete.');\n});\ntest('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
+test('current ChatGPT prose body and semantic Stop label are recognized during unmarked streaming',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'proseTransient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+test('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
  assert.equal(result.result.text,'Partial answer, now complete.');
@@ -443,4 +460,11 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
  handlers.report({...job,phase:'manual-start'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
+});
+
+test('plain-layout manual streaming emits a partial body before the response Copy action exists',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'enter',turnLayout:'plainBoundaryStreaming'});
+ assert.equal(result.result.type,'complete',result.result.message);
+ assert.deepEqual(result.reports.filter(r=>r.phase==='delta').map(r=>r.text),['Partial answer','Partial answer, now complete.']);
+ assert.equal(result.result.text,'Partial answer, now complete.');
 });
