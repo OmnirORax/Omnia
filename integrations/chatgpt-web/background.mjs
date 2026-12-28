@@ -14,6 +14,32 @@ async function refreshPairState(state='paired',detail='Both tabs paired. Open th
  const title=live?'Omnium Builder: live document connection':error?'Omnium Builder: '+detail:waiting?'Omnium Builder: '+detail:'Omnium Builder: '+detail;
  await Promise.all([setTabState(pair.source,text,color,title),setTabState(pair.target,text,color,title)]);
 }
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function readyChatGPTTab(tabId,timeout=15000){
+ const until=Date.now()+timeout;
+ while(Date.now()<until){
+  const tab=await chrome.tabs.get(tabId);
+  if(!isChatGPT(tab.url))throw Error('The paired destination is no longer on ChatGPT. Open chatgpt.com in the paired tab.');
+  if(tab.status==='complete'){
+   const path=conversationPath(tab.url);
+   if(path)return {tab,path};
+  }
+  await delay(250);
+ }
+ throw Error('ChatGPT tab is not ready yet. Wait for the conversation to finish loading, then link again.');
+}
+async function sendToChatGPT(tabId,message,timeout=8000){
+ const until=Date.now()+timeout;let lastError;
+ while(Date.now()<until){
+  const tab=await chrome.tabs.get(tabId);
+  if(tab.status==='complete'){
+   try{return await chrome.tabs.sendMessage(tabId,message);}
+   catch(error){lastError=error;}
+  }
+  await delay(250);
+ }
+ throw Error('ChatGPT page bridge is not ready: '+(lastError?.message||'content script unavailable')+'. Wait for the tab to finish loading, then link again.');
+}
 const notify=(port,message)=>{try{port.postMessage(message);return true;}catch{return false;}};
 function release(job,cancel=false){
  if(active!==job)return;
@@ -45,9 +71,9 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
   if(change.status==='complete'&&link.suspended){
    link.suspended=false;
    try{
-    const tab=await chrome.tabs.get(id);
+    const {tab}=await readyChatGPTTab(id);
     if(binding!==link||conversationPath(tab.url)!==link.path){if(binding===link)stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
-    const reply=await chrome.tabs.sendMessage(id,{type:'omnium-sync-start',id:link.id,path:link.path});
+    const reply=await sendToChatGPT(id,{type:'omnium-sync-start',id:link.id,path:link.path});
     if(binding!==link)return;
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT page did not restore the document link.');
     notify(link.port,{type:'ready'});
@@ -76,12 +102,12 @@ function connectSync(port){
    const pair=await pairing();
    if(closed)return;
    if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Builder extension toolbar button.');
-   const tab=await chrome.tabs.get(pair.target),path=conversationPath(tab.url);
+   const {tab,path}=await readyChatGPTTab(pair.target);
    if(closed)return;
    if(!path)throw Error('Open an existing conversation in the paired ChatGPT tab, then link it.');
    if(binding)throw Error('Another document is linked to Builder. Unlink it first.');
    link={id:crypto.randomUUID(),source:pair.source,target:pair.target,path,port};binding=link;
-   const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-sync-start',id:link.id,path});
+   const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path});
    if(binding!==link)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    await refreshPairState('live');
@@ -124,12 +150,11 @@ chrome.runtime.onConnectExternal.addListener(port=>{
    const pair=await pairing();
    if(active!==job)return;
    if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');
-   const tab=await chrome.tabs.get(pair.target);
+   await readyChatGPTTab(pair.target);
    if(active!==job)return;
-   if(!isChatGPT(tab.url))throw Error('The paired destination is no longer on ChatGPT.');
    job.target=pair.target;
    notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});
-   const reply=await chrome.tabs.sendMessage(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt});
+   const reply=await sendToChatGPT(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt});
    if(active!==job)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');
   }catch(error){if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}}
