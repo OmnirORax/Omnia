@@ -337,3 +337,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-github-diff-line.skip { justify-content:center; opacity:.58; font-style:italic; font-size:.9em; }
 .document-chat-github-diff-line.same { opacity:.78; }
 .document-chat-github-diff-line > span:last-child { white-space:pre; }
+
+.document-chat-github-inline-remove { color:#ff8585; background:rgba(228,119,119,.25); text-decoration:line-through; text-decoration-thickness:1px; border-radius:2px; }
+.document-chat-github-inline-add { color:#72f0a5; background:rgba(53,189,112,.25); font-weight:700; border-radius:2px; }

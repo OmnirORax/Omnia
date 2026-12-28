@@ -686,6 +686,33 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(const i of [...visible].sort((x,y)=>x-y)){if(i>previous+1)rows.push({kind:'skip',line:'… unchanged lines omitted …'});rows.push(ops[i]);previous=i;}
     return rows;
   }
+  function githubInlineDiff(before:string,after:string){
+    const tokenize=(value:string)=>value.match(/\\s+|[\\p{L}\\p{N}_]+|[^\\s\\p{L}\\p{N}_]/gu)??[];
+    const a=tokenize(before),b=tokenize(after),n=a.length,m=b.length;
+    const out:{kind:'same'|'remove'|'add';text:string}[]=[];
+    if(n*m<=300000){
+      const dp=Array.from({length:n+1},()=>new Uint32Array(m+1));
+      for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+      let i=0,j=0;while(i<n||j<m){
+        if(i<n&&j<m&&a[i]===b[j]){out.push({kind:'same',text:a[i++]});j++;}
+        else if(i<n&&(j===m||dp[i+1][j]>=dp[i][j+1]))out.push({kind:'remove',text:a[i++]});
+        else out.push({kind:'add',text:b[j++]});
+      }
+    }else{
+      let start=0;while(start<n&&start<m&&a[start]===b[start])start++;
+      let endA=n,endB=m;while(endA>start&&endB>start&&a[endA-1]===b[endB-1]){endA--;endB--;}
+      if(start)out.push({kind:'same',text:a.slice(0,start).join('')});
+      if(endA>start)out.push({kind:'remove',text:a.slice(start,endA).join('')});
+      if(endB>start)out.push({kind:'add',text:b.slice(start,endB).join('')});
+      if(n>endA)out.push({kind:'same',text:a.slice(endA).join('')});
+    }
+    return out;
+  }
+  function appendGithubDiffText(parent:HTMLElement,before:string,after:string){
+    for(const part of githubInlineDiff(before,after)){
+      const span=document.createElement('span');span.className='document-chat-github-inline-'+part.kind;span.textContent=part.text;parent.append(span);
+    }
+  }
   function showGithubProposal(proposal:GithubEditProposal){pendingGithubProposal=proposal;githubProposalApprove.disabled=false;githubProposalPr.hidden=true;githubProposalTitle.textContent='Review GitHub changes ('+proposal.files.length+' files)';
     githubProposalPanel.hidden=false;githubProposalPanel.open=true;
     githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.files.length+' files\n'+proposal.summary+'\nNo repository changes have been made. Review this before requesting approval.';
@@ -693,11 +720,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const section=document.createElement('section');section.className='document-chat-github-file';
       const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path;
       const diff=document.createElement('pre');diff.className='document-chat-github-diff';
-      for(const row of githubChangedLines(file.original,file.proposed)){
-        const line=document.createElement('div');line.className='document-chat-github-diff-line '+row.kind;
-        const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=row.kind==='add'?'+':row.kind==='remove'?'−':row.kind==='same'?' ':'';
-        const text=document.createElement('span');text.textContent=row.line||' ';
-        line.append(marker,text);diff.append(line);
+      const rows=githubChangedLines(file.original,file.proposed);
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i],next=rows[i+1];
+        const paired=(row.kind==='remove'&&next?.kind==='add')||(row.kind==='add'&&next?.kind==='remove');
+        const makeLine=(item:typeof row,pairedItem?:typeof row)=>{
+          const line=document.createElement('div');line.className='document-chat-github-diff-line '+item.kind;
+          const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=item.kind==='add'?'+':item.kind==='remove'?'−':item.kind==='same'?' ':'';
+          const text=document.createElement('span');
+          if(pairedItem)appendGithubDiffText(text,item.kind==='remove'?item.line:pairedItem.line,item.kind==='add'?item.line:pairedItem.line);
+          else text.textContent=item.line||' ';
+          line.append(marker,text);diff.append(line);
+        };
+        if(paired){makeLine(row,next);makeLine(next,row);i++;}
+        else makeLine(row);
       }
       section.append(heading,diff);return section;
     }));
