@@ -104,7 +104,13 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     if(manual.identified)notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
     else manual.pendingText=message.text;
    }
-   else if(typeof message.message==='string')notify(link.port,{type:'manual-progress',id:manual.id,message:message.message});
+   else if(typeof message.message==='string'){
+    const diagnostic=message.phase==='diagnostic'&&message.message.startsWith('LIVE DIAG ');
+    const relayMessage=diagnostic
+     ?message.message+'; bridgeReceivedAt='+Date.now()+'; bridgeForwardedAt='+Date.now()
+     :message.message;
+    notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage});
+   }
    return;
   }
   link.job=undefined;
