@@ -384,10 +384,12 @@ test('document subscription forwards validated manual events and stops on unlink
   receive({type:'ready'});
   receive({type:'manual-start',id:'job'});
   receive({type:'manual-submitted',id:'job',prompt:'hello'});
+  receive({type:'manual-delta',id:'job',text:'partial reply'});
   receive({type:'manual-complete',id:'job',text:'world'});
   receive({type:'manual-submitted',id:'job',prompt:''});
   close();receive({type:'manual-start',id:'later'});
-  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-complete']);
+  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-delta','manual-complete']);
+  assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
  }finally{delete globalThis.chrome;}
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
@@ -407,10 +409,13 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  handlers.report({...job,phase:'identified',prompt:'wrong'},{...sender,url:'https://chatgpt.com/c/other'});
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,phase:'delta',text:'partial reply'},sender);
  handlers.report({...job,type:'complete',text:'world'},sender);
  handlers.report({...job,type:'complete',text:'duplicate'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-submitted').length,1);
  assert.equal(messages.find(m=>m.type==='manual-submitted').prompt,'hello');
+ assert.equal(messages.filter(m=>m.type==='manual-delta').length,1);
+ assert.equal(messages.find(m=>m.type==='manual-delta').text,'partial reply');
  assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
  handlers.updated(2,{url:'https://chatgpt.com/c/other'});
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
