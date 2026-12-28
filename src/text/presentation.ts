@@ -1,3 +1,4 @@
+import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
@@ -18,9 +19,9 @@ class ChatRoleWidget extends WidgetType {
   toDOM(){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox',this.role==='You'?'0 0 24 24':'0 0 32 32');svg.setAttribute('aria-hidden','true');
-    const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
-    paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role!=='You')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
+    svg.setAttribute('viewBox',this.role==='ChatGPT'?'0 0 32 32':'0 0 24 24');svg.setAttribute('aria-hidden','true');
+    const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
+    paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
     span.append(svg);return span;
   }
 }
@@ -144,9 +145,9 @@ export function documentPresentation(read: () => World) {
         const roleLines:{from:number;to:number}[]=[];
         const doc=view.state.doc;
         for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
-          const line=doc.line(n),match=/^\*\*(You|ChatGPT)\*\*[ \t]*$/.exec(line.text);
+          const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
           if(match){roleLines.push(line);ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));}
-          if(!line.text&&n>1&&/^\*\*(You|ChatGPT)\*\*[ \t]*$/.test(doc.line(n-1).text))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+          if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
         }
         const renderedTables:{from:number;to:number}[]=[];
         tree.iterate({from:visible.from,to:visible.to,enter:node=>{
