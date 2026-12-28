@@ -11,8 +11,8 @@ const clearTabState=async tabId=>{if(!Number.isInteger(tabId))return;try{await c
 async function refreshPairState(state='paired',detail='Both tabs paired. Open the document and choose Link to ChatGPT.'){
  const pair=await pairing();
  const live=state==='live',error=state==='error',waiting=state==='waiting';
- const text=live?'LIVE':error?'!':waiting?'…':pair.source!==undefined&&pair.target!==undefined?'PAIR':pair.source!==undefined?'OM':pair.target!==undefined?'GPT':'SET';
- const color=live?'#16803c':error?'#b42318':waiting?'#b7791f':'#2563eb';
+ const text=live?'LIVE':error?'!':waiting?'…':pair.wantSource&&pair.wantTarget?'LIVE':pair.wantSource?'OM':pair.wantTarget?'GPT':'SET';
+ const color=live||pair.wantSource&&pair.wantTarget?'#16803c':error?'#b42318':waiting?'#b7791f':'#6b7280';
  const title=live?'Omnium Builder: live document connection':error?'Omnium Builder: '+detail:waiting?'Omnium Builder: '+detail:'Omnium Builder: '+detail;
  await Promise.all([setTabState(pair.source,text,color,title),setTabState(pair.target,text,color,title)]);
 }
@@ -120,7 +120,18 @@ function connectSync(port){
  });
 }
 async function syncDesiredPairing(){
- const pair=await pairing();
+ let pair=await pairing();
+ // Persistent intent survives a tab closing: automatically adopt a replacement
+ // tab of the same supported app instead of requiring another toolbar click.
+ for(const kind of ['source','target']){
+  const wanted=kind==='source'?pair.wantSource:pair.wantTarget;
+  const id=pair[kind];
+  if(wanted&&(!Number.isInteger(id)||await chrome.tabs.get(id).then(()=>false,()=>true))){
+   const candidates=await chrome.tabs.query({});
+   const replacement=candidates.find(tab=>kind==='source'?isOmnium(tab.url):isChatGPT(tab.url));
+   if(replacement){await chrome.storage.local.set({[kind]:replacement.id});pair={...pair,[kind]:replacement.id};}
+  }
+ }
  const tabs=await Promise.all(['source','target'].map(async kind=>{
   const wanted=kind==='source'?pair.wantSource:pair.wantTarget;
   const id=pair[kind];
