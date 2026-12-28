@@ -332,11 +332,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-github-diff { margin:0; padding:0; max-height:18rem; overflow:auto; font-size:.8em; line-height:1.4; white-space:pre; }
 .document-chat-github-diff-line { display:flex; min-width:max-content; padding:0 5px; }
 .document-chat-github-diff-marker { display:inline-block; width:1.2em; flex:none; font-weight:800; user-select:none; }
-.document-chat-github-diff-line.add { color:#62e69a; background:color-mix(in srgb,#35bd70 13%,transparent); }
-.document-chat-github-diff-line.remove { color:#ff8585; background:color-mix(in srgb,#e47777 13%,transparent); }
+.document-chat-github-diff-line.add,.document-chat-github-diff-line.remove,.document-chat-github-diff-line.same { color:inherit; background:transparent; opacity:1; }
 .document-chat-github-diff-line.skip { justify-content:center; opacity:.58; font-style:italic; font-size:.9em; }
-.document-chat-github-diff-line.same { opacity:.78; }
 .document-chat-github-diff-line > span:last-child { white-space:pre; }
 
-.document-chat-github-inline-remove { color:#ff8585; background:rgba(228,119,119,.25); text-decoration:line-through; text-decoration-thickness:1px; border-radius:2px; }
-.document-chat-github-inline-add { color:#72f0a5; background:rgba(53,189,112,.25); font-weight:700; border-radius:2px; }
+.document-chat-github-inline-remove { color:#ff8585; text-decoration:line-through; text-decoration-thickness:1px; }
+.document-chat-github-inline-add { color:#72f0a5; }
