@@ -443,6 +443,9 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages[0].type,'ready');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
  handlers.report({...job,phase:'manual-start'},sender);
+ handlers.report({...job,phase:'diagnostic',message:'LIVE DIAG t=1000ms; generating=yes; extractedChars=12'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-progress').length,1);
+ assert.match(messages.find(m=>m.type==='manual-progress').message,/bridgeSeq=1; bridgeDeltaCount=0; bridgeReceivedAt=/);
  handlers.report({...job,phase:'identified',prompt:'wrong'},{...sender,url:'https://chatgpt.com/c/other'});
  handlers.report({...job,phase:'delta',text:'partial reply'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-delta').length,0);
