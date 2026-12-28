@@ -1,7 +1,7 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
 let active,binding;
 const pairing=async()=>await chrome.storage.session.get(['source','target']);
-const notify=(port,message)=>{try{port.postMessage(message);}catch{/* disconnected */}};
+const notify=(port,message)=>{try{port.postMessage(message);return true;}catch{return false;}};
 function release(job,cancel=false){
  if(active!==job)return;
  active=undefined;
@@ -111,7 +111,8 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     const relayMessage=diagnostic
      ?message.message+'; bridgeSeq='+manual.diagnosticCount+'; bridgeDeltaCount='+manual.deltaCount+'; bridgeReceivedAt='+Date.now()+'; bridgeForwardedAt='+Date.now()
      :message.message;
-    notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage});
+    const forwarded=notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage});
+    if(diagnostic&&!forwarded)manual.lastDiagnosticForwardFailure=Date.now();
    }
    return;
   }
