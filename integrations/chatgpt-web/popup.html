@@ -14,6 +14,14 @@ h1{font-size:15px;margin:0 0 4px;font-weight:650}
 .dot.good{background:#22c55e;box-shadow:0 0 0 3px #22c55e22}
 .dot.wait{background:#e5a32b}
 .dot.bad{background:#ef5350}
+.intent{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #303641;border-radius:9px;background:#20242b}
+.intent button{width:auto;min-width:76px;margin:0;padding:7px 10px}
+.lamp{width:13px;height:13px;border:2px solid #555e6b;border-radius:50%;flex:none}
+.lamp.wanted{border-color:#22c55e;background:transparent;box-shadow:0 0 0 2px #22c55e22}
+.lamp.ready{border-color:#22c55e;background:#22c55e;box-shadow:0 0 0 3px #22c55e22}
+.intent .meta{flex:1;min-width:0}
+.intent b{display:block;font-size:12px}
+.intent small{color:#aab1bd;font-size:11px}
 .state strong{display:block;font-size:13px}
 .state small{display:block;color:#aab1bd;margin-top:2px}
 .tabs{display:grid;gap:7px;margin:10px 0 14px}
@@ -32,10 +40,9 @@ button:disabled{opacity:.5;cursor:default}
 <div class="sub">Pairing is replaceable. No tab reload required to reset it.</div>
 <div class="state"><i class="dot" id="dot"></i><div><strong id="headline">Checking connection…</strong><small id="detail">Reading paired tabs</small></div></div>
 <div class="tabs">
- <div class="tab"><b>Omnium</b><span id="source">Not paired</span></div>
- <div class="tab"><b>ChatGPT</b><span id="target">Not paired</span></div>
+ <div class="intent"><i class="lamp" id="sourceLamp"></i><div class="meta"><b>Omnium</b><small id="source">Not requested</small></div><button id="sourceToggle">Enable</button></div>
+ <div class="intent"><i class="lamp" id="targetLamp"></i><div class="meta"><b>ChatGPT</b><small id="target">Not requested</small></div><button id="targetToggle">Enable</button></div>
 </div>
-<button id="pair">Pair this tab</button>
 <button class="secondary" id="recheck">Recheck connection</button>
 <button class="danger" id="clear">Reset pairing</button>
 <div class="note" id="note" role="status"></div>
