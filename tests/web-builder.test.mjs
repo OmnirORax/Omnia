@@ -366,9 +366,9 @@ test('two empty action rows recover a single visible body between prompt Copy an
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
 });
-test('prompt-anchored plain streaming completes without any response Copy control',async()=>{
+test('prompt-anchored plain text without response completion evidence is not finalized',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryNoResponseCopy'});
- assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
 });
 
 test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
@@ -475,4 +475,44 @@ test('plain-layout manual streaming emits a partial body before the response Cop
  assert.equal(result.result.type,'complete',result.result.message);
  assert.deepEqual(result.reports.filter(r=>r.phase==='delta').map(r=>r.text),['Partial answer','Partial answer, now complete.']);
  assert.equal(result.result.text,'Partial answer, now complete.');
+});
+
+test('outbound Builder forwards cumulative deltas only after submission',async()=>{
+ const fake=fakeRuntime(),deltas=[];
+ try{
+  const result=sendBuilder('test',new AbortController().signal,()=>{},()=>{},text=>deltas.push(text));
+  fake.receive({type:'delta',text:'unidentified'});
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  fake.receive({type:'delta',text:'First'});
+  fake.receive({type:'delta',text:'First and second'});
+  fake.receive({type:'complete',text:'First and second'});
+  assert.equal(await result,'First and second');
+  assert.deepEqual(deltas,['First','First and second']);
+ }finally{delete globalThis.chrome;}
+});
+
+test('Builder inserts actual newlines and individual characters, reconciles final text and waits for drain',async()=>{
+ const {stripTypeScriptTypes}=await import('node:module');
+ const source=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const body=source.slice(source.indexOf('  function builderTranscript('),source.indexOf('  let manualBuilder:'));
+ let value='',nextId=0;const changes=[],timers=new Map();
+ const makeDoc=text=>({length:text.length,eq(other){return other===this;}});
+ const editor={state:{doc:makeDoc(value)},dispatch({changes:change}){
+  changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
+  this.state={doc:makeDoc(value)};
+ }};
+ const context={editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,
+  inherited:()=>({text:value}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},
+  setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
+ const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
+ const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);cb();};
+ const tx=create(editor,'question');tx.submit();
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
+ tx.update('Partial');tick();tick();
+ let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
+ await Promise.resolve();assert.equal(finished,false);
+ while(timers.size)tick();
+ await completion;assert.equal(finished,true);
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
+ assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length===1));
 });

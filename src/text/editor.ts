@@ -1,5 +1,5 @@
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,type BuilderSyncEvent} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -762,9 +762,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   });
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderTimer:ReturnType<typeof setTimeout>|undefined,completionPending=false,invalidated=false;
-    // Reveal in small character batches at a high cadence: smooth at display-frame
-    // granularity without making long responses take minutes to drain.
-    const charsPerTick=1,tickMs=1;
+    let settle:((ok:boolean)=>void)|undefined;
+    function stop(ok=false){if(renderTimer!==undefined)clearTimeout(renderTimer);renderTimer=undefined;invalidated=!ok;completionPending=false;settle?.(ok);settle=undefined;}
+    // Insert one actual Unicode character per tick; never replace the whole prefix.
+    const tickMs=1;
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
@@ -774,20 +775,28 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       renderTimer=undefined;
       if(invalidated||!recorded||!expectedDoc)return;
       if(!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
-        invalidated=true;feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
+        stop();feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
       }
-      if(responseText.length<receivedText.length){
-        responseText=receivedText.slice(0,Math.min(receivedText.length,responseText.length+charsPerTick));
-        target.dispatch({changes:{from:responseFrom,to:responseTo,insert:responseText},selection:{anchor:responseFrom+responseText.length},scrollIntoView:true});
-        if(failed){invalidated=true;feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
-        responseTo=responseFrom+responseText.length;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
+      if(!receivedText.startsWith(responseText)){
+        // A provisional DOM snapshot may be corrected. Remove only the
+        // divergent suffix, then continue inserting actual characters.
+        let common=0;
+        for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
+        target.dispatch({changes:{from:responseFrom+common,to:responseTo},selection:{anchor:responseFrom+common},scrollIntoView:true});
+        responseText=responseText.slice(0,common);responseTo=responseFrom+common;
+      }else if(responseText.length<receivedText.length){
+        const letter=String.fromCodePoint(receivedText.codePointAt(responseText.length)!);
+        target.dispatch({changes:{from:responseTo,insert:letter},selection:{anchor:responseTo+letter.length},scrollIntoView:true});
+        responseText+=letter;responseTo+=letter.length;
       }
+      if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
+      expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
       if(responseText.length<receivedText.length){renderTimer=setTimeout(renderNext,tickMs);return;}
       if(completionPending){
-        const at=responseTo,insert='\\n\\n';
+        const at=responseTo,insert='\n\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(!failed)feedback('Builder response received from ChatGPT Web.');
-        completionPending=false;return;
+        stop(!failed);return;
       }
     }
     function scheduleRender(){if(renderTimer===undefined&&!invalidated)renderTimer=setTimeout(renderNext,0);}
@@ -795,7 +804,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       submit(){
         if(recorded)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
-        const at=target.state.doc.length,insert=(at?'\\n\\n':'')+'**You**\\n'+prompt+'\\n\\n**Builder**\\n';
+        const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
         responseFrom=target.state.doc.length;responseTo=responseFrom;
@@ -804,38 +813,39 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       update(reply:string){
         if(!recorded||invalidated||!expectedDoc||!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
           if(!invalidated)feedback('Document changed. Builder response remains in the paired ChatGPT tab.');
-          invalidated=true;return false;
-        }
-        if(reply.length<receivedText.length||!reply.startsWith(receivedText)){
-          // Cumulative snapshots must be monotonic. A changed prefix indicates
-          // an upstream correction; replace the queued target without losing order.
-          if(reply.length<responseText.length||!reply.startsWith(responseText)){invalidated=true;feedback('Builder revised already displayed text. Read the final response in the paired ChatGPT tab.');return false;}
+          stop();return false;
         }
         receivedText=reply;scheduleRender();return true;
       },
       complete(reply:string){
-        if(!this.update(reply))return;
-        completionPending=true;scheduleRender();
-      }
+        if(!this.update(reply))return Promise.resolve(false);
+        completionPending=true;return new Promise<boolean>(resolve=>{settle=resolve;scheduleRender();});
+      },
+      cancel(){stop();}
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>}|undefined;
+  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
+  const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
-    const controller=manualBuilder.controller;manualBuilder=undefined;
+    const controller=manualBuilder.controller;manualBuilder.transcript?.cancel();manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
   function unlinkBuilder(announce=true){
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;stop?.();finishManual();updateControls();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   function linkBuilder(announce=true){
     if(stopBuilderSync||!editor||managedDelta||builderButton.hidden)return;
-    stopBuilderSync=subscribeBuilder(event=>{
+    stopBuilderSync=subscribeBuilder(event=>handleBuilderEvent(event,announce));
+    updateControls();
+  }
+  function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false);feedback(event.message);return;}
+      if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
         builderDiagnosticSamples=[];builderDiagnostics.hidden=false;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
@@ -851,11 +861,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
         }
-        else if(event.type==='manual-complete'){manual.transcript?.complete(event.text);markBuilderDiagnosticState('completed');finishManual();}
+        else if(event.type==='manual-complete'){
+          if(!manual.transcript){markBuilderDiagnosticState('failed · missing transcript');finishManual();return;}
+          manual.draining=true;
+          void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;markBuilderDiagnosticState(ok?'completed':'failed · document changed');finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});
+        }
         else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
-    });
-    updateControls();
   }
   async function buildWithWeb(){
     const draft=input.value,prompt=draft.trim();
@@ -864,14 +876,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt);
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
+    controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
     feedback('Connecting to paired ChatGPT Web using its selected model…');
     let completed=false;
     try{
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';});
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';},text=>{transcript.update(text);});
       if(controller.signal.aborted||!view.root.isConnected)return;
-      transcript.complete(reply);completed=true;
+      completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+    finally{transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
   }
   async function sendChat(override?:string,position?:number,preview=false){
     if(!editor||chatting||loading||!model.value)return;

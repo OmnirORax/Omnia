@@ -1,18 +1,19 @@
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{}):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{}):Promise<string>{
  if(!prompt.trim()||prompt.length>200000)return Promise.reject(Error('Builder requires a nonempty prompt of at most 200,000 characters.'));
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Omnium Builder Bridge extension in Chrome or Edge and reload Omnium.'));
  return new Promise((resolve,reject)=>{
   let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false;
   const acknowledgeSubmission=()=>{if(!submitted){submitted=true;onSubmitted();}};
-  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;clearTimeout(timer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
+  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;clearTimeout(timer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
   const abort=()=>finish(Error('Stopped waiting. The ChatGPT task may still be running; check the paired tab before retrying.'));
   const timer=setTimeout(()=>finish(Error('Builder timed out. Check the paired ChatGPT tab before retrying.')),21*60_000);
   if(signal.aborted){abort();return;}
   signal.addEventListener('abort',abort,{once:true});
+  globalThis.addEventListener?.('pagehide',abort,{once:true});
   try{
    port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-v1'});
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder bridge disconnected. Check installation and the paired ChatGPT tab before retrying.'));});
@@ -27,6 +28,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
      if(message.phase==='identified'&&turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}
      onStatus(message.message);
     }
+    else if(message?.type==='delta'&&submitted&&typeof message.text==='string'&&message.text.length<=200000){try{onDelta(message.text);}catch(error){finish(error instanceof Error?error:Error('Could not stream Builder text.'));}}
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
@@ -47,8 +49,10 @@ export type BuilderSyncEvent=
 export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
- const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);try{port?.disconnect();}catch{}};
+ const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);globalThis.removeEventListener?.('pagehide',pagehide);try{port?.disconnect();}catch{}};
  const fail=(message:string)=>{if(closed)return;close();onEvent({type:'error',message});};
+ const pagehide=()=>fail('Builder link closed when the document was left. Link it again.');
+ globalThis.addEventListener?.('pagehide',pagehide,{once:true});
  // Report startup errors asynchronously so callers can retain the disposer.
  queueMicrotask(()=>{
   if(closed)return;

@@ -270,6 +270,7 @@
   }
   return parts;
  }
+ function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies){
   const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
   for(const copy of visibleMatches(document,copySelector).slice(-24)){
@@ -327,44 +328,33 @@
  // is anchored to the exact prompt row, independent of response actions.
  let plainStreamStatus='not-run',plainStreamNode=null;
  function plainStreamingText(promptLeaf,beforeCopies){
-  if(!promptLeaf?.isConnected){plainStreamStatus='prompt-disconnected';return '';}
-  // Anchor to the Copy action belonging to the exact submitted prompt, not
-  // to a global count of every Copy control created during the response.
-  let anchor,anchorDepth=-1;
-  for(let node=promptLeaf,depth=0;node?.parentElement&&depth<24;node=node.parentElement,depth++){
-   const copies=visibleMatches(node,copySelector).filter(copy=>
-    !copy.closest('pre,code')&&(promptLeaf.compareDocumentPosition(copy)&4));
-   if(copies.length===1){anchor=copies[0];anchorDepth=depth;break;}
-   if(node.matches('main,[role="main"]'))break;
-  }
-  if(!anchor){plainStreamStatus='prompt-copy-anchor-not-unique';return '';}
-  let examined=0;
-  // Walk outward from that prompt action. Ignore action-only siblings, stop at
-  // the next editable/user message, and take the first actual following body.
-  // This remains valid when ChatGPT adds multiple response/code Copy buttons.
-  for(let node=anchor;node?.parentElement;node=node.parentElement){
-   const parent=node.parentElement,siblings=[...parent.childNodes];
+  plainStreamNode=null;plainStreamStatus='no-unique-body';
+  const copies=visibleMatches(document,copySelector).filter(copy=>
+   !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
+   Boolean(promptLeaf.compareDocumentPosition(copy)&4));
+  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0)return '';
+  const parts=[];let examined=0;
+  for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
+   const parent=node.parentElement;
+   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
+   const siblings=[...parent.childNodes];
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
-    if(++examined>256){plainStreamStatus='sibling-limit; anchorDepth='+anchorDepth;return '';}
+    if(++examined>128)return '';
     if(branch.nodeType===1){
      if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
-     // A shared conversation branch can contain both the assistant response
-     // and the persistent composer. Do not discard the entire branch: the
-     // contentText walker already excludes editable controls and UI chrome.
-     if(visibleMatches(branch,editActionSelector).length){plainStreamStatus='next-user-boundary; anchorDepth='+anchorDepth;return '';}
+     // Never capture the composer or anything beyond it.
+     if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
+     if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
     }
     const value=contentText(branch).trim();
-    if(!value)continue;
-    if(normalized(value)===normalized(textOf(promptLeaf)))continue;
-    const composerCount=branch.nodeType===1?visibleMatches(branch,editable).length:0;
-    plainStreamNode=branch.nodeType===1?branch:branch.parentElement;
-    plainStreamStatus='body-found; chars='+value.length+'; anchorDepth='+anchorDepth+'; siblings='+examined+'; composerSkipped='+composerCount;
-    return value;
+    if(value){parts.push(value);plainStreamNode=branch.nodeType===1?branch:branch.parentElement;}
+    if(parts.length>1)return '';
    }
    if(parent.matches('main,[role="main"]'))break;
   }
-  plainStreamStatus='no-following-body; anchorDepth='+anchorDepth+'; siblings='+examined;
-  return '';
+  const result=parts.length===1&&normalized(parts[0])!==normalized(textOf(promptLeaf))?replyBody(parts[0]):'';
+  if(result)plainStreamStatus='body-found; chars='+result.length;
+  return result;
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
@@ -481,9 +471,10 @@
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const result=streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'') ,busy=generating(),ready=!!answer&&completedCopy(answer);
+      const busy=generating(),ready=!!answer&&completedCopy(answer);
+      const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
-      if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
+      if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
       // A quiet DOM and a missing Stop button are not completion evidence.
       // Require ChatGPT's response-level actions first, then retain the full
@@ -495,14 +486,13 @@
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
-     const preview=job.binding&&visible(plainUser)?plainStreamingText(plainUser,beforeCopies):'';
-     // The prompt-anchored body extractor is independent of response toolbar
-     // rendering. A Copy control is useful corroboration, never a prerequisite
-     // for streaming or finalizing a uniquely correlated plain-layout reply.
-     const result=match.answer?.text||preview;
-     const busy=generating();if(result||busy||preview!==streamed&&preview)plainEvidenceAt=now;
+     const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
+     // A preview is not completion evidence. Only a correlated response action can finalize.
+     const result=replyBody(match.answer?.text||'');
+     const busy=generating();if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     if(job.binding&&preview&&preview!==streamed){streamed=preview;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:preview});}
+     const snapshot=result||preview;
+     if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
@@ -511,10 +501,9 @@
      if(!result&&!busy&&match.newCopies>=2){
       if(detail!==unreadableSignature){unreadableSignature=detail;unreadableAt=now;}
      }else{unreadableSignature='';unreadableAt=0;}
-     if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not extract a stable response body ('+detail+'). Read the reply in the paired tab.');
+     if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     // Require a quiet final snapshot and revalidate the exact prompt before
-     // publishing prompt-anchored text. Response toolbar timing is irrelevant.
+     // Require a stable, action-anchored final snapshot and revalidate the prompt.
      if(result&&!busy){
       if(result!==stable){stable=result;stableAt=now;}
       else if(now-stableAt>=1500){
