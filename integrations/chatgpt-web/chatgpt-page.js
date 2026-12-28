@@ -348,13 +348,16 @@
     if(++examined>256){plainStreamStatus='sibling-limit; anchorDepth='+anchorDepth;return '';}
     if(branch.nodeType===1){
      if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
-     if(visibleMatches(branch,editable).length){plainStreamStatus='composer-boundary; anchorDepth='+anchorDepth;return '';}
+     // A shared conversation branch can contain both the assistant response
+     // and the persistent composer. Do not discard the entire branch: the
+     // contentText walker already excludes editable controls and UI chrome.
      if(visibleMatches(branch,editActionSelector).length){plainStreamStatus='next-user-boundary; anchorDepth='+anchorDepth;return '';}
     }
     const value=contentText(branch).trim();
     if(!value)continue;
     if(normalized(value)===normalized(textOf(promptLeaf)))continue;
-    plainStreamStatus='body-found; chars='+value.length+'; anchorDepth='+anchorDepth+'; siblings='+examined;
+    const composerCount=branch.nodeType===1?visibleMatches(branch,editable).length:0;
+    plainStreamStatus='body-found; chars='+value.length+'; anchorDepth='+anchorDepth+'; siblings='+examined+'; composerSkipped='+composerCount;
     return value;
    }
    if(parent.matches('main,[role="main"]'))break;
