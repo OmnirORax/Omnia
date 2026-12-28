@@ -173,9 +173,10 @@
   return [...matches].filter(node=>![...matches].some(other=>other!==node&&node.contains(other)));
  }
  function adjacentReply(promptLeaf,beforeCopies){
-  const candidates=[];
+  const candidates=[];let newCopies=0,adjacentRows=0;
   for(const copy of visibleMatches(document,copySelector).slice(-24)){
    if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
+   newCopies++;
    let row=promptLeaf;
    for(let depth=0;row?.parentElement&&depth<8;depth++,row=row.parentElement){
     const parent=row.parentElement;
@@ -189,6 +190,7 @@
     if(after.slice(after.indexOf(reply)+1).some(node=>visible(node)&&!node.matches('footer,nav,aside,button')&&!node.querySelector(editable)&&textOf(node)))break;
     const copies=visibleMatches(reply,copySelector).filter(node=>!node.closest('pre,code'));
     if(copies.length!==1||copies[0]!==copy)break;
+    adjacentRows++;
     // Read only content branches preceding the reply action, not the action
     // toolbar. A toolbar-only sibling (e.g. the prompt's Copy) cannot qualify.
     const parts=[];
@@ -203,7 +205,7 @@
     break;
    }
   }
-  return one(candidates);
+  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length};
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
@@ -238,7 +240,7 @@
    if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
-   const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0;
+   const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…';
    while(active===job&&Date.now()-start<20*60_000){
     const now=Date.now();
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
@@ -257,24 +259,27 @@
       }
      }
     }
-    if(now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:ourUser||plainUser?'ChatGPT is working…':'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:ourUser||plainUser?'identified':'submitted'});}
+    if(now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:ourUser||plainUser?replyStatus:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:ourUser||plainUser?'identified':'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const result=answer?turnText(answer,'assistant'):'';
+      const result=answer?turnText(answer,'assistant'):'',busy=generating(),ready=!!answer&&completedCopy(answer);
+      replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-      if(result&&completedCopy(answer)&&!generating()){
+      if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
        else if(now-stableAt>=1500){active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length===0){
-     const answer=visible(plainUser)?adjacentReply(plainUser,beforeCopies):undefined;
-     const result=answer?.text||'';
+     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0};
+     const result=match.answer?.text||'';
      const busy=generating();if(result||busy)plainEvidenceAt=now;
-     if(!result&&now-plainEvidenceAt>45_000)throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control. Read the reply in the paired tab.');
+     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', generating: '+(busy?'yes':'no');
+     replyStatus='Prompt identified; waiting for reply ('+detail+')…';
+     if(!result&&now-plainEvidenceAt>45_000)throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      if(result&&!busy){
       if(result!==stable){stable=result;stableAt=now;}

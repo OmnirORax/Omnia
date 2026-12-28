@@ -723,20 +723,33 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!editor||chatting||loading||!prompt||builderButton.hidden)return;
     if(attachments.length){feedback('Builder currently sends text only. Remove attachments or use native ChatGPT.');return;}
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
-    const target=editor,before=target.state.doc,original=JSON.stringify(fromSource(sliceSource(target.state)));
+    const target=editor;
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
     feedback('Connecting to paired ChatGPT Web using its selected model…');
+    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='';
+    function currentDocumentMatches(){
+      const world=read(),node=locate(world,origin);
+      return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
+        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===JSON.stringify(fromSource(sliceSource(target.state)));
+    }
+    function recordSubmission(){
+      if(recorded)return;
+      if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
+      const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
+      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+      if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
+      recorded=true;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
+      if(input.value===draft)input.value='';
+    }
     try{
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);});
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},recordSubmission);
       if(controller.signal.aborted||!view.root.isConnected)return;
-      const node=locate(read(),origin);
-      if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){
+      if(!recorded||!expectedDoc||!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
         feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
       }
-      const insert=(before.length?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n'+reply+'\n\n';
-      target.dispatch({changes:{from:before.length,insert},selection:{anchor:before.length+insert.length},scrollIntoView:true});
-      if(!failed&&input.value===draft)input.value='';
-      feedback('Builder response received from ChatGPT Web.');
+      const at=target.state.doc.length,insert=reply+'\n\n';
+      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+      if(!failed)feedback('Builder response received from ChatGPT Web.');
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
     finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }

@@ -231,3 +231,27 @@ test('unmarked fallback cannot treat code-block Copy as completion',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',codeOnly:true});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');
 });
+
+test('Builder acknowledges submission exactly once before the response, even if retrieval fails',async()=>{
+ const fake=fakeRuntime(),events=[];
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,s=>events.push(s),()=>events.push('record prompt'));
+  fake.receive({type:'progress',phase:'submitted',message:'Submitted'});
+  fake.receive({type:'progress',phase:'submitted',message:'Waiting'});
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  assert.deepEqual(events,['record prompt','Submitted','Waiting','Identified']);
+  const rejected=assert.rejects(result,/capture failed/);
+  fake.receive({type:'error',message:'capture failed'});await rejected;
+  assert.equal(events.filter(x=>x==='record prompt').length,1);
+ }finally{delete globalThis.chrome;}
+});
+test('Builder does not acknowledge a pre-submission failure; completion without progress acknowledges once',async()=>{
+ const fake=fakeRuntime();let submissions=0;
+ try{
+  const failed=sendBuilder('inspect',new AbortController().signal,()=>{},()=>submissions++);
+  const rejection=assert.rejects(failed,/no send/);fake.receive({type:'error',message:'no send'});await rejection;
+  assert.equal(submissions,0);
+  const next=fakeRuntime(),response=sendBuilder('inspect',new AbortController().signal,()=>{},()=>submissions++);
+  next.receive({type:'complete',text:'Done'});assert.equal(await response,'Done');assert.equal(submissions,1);
+ }finally{delete globalThis.chrome;}
+});
