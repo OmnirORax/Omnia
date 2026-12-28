@@ -196,7 +196,7 @@
   // toolbar. The rendered message body itself is enough to observe streaming.
   // Anchor it to the exact submitted user turn and inspect only later visible
   // message-content nodes, in document order.
-  const afterUser=node=>node!==userRecord.node&&!node.contains(userRecord.node)&&
+  const afterUser=node=>node!==userRecord.node&&!userRecord.node.contains(node)&&!node.contains(userRecord.node)&&
    Boolean(userRecord.node.compareDocumentPosition(node)&4);
   const candidates=visibleMatches(document,contentSelector).filter(node=>
    afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
