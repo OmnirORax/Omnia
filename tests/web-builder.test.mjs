@@ -76,7 +76,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty'].includes(turnLayout)){
+  if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
@@ -89,6 +89,10 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
    if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
    if(turnLayout==='plainEmpty'){answer.innerText='';}
+   if(turnLayout==='plainBoundary'||turnLayout==='plainBoundaryExtra'){
+    const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
+    user=new FixtureNode('div',{},children);turn=toolbar;
+   }
    if(turnLayout==='plainSplit'){const like=new FixtureNode('button',{'aria-label':'Thumbs up'});toolbar.children.push(like);like.parent=toolbar;turn=toolbar;root.pendingBody=answer;}
   }else if(turnLayout==='actions'){
    const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
@@ -299,4 +303,14 @@ test('stable multiple unassociated Copy controls return diagnostics promptly wit
  assert.equal(result.result.type,'error');assert.equal(result.sent,1);
  assert.ok(result.elapsed<=6000,'elapsed '+result.elapsed);
  assert.ok(result.reports.some(r=>r.message?.includes('new Copy: 2')&&r.message?.includes('readable: 0')));
+});
+
+test('two empty action rows recover a single visible body between prompt Copy and response Copy',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+ assert.match(result.result.message,/between: 2/);
 });

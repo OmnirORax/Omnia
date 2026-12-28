@@ -199,8 +199,42 @@
   }
   return parts.join('\n').trim();
  }
+
+ // Some layouts put the rendered response in a shared presentation branch
+ // with the prompt, then render the response's toolbar separately. Use the
+ // two newly observed empty action rows as boundaries, not a whole-page read.
+ function contentBetween(from,to){
+  if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
+  const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
+  const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
+  if(!common||common.matches('html,body,nav,aside,header,[role="dialog"]'))return;
+  const li=left.indexOf(common),ri=right.indexOf(common);
+  if(!li||!ri)return;
+  const after=node=>{const siblings=[...node.parentElement.childNodes];return siblings.slice(siblings.indexOf(node)+1);};
+  const before=node=>{const siblings=[...node.parentElement.childNodes];return siblings.slice(0,siblings.indexOf(node));};
+  const branches=[];
+  for(let i=0;i<li-1;i++)branches.push(...after(left[i]));
+  const middle=[...common.childNodes],a=middle.indexOf(left[li-1]),b=middle.indexOf(right[ri-1]);
+  if(a<0||b<=a)return;
+  branches.push(...middle.slice(a+1,b));
+  for(let i=ri-2;i>=0;i--)branches.push(...before(right[i]));
+  // Only a narrow, unambiguous text interval with no competing message
+  // actions or editable input is eligible. Never read an entire transcript.
+  if(branches.length>128)return;
+  const parts=[];
+  for(const branch of branches){
+   if(branch.nodeType===1){
+    if(!layoutVisible(branch))continue;
+    if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
+    if(branch.matches(chromeOnly))continue;
+   }
+   const text=contentText(branch).trim();
+   if(text)parts.push(text);
+  }
+  return parts;
+ }
  function adjacentReply(promptLeaf,beforeCopies){
-  const candidates=[];let newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
+  const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
   for(const copy of visibleMatches(document,copySelector).slice(-24)){
    if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
    newCopies++;
@@ -223,7 +257,7 @@
     // An intervening visible body is normally ambiguous. The sole exception
     // is a single copy-free content sibling directly preceding an explicitly
     // assistant-specific toolbar (e.g. response feedback or read-aloud).
-    const copies=visibleMatches(reply,copySelector).filter(node=>!node.closest('pre,code'));
+    const copies=(reply.matches(copySelector)?[reply]:visibleMatches(reply,copySelector)).filter(node=>!node.closest('pre,code'));
     if(copies.length!==1||copies[0]!==copy){multipleBlocked++;break;}
     if(tail.length){tailBlocked++;break;}
     let result=precedingText(reply,copy);
@@ -234,12 +268,21 @@
     }
     adjacentRows++;
     if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
-    else emptyRows++;
+    else {emptyRows++;emptyActions.push(copy);}
     break;
    }
    if(!foundScope)scopeBlocked++;
   }
-  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked};
+  // This fallback only activates in the observed two-empty-row case.
+  // The first Copy must follow the exact prompt with no other text between;
+  // the second must follow a single, distinct visible body.
+  if(!candidates.length&&newCopies===2&&emptyActions.length===2){
+   const [first,second]=emptyActions;
+   const before=contentBetween(promptLeaf,first),body=contentBetween(first,second);
+   between=body?.length??0;
+   if(before?.length===0&&body?.length===1&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body[0]});
+  }
+  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
@@ -308,10 +351,10 @@
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length===0){
-     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0};
+     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const result=match.answer?.text||'';
      const busy=generating();if(result||busy)plainEvidenceAt=now;
-     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', generating: '+(busy?'yes':'no');
+     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
      // appeared and nothing is generating or readable, fail quickly once the
