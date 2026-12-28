@@ -89,7 +89,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   const link=binding;
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:''};notify(link.port,{type:'manual-start',id:message.id});}
+   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
@@ -101,13 +101,15 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     manual.pendingText='';
    }
    if(message.phase==='delta'&&validPrompt(message.text)){
+    manual.deltaCount++;
     if(manual.identified)notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
     else manual.pendingText=message.text;
    }
    else if(typeof message.message==='string'){
     const diagnostic=message.phase==='diagnostic'&&message.message.startsWith('LIVE DIAG ');
+    if(diagnostic)manual.diagnosticCount++;
     const relayMessage=diagnostic
-     ?message.message+'; bridgeReceivedAt='+Date.now()+'; bridgeForwardedAt='+Date.now()
+     ?message.message+'; bridgeSeq='+manual.diagnosticCount+'; bridgeDeltaCount='+manual.deltaCount+'; bridgeReceivedAt='+Date.now()+'; bridgeForwardedAt='+Date.now()
      :message.message;
     notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage});
    }
