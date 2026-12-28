@@ -41,7 +41,7 @@ export type BuilderSyncEvent=
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
- | {type:'manual-complete';id:string;text:string};
+ | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
 /** One live document link, independent of outbound Builder requests. */
 export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>void{
@@ -69,7 +69,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
-    else if(event.type==='manual-complete'&&typeof event.text==='string'&&event.text.trim()&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
+    else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
    deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),10_000);

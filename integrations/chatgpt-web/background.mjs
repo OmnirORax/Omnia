@@ -98,7 +98,8 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
    }
-   if(typeof message.message==='string')notify(link.port,{type:'manual-progress',id:manual.id,message:message.message});
+   if(message.phase==='delta'&&manual.identified&&validPrompt(message.text))notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
+   else if(typeof message.message==='string')notify(link.port,{type:'manual-progress',id:manual.id,message:message.message});
    return;
   }
   link.job=undefined;

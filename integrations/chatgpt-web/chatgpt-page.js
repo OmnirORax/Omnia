@@ -330,7 +330,7 @@
  async function waitForReply(job,prompt,snapshot){
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
-   const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    while(active===job&&Date.now()-start<20*60_000){
     if(job.binding&&(!sync||sync.id!==job.binding||conversation()!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now();
@@ -358,16 +358,18 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const result=answer?turnText(answer,'assistant'):'',busy=generating(),ready=!!answer&&completedCopy(answer);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
+      if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=1500){active=undefined;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const result=match.answer?.text||'';
      const busy=generating();if(result||busy)plainEvidenceAt=now;
+     if(job.binding&&result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
      const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have

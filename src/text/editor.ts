@@ -727,7 +727,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
   function builderTranscript(target:EditorView,prompt:string){
-    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='';
+    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='';
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
@@ -740,13 +740,22 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
+        responseFrom=target.state.doc.length;responseTo=responseFrom;
         recorded=true;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
       },
-      complete(reply:string){
+      update(reply:string){
         if(!recorded||!expectedDoc||!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
-          feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
+          feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return false;
         }
-        const at=target.state.doc.length,insert=reply+'\n\n';
+        if(reply===responseText)return true;
+        target.dispatch({changes:{from:responseFrom,to:responseTo,insert:reply},selection:{anchor:responseFrom+reply.length},scrollIntoView:true});
+        if(failed){feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return false;}
+        responseText=reply;responseTo=responseFrom+reply.length;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
+        return true;
+      },
+      complete(reply:string){
+        if(!this.update(reply))return;
+        const at=responseTo,insert='\n\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(!failed)feedback('Builder response received from ChatGPT Web.');
       }
@@ -778,6 +787,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
         else if(event.type==='manual-progress')feedback(event.message);
+        else if(event.type==='manual-delta')manual.transcript?.update(event.text);
         else if(event.type==='manual-complete'){manual.transcript?.complete(event.text);finishManual();}
         else if(event.type==='manual-error'){feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
