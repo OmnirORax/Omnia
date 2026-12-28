@@ -55,7 +55,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
   }
  }
 });
-chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
+chrome.tabs.onUpdated.addListener(async(id,change)=>{
  if(change.status!=='complete')return;
  const pair=await pairing();
  if(pair.source===id||pair.target===id){
@@ -85,11 +85,10 @@ function connectSync(port){
    if(binding!==link)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    await refreshPairState('live');
-   await refreshPairState('live');
    notify(port,{type:'ready'});
   }catch(error){
    if(link&&binding===link)stopBinding(link,error.message);
-   else if(!closed){notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
+   else if(!closed){void refreshPairState('error',error.message);notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
   }
  });
 }
@@ -102,6 +101,8 @@ chrome.action.onClicked.addListener(async tab=>{
  await chrome.storage.local.set({[kind]:tab.id});
  await refreshPairState('paired', 'Paired. '+(kind==='source'?'Now click the extension on the ChatGPT tab.':'Now click the extension on the Omnium tab.')+' Then link from the document.');
 });
+chrome.runtime.onInstalled.addListener(()=>{void refreshPairState('paired','Extension ready. Pair the Omnium and ChatGPT tabs in either order.');});
+chrome.runtime.onStartup.addListener(()=>{void refreshPairState('paired','Extension ready. Pair the Omnium and ChatGPT tabs in either order.');});
 chrome.tabs.onRemoved.addListener(async id=>{
  if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.');
  const pair=await pairing();
