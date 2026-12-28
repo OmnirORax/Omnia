@@ -162,8 +162,8 @@
  }
 
  // Fallback for an unmarked conversation: correlate the new exact prompt leaf
- // and a new response-level Copy control in the next message row. Do not copy
- // the page, use the clipboard, or guess from a last arbitrary text block.
+ // and the prompt's own message action. Do not copy the page, use the
+ // clipboard, or guess from an arbitrary last text block.
  const nonMessage='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],button,pre,code,'+editable;
  function plainPromptLeaves(prompt){
   const expected=normalized(prompt),root=document.body;
@@ -324,7 +324,7 @@
  // The response toolbar is not yet present while plain-layout text streams.
  // Anchor the preview to the unique new prompt action, and inspect only its
  // following sibling interval inside the conversation. Completion still
- // requires the independent adjacentReply Copy proof.
+ // is anchored to the exact prompt row, independent of response actions.
  let plainStreamStatus='not-run';
  function plainStreamingText(promptLeaf,beforeCopies){
   if(!promptLeaf?.isConnected){plainStreamStatus='prompt-disconnected';return '';}
@@ -506,7 +506,7 @@
      lastDiagnosticAt=now;
      const candidates=visibleMatches(document,contentSelector);
      const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
-     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateCharsNaN+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
     await pause(500);
