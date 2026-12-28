@@ -50,7 +50,7 @@
   // ChatGPT has changed the Stop control's test id and accessible label across
   // layouts/locales. Mirror the public DSH adapter's semantic button fallback.
   return visibleMatches(document,'button').some(button=>
-   /(^|\\b)(stop|остановить|停止)(\\b|$)/i.test([
+   /(^|\b)(stop|остановить|停止)(\b|$)/i.test([
     button.getAttribute('aria-label'),button.getAttribute('title'),button.textContent
    ].filter(Boolean).join(' ').trim())
   );
