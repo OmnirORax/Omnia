@@ -687,7 +687,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return rows;
   }
   function githubInlineDiff(before:string,after:string){
-    const tokenize=(value:string)=>value.match(/\\s+|[\\p{L}\\p{N}_]+|[^\\s\\p{L}\\p{N}_]/gu)??[];
+    const tokenize=(value:string)=>value.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu)??[];
     const a=tokenize(before),b=tokenize(after),n=a.length,m=b.length;
     const out:{kind:'same'|'remove'|'add';text:string}[]=[];
     if(n*m<=300000){
