@@ -100,7 +100,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainEmpty'){answer.innerText='';}
    if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
-    user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?answer:toolbar;
+    user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?new FixtureNode('div'):toolbar;
     if(turnLayout==='plainBoundaryStreaming'){
      answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
      const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
