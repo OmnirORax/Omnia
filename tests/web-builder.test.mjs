@@ -40,6 +40,8 @@ const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
  get parentElement(){return this.parent??null;}
+ get childNodes(){return [...(this.innerText?[{nodeType:3,nodeValue:this.innerText,parentElement:this}]:[]),...this.children];}
+ get nodeType(){return 1;}
  compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
  getAttribute(name){return this.attrs[name]??null;}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
@@ -74,12 +76,15 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(turnLayout==='plain'){
+  if(['plain','plainDirect','plainCode','plainSplit'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
    const toolbar=new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]);
    turn=new FixtureNode('div',{},[answer,toolbar]);
+   if(turnLayout==='plainDirect'){turn.children=[toolbar];turn.innerText='Done';}
+   if(turnLayout==='plainCode'){const pre=new FixtureNode('pre',{},[new FixtureNode('button',{'aria-label':'Copy'})]);pre.innerText='example code';answer.children.push(pre);pre.parent=answer;}
+   if(turnLayout==='plainSplit'){const like=new FixtureNode('button',{'aria-label':'Thumbs up'});toolbar.children.push(like);like.parent=toolbar;turn=toolbar;root.pendingBody=answer;}
   }else if(turnLayout==='actions'){
    const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Edit message'})]);
@@ -105,6 +110,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   root.children.push(user);user.parent=root;
   if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
+  if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
   root.children.push(turn);turn.parent=root;
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
@@ -254,4 +260,17 @@ test('Builder does not acknowledge a pre-submission failure; completion without 
   const next=fakeRuntime(),response=sendBuilder('inspect',new AbortController().signal,()=>{},()=>submissions++);
   next.receive({type:'complete',text:'Done'});assert.equal(await response,'Done');assert.equal(submissions,1);
  }finally{delete globalThis.chrome;}
+});
+
+test('unmarked response with direct text in the Copy row is recovered',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainDirect'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('unmarked response body with embedded code Copy is retained, not rejected wholesale',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainCode'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done\nexample code');
+});
+test('unmarked separate body and toolbar correlate only with assistant-specific action',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainSplit'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
 });

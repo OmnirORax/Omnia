@@ -172,8 +172,34 @@
   }
   return [...matches].filter(node=>![...matches].some(other=>other!==node&&node.contains(other)));
  }
+
+ // Extract the visible message body without throwing away an entire content
+ // branch merely because it contains code-block Copy or other inline controls.
+ // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
+ const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable;
+ const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
+ function contentText(node){
+  if(node.nodeType===3)return String(node.nodeValue??'');
+  if(!visible(node)||node.matches(chromeOnly))return '';
+  // Fast path: normal rendered prose. Recursion is limited to the small
+  // selected response branch, and only needed to remove nested controls.
+  if(!node.querySelector(chromeOnly))return textOf(node);
+  return [...node.childNodes].map(contentText).filter(t=>t.trim()).join('\n');
+ }
+ function precedingText(row,copy){
+  const parts=[];
+  for(let child=copy;child&&child!==row;child=child.parentElement){
+   const container=child.parentElement;if(!container)break;
+   // Direct text children matter as much as preceding element siblings.
+   const siblings=[...container.childNodes],earlier=siblings.slice(0,siblings.indexOf(child));
+   if(container.matches('[role="toolbar"]'))continue;
+   const text=earlier.map(contentText).filter(t=>t.trim()).join('\n');
+   if(text)parts.unshift(text);
+  }
+  return parts.join('\n').trim();
+ }
  function adjacentReply(promptLeaf,beforeCopies){
-  const candidates=[];let newCopies=0,adjacentRows=0;
+  const candidates=[];let newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0;
   for(const copy of visibleMatches(document,copySelector).slice(-24)){
    if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
    newCopies++;
@@ -185,27 +211,27 @@
     const siblings=[...parent.children],after=siblings.slice(siblings.indexOf(row)+1);
     const reply=after.find(node=>node.contains(copy));
     if(!reply||reply.querySelector(editable)||!visible(reply))break;
-    // Reject a gap containing another message or a second message-level Copy.
-    if(after.slice(0,after.indexOf(reply)).some(node=>visible(node)&&textOf(node)))break;
-    if(after.slice(after.indexOf(reply)+1).some(node=>visible(node)&&!node.matches('footer,nav,aside,button')&&!node.querySelector(editable)&&textOf(node)))break;
+    const gap=after.slice(0,after.indexOf(reply)).filter(node=>visible(node)&&contentText(node).trim());
+    const tail=after.slice(after.indexOf(reply)+1).filter(node=>visible(node)&&!node.matches('footer,nav,aside,button')&&!node.querySelector(editable)&&contentText(node).trim());
+    // An intervening visible body is normally ambiguous. The sole exception
+    // is a single copy-free content sibling directly preceding an explicitly
+    // assistant-specific toolbar (e.g. response feedback or read-aloud).
     const copies=visibleMatches(reply,copySelector).filter(node=>!node.closest('pre,code'));
-    if(copies.length!==1||copies[0]!==copy)break;
-    adjacentRows++;
-    // Read only content branches preceding the reply action, not the action
-    // toolbar. A toolbar-only sibling (e.g. the prompt's Copy) cannot qualify.
-    const parts=[];
-    for(let child=copy;child&&child!==reply;child=child.parentElement){
-     const container=child.parentElement;if(!container)break;
-     const earlier=[...container.children].slice(0,[...container.children].indexOf(child));
-     const text=earlier.filter(node=>visible(node)&&!node.matches(nonMessage)&&!node.querySelector(copySelector)).map(textOf).filter(Boolean).join('\n');
-     if(text)parts.unshift(text);
+    if(copies.length!==1||copies[0]!==copy){multipleBlocked++;break;}
+    if(tail.length){tailBlocked++;break;}
+    let result=precedingText(reply,copy);
+    if(gap.length){
+     const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
+     if(gap.length!==1||result||!specific||gap[0].querySelector(editable)||visibleMatches(gap[0],copySelector).some(node=>!node.closest('pre,code'))){gapBlocked++;break;}
+     result=contentText(gap[0]).trim();
     }
-    const result=parts.join('\n').trim();
+    adjacentRows++;
     if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
+    else emptyRows++;
     break;
    }
   }
-  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length};
+  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows};
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
@@ -274,10 +300,10 @@
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length===0){
-     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0};
+     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0};
      const result=match.answer?.text||'';
      const busy=generating();if(result||busy)plainEvidenceAt=now;
-     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', generating: '+(busy?'yes':'no');
+     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      if(!result&&now-plainEvidenceAt>45_000)throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
