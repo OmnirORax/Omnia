@@ -1,45 +1,42 @@
 const $=id=>document.getElementById(id);
 const send=message=>chrome.runtime.sendMessage(message);
-function tabText(tab,label){
- if(!tab)return 'Not paired';
- if(tab.missing)return 'Tab closed. Pair a replacement.';
- if(!tab.valid)return 'Unsupported page. Open '+label+'.';
- const url=new URL(tab.url);
- return (tab.status==='complete'?'Ready':'Loading…')+' · '+url.host+url.pathname;
+let activeTab;
+function tabText(tab,wanted,label){
+ if(!wanted)return 'Pairing disabled';
+ if(!tab)return 'Waiting for the other tab';
+ if(tab.missing)return 'Waiting for a replacement tab';
+ if(!tab.valid)return 'Waiting for '+label+' page';
+ return tab.status==='complete'?'Ready':'Page loading. Auto-retrying…';
 }
 async function refresh(){
  const result=await send({type:'builder-pair-status'});
- if(!result?.ok){$('headline').textContent='Status unavailable';$('detail').textContent=result?.error||'Extension service worker unavailable';$('dot').className='dot bad';return;}
- $('source').textContent=tabText(result.source,'Omnium');
- $('target').textContent=tabText(result.target,'ChatGPT');
- const both=!!result.source?.valid&&!!result.target?.valid;
- const ready=both&&result.source.status==='complete'&&result.target.status==='complete';
- const live=result.live;
- $('dot').className='dot '+(live?'good':both?'wait':'');
- $('headline').textContent=live?'Document link live':ready?'Both tabs paired':both?'Waiting for tabs to finish loading':result.source?.valid?'Waiting for ChatGPT tab':result.target?.valid?'Waiting for Omnium tab':'Pair your two tabs';
- $('detail').textContent=live?'Ready to send and receive messages':ready?'Open the Omnium document and choose Link to ChatGPT':both?'Pairing is saved. No reload needed.':'Click Pair this tab on each supported page, in either order.';
- const [active]=await chrome.tabs.query({active:true,currentWindow:true});
- let isSupported=false;try{const origin=new URL(active?.url||'').origin;isSupported=origin==='http://127.0.0.1:5174'||origin==='https://chatgpt.com';}catch{}
- $('pair').disabled=!isSupported;
- $('pair').textContent=active?.url?.startsWith('https://chatgpt.com/')?'Pair this ChatGPT tab':'Pair this Omnium tab';
+ if(!result?.ok){$('headline').textContent='Connection status unavailable';$('detail').textContent=result?.error||'Extension service worker unavailable';$('dot').className='dot bad';return;}
+ const bothReady=!!result.wantSource&&!!result.wantTarget&&!!result.source?.valid&&!!result.target?.valid&&result.source.status==='complete'&&result.target.status==='complete';
+ for(const [kind,wanted,tab] of [['source',result.wantSource,result.source],['target',result.wantTarget,result.target]]){
+  $(kind+'Lamp').className='lamp '+(wanted?(bothReady?'ready':'wanted'):'');
+  $(kind).textContent=tabText(tab,wanted,kind==='source'?'Omnium':'ChatGPT');
+  $(kind+'Toggle').textContent=wanted?'Disable':'Enable';
+ }
+ $('dot').className='dot '+(result.live?'good':bothReady?'good':result.wantSource||result.wantTarget?'wait':'');
+ $('headline').textContent=result.live?'Document link live':bothReady?'Both tabs paired and ready':result.wantSource||result.wantTarget?'Pairing requested. Auto-connecting…':'Pairing disabled';
+ $('detail').textContent=result.live?'Live document synchronization established':bothReady?'Both green circles are filled. Pairing will recover automatically after reloads.':'An outlined green circle means persistent pairing intent. It keeps retrying until ready.';
+ const [tab]=await chrome.tabs.query({active:true,currentWindow:true});activeTab=tab;
+ const origin=(()=>{try{return new URL(tab?.url||'').origin}catch{return ''}})();
+ const kind=origin==='http://127.0.0.1:5174'?'source':origin==='https://chatgpt.com'?'target':null;
+ for(const k of ['source','target'])$(k+'Toggle').disabled=!kind||kind!==k;
 }
-$('pair').addEventListener('click',async()=>{
- $('note').textContent='Pairing active tab…';$('pair').disabled=true;
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
- const result=await send({type:'builder-pair-tab',tab});
- $('note').textContent=result?.ok?'Paired. You can now pair or replace the other tab.':result?.error||'Pairing failed.';
+async function toggle(kind){
+ if(!activeTab)return;
+ const origin=(()=>{try{return new URL(activeTab.url).origin}catch{return ''}})();
+ const actual=origin==='http://127.0.0.1:5174'?'source':origin==='https://chatgpt.com'?'target':null;
+ if(actual!==kind){$('detail').textContent='Switch to the '+(kind==='source'?'Omnium':'ChatGPT')+' tab to change its pairing intent.';return;}
+ const button=$(kind+'Toggle');button.disabled=true;
+ const result=await send({type:'builder-toggle-pair-intent',tab:activeTab});
+ $('note').textContent=result?.ok?(result.tabs?.find(x=>x.kind===kind)?.wanted?'Pairing intent enabled. Automatically retrying.':'Pairing intent disabled.'):result?.error||'Could not change pairing intent.';
  await refresh();
-});
-$('recheck').addEventListener('click',async()=>{
- $('note').textContent='Rechecking both tabs…';
- const result=await send({type:'builder-recheck'});
- $('note').textContent=result?.ok?'State refreshed.':result?.error||'Recheck failed.';
- await refresh();
-});
-$('clear').addEventListener('click',async()=>{
- $('note').textContent='Resetting pairing…';
- const result=await send({type:'builder-clear-pair'});
- $('note').textContent=result?.ok?'Pairing cleared. Pair either tab first.':result?.error||'Reset failed.';
- await refresh();
-});
+}
+$('sourceToggle').addEventListener('click',()=>toggle('source'));
+$('targetToggle').addEventListener('click',()=>toggle('target'));
+$('recheck').addEventListener('click',async()=>{await send({type:'builder-recheck'});await refresh();});
+$('clear').addEventListener('click',async()=>{const r=await send({type:'builder-clear-pair'});$('note').textContent=r?.ok?'Both pairing intents disabled.':'Reset failed.';await refresh();});
 refresh().catch(error=>{$('headline').textContent='Extension error';$('detail').textContent=error.message;$('dot').className='dot bad';});
