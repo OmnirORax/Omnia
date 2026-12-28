@@ -419,6 +419,7 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   plainStreamNode=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
