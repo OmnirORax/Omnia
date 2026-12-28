@@ -785,14 +785,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     // Keep the streaming caret visible only when it actually leaves the
     // editor viewport. Scrolling on every character forces repeated layout
     // and scrollbar animation, producing visible flicker during the type-in.
-    function keepCaretVisible(position:number){
-      if(!target.coordsAtPos||!target.scrollDOM?.getBoundingClientRect)return;
-      const caret=target.coordsAtPos(position);
-      if(!caret)return;
-      const viewport=target.scrollDOM.getBoundingClientRect(),margin=20;
-      if(caret.top<viewport.top+margin||caret.bottom>viewport.bottom-margin){
-        target.dispatch({effects:EditorView.scrollIntoView(position,{y:caret.top<viewport.top+margin?'start':'end'})});
-      }
+    let caretScrollScheduled=false;
+    function keepCaretVisible(){
+      if(caretScrollScheduled||!target.coordsAtPos||!target.scrollDOM?.getBoundingClientRect)return;
+      caretScrollScheduled=true;
+      requestAnimationFrame(()=>{
+        caretScrollScheduled=false;
+        if(invalidated||!recorded)return;
+        const position=responseTo,caret=target.coordsAtPos(position);
+        if(!caret)return;
+        const viewport=target.scrollDOM.getBoundingClientRect(),margin=20;
+        if(caret.top<viewport.top+margin||caret.bottom>viewport.bottom-margin){
+          target.dispatch({effects:EditorView.scrollIntoView(position,{y:caret.top<viewport.top+margin?'start':'end'})});
+        }
+      });
     }
     function renderNext(){
       if(invalidated||!recorded||!expectedDoc)return;
@@ -803,7 +809,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
         target.dispatch({changes:{from:responseFrom+common,to:responseTo},selection:{anchor:responseFrom+common}});
-        responseText=responseText.slice(0,common);responseTo=responseFrom+common;keepCaretVisible(responseTo);
+        responseText=responseText.slice(0,common);responseTo=responseFrom+common;keepCaretVisible();
       }else if(responseText.length<receivedText.length){
         const letter=String.fromCodePoint(receivedText.codePointAt(responseText.length)!);
         target.dispatch({changes:{from:responseTo,insert:letter},selection:{anchor:responseTo+letter.length}});
