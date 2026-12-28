@@ -14,14 +14,32 @@ function stopBinding(link,message){
  if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
  try{link.port.disconnect();}catch{}
 }
-chrome.tabs.onUpdated.addListener((id,change)=>{
- if(binding?.target===id&&(change.status==='loading'||(change.url&&conversationPath(change.url)!==binding.path)))stopBinding(binding,'ChatGPT conversation changed or reloaded. Link it again.');
- if(binding?.source===id&&change.status==='loading')stopBinding(binding);
+chrome.tabs.onUpdated.addListener(async(id,change)=>{
+ const link=binding;
+ if(!link)return;
+ if(link.target===id){
+  if(change.url&&conversationPath(change.url)!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
+  if(change.status==='loading'){link.suspended=true;return;}
+  if(change.status==='complete'&&link.suspended){
+   link.suspended=false;
+   try{
+    const tab=await chrome.tabs.get(id);
+    if(binding!==link||conversationPath(tab.url)!==link.path){if(binding===link)stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
+    const reply=await chrome.tabs.sendMessage(id,{type:'omnium-sync-start',id:link.id,path:link.path});
+    if(binding!==link)return;
+    if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT page did not restore the document link.');
+    notify(link.port,{type:'ready'});
+   }catch(error){if(binding===link)stopBinding(link,'Could not restore the ChatGPT document link after reload: '+(error?.message||'unknown error'));}
+  }
+ }
 });
 function connectSync(port){
  let link,closed=false,used=false;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;closed=true;if(link)stopBinding(link);});
  port.onMessage.addListener(async message=>{
+  // A heartbeat is valid for the lifetime of the bound port. It must not be
+  // consumed by the one-shot bind guard.
+  if(message?.type==='keepalive')return;
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
   try{
