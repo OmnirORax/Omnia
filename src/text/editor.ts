@@ -679,6 +679,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
+  function recordBuilderDiagnostic(sample:string){
+    builderDiagnostics.hidden=false;
+    builderDiagnosticSamples.push(sample);
+    if(builderDiagnosticSamples.length>80)builderDiagnosticSamples=builderDiagnosticSamples.slice(-80);
+    builderDiagnosticsSummary.textContent='Builder diagnostics · '+(manualBuilder?'generating / observing':'last run');
+    builderDiagnosticsLatest.textContent=sample;
+    builderDiagnosticsHistory.textContent=builderDiagnosticSamples.join(String.fromCharCode(10));
+  }
   function showBuilderDiagnostic(message:string){
     if(!message.startsWith('LIVE DIAG '))return false;
     builderDiagnostics.hidden=false;
