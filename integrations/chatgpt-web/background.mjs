@@ -20,7 +20,7 @@ chrome.tabs.onUpdated.addListener((id,change)=>{
 });
 function connectSync(port){
  let link,closed=false,used=false;
- port.onDisconnect.addListener(()=>{closed=true;if(link)stopBinding(link);});
+ port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;closed=true;if(link)stopBinding(link);});
  port.onMessage.addListener(async message=>{
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
@@ -63,7 +63,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  if(port.name===SYNC_PORT_NAME&&isOmnium(port.sender?.url)){connectSync(port);return;}
  if(port.name!==PORT_NAME||!isOmnium(port.sender?.url)){port.disconnect();return;}
  let used=false,job;
- port.onDisconnect.addListener(()=>{if(job)release(job,true);});
+ port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
  port.onMessage.addListener(async message=>{
   if(used)return;used=true;
   if(message?.type!=='send'||!validPrompt(message.prompt)){notify(port,{type:'error',message:'Invalid or oversized Builder prompt.'});return;}
