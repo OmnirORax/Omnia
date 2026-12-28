@@ -77,13 +77,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(turnLayout==='transient'||turnLayout==='plainTransient'){
-   const plain=turnLayout==='plainTransient';
+  if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
+   const plain=turnLayout!=='transient';
    user=plain?new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]):new FixtureNode('article',{'data-turn':'user'},[new FixtureNode('div',{'data-testid':'message-content'})]);
    if(plain)user.innerText=userText;else user.children[0].innerText=userText;
-   const answer=new FixtureNode('div',{class:'markdown'});answer.innerText='Partial answer';
+   const answer=new FixtureNode('div',{class:turnLayout==='proseTransient'?'prose':'markdown'});answer.innerText='Partial answer';
    turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
-   const stop=new FixtureNode('button',{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
+   const stop=new FixtureNode('button',turnLayout==='proseTransient'?{'aria-label':'Stop'}:{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
    transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});turn.children.push(copy);copy.parent=turn;};
   }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
@@ -208,7 +208,7 @@ test('scoped form submit is accepted after insertion, but an unknown toolbar but
  assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
 });
 
-test('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
+test('current ChatGPT prose body and semantic Stop label are recognized during unmarked streaming',async()=>{\n const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'proseTransient'});\n assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);\n assert.equal(result.result.text,'Partial answer, now complete.');\n});\ntest('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
  assert.equal(result.result.text,'Partial answer, now complete.');

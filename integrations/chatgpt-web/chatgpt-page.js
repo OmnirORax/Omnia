@@ -45,7 +45,16 @@
    return !node.matches(stopSelector)&&(!label||/^(send|submit)( prompt| message)?$/i.test(label));
   })):undefined;
  }
- const generating=()=>visibleMatches(document,stopSelector).length>0;
+ const generating=()=>{
+  if(visibleMatches(document,stopSelector).length)return true;
+  // ChatGPT has changed the Stop control's test id and accessible label across
+  // layouts/locales. Mirror the public DSH adapter's semantic button fallback.
+  return visibleMatches(document,'button').some(button=>
+   /(^|\\b)(stop|остановить|停止)(\\b|$)/i.test([
+    button.getAttribute('aria-label'),button.getAttribute('title'),button.textContent
+   ].filter(Boolean).join(' ').trim())
+  );
+ };
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
  // A turn can expose its author on the message itself, on an outer turn
  // container, or via a visible/accessibility heading. Keep one ordered record
@@ -56,7 +65,7 @@
  const wrapperSelector=actionWrapperSelector+', [data-testid="user-message"],[data-testid="assistant-message"],[data-testid="chat-message-user"],[data-testid="chat-message-assistant"],[data-testid="message-user"],[data-testid="message-assistant"],[data-testid="conversation-user-message"],[data-testid="conversation-assistant-message"],[data-message-id]';
  const turnSelector=roleSelector+','+wrapperSelector;
  const copySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"],button[aria-label="Copy"]';
- const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown';
+ const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
  const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
  const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
  const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
@@ -367,7 +376,15 @@
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0;
-   const inResponseContent=node=>{let element=node?.nodeType===1?node:node?.parentElement;return Boolean(element&&(element.matches?.(contentSelector)||element.closest?.(contentSelector)));};
+   const inResponseContent=node=>{
+    let element=node?.nodeType===1?node:node?.parentElement;
+    if(!element)return false;
+    if(element.matches?.(contentSelector)||element.closest?.(contentSelector))return true;
+    // React often mutates a text node's immediate parent while the semantic
+    // response body is a nearby ancestor/sibling. Count only mutations within
+    // a message/turn-shaped region, not arbitrary page chrome.
+    return Boolean(element.closest?.('[data-message-author-role="assistant"],[data-turn="assistant"],article[data-turn="assistant"],section[data-turn="assistant"],[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"]'));
+   };
    if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
     observer=new MutationObserver(records=>{for(const record of records){pageMutations++;lastMutationAt=Date.now();if(record.type==='characterData')characterMutations++;if(record.type==='childList')childMutations++;if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;}});
     observer.observe(document.body,{subtree:true,childList:true,characterData:true});
