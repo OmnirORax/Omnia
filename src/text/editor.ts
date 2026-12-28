@@ -108,10 +108,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
   const send=document.createElement('button');send.type='button';
-  const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send to the paired ChatGPT Web conversation';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
+  const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
-  account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
+  account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','Native Actor model');model.title='Native Actor model (not Builder)';effort.setAttribute('aria-label','Native Actor thinking effort');effort.title='Native Actor thinking effort (not Builder)';
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
   const icons:Record<string,string[]>={
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
@@ -725,7 +725,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const target=editor,before=target.state.doc,original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
-    feedback('Connecting to paired ChatGPT Web…');
+    feedback('Connecting to paired ChatGPT Web using its selected model…');
     try{
       const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);});
       if(controller.signal.aborted||!view.root.isConnected)return;

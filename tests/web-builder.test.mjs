@@ -64,16 +64,23 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false}){
  let listener,focused,sent=0,clock=100_000;const reports=[];
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
+ const bodyRoot=new FixtureNode('body',{},[root]);
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=()=>{if(sendAfterInput)send.hidden=false;};}
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(turnLayout==='actions'){
+  if(turnLayout==='plain'){
+   const body=new FixtureNode('div');body.innerText=userText;
+   user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
+   const answer=new FixtureNode('div');answer.innerText='Done';
+   const toolbar=new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]);
+   turn=new FixtureNode('div',{},[answer,toolbar]);
+  }else if(turnLayout==='actions'){
    const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Edit message'})]);
    const answer=new FixtureNode('div',{class:'markdown'});answer.innerText='Done';
@@ -95,14 +102,16 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';
    turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);
   }
-  if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON');const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
-  root.children.push(user,turn);user.parent=root;turn.parent=root;
+  if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
+  root.children.push(user);user.parent=root;
+  if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
+  root.children.push(turn);turn.parent=root;
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const done=new Promise(resolve=>{
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   document:{querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
+   document:{body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:()=>({visibility:'visible'}),
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
   });
@@ -204,4 +213,21 @@ test('identified turn clears the short timeout and can still complete a long tas
   fake.receive({type:'complete',text:'Done'});
   assert.equal(await result,'Done');
  }finally{delete globalThis.chrome;t.mock.timers.reset();}
+});
+
+test('unmarked prompt and response rows with only generic Copy correlate without legacy roles',async()=>{
+ const oldBody=new FixtureNode('div');oldBody.innerText='inspect repository';
+ const earlier=new FixtureNode('div',{},[oldBody,new FixtureNode('button',{'aria-label':'Copy'})]);
+ const oldAnswerText=new FixtureNode('div');oldAnswerText.innerText='Earlier answer';
+ const oldAnswer=new FixtureNode('div',{},[oldAnswerText,new FixtureNode('button',{'aria-label':'Copy'})]);
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',prior:[earlier,oldAnswer]});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('unmarked fallback does not accept a generic Copy beyond an intervening unrelated message',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',plainExtra:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
+});
+test('unmarked fallback cannot treat code-block Copy as completion',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',codeOnly:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
 });

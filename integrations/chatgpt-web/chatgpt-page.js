@@ -152,6 +152,59 @@
   const users=turns.filter(r=>r.role==='user');
   return 'user: '+users.length+', matching: '+users.filter(r=>matchesPrompt(r,prompt)).length+', assistant: '+turns.filter(r=>r.role==='assistant').length+', containers: '+visibleMatches(document,wrapperSelector).length+', copy: '+visibleMatches(document,copySelector).length+', edit: '+visibleMatches(document,editActionSelector).length;
  }
+
+ // Fallback for an unmarked conversation: correlate the new exact prompt leaf
+ // and a new response-level Copy control in the next message row. Do not copy
+ // the page, use the clipboard, or guess from a last arbitrary text block.
+ const nonMessage='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],button,pre,code,'+editable;
+ function plainPromptLeaves(prompt){
+  const expected=normalized(prompt),root=document.body;
+  if(!root||!expected)return [];
+  const walker=document.createTreeWalker(root,4),matches=new Set();
+  for(let i=0,text;i<15000&&(text=walker.nextNode());i++){
+   const fragment=normalized(text.nodeValue);
+   if(!fragment||!expected.startsWith(fragment))continue;
+   for(let node=text.parentElement,depth=0;node&&node!==root&&depth<7;node=node.parentElement,depth++){
+    if(node.matches('main,[role="main"]')||node.closest(nonMessage))break;
+    if(matches.has(node))break;
+    if(visible(node)&&normalized(textOf(node))===expected){matches.add(node);break;}
+   }
+  }
+  return [...matches].filter(node=>![...matches].some(other=>other!==node&&node.contains(other)));
+ }
+ function adjacentReply(promptLeaf,beforeCopies){
+  const candidates=[];
+  for(const copy of visibleMatches(document,copySelector).slice(-24)){
+   if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
+   let row=promptLeaf;
+   for(let depth=0;row?.parentElement&&depth<8;depth++,row=row.parentElement){
+    const parent=row.parentElement;
+    if(parent.matches('html,body,nav,aside,[role="dialog"]'))break;
+    if(!parent.contains(copy)||row.contains(copy))continue;
+    const siblings=[...parent.children],after=siblings.slice(siblings.indexOf(row)+1);
+    const reply=after.find(node=>node.contains(copy));
+    if(!reply||reply.querySelector(editable)||!visible(reply))break;
+    // Reject a gap containing another message or a second message-level Copy.
+    if(after.slice(0,after.indexOf(reply)).some(node=>visible(node)&&textOf(node)))break;
+    if(after.slice(after.indexOf(reply)+1).some(node=>visible(node)&&!node.matches('footer,nav,aside,button')&&!node.querySelector(editable)&&textOf(node)))break;
+    const copies=visibleMatches(reply,copySelector).filter(node=>!node.closest('pre,code'));
+    if(copies.length!==1||copies[0]!==copy)break;
+    // Read only content branches preceding the reply action, not the action
+    // toolbar. A toolbar-only sibling (e.g. the prompt's Copy) cannot qualify.
+    const parts=[];
+    for(let child=copy;child&&child!==reply;child=child.parentElement){
+     const container=child.parentElement;if(!container)break;
+     const earlier=[...container.children].slice(0,[...container.children].indexOf(child));
+     const text=earlier.filter(node=>visible(node)&&!node.matches(nonMessage)&&!node.querySelector(copySelector)).map(textOf).filter(Boolean).join('\n');
+     if(text)parts.unshift(text);
+    }
+    const result=parts.join('\n').trim();
+    if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
+    break;
+   }
+  }
+  return one(candidates);
+ }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
@@ -174,6 +227,9 @@
    }
    if(generating()||(box instanceof HTMLTextAreaElement?box.value.trim():textOf(box)))throw Error('The paired ChatGPT tab is busy or contains a draft. Finish it first.');
    const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
+   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
+   const beforeCopies=new Set(visibleMatches(document,copySelector));
+   const allowPlainFallback=before.length===0;
    void report(job,'progress',{message:'Inserting the prompt…'});
    putPrompt(box,prompt);
    let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
@@ -182,7 +238,7 @@
    if(generating()||(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
-   const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser;
+   const start=Date.now();let stable='',stableAt=0,lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0;
    while(active===job&&Date.now()-start<20*60_000){
     const now=Date.now();
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
@@ -191,7 +247,17 @@
      ourUser=lastUser;
      void report(job,'progress',{message:'ChatGPT turn identified; waiting for reply…',phase:'identified'});
     }
-    if(now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:ourUser?'ChatGPT is working…':'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+')…',phase:ourUser?'identified':'submitted'});}
+    if(!ourUser&&allowPlainFallback&&messages.length===0){
+     if(!plainUser||!visible(plainUser)){
+      const leaves=plainPromptLeaves(prompt);plainCount=leaves.length;
+      const fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
+      if(leaves.length>beforePlain.length&&fresh.length===1){
+       plainUser=fresh[0];plainEvidenceAt=now;
+       void report(job,'progress',{message:'Exact submitted prompt located; waiting for reply…',phase:'identified'});
+      }
+     }
+    }
+    if(now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:ourUser||plainUser?'ChatGPT is working…':'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:ourUser||plainUser?'identified':'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
      if(index>=0){
@@ -204,7 +270,24 @@
        else if(now-stableAt>=1500){active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
-    }else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+'). Do not resend until you check the paired tab.');
+    }else if(plainUser&&messages.length===0){
+     const answer=visible(plainUser)?adjacentReply(plainUser,beforeCopies):undefined;
+     const result=answer?.text||'';
+     const busy=generating();if(result||busy)plainEvidenceAt=now;
+     if(!result&&now-plainEvidenceAt>45_000)throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control. Read the reply in the paired tab.');
+     if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+     if(result&&!busy){
+      if(result!==stable){stable=result;stableAt=now;}
+      else if(now-stableAt>=1500){
+       // Recheck the exact prompt before returning, guarding duplicate/replaced
+       // prompt leaves and unrelated adjacent controls.
+       const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
+       if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
+       active=undefined;await report(job,'complete',{text:result});return;
+      }
+     }else{stable='';stableAt=0;}
+    }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
+    else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+', exact prompt: '+plainCount+'). Do not resend until you check the paired tab.');
     await pause(500);
    }
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
