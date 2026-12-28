@@ -115,11 +115,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const speedLabel=document.createElement('label'),speedSlider=document.createElement('input'),speedValue=document.createElement('span');
   speedLabel.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap';
-  speedSlider.type='range';speedSlider.min='0';speedSlider.max='100';speedSlider.step='1';speedSlider.value='100';speedSlider.style.width='90px';
+  speedSlider.type='range';speedSlider.min='5';speedSlider.max='100';speedSlider.step='1';speedSlider.value='100';speedSlider.style.width='90px';
   speedSlider.setAttribute('aria-label','Output speed');speedSlider.title='Controls displayed text speed, not model inference';
   try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speedSlider.value=saved;}catch{}
-  const outputRate=()=>Number(speedSlider.value)===100?Infinity:5*Math.pow(200,Number(speedSlider.value)/99);
-  function refreshSpeed(){speedValue.textContent=Number.isFinite(outputRate())?Math.round(outputRate())+' ch/s':'Instant';speedSlider.setAttribute('aria-valuetext',speedValue.textContent);}
+  const outputRate=()=>Number(speedSlider.value);
+  function refreshSpeed(){speedValue.textContent=Math.round(outputRate())+' ch/s';speedSlider.setAttribute('aria-valuetext',speedValue.textContent);}
   speedSlider.oninput=()=>{refreshSpeed();try{localStorage.setItem('omnia.outputSpeed',speedSlider.value);}catch{}};
   speedLabel.append('Output speed',speedSlider,speedValue);refreshSpeed();
   function pacedChunk(text:string,offset:number,budget:number){if(!Number.isFinite(budget))return text.slice(offset);let end=offset;while(end<text.length&&budget-->=1)end+=text.codePointAt(end)!>0xffff?2:1;return text.slice(offset,end);}
