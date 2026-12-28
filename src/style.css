@@ -328,12 +328,12 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-github-review { display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
 .document-chat-github-file { min-width:0; padding:7px; border:1px solid color-mix(in srgb,currentColor 24%,transparent); border-radius:6px; }
-.document-chat-github-file-name { margin-bottom:6px; font-weight:700; overflow-wrap:anywhere; }
-.document-chat-github-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; min-width:0; }
-.document-chat-github-version { min-width:0; overflow:hidden; border:1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius:4px; }
-.document-chat-github-version.before { border-color:color-mix(in srgb,#e47777 65%,transparent); background:color-mix(in srgb,#e47777 7%,transparent); }
-.document-chat-github-version.after { border-color:color-mix(in srgb,#62c88b 65%,transparent); background:color-mix(in srgb,#62c88b 7%,transparent); }
-.document-chat-github-version-title { padding:4px 6px; font-size:.72em; font-weight:800; letter-spacing:.06em; }
-.document-chat-github-version.before .document-chat-github-version-title { color:#e47777; }
-.document-chat-github-version.after .document-chat-github-version-title { color:#62c88b; }
-.document-chat-github-version pre { padding:5px 6px; font-size:.78em; line-height:1.35; }
+.document-chat-github-file-name { margin-bottom:5px; font-weight:700; overflow-wrap:anywhere; }
+.document-chat-github-diff { margin:0; padding:0; max-height:18rem; overflow:auto; font-size:.8em; line-height:1.4; white-space:pre; }
+.document-chat-github-diff-line { display:flex; min-width:max-content; padding:0 5px; }
+.document-chat-github-diff-marker { display:inline-block; width:1.2em; flex:none; font-weight:800; user-select:none; }
+.document-chat-github-diff-line.add { color:#62e69a; background:color-mix(in srgb,#35bd70 13%,transparent); }
+.document-chat-github-diff-line.remove { color:#ff8585; background:color-mix(in srgb,#e47777 13%,transparent); }
+.document-chat-github-diff-line.skip { justify-content:center; opacity:.58; font-style:italic; font-size:.9em; }
+.document-chat-github-diff-line.same { opacity:.78; }
+.document-chat-github-diff-line > span:last-child { white-space:pre; }

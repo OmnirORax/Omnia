@@ -658,20 +658,48 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const githubProposalMeta=document.createElement('div'),githubProposalDiff=document.createElement('div'),githubProposalApprove=makeButton('Approve and commit to new branch'),githubProposalPr=makeButton('Open pull request');githubProposalPr.hidden=true;githubProposalMeta.className='document-chat-reasoning-text';githubProposalDiff.className='document-chat-github-review';githubProposalPanel.append(githubProposalTitle,githubProposalMeta,githubProposalDiff,githubProposalApprove,githubProposalPr);
   let pendingGithubProposal:GithubEditProposal|undefined;
   githubProposalApprove.onclick=()=>{if(!pendingGithubProposal||chatting||loading)return;const proposal=pendingGithubProposal;void githubTask(async signal=>{const result=await chat.githubApprove(proposal.id,signal);pendingGithubProposal=undefined;githubProposalApprove.disabled=true;githubProposalPr.hidden=false;githubProposalPr.disabled=false;githubProposalPr.onclick=()=>{void githubTask(async prSignal=>{const pr=await chat.githubOpenPullRequest({repository:result.repository,head:result.branch,base:result.base,title:'AI: '+result.summary.slice(0,170),body:'## Summary\\n'+result.summary+'\\n\\nCreated from an explicitly approved Omnium AI edit.\\n\\nCommit: '+(result.commitSha??'')},prSignal);githubProposalPr.disabled=true;githubProposalPr.textContent='Pull request #'+pr.number+' opened';githubProposalMeta.textContent+='\\n'+pr.url;});};githubProposalMeta.textContent='Committed to '+result.repository+' / '+result.branch+' · '+(result.commitSha??'commit SHA unavailable')+(result.url?'\\n'+result.url:'');githubProposalDiff.textContent='The approved change is now on its own branch. The base branch was not modified.';});};
+  function githubChangedLines(before:string,after:string,context=2){
+    const a=before.replace(/\\r\\n/g,'\\n').split('\\n'),b=after.replace(/\\r\\n/g,'\\n').split('\\n');
+    if(a.at(-1)===''&&b.at(-1)===''){a.pop();b.pop();}
+    const n=a.length,m=b.length,ops:{kind:'same'|'remove'|'add';line:string}[]=[];
+    if(n*m<=1200000){
+      const dp=Array.from({length:n+1},()=>new Uint32Array(m+1));
+      for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+      let i=0,j=0;
+      while(i<n||j<m){
+        if(i<n&&j<m&&a[i]===b[j]){ops.push({kind:'same',line:a[i]});i++;j++;}
+        else if(i<n&&(j===m||dp[i+1][j]>=dp[i][j+1])){ops.push({kind:'remove',line:a[i++]});}
+        else ops.push({kind:'add',line:b[j++]});
+      }
+    }else{
+      let start=0;while(start<n&&start<m&&a[start]===b[start])start++;
+      let endA=n,endB=m;while(endA>start&&endB>start&&a[endA-1]===b[endB-1]){endA--;endB--;}
+      for(let i=0;i<start;i++)ops.push({kind:'same',line:a[i]});
+      for(let i=start;i<endA;i++)ops.push({kind:'remove',line:a[i]});
+      for(let i=start;i<endB;i++)ops.push({kind:'add',line:b[i]});
+      for(let i=0;i<n-endA;i++)ops.push({kind:'same',line:a[endA+i]});
+    }
+    const changed=ops.map((op,i)=>op.kind!=='same'?i:-1).filter(i=>i>=0);
+    if(!changed.length)return [{kind:'empty',line:'No textual changes'}];
+    const visible=new Set<number>();for(const i of changed)for(let k=Math.max(0,i-context);k<=Math.min(ops.length-1,i+context);k++)visible.add(k);
+    const rows:{kind:string;line:string}[]=[];let previous=-2;
+    for(const i of [...visible].sort((x,y)=>x-y)){if(i>previous+1)rows.push({kind:'skip',line:'… unchanged lines omitted …'});rows.push(ops[i]);previous=i;}
+    return rows;
+  }
   function showGithubProposal(proposal:GithubEditProposal){pendingGithubProposal=proposal;githubProposalApprove.disabled=false;githubProposalPr.hidden=true;githubProposalTitle.textContent='Review GitHub changes ('+proposal.files.length+' files)';
     githubProposalPanel.hidden=false;githubProposalPanel.open=true;
     githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.files.length+' files\n'+proposal.summary+'\nNo repository changes have been made. Review this before requesting approval.';
     githubProposalDiff.replaceChildren(...proposal.files.map(file=>{
       const section=document.createElement('section');section.className='document-chat-github-file';
       const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path;
-      const comparison=document.createElement('div');comparison.className='document-chat-github-comparison';
-      for(const [label,value,kind] of [['BEFORE',file.original,'before'],['AFTER',file.proposed,'after']]){
-        const pane=document.createElement('div');pane.className='document-chat-github-version '+kind;
-        const title=document.createElement('div');title.className='document-chat-github-version-title';title.textContent=label;
-        const content=document.createElement('pre');content.textContent=value;content.style.whiteSpace='pre-wrap';content.style.overflowWrap='anywhere';content.style.wordBreak='break-word';content.style.userSelect='text';content.style.maxHeight='14rem';content.style.overflow='auto';content.style.margin='0';
-        pane.append(title,content);comparison.append(pane);
+      const diff=document.createElement('pre');diff.className='document-chat-github-diff';
+      for(const row of githubChangedLines(file.original,file.proposed)){
+        const line=document.createElement('div');line.className='document-chat-github-diff-line '+row.kind;
+        const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=row.kind==='add'?'+':row.kind==='remove'?'−':row.kind==='same'?' ':'';
+        const text=document.createElement('span');text.textContent=row.line||' ';
+        line.append(marker,text);diff.append(line);
       }
-      section.append(heading,comparison);return section;
+      section.append(heading,diff);return section;
     }));
   }
   let reasoningSummaryEnabled=false;
