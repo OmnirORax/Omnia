@@ -21,7 +21,8 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Pair this Omnium or ChatGPT tab"
+    "default_title": "Omnium Builder Bridge",
+    "default_popup": "popup.html"
   },
   "content_scripts": [
     {
