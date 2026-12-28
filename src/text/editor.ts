@@ -113,6 +113,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
+  const speedLabel=document.createElement('label'),speedSlider=document.createElement('input'),speedValue=document.createElement('span');
+  speedLabel.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap';
+  speedSlider.type='range';speedSlider.min='0';speedSlider.max='100';speedSlider.step='1';speedSlider.value='100';speedSlider.style.width='90px';
+  speedSlider.setAttribute('aria-label','Output speed');speedSlider.title='Controls displayed text speed, not model inference';
+  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speedSlider.value=saved;}catch{}
+  const outputRate=()=>Number(speedSlider.value)===100?Infinity:5*Math.pow(200,Number(speedSlider.value)/99);
+  function refreshSpeed(){speedValue.textContent=Number.isFinite(outputRate())?Math.round(outputRate())+' ch/s':'Instant';speedSlider.setAttribute('aria-valuetext',speedValue.textContent);}
+  speedSlider.oninput=()=>{refreshSpeed();try{localStorage.setItem('omnia.outputSpeed',speedSlider.value);}catch{}};
+  speedLabel.append('Output speed',speedSlider,speedValue);refreshSpeed();
+  function pacedChunk(text:string,offset:number,budget:number){if(!Number.isFinite(budget))return text.slice(offset);let end=offset;while(end<text.length&&budget-->=1)end+=text.codePointAt(end)!>0xffff?2:1;return text.slice(offset,end);}
+  function outputBudget(elapsed:number){return Math.min(250,Math.max(0,elapsed))*outputRate()/1000;}
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','Native Actor model');model.title='Native Actor model (not Builder)';effort.setAttribute('aria-label','Native Actor thinking effort');effort.title='Native Actor thinking effort (not Builder)';
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
@@ -376,7 +387,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,billingLabel,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -771,17 +782,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderScheduled=false,completionPending=false,invalidated=false;
     let settle:((ok:boolean)=>void)|undefined;
-    // One Unicode character per task, without setTimeout's 4ms clamp. The
-    // renderer naturally pauses at the latest received snapshot's end.
-    const renderChannel=new MessageChannel();
-    renderChannel.port1.onmessage=()=>{renderScheduled=false;renderNext();};
-    function stop(ok=false){invalidated=!ok;completionPending=false;settle?.(ok);settle=undefined;renderChannel.port1.close();renderChannel.port2.close();}
+    let renderTimer:ReturnType<typeof setTimeout>|undefined,lastRender=performance.now(),credit=0;
+    function stop(ok=false){invalidated=!ok;completionPending=false;settle?.(ok);settle=undefined;if(renderTimer!==undefined)clearTimeout(renderTimer);}
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===JSON.stringify(fromSource(sliceSource(target.state)));
     }
-    function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderChannel.port2.postMessage(0);}}
+    function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderTimer=setTimeout(()=>{renderScheduled=false;renderNext();},Number.isFinite(outputRate())?16:0);}}
     // Keep the streaming caret visible only when it actually leaves the
     // editor viewport. Scrolling on every character forces repeated layout
     // and scrollbar animation, producing visible flicker during the type-in.
@@ -805,19 +813,23 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
         stop();feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
       }
+      const now=performance.now();credit=Number.isFinite(outputRate())?Math.min(1000,(Number.isFinite(credit)?credit:0)+outputBudget(now-lastRender)):Infinity;lastRender=now;
       if(!receivedText.startsWith(responseText)){
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
         target.dispatch({changes:{from:responseFrom+common,to:responseTo},selection:{anchor:responseFrom+common}});
         responseText=responseText.slice(0,common);responseTo=responseFrom+common;keepCaretVisible();
       }else if(responseText.length<receivedText.length){
-        const letter=String.fromCodePoint(receivedText.codePointAt(responseText.length)!);
+        const letter=pacedChunk(receivedText,responseText.length,Math.floor(credit));
+        if(!letter){scheduleRender();return;}
+        if(Number.isFinite(credit))credit-=Array.from(letter).length;
         target.dispatch({changes:{from:responseTo,insert:letter},selection:{anchor:responseTo+letter.length}});
         responseText+=letter;responseTo+=letter.length;keepCaretVisible(responseTo);
       }
       if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
       expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
       if(responseText.length<receivedText.length){scheduleRender();return;}
+      credit=0;lastRender=performance.now();
       if(completionPending){
         const at=responseTo,insert='\n\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
@@ -948,7 +960,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;
     const requestWorldForDisplay=read(),hideEditProtocol=!!connectedChat(requestWorldForDisplay,origin);
-    let displayedLength=0;
+    let displayedLength=0,lastFlush=performance.now(),displayCredit=0;
     let received='',pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
     function transient(insert:string){
       syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert},annotations:Transaction.addToHistory.of(false),selection:{anchor:at+insert.length},scrollIntoView:true});}finally{syncing=false;}
@@ -956,7 +968,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     function flush(){
       timer=undefined;if(!view.root.isConnected||controller.signal.aborted)return;
       if(!shown){streaming=true;shown=true;transient(prefix);}
-      if(pending){pending='';const visible=hideEditProtocol?visibleEditReply(received,false):received;const delta=visible.slice(displayedLength);displayedLength=visible.length;if(delta){syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}}
+      if(pending){const visible=hideEditProtocol?visibleEditReply(received,false):received;const now=performance.now();displayCredit=Number.isFinite(outputRate())?Math.min(1000,(Number.isFinite(displayCredit)?displayCredit:0)+outputBudget(now-lastFlush)):Infinity;lastFlush=now;const delta=pacedChunk(visible,displayedLength,Math.floor(displayCredit));displayedLength+=delta.length;if(Number.isFinite(displayCredit))displayCredit-=Array.from(delta).length;if(displayedLength<visible.length){timer=setTimeout(flush,16);}else{pending='';displayCredit=0;}if(delta){syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}}
     }
     function restore(){
       if(timer!==undefined)clearTimeout(timer);
@@ -991,7 +1003,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!view.root.isConnected)return;
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
-        streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
+        streaming=true;received+=delta;pending+=delta;if(timer===undefined){lastFlush=performance.now();timer=setTimeout(flush,Number.isFinite(outputRate())?16:0);}
       },controller.signal,requestAccount,requestModel,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
         usageReceived=true;
         lastCacheUsage=usage.cached===undefined?'Last request cache reuse: unavailable':'Last request cache reuse: '+usage.cached+' / '+(usage.input??'unknown')+' tokens'+(usage.input?' ('+Math.round(usage.cached/usage.input*100)+'%)':'');
@@ -1019,6 +1031,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         usageReceived=false;usageRoute='api';usageDetail.textContent='API fallback request usage pending';
          result=await sendRequest(fallback,'api',512,fallbackLimit);
       }
+      while(pending&&!controller.signal.aborted&&view.root.isConnected){await new Promise<void>(resolve=>setTimeout(resolve,16));}
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
