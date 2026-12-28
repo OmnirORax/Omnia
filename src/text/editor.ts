@@ -793,7 +793,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
       if(responseText.length<receivedText.length){scheduleRender();return;}
       if(completionPending){
-        const at=responseTo,insert='\\n\\n';
+        const at=responseTo,insert='\n\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);return;
@@ -803,7 +803,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       submit(){
         if(recorded)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
-        const at=target.state.doc.length,insert=(at?'\\n\\n':'')+'**You**\\n'+prompt+'\\n\\n**Builder**\\n';
+        const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\\n'+prompt+'\\n\\n**Builder**\\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
         responseFrom=target.state.doc.length;responseTo=responseFrom;
