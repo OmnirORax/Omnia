@@ -663,14 +663,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   controls.insertBefore(githubButton,billingLabel);
   composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,input,send,builderButton,builderSyncButton);
-  const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;
-  Object.assign(builderDiagnostics.style,{position:'fixed',right:'12px',bottom:'64px',zIndex:'10000',width:'min(440px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'42vh',overflow:'hidden',display:'block',boxSizing:'border-box',border:'1px solid var(--panel-border, rgba(150,150,150,.45))',borderRadius:'10px',background:'var(--panel-bg, rgba(24,24,28,.97))',color:'var(--panel-fg, inherit)',boxShadow:'0 8px 28px rgba(0,0,0,.32)'});
+  const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
-  Object.assign(builderDiagnosticsSummary.style,{cursor:'pointer',listStyle:'none',padding:'8px 11px',fontWeight:'600',userSelect:'none'});
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
-  Object.assign(builderDiagnosticsLatest.style,{padding:'0 10px 6px',fontSize:'11px',lineHeight:'1.4',overflowWrap:'anywhere',maxHeight:'72px',overflow:'auto'});
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
-  Object.assign(builderDiagnosticsActions.style,{padding:'0 10px 6px'});
   const builderDiagnosticsCopy=document.createElement('button');builderDiagnosticsCopy.type='button';builderDiagnosticsCopy.textContent='Copy diagnostics';builderDiagnosticsCopy.title='Copy the complete available Builder diagnostic trace';
   builderDiagnosticsCopy.addEventListener('click',async()=>{
     const text=[builderDiagnosticsSummary.textContent||'',...builderDiagnosticSamples].join(String.fromCharCode(10));
@@ -680,8 +676,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   });
   builderDiagnosticsActions.append(builderDiagnosticsCopy);
   const builderDiagnosticsHistory=document.createElement('pre');builderDiagnosticsHistory.className='document-builder-diagnostics-history';
-  Object.assign(builderDiagnosticsHistory.style,{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'min(28vh, 260px)',overflow:'auto',margin:'0',padding:'8px 10px 10px',borderTop:'1px solid rgba(150,150,150,.25)',fontSize:'10px',lineHeight:'1.35'});
-  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsLatest,builderDiagnosticsActions,builderDiagnosticsHistory);
+  builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
+  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   function recordBuilderDiagnostic(sample:string){
     builderDiagnostics.hidden=false;
