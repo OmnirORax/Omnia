@@ -49,10 +49,8 @@ export type BuilderSyncEvent=
 export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
- const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);globalThis.removeEventListener?.('pagehide',pagehide);try{port?.disconnect();}catch{}};
+ const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);try{port?.disconnect();}catch{}};
  const fail=(message:string)=>{if(closed)return;close();onEvent({type:'error',message});};
- const pagehide=()=>fail('Builder link closed when the document was left. Link it again.');
- globalThis.addEventListener?.('pagehide',pagehide,{once:true});
  // Report startup errors asynchronously so callers can retain the disposer.
  queueMicrotask(()=>{
   if(closed)return;
