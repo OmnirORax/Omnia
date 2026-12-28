@@ -178,6 +178,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   codexRepoPath.oninput=updateControls;
   codexRepoConnect.onclick=async()=>{
     if(chatting||loading||!selectedAccount()?.connected)return;
+    if(!codexRepo&&githubScope){feedback('Disconnect GitHub before connecting a local repository.');return;}
     const controller=new AbortController();codexRepoAbort=controller;
     const selected=selectedAccount()!,path=codexRepoPath.value.trim();
     if(!codexRepo&&(!path||!confirm('Allow Codex to read tracked text files, including uncommitted changes, in '+path+'? Relevant file contents may be sent to your ChatGPT subscription model. Do not select repositories containing sensitive tracked data. Proposed edits require your separate approval.'))){codexRepoAbort=undefined;return;}
@@ -204,11 +205,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;}
     // GitHub account authorization is independent of the inference provider.
     // Only actual repository use is gated on models with function tools.
-    githubButton.disabled=(busy&&!githubAuthorizing)||codex;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:githubAuth.connected?'GitHub: '+githubAuth.login:'GitHub';
+    githubButton.disabled=busy&&!githubAuthorizing;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:githubAuth.connected?'GitHub: '+githubAuth.login:'GitHub';
     githubButton.setAttribute('aria-expanded',String(!githubPanel.hidden));
     githubRepo.disabled=githubRef.disabled=busy||!!githubScope;
     githubConnect.disabled=busy||!githubAuth.connected||(!githubScope&&(!githubEligible||!githubRepo.value));githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
-    if(githubScope){const account=selectedAccount();githubStatusMessage.textContent=account?.provider==='api'?'GitHub connected read-only. Repository contents may be sent to your paid API model and may incur API charges.':`GitHub connected read-only. Repository contents may be sent to your ChatGPT subscription model.${fallbackAccount.value?' Paid API fallback is enabled and may incur API charges.':''}`;}
+    if(githubScope){const account=selectedAccount();githubStatusMessage.textContent=account?.provider==='api'?'GitHub connected read-only. Repository contents may be sent to your paid API model and may incur API charges.':`GitHub connected read-only. Repository contents may be sent to your ChatGPT subscription model.${!codex&&fallbackAccount.value?' Paid API fallback is enabled and may incur API charges.':''}`;}
     githubSupport.hidden=!githubAuth.connected||githubEligible;githubSupport.textContent='Select GPT-6.2 Sol or GPT-6.3 Astra on a connected ChatGPT subscription or API account to use this repository in chat.';
     githubClientId.disabled=busy;githubClientId.hidden=githubAuth.connected;
     githubAuthorize.disabled=busy&&!githubAuthorizing;githubAuthorize.textContent=githubAuthorizing?'Cancel':githubAuth.connected?'Reauthorize GitHub':'Authorize GitHub';
@@ -641,6 +642,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(chatting||loading)return;
     if(githubScope){githubScope=undefined;updateControls();feedback('GitHub disconnected from this chat.');return;}
     if(!selectedAccount()?.connected||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value))return;
+    if(engine.value==='codex'&&codexRepo){feedback('Disconnect the local repository before connecting GitHub.');return;}
     const repository=githubRepo.value,ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
     void githubTask(async signal=>{
       githubScope=await chat.githubConnect({repository,ref:ref||undefined},signal);if(signal.aborted)return;
@@ -764,7 +766,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const billing=selectedAccount()?.provider==='api'?'api':'subscription',requestModel=model.value;
     const codex=engine.value==='codex';
     if(codex&&preview)return;
-    if(codex&&githubScope){feedback('Disconnect GitHub in ChatGPT mode before using Codex text chat.');return;}
+    if(codex&&githubScope&&codexRepo){feedback('Choose either GitHub or the local repository for this Codex turn. Disconnect the unused connection.');return;}
     const fallback=!codex&&billing==='subscription'&&fallbackAccount.value!==''?Number(fallbackAccount.value):undefined;
     const fallbackLimit=Number(fallbackBudget.value);
     if(!preview&&fallback!==undefined&&(!Number.isFinite(fallbackLimit)||fallbackLimit<=0)){feedback('Enter a positive USD estimate limit for paid fallback.');return;}

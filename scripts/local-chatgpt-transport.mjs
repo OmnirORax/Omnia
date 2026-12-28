@@ -261,12 +261,12 @@ export function localChatGPTPlugin(){
       const quote=api&&!images.length&&!files.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
       return {data:{context,omitted,prefix,quote,images:images.length,files:files.length}};
      }
-     let githubScope,githubRead;
+     let githubScope,githubRead,githubPropose,githubGet;
      if(body.githubScope!==undefined){
       stage='GitHub connection';const credential=await activeGithub(state,save,controller.signal);
       if(body.githubScope.connection!==credential.connection)throw Error('GitHub account changed. Reconnect the repository.');
       allowedGithub(credential,body.githubScope);
-      const get=githubApi(credential.accessToken);githubScope=await resolveGithubScope(body.githubScope,controller.signal,get);githubRead=(scope,raw,signal)=>readGithubRepository(scope,raw,signal,get);
+      githubGet=githubApi(credential.accessToken);githubScope={...await resolveGithubScope(body.githubScope,controller.signal,githubGet),connection:credential.connection};githubRead=(scope,raw,signal)=>readGithubRepository(scope,raw,signal,githubGet);githubPropose=(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,githubGet);
      }
      stage=codex?'Codex inference':'inference';
      controller.signal.throwIfAborted();
@@ -277,9 +277,10 @@ export function localChatGPTPlugin(){
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
      emit({omitted,context,prefix});
-     let limited=false,usage,result,localProposal;
+     let limited=false,usage,result,localProposal,githubProposal;
+     const onGithubProposal=proposal=>{githubProposal=proposal;};
      try{
-      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status}),files=>{localProposal=files;},()=>localProposal??[...localEdits.values()].find(value=>value.scope===codexRepository&&value.expires>Date.now())?.files):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status}),files=>{localProposal=files;},()=>localProposal??[...localEdits.values()].find(value=>value.scope===codexRepository&&value.expires>Date.now())?.files,githubScope?{scope:githubScope,get:githubGet,onProposal:onGithubProposal}:undefined):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubPropose,onGithubProposal,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
@@ -288,6 +289,14 @@ export function localChatGPTPlugin(){
        catch{console.warn('ChatGPT usage ledger unavailable.');}
       }
       emit({usage:{...usage,cost,ledger:totals,missingUsage:!usage}});
+     }
+     if(githubProposal&&!controller.signal.aborted){
+      const id=randomUUID();
+      for(const [key,value] of githubProposals)if(value.expiresAt<=Date.now())githubProposals.delete(key);
+      while(githubProposals.size>=32)githubProposals.delete(githubProposals.keys().next().value);
+      githubProposals.set(id,{...githubProposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});
+      const {repository,ref,path,summary,original,proposed}=githubProposal;
+      emit({githubProposal:{id,repository,ref,path,summary,original,proposed}});
      }
      if(localProposal&&!controller.signal.aborted){
       const id=randomUUID();

@@ -43,3 +43,35 @@ export async function proposeGithubEdit(scope,raw,signal,get){
   return {type:'github_edit_proposal',repository:scope.repository,ref:scope.ref,baseSha:scope.sha,path:args.path,summary:args.summary.trim(),originalSha:result.sha,original,proposed:args.content};
  }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not prepare the edit; check the file path and repository access.'};}
 }
+
+// Adapt the existing GitHub tools to Codex's dynamic-tool protocol. The host
+// owns the pinned scope and authenticated GET client; neither is model input.
+export const CODEX_GITHUB_TOOLS=[githubReadTool,githubProposeEditTool].map(({name,description,parameters})=>({name,description,inputSchema:parameters}));
+export function codexGithubTools(scope,get,signal,onProposal){
+ let calls=0,output=0,prepared=false,preparing=false;
+ return async(name,args)=>{
+  signal?.throwIfAborted();
+  if(++calls>32||output>=160_000)return {error:'GitHub tool budget reached.'};
+  if(!args||typeof args!=='object'||Array.isArray(args))return {error:'Invalid GitHub tool arguments.'};
+  const raw=JSON.stringify(args);
+  let result;
+  if(name===githubReadTool.name)result=await readGithubRepository(scope,raw,signal,get);
+  else if(name===githubProposeEditTool.name){
+   if(prepared||preparing)return {error:'Only one GitHub proposal may be prepared per turn. Finish the turn so the user can review it.'};
+   preparing=true;
+   try{result=await proposeGithubEdit(scope,raw,signal,get);}finally{preparing=false;}
+   if(result.type==='github_edit_proposal'){
+    signal?.throwIfAborted();
+    const proposal=result;
+    result={prepared:true,path:proposal.path,summary:proposal.summary,sha:proposal.baseSha};
+    const length=Buffer.byteLength(JSON.stringify(result));
+    if(output+length>160_000){output=160_000;return {error:'GitHub tool budget reached.'};}
+    onProposal(proposal);prepared=true;
+   }
+  }else return {error:'Unknown or disabled GitHub tool.'};
+  signal?.throwIfAborted();
+  const length=Buffer.byteLength(JSON.stringify(result));
+  if(output+length>160_000){output=160_000;return {error:'GitHub tool budget reached.'};}
+  output+=length;return result;
+ };
+}

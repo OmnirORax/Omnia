@@ -5,6 +5,8 @@ import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
 import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn,runProjectCheck,CODEX_REPOSITORY_TOOLS} from '../scripts/codex-document-engine.mjs';
 
+import {CODEX_GITHUB_TOOLS,codexGithubTools} from '../scripts/github-chat-tools.mjs';
+
 const model='gpt-6.2-sol',options={model,cwd:'/fixture',prompt:'hello',effort:'low',timeoutMs:1000};
 const profile={accessToken:'token',scopes:['chatgpt.tokens.use.direct']};
 const body={action:'chat',engine:'codex',billing:'subscription',images:[],files:[]};
@@ -31,6 +33,8 @@ test('direct engine remains default; Codex requires subscription text and no pai
  assert.equal(validateCodexRequest({action:'chat'},profile),false);
  assert.equal(validateCodexRequest({...body,engine:'direct'},profile),false);
  assert.equal(validateCodexRequest(body,profile),true);
+ assert.equal(validateCodexRequest({...body,githubScope:{repository:'owner/project',ref:'main'}},profile),true);
+ assert.throws(()=>validateCodexRequest({...body,githubScope:{repository:'owner/project'},codexRepository:'id'},profile),/subscription text chat only/);
  for(const patch of [{engine:'unknown'},{action:'estimate'},{billing:'api'},{images:['x']},{files:['x']},{githubScope:{}},{webSearch:true},{workspaceTools:true},{reasoningSummary:true},{maxEstimatedCost:1},{maxOutput:1},{cacheMode:'marked'}])assert.throws(()=>validateCodexRequest({...body,...patch},profile),/subscription text chat only/);
  assert.throws(()=>validateCodexRequest(body,{...profile,provider:'api'}));
  assert.throws(()=>validateCodexRequest(body,{...profile,scopes:[]}));
@@ -129,4 +133,44 @@ test('Codex project-check tool exposes only bounded tests and typecheck operatio
   assert.deepEqual(await runProjectCheck({root},{check:'npm test'}),{error:'Choose tests or typecheck.'});
   assert.deepEqual(await runProjectCheck({root},{check:'tests',command:'whoami'}),{error:'Choose tests or typecheck.'});
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('GitHub mode registers only the existing remote tools, reads pinned files and prepares review without writing',async()=>{
+ const sha='a'.repeat(40),scope={repository:'owner/project',ref:'main',sha},requests=[],proposals=[],statuses=[];
+ const dispatch=codexGithubTools(scope,async endpoint=>{
+  requests.push(endpoint);
+  return {type:'file',encoding:'base64',sha:'b'.repeat(40),content:Buffer.from('original\n').toString('base64')};
+ },undefined,proposal=>proposals.push(proposal));
+ const call=(send,id,tool,args)=>send({id,method:'item/tool/call',params:{threadId:'t',turnId:'a',tool,arguments:args}});
+ const child=fakeServer((msg,send)=>{
+  if(msg.id===0){assert.equal(msg.params.capabilities.experimentalApi,true);send({id:0,result:{}});}
+  if(msg.id===1){assert.deepEqual(msg.params.dynamicTools,CODEX_GITHUB_TOOLS);assert.equal(msg.params.sandbox,'read-only');send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
+  if(msg.id===2){
+   send({id:2,result:{turn:{id:'a'}}});
+   call(send,'local','omnia_list_repository',{prefix:'',offset:0});
+   call(send,'shell','run_command',{command:'git status'});
+   call(send,'read','read_github_repository',{path:'README.md',start_line:1,line_count:2});
+  }
+  if(msg.id==='local'||msg.id==='shell')assert.equal(msg.error.code,-32601);
+  if(msg.id==='read'){
+   assert.equal(JSON.parse(msg.result.contentItems[0].text).text,'original\n');
+   call(send,'wrong-scope','read_github_repository',{path:'README.md',start_line:1,line_count:2,repository:'other/repo'});
+  }
+  if(msg.id==='wrong-scope'){
+   assert.equal(msg.result.success,false);
+   call(send,'proposal','propose_github_edit',{path:'README.md',content:'changed\n',summary:'Change README'});
+  }
+  if(msg.id==='proposal'){
+   assert.deepEqual(JSON.parse(msg.result.contentItems[0].text),{prepared:true,path:'README.md',summary:'Change README',sha});
+   send(event('item/agentMessage/delta',{itemId:'i',delta:'Ready for review'}));send(completed('completed'));
+  }
+ });
+ assert.equal(await runCodexTurn(child,{...options,repositoryTool:dispatch,toolDefinitions:CODEX_GITHUB_TOOLS,onToolStatus:s=>statuses.push(s)}),'Ready for review');
+ assert.deepEqual(requests,Array(2).fill('/repos/owner/project/contents/README.md?ref='+sha));
+ assert.equal(proposals.length,1);assert.equal(proposals[0].original,'original\n');assert.equal(proposals[0].proposed,'changed\n');assert.equal(proposals[0].baseSha,sha);
+ assert.deepEqual(statuses.filter(s=>s.status==='running').map(s=>s.name),['read_github_repository','read_github_repository','propose_github_edit']);
+ assert.match(documentPrompt([{role:'user',content:'inspect'}],false,true),/read_github_repository and propose_github_edit/);
+ assert.doesNotMatch(documentPrompt([{role:'user',content:'inspect'}],false,true),/omnia_run_project_check/);
+ assert.ok((await dispatch('propose_github_edit',{path:'README.md',content:'another',summary:'second'})).error);
 });
