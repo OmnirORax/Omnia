@@ -304,7 +304,7 @@ export function localChatGPTPlugin(){
       while(githubProposals.size>=32)githubProposals.delete(githubProposals.keys().next().value);
       githubProposals.set(id,{...githubProposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});
       const {repository,ref,summary}=githubProposal;
-      const files=githubProposalFiles(githubProposal).map(({path,original,proposed})=>({path,original,proposed}));
+      const files=githubProposalFiles(githubProposal).map(({path,originalSha,original,proposed})=>({path,original,proposed,...(originalSha===null?{created:true}:{})}));
       emit({githubProposal:{id,repository,ref,summary,files}});
      }
      if(localProposal&&!controller.signal.aborted){

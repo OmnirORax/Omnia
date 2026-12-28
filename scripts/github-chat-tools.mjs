@@ -44,20 +44,36 @@ export async function proposeGithubEdit(scope,raw,signal,get){
  }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not prepare the edit; check the file path and repository access.'};}
 }
 
-// Codex batches existing text-file edits; the direct provider retains its
-// established single-file tool contract.
-const batchTool={name:githubProposeEditTool.name,description:'Prepare one review-only batch of 1–8 existing UTF-8 text files at the pinned revision. Provide each path and complete proposed content. Nothing is written until the user approves the whole batch.',inputSchema:{type:'object',properties:{summary:{type:'string'},files:{type:'array',minItems:1,maxItems:8,items:{type:'object',properties:{path:{type:'string'},content:{type:'string'}},required:['path','content'],additionalProperties:false}}},required:['summary','files'],additionalProperties:false}};
+// Codex batches existing text-file edits and explicit new-file creations; the
+// direct provider retains its established single-file tool contract.
+const batchTool={name:githubProposeEditTool.name,description:'Prepare one review-only batch of 1–8 UTF-8 text files at the pinned revision. Provide each path and complete proposed content. For a new file, set operation to create; existing files default to edit. Creation refuses existing paths. Nothing is written until the user approves the whole batch.',inputSchema:{type:'object',properties:{summary:{type:'string'},files:{type:'array',minItems:1,maxItems:8,items:{type:'object',properties:{path:{type:'string'},content:{type:'string'},operation:{type:'string',enum:['edit','create']}},required:['path','content'],additionalProperties:false}}},required:['summary','files'],additionalProperties:false}};
 export async function proposeGithubBatch(scope,args,signal,get){
  if(!args||Object.keys(args).length!==2||typeof args.summary!=='string'||!args.summary.trim()||args.summary.length>500||!Array.isArray(args.files)||args.files.length<1||args.files.length>8)return {error:'Invalid GitHub edit batch.'};
- const seen=new Set();let bytes=0;
+ const seen=new Set(),prefixes=new Map();let bytes=0;
+ if(!validGithubScope(scope)||!validGitSha(scope.sha))return {error:'Invalid GitHub edit scope.'};
  for(const file of args.files){
-  if(!file||Object.keys(file).length!==2||!validPath(file.path)||!file.path||typeof file.content!=='string'||seen.has(file.path))return {error:'Invalid or duplicate GitHub edit path.'};
+  if(!file||Object.keys(file).some(key=>!['path','content','operation'].includes(key))||!validPath(file.path)||!file.path||typeof file.content!=='string'||file.content.includes('\0')||(file.operation!==undefined&&!['edit','create'].includes(file.operation))||seen.has(file.path)||[...seen].some(path=>path.startsWith(file.path+'/')||file.path.startsWith(path+'/')))return {error:'Invalid or duplicate GitHub edit path.'};
+  const parts=file.path.split('/');
+  if(parts.some(part=>part.toLowerCase()==='.git'))return {error:'Invalid GitHub edit path.'};
+  for(let i=1;i<=parts.length;i++){
+   const prefix=parts.slice(0,i).join('/'),fold=prefix.toLowerCase();
+   if(prefixes.has(fold)&&prefixes.get(fold)!==prefix)return {error:'Case-conflicting GitHub edit paths.'};
+   prefixes.set(fold,prefix);
+  }
   seen.add(file.path);bytes+=Buffer.byteLength(file.content);
   if(bytes>500000)return {error:'GitHub edit batch exceeds 500 KB.'};
  }
- const files=[];let reviewBytes=bytes;
+ const files=[];let reviewBytes=bytes,lookup;
  for(const file of args.files){
-  const proposal=await proposeGithubEdit(scope,JSON.stringify({...file,summary:args.summary}),signal,get);
+  if(file.operation==='create'){
+   try{
+    lookup??=await githubTreeLookup(scope.repository,scope.sha,signal,get);
+    if(await lookup.entry(file.path))return {error:'Cannot create an existing GitHub path.',path:file.path};
+   }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not verify the new GitHub path is absent; check its parent directories and repository access.',path:file.path};}
+   files.push({path:file.path,originalSha:null,original:'',proposed:file.content});
+   continue;
+  }
+  const proposal=await proposeGithubEdit(scope,JSON.stringify({path:file.path,content:file.content,summary:args.summary}),signal,get);
   if(proposal.error)return {error:proposal.error,path:file.path};
   if(!/^[a-f0-9]{40}$/.test(proposal.originalSha??''))return {error:'Invalid GitHub file revision.'};
   reviewBytes+=Buffer.byteLength(proposal.original);
@@ -70,16 +86,15 @@ export async function proposeGithubBatch(scope,args,signal,get){
 // Normalize old direct-provider proposals to the same approval path.
 export const githubProposalFiles=proposal=>proposal.files??[{path:proposal.path,originalSha:proposal.originalSha,original:proposal.original,proposed:proposal.proposed}];
 
-// The commit is created before publishing its new branch. No existing ref is
-// changed, and a failed tree/commit creation cannot expose a partial batch.
-export async function approveGithubBatch(pending,branch,signal,get,write){
- const prefix='/repos/'+pending.repository;
- const current=await resolveGithubScope({repository:pending.repository,ref:pending.ref},signal,get);
- if(current.sha!==pending.baseSha)throw Error('The GitHub branch changed since this proposal was prepared. Request a fresh proposal.');
- const base=await get(prefix+'/git/commits/'+pending.baseSha,signal);
- const validSha=sha=>typeof sha==='string'&&/^[a-f0-9]{40}$/.test(sha);
- if(!validSha(base?.tree?.sha))throw Error('GitHub commit preparation failed.');
- const cache=new Map();
+const validGitSha=sha=>typeof sha==='string'&&/^[a-f0-9]{40}$/.test(sha);
+// Resolve paths from Git trees rather than treating a failed contents request
+// as proof of absence. Missing directories are permitted; non-directories,
+// inaccessible/truncated trees, and case collisions fail closed.
+async function githubTreeLookup(repository,baseSha,signal,get){
+ const prefix='/repos/'+repository;
+ const base=await get(prefix+'/git/commits/'+baseSha,signal);
+ if(!validGitSha(base?.tree?.sha))throw Error('GitHub commit preparation failed.');
+ const root=base.tree.sha,cache=new Map();
  async function tree(sha){
   if(!cache.has(sha)){
    const result=await get(prefix+'/git/trees/'+sha,signal);
@@ -88,22 +103,44 @@ export async function approveGithubBatch(pending,branch,signal,get,write){
   }
   return cache.get(sha);
  }
+ return {root,async entry(path){
+  let sha=root;
+  const parts=path.split('/');
+  for(let i=0;i<parts.length;i++){
+   const entries=await tree(sha),name=parts[i],entry=entries.find(e=>e.path===name);
+   if(!entry){
+    if(entries.some(e=>typeof e.path==='string'&&e.path.toLowerCase()===name.toLowerCase()))throw Error('GitHub commit preparation failed.');
+    return undefined;
+   }
+   if(i===parts.length-1)return entry;
+   if(entry.type!=='tree'||!validGitSha(entry.sha))throw Error('GitHub commit preparation failed.');
+   sha=entry.sha;
+  }
+ }};
+}
+
+// The commit is created before publishing its new branch. No existing ref is
+// changed, and a failed tree/commit creation cannot expose a partial batch.
+export async function approveGithubBatch(pending,branch,signal,get,write){
+ const prefix='/repos/'+pending.repository;
+ const current=await resolveGithubScope({repository:pending.repository,ref:pending.ref},signal,get);
+ if(current.sha!==pending.baseSha)throw Error('The GitHub branch changed since this proposal was prepared. Request a fresh proposal.');
+ const lookup=await githubTreeLookup(pending.repository,pending.baseSha,signal,get);
  const entries=[];
  for(const file of githubProposalFiles(pending)){
-  let sha=base.tree.sha;const parts=file.path.split('/');
-  for(const name of parts.slice(0,-1)){
-   const dir=(await tree(sha)).find(e=>e.path===name);
-   if(dir?.type!=='tree'||!validSha(dir.sha))throw Error('GitHub commit preparation failed.');
-   sha=dir.sha;
+  const blob=await lookup.entry(file.path);
+  if(file.originalSha===null){
+   if(blob)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
+   entries.push({path:file.path,mode:'100644',type:'blob',content:file.proposed});
+  }else{
+   if(blob?.type!=='blob'||!['100644','100755'].includes(blob.mode)||blob.sha!==file.originalSha)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
+   entries.push({path:file.path,mode:blob.mode,type:'blob',content:file.proposed});
   }
-  const blob=(await tree(sha)).find(e=>e.path===parts.at(-1));
-  if(blob?.type!=='blob'||!['100644','100755'].includes(blob.mode)||blob.sha!==file.originalSha)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
-  entries.push({path:file.path,mode:blob.mode,type:'blob',content:file.proposed});
  }
- const createdTree=await write(prefix+'/git/trees','POST',{base_tree:base.tree.sha,tree:entries},signal);
- if(!validSha(createdTree?.sha))throw Error('GitHub commit preparation failed.');
+ const createdTree=await write(prefix+'/git/trees','POST',{base_tree:lookup.root,tree:entries},signal);
+ if(!validGitSha(createdTree?.sha))throw Error('GitHub commit preparation failed.');
  const commit=await write(prefix+'/git/commits','POST',{message:'AI: '+pending.summary.slice(0,60),tree:createdTree.sha,parents:[pending.baseSha]},signal);
- if(!validSha(commit?.sha))throw Error('GitHub commit preparation failed.');
+ if(!validGitSha(commit?.sha))throw Error('GitHub commit preparation failed.');
  signal?.throwIfAborted();
  await write(prefix+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:commit.sha},signal);
  return {repository:pending.repository,branch,base:pending.ref,summary:pending.summary,commitSha:commit.sha,url:'https://github.com/'+pending.repository+'/commit/'+commit.sha};

@@ -725,9 +725,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.files.length+' files\n'+proposal.summary+'\nNo repository changes have been made. Review this before requesting approval.';
     githubProposalDiff.replaceChildren(...proposal.files.map(file=>{
       const section=document.createElement('section');section.className='document-chat-github-file';
-      const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path;
+      const heading=document.createElement('div');heading.className='document-chat-github-file-name';heading.textContent=file.path+(file.created?' · new file':'');
       const diff=document.createElement('pre');diff.className='document-chat-github-diff';
-      const rows=githubChangedLines(file.original,file.proposed);
+      const rows=file.created?(file.proposed?file.proposed.replace(/\r\n/g,'\n').split('\n').map(line=>({kind:'add',line})):[{kind:'empty',line:'Empty new file'}]):githubChangedLines(file.original,file.proposed);
       const appendLine=(item:typeof rows[number],parts?:ReturnType<typeof githubInlineDiff>)=>{
         const line=document.createElement('div');line.className='document-chat-github-diff-line '+item.kind;
         const marker=document.createElement('span');marker.className='document-chat-github-diff-marker';marker.textContent=item.kind==='add'?'+':item.kind==='remove'?'−':item.kind==='same'?' ':'';
