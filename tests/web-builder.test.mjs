@@ -369,7 +369,9 @@ test('two empty action rows recover a single visible body between prompt Copy an
 test('prompt-anchored plain streaming completes without any response Copy control',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryNoResponseCopy'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
-});\n\ntest('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
+});
+
+test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');
  assert.match(result.result.message,/between: 2/);
