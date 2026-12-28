@@ -39,12 +39,14 @@ import {runInNewContext} from 'node:vm';
 const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
+ get parentElement(){return this.parent??null;}
  getAttribute(name){return this.attrs[name]??null;}
+ contains(node){return node===this||this.children.some(child=>child.contains(node));}
  matches(selector){return selector.split(',').some(part=>{
   let rule=part.trim(),excluded=[];
   rule=rule.replace(/:not\(([^)]+)\)/g,(_,s)=>{excluded.push(s);return '';});
   if(excluded.some(s=>this.matches(s)))return false;
-  const tag=rule.match(/^[a-z]+/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
+  const tag=rule.match(/^[a-z][a-z0-9-]*/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
   const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
   return [...rule.matchAll(/\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):this.getAttribute(name)!==null);
  });}
@@ -60,13 +62,36 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false}){
  let listener,focused,sent=0,clock=100_000;const reports=[];
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput;
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,send]);
- const root=new FixtureNode('main',{},delay?[]:[wrapper]);
+ const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=()=>{if(sendAfterInput)send.hidden=false;};}
- send.click=()=>{sent++;const user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=focused.value??focused.innerText;const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';const turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);root.children.push(user,turn);};
+ send.click=()=>{
+  sent++;const userText=focused.value??focused.innerText;
+  let user,turn;
+  if(turnLayout==='turn'||turnLayout==='unlabeled'){
+   const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText.replace(/ /g,'\n');
+   user=new FixtureNode('article',turnLayout==='unlabeled'?{'data-testid':'conversation-turn-2'}:{'data-testid':'conversation-turn-2','data-turn':'user'},[body]);
+   const answer=new FixtureNode('div',{'data-testid':'message-content'});answer.innerText='Done';
+   turn=new FixtureNode('article',{'data-testid':'conversation-turn-3','data-turn':'assistant'},[answer,new FixtureNode('button',{'aria-label':'Copy response'})]);
+  }else if(turnLayout==='heading'){
+   const userHeading=new FixtureNode('h5');userHeading.innerText='You said:';
+   const userBody=new FixtureNode('div',{'data-message-content':''});userBody.innerText=userText;
+   user=new FixtureNode('article',{'data-turn-id':'u1'},[userHeading,userBody]);
+   const answerHeading=new FixtureNode('h6');answerHeading.innerText='ChatGPT said:';
+   const body=new FixtureNode('div',{'data-message-content':''});body.innerText='Done';
+   turn=new FixtureNode('article',{'data-turn-id':'a1'},[answerHeading,body,new FixtureNode('button',{'aria-label':'Copy message'})]);
+  }else{
+   user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=userText;
+   const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';
+   turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);
+  }
+  if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON');const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
+  root.children.push(user,turn);user.parent=root;turn.parent=root;
+  if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
+ };
  const done=new Promise(resolve=>{
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
@@ -75,14 +100,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
   });
  });
- listener({type:'omnium-send',id:'job',prompt:'inspect repository'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+ listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
  return {result,sent,reports,focused};
 }
 test('content script waits for a new-layout composer and submits once via its scoped send control',async()=>{
  const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
  const result=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button','aria-label':'Send message'},delay:500});
- assert.equal(result.sent,1);assert.equal(result.result.type,'complete');assert.equal(result.result.text,'Done');assert.equal(result.focused,input);
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');assert.equal(result.focused,input);
  assert.ok(result.reports.some(r=>r.message==='Prompt submitted; waiting for ChatGPT…'));
 });
 test('content script uses the visible input, not a hidden legacy textarea',async()=>{
@@ -121,4 +146,26 @@ test('scoped form submit is accepted after insertion, but an unknown toolbar but
  assert.equal(submitted.sent,1);
  const unknown=await pageFixture({fields:[new FixtureTextarea()],sendAttrs:{'aria-label':'Voice mode'}});
  assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
+});
+
+test('return path recognizes outer turn roles without legacy message-author attributes and normalized whitespace',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('return path recognizes accessible author headings and dedicated message content',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'heading'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('return path never harvests earlier turns when another user message follows',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],extraUser:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+});
+test('code block copy alone is not evidence that a response has completed',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],codeOnly:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+});
+
+test('return path correlates an unlabeled turn by its full exact prompt body',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'unlabeled'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
 });

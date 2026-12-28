@@ -47,9 +47,90 @@
  }
  const generating=()=>visibleMatches(document,stopSelector).length>0;
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
- const userMessages=()=>[...document.querySelectorAll('[data-message-author-role="user"]')];
- const allMessages=()=>[...document.querySelectorAll('[data-message-author-role="user"],[data-message-author-role="assistant"]')];
- const messageId=node=>node.getAttribute('data-message-id');
+ // A turn can expose its author on the message itself, on an outer turn
+ // container, or via a visible/accessibility heading. Keep one ordered record
+ // per turn and prefer the inner content rather than sidebar or action text.
+ const roleAttrs=['data-message-author-role','data-message-role','data-author-role','data-role','data-turn','data-turn-role','data-turn-type','data-message-type','data-author'];
+ const roleSelector=roleAttrs.flatMap(attr=>['user','assistant','human','model'].map(role=>'['+attr+'="'+role+'"]')).join(',');
+ const actionWrapperSelector='[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"],[data-turn-id],article,[role="article"]';
+ const wrapperSelector=actionWrapperSelector+', [data-testid="user-message"],[data-testid="assistant-message"],[data-testid="chat-message-user"],[data-testid="chat-message-assistant"],[data-testid="message-user"],[data-testid="message-assistant"],[data-testid="conversation-user-message"],[data-testid="conversation-assistant-message"],[data-message-id]';
+ const turnSelector=roleSelector+','+wrapperSelector;
+ const copySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"],button[aria-label="Copy"]';
+ const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"]';
+ const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
+ function explicitRole(node){
+  for(const attr of roleAttrs){
+   const value=node.getAttribute(attr);
+   if(value==='user'||value==='human')return 'user';
+   if(value==='assistant'||value==='model')return 'assistant';
+  }
+  const testId=node.getAttribute('data-testid');
+  if(['user-message','chat-message-user','message-user','conversation-user-message'].includes(testId))return 'user';
+  if(['assistant-message','chat-message-assistant','message-assistant','conversation-assistant-message'].includes(testId))return 'assistant';
+ }
+ function turnRole(node){
+  const direct=explicitRole(node);if(direct)return direct;
+  const roles=unique([...node.querySelectorAll(turnSelector)].map(explicitRole).filter(Boolean));
+  if(roles.length===1)return roles[0];
+  if(roles.length>1)return;
+  const heading=node.querySelector('h5,h6,[role="heading"]');
+  const label=normalized(node.getAttribute('aria-label')||heading?.textContent||heading?.innerText);
+  if(/^(you said|you|user|your message):?$/i.test(label))return 'user';
+  if(/^(chatgpt said|chatgpt|assistant|assistant response):?$/i.test(label))return 'assistant';
+  if(node.querySelector('button[aria-label="Edit message"],button[data-testid="edit-message-button"]'))return 'user';
+  if(node.querySelector('button[aria-label="Copy response"],button[data-testid="copy-turn-action-button"],button[aria-label="Good response"],button[aria-label="Bad response"]'))return 'assistant';
+ }
+ function turnContent(node,role){
+  const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
+  const scope=inner||node;
+  return scope.querySelector(contentSelector)||scope;
+ }
+ function turnText(record,role){
+  let value=textOf(record.content);
+  return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
+ }
+ function readTurns(prompt){
+  const nodes=[...document.querySelectorAll(turnSelector)].filter(visible);
+  const records=[],selected=new Set();
+  for(const node of nodes){
+   let parent=node.parentElement;let nested=false;
+   while(parent){if(selected.has(parent)){nested=true;break;}parent=parent.parentElement;}
+   if(nested)continue;
+   let role=turnRole(node);
+   // Only an actual turn container with the complete matching prompt may
+   // stand in for a missing author marker. Snapshot these before submission too.
+   if(!role&&prompt&&node.matches(actionWrapperSelector)&&normalized(textOf(node.querySelector(contentSelector)||node))===normalized(prompt))role='user';
+   if(!role)continue;
+   // Nested role markers belong to their outer turn, if recognized.
+   const content=turnContent(node,role);
+   const id=content.getAttribute('data-message-id')||node.getAttribute('data-message-id')||node.getAttribute('data-turn-id')||node.getAttribute('data-testid')?.match(/^conversation-turn-.+/)?.[0];
+   // In real DOM nested nodes are represented by their established outer turn.
+   selected.add(node);records.push({node,content,role,id});
+  }
+  return records;
+ }
+ function matchesPrompt(record,prompt){
+  const expected=normalized(prompt);
+  if(normalized(turnText(record,'user'))===expected)return true;
+  // Some turn wrappers include a heading/edit toolbar, but a message-content
+  // descendant can still independently match the full rendered prompt.
+  return [...record.content.querySelectorAll('p,div,span')].some(node=>
+   visible(node)&&normalized(textOf(node))===expected);
+ }
+ function completedCopy(record){
+  const {node,content}=record;
+  const wrapper=node.closest(actionWrapperSelector)||node;
+  // Exact response-level actions are safe even when the response is nested.
+  const explicit='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
+  const exact=visibleMatches(wrapper,explicit);
+  if(exact.length||visibleMatches(wrapper,'button[aria-label="Good response"],button[aria-label="Bad response"],button[data-testid="good-response-turn-action-button"],button[data-testid="bad-response-turn-action-button"]').length)return true;
+  // A generic copy button inside the message may belong to a code block.
+  return visibleMatches(wrapper,'button[aria-label="Copy"]').some(button=>!button.closest('pre,code')&&(!content.contains?.(button)||button.closest('[data-testid="turn-actions"],[data-testid="response-actions"]')));
+ }
+ function turnDiagnostics(prompt){
+  const turns=readTurns(prompt);
+  return 'recognized user: '+turns.filter(r=>r.role==='user').length+', assistant: '+turns.filter(r=>r.role==='assistant').length+', turn containers: '+visibleMatches(document,wrapperSelector).length+', response copy controls: '+visibleMatches(document,copySelector).length;
+ }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const report=(job,type,data={})=>chrome.runtime.sendMessage({id:job.id,type,...data}).catch(()=>{});
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
@@ -71,7 +152,7 @@
     throw Error('Builder could not uniquely locate the ChatGPT message input (visible editable fields: '+inputs+', send controls: '+sends+'). No prompt was sent. Check the paired tab.');
    }
    if(generating()||(box instanceof HTMLTextAreaElement?box.value.trim():textOf(box)))throw Error('The paired ChatGPT tab is busy or contains a draft. Finish it first.');
-   const before=new Set(userMessages()),ids=new Set([...before].map(messageId).filter(Boolean));
+   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
    void report(job,'progress',{message:'Inserting the prompt…'});
    putPrompt(box,prompt);
    let button;for(let i=0;i<40&&active===job;i++){if(composer()!==box)throw Error('ChatGPT replaced its message input before submission. Check the paired tab.');button=sendButton(box);if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;await pause(100);}
@@ -84,23 +165,24 @@
    while(active===job&&Date.now()-start<20*60_000){
     const now=Date.now();
     if(now-lastProgress>=8000){lastProgress=now;void report(job,'progress',{message:ourUser?'ChatGPT is working…':'Waiting for the submitted turn…'});}
-    const messages=allMessages(),lastUser=messages.findLast(node=>node.getAttribute('data-message-author-role')==='user');
-    if(!ourUser&&lastUser&&!before.has(lastUser)&&!ids.has(messageId(lastUser))&&textOf(lastUser)===prompt.trim())ourUser=lastUser;
+    const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
+    if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
+     (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt)){
+     ourUser=lastUser;
+    }
     if(ourUser){
-     const stableId=messageId(ourUser);const index=messages.findIndex(node=>node===ourUser||(stableId&&messageId(node)===stableId));
+     const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
      if(index>=0){
-      if(messages.slice(index+1).some(node=>node.getAttribute('data-message-author-role')==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
-      const answer=messages.slice(index+1).findLast(node=>node.getAttribute('data-message-author-role')==='assistant');
-      const turn=answer?.closest('[data-testid^="conversation-turn-"],article');
-      const ready=turn?.querySelector('button[data-testid="copy-turn-action-button"],button[aria-label="Copy"]');
-      const result=textOf(answer);
+      if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
+      const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
+      const result=answer?turnText(answer,'assistant'):'';
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-      if(result&&ready&&!generating()){
+      if(result&&completedCopy(answer)&&!generating()){
        if(result!==stable){stable=result;stableAt=now;}
        else if(now-stableAt>=1500){active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
-     }
-    }else if(now-start>30_000)throw Error('Could not identify the submitted ChatGPT turn. Check the paired tab before retrying.');
+     }else{stable='';stableAt=0;}
+    }else if(now-start>60_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+'). Do not resend until you check the paired tab.');
     await pause(500);
    }
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
