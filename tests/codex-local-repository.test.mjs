@@ -162,3 +162,27 @@ test('read defaults and pending review return exact text without writing',async 
  assert.deepEqual(await tools('omnia_read_pending_edit',{path:'src/main.ts'}),{path:'src/main.ts',before:'updated 😀\r\nthird',after:'reviewed 😀\r\nthird'});
  assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\r\nupdated 😀\r\nthird\r\n');
 });
+
+test('a removed approved file does not prevent repository access after reconnect',async t=>{
+ const {root}=await fixture(t);
+ const {applyLocalEdits}=await import('../scripts/codex-local-repository.mjs');
+ const scope=await inspectLocalRepository(root);let proposal;
+ const tools=localRepositoryTools(scope,undefined,files=>{proposal=files;});
+ assert.equal((await tools('omnia_propose_repository_edit',{edits:[
+  {path:'src/removed.ts',before:'',after:'removed\n'},
+  {path:'src/unreadable.ts',before:'',after:'text\n'},
+  {path:'src/retained.ts',before:'',after:'retained\n'}
+ ]})).prepared,true);
+ await applyLocalEdits(scope,proposal);
+ await rm(join(root,'src','removed.ts'));
+ await writeFile(join(root,'src','unreadable.ts'),Buffer.from([0xff]));
+ const reconnected=await inspectLocalRepository(root);let edit;
+ const fresh=localRepositoryTools(reconnected,undefined,files=>{edit=files;});
+ assert.deepEqual((await fresh('omnia_list_repository',{prefix:'src/',offset:0})).paths,['src/main.ts','src/retained.ts']);
+ assert.equal((await fresh('omnia_read_repository_file',{path:'src/main.ts'})).text,'first\nupdated\nthird\n');
+ assert.equal((await fresh('omnia_read_repository_file',{path:'src/retained.ts'})).text,'retained\n');
+ assert.equal((await fresh('omnia_propose_repository_edit',{edits:[{path:'src/retained.ts',before:'retained',after:'edited'}]})).prepared,true);
+ await applyLocalEdits(reconnected,edit);
+ assert.equal(await readFile(join(root,'src','retained.ts'),'utf8'),'edited\n');
+ assert.ok((await fresh('omnia_read_repository_file',{path:'untracked.txt'})).error);
+});

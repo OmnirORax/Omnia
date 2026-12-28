@@ -149,7 +149,14 @@ export function localRepositoryTools(scope,signal,onProposal,getPending){
    // Approved untracked files are recorded in per-worktree Git metadata,
    // surviving reconnects and server restarts without changing the Git index.
    const approved=await readApprovedPaths(scope),valid=[];
-   for(const path of approved){const file=await readTrackedText(scope,path);if(typeof file.text==='string')valid.push(path);}
+   for(const path of approved){
+    // An approved path may subsequently be deleted, moved, or become unreadable.
+    // Exclude that path, not the entire tracked-file index. Never authorize a
+    // path that failed the ordinary-file/UTF-8 checks.
+    signal?.throwIfAborted();
+    try{const file=await readTrackedText(scope,path);if(typeof file.text==='string')valid.push(path);}
+    catch{signal?.throwIfAborted();}
+   }
    scope.createdFiles=new Set(valid);
    return [...new Set([...tracked,...valid])].sort();
   })();
