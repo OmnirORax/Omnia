@@ -9,7 +9,7 @@ const setTabState=async(tabId,text,color,title)=>{
 async function refreshPairState(state='paired',detail='Both tabs paired. Open the document and choose Link to ChatGPT.'){
  const pair=await pairing();
  const live=state==='live',error=state==='error',waiting=state==='waiting';
- const text=live?'LIVE':error?'!':waiting?'…':pair.source!==undefined&&pair.target!==undefined?'PAIR':pair.source!==undefined?'OM':pair.target!==undefined?'GPT':'';
+ const text=live?'LIVE':error?'!':waiting?'…':pair.source!==undefined&&pair.target!==undefined?'PAIR':pair.source!==undefined?'OM':pair.target!==undefined?'GPT':'SET';
  const color=live?'#16803c':error?'#b42318':waiting?'#b7791f':'#2563eb';
  const title=live?'Omnium Builder: live document connection':error?'Omnium Builder: '+detail:waiting?'Omnium Builder: '+detail:'Omnium Builder: '+detail;
  await Promise.all([setTabState(pair.source,text,color,title),setTabState(pair.target,text,color,title)]);
@@ -76,6 +76,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
     const reply=await sendToChatGPT(id,{type:'omnium-sync-start',id:link.id,path:link.path});
     if(binding!==link)return;
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT page did not restore the document link.');
+    await refreshPairState('live');
     notify(link.port,{type:'ready'});
    }catch(error){if(binding===link)stopBinding(link,'Could not restore the ChatGPT document link after reload: '+(error?.message||'unknown error'));}
   }
@@ -134,6 +135,7 @@ chrome.tabs.onRemoved.addListener(async id=>{
  const pair=await pairing();
  if(pair.source===id)await chrome.storage.local.remove('source');
  if(pair.target===id)await chrome.storage.local.remove('target');
+ if(pair.source===id||pair.target===id)await refreshPairState('paired','A paired tab closed. Pair the remaining tab with a new one.');
  if(active&&(active.target===id||active.source===id)){notify(active.port,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(active,true);}
 });
 chrome.runtime.onConnectExternal.addListener(port=>{
