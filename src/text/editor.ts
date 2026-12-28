@@ -761,25 +761,25 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
   function builderTranscript(target:EditorView,prompt:string){
-    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderTimer:ReturnType<typeof setTimeout>|undefined,completionPending=false,invalidated=false;
+    let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderScheduled=false,completionPending=false,invalidated=false;
     let settle:((ok:boolean)=>void)|undefined;
-    function stop(ok=false){if(renderTimer!==undefined)clearTimeout(renderTimer);renderTimer=undefined;invalidated=!ok;completionPending=false;settle?.(ok);settle=undefined;}
-    // Insert one actual Unicode character per tick; never replace the whole prefix.
-    const tickMs=1;
+    // One Unicode character per task, without setTimeout's 4ms clamp. The
+    // renderer naturally pauses at the latest received snapshot's end.
+    const renderChannel=new MessageChannel();
+    renderChannel.port1.onmessage=()=>{renderScheduled=false;renderNext();};
+    function stop(ok=false){invalidated=!ok;completionPending=false;settle?.(ok);settle=undefined;renderChannel.port1.close();renderChannel.port2.close();}
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===JSON.stringify(fromSource(sliceSource(target.state)));
     }
+    function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderChannel.port2.postMessage(0);}}
     function renderNext(){
-      renderTimer=undefined;
       if(invalidated||!recorded||!expectedDoc)return;
       if(!currentDocumentMatches()||!target.state.doc.eq(expectedDoc)||JSON.stringify(fromSource(sliceSource(target.state)))!==expectedSource){
         stop();feedback('Document changed. Builder response remains in the paired ChatGPT tab.');return;
       }
       if(!receivedText.startsWith(responseText)){
-        // A provisional DOM snapshot may be corrected. Remove only the
-        // divergent suffix, then continue inserting actual characters.
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
         target.dispatch({changes:{from:responseFrom+common,to:responseTo},selection:{anchor:responseFrom+common},scrollIntoView:true});
@@ -791,20 +791,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
       expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
-      if(responseText.length<receivedText.length){renderTimer=setTimeout(renderNext,tickMs);return;}
+      if(responseText.length<receivedText.length){scheduleRender();return;}
       if(completionPending){
-        const at=responseTo,insert='\n\n';
+        const at=responseTo,insert='\\n\\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);return;
       }
     }
-    function scheduleRender(){if(renderTimer===undefined&&!invalidated)renderTimer=setTimeout(renderNext,0);}
     return {
       submit(){
         if(recorded)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
-        const at=target.state.doc.length,insert=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
+        const at=target.state.doc.length,insert=(at?'\\n\\n':'')+'**You**\\n'+prompt+'\\n\\n**Builder**\\n';
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
         responseFrom=target.state.doc.length;responseTo=responseFrom;
