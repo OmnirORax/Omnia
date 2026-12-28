@@ -19,7 +19,14 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
  if(!link)return;
  if(link.target===id){
   if(change.url&&conversationPath(change.url)!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}
-  if(change.status==='loading'){link.suspended=true;return;}
+  if(change.status==='loading'){
+   link.suspended=true;
+   if(link.job){
+    notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
+    link.job=undefined;
+   }
+   return;
+  }
   if(change.status==='complete'&&link.suspended){
    link.suspended=false;
    try{
