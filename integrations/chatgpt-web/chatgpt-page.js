@@ -476,7 +476,7 @@
      const busy=generating();if(result||busy||preview!==streamed&&preview)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      if(job.binding&&preview&&preview!==streamed){streamed=preview;void report(job,'progress',{phase:'delta',text:preview});}
-     const detail='new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
+     const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
      // appeared and nothing is generating or readable, fail quickly once the
@@ -484,11 +484,10 @@
      if(!result&&!busy&&match.newCopies>=2){
       if(detail!==unreadableSignature){unreadableSignature=detail;unreadableAt=now;}
      }else{unreadableSignature='';unreadableAt=0;}
-     if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
+     if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not extract a stable response body ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     // In an unmarked layout, adjacentReply only yields text after finding a
-     // newly-created response-level Copy action. Keep that semantic gate and
-     // require a quiet final snapshot before publishing it.
+     // Require a quiet final snapshot and revalidate the exact prompt before
+     // publishing prompt-anchored text. Response toolbar timing is irrelevant.
      if(result&&!busy){
       if(result!==stable){stable=result;stableAt=now;}
       else if(now-stableAt>=1500){
