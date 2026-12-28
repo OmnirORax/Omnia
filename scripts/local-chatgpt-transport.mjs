@@ -136,6 +136,17 @@ export function localChatGPTPlugin(){
        const created=await write('/repos/'+repository+'/pulls','POST',{title:title.trim(),head,base,body:description},controller.signal);
        return {data:{number:created.number,url:created.html_url,state:created.state}};
       }
+      if(body.action==='github-reject'){
+       stage='GitHub proposal rejection';
+       if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal rejection.'}};
+       const pending=githubProposals.get(body.proposalId);
+       if(!pending||pending.expiresAt<Date.now()){githubProposals.delete(body.proposalId);return {status:409,data:{error:'GitHub proposal expired or was already discarded.'}};}
+       const credential=await activeGithub(state,save,controller.signal);
+       if(credential.connection!==pending.connection)throw Error('GitHub account changed. Reconnect the repository.');
+       allowedGithub(credential,{repository:pending.repository});
+       githubProposals.delete(body.proposalId);
+       return {data:{ok:true}};
+      }
       if(body.action==='github-approve'){
        stage='GitHub approved commit';
        if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal approval.'}};

@@ -171,6 +171,8 @@ test('GitHub mode registers only the existing remote tools, reads pinned files a
  assert.equal(proposals.length,1);assert.equal(proposals[0].files[0].original,'original\n');assert.equal(proposals[0].files[0].proposed,'changed\n');assert.equal(proposals[0].baseSha,sha);
  assert.deepEqual(statuses.filter(s=>s.status==='running').map(s=>s.name),['read_github_repository','read_github_repository','propose_github_edit']);
  assert.match(documentPrompt([{role:'user',content:'inspect'}],false,true),/read_github_repository and propose_github_edit/);
+ assert.match(documentPrompt([{role:'user',content:'edit README.md'}],false,true),/MUST call read_github_repository/);
+ assert.match(documentPrompt([{role:'user',content:'edit README.md'}],false,true),/Do not answer with a Markdown diff/);
  assert.match(documentPrompt([{role:'user',content:'edit README.md and docs/SIMULATION_MODE.md'}],false,true),/include every one in that same batch/);
  assert.doesNotMatch(documentPrompt([{role:'user',content:'inspect'}],false,true),/omnia_run_project_check/);
  assert.ok((await dispatch('propose_github_edit',{files:[{path:'README.md',content:'another'}],summary:'second'})).error);
