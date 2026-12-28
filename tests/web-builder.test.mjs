@@ -98,7 +98,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
    if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
    if(turnLayout==='plainEmpty'){answer.innerText='';}
-   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming'].includes(turnLayout)){
+   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
     user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?new FixtureNode('div'):toolbar;
     if(turnLayout==='plainBoundaryStreaming'){
