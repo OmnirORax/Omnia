@@ -57,7 +57,7 @@ class FixtureNode {
  closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
  querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
  querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
- getClientRects(){return this.hidden?[]:[{}];}
+ getClientRects(){return this.hidden||this.displayContents?[]:[{}];}
  focus(){this.onFocus?.();}
  dispatchEvent(){}
 }
@@ -76,7 +76,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  send.click=()=>{
   sent++;const userText=focused.value??focused.innerText;
   let user,turn;
-  if(['plain','plainDirect','plainCode','plainSplit'].includes(turnLayout)){
+  if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
    const answer=new FixtureNode('div');answer.innerText='Done';
@@ -84,6 +84,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    turn=new FixtureNode('div',{},[answer,toolbar]);
    if(turnLayout==='plainDirect'){turn.children=[toolbar];turn.innerText='Done';}
    if(turnLayout==='plainCode'){const pre=new FixtureNode('pre',{},[new FixtureNode('button',{'aria-label':'Copy'})]);pre.innerText='example code';answer.children.push(pre);pre.parent=answer;}
+   if(turnLayout==='plainDeep'){for(let i=0;i<12;i++)user=new FixtureNode('div',{},[user]);}
+   if(turnLayout==='plainContents'){turn.displayContents=true;answer.displayContents=true;const inner=new FixtureNode('p');inner.innerText='Done';answer.innerText='';answer.children=[inner];inner.parent=answer;}
+   if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
+   if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
+   if(turnLayout==='plainEmpty'){answer.innerText='';}
    if(turnLayout==='plainSplit'){const like=new FixtureNode('button',{'aria-label':'Thumbs up'});toolbar.children.push(like);like.parent=toolbar;turn=toolbar;root.pendingBody=answer;}
   }else if(turnLayout==='actions'){
    const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
@@ -118,13 +123,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    document:{body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(sendAfterInput)send.hidden=false;return true;}},
-   HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:()=>({visibility:'visible'}),
+   HTMLTextAreaElement:FixtureTextarea,Event:class {},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);queueMicrotask(cb);}
   });
  });
  listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- return {result,sent,reports,focused};
+ return {result,sent,reports,focused,elapsed:clock-100_000};
 }
 test('content script waits for a new-layout composer and submits once via its scoped send control',async()=>{
  const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
@@ -273,4 +278,25 @@ test('unmarked response body with embedded code Copy is retained, not rejected w
 test('unmarked separate body and toolbar correlate only with assistant-specific action',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainSplit'});
  assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+
+test('unmarked response association crosses deeply nested prompt presentation wrappers',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainDeep'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('transparent message layout wrappers retain visible descendant text',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainContents'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('hidden input templates and a subsequent composer do not disqualify an earlier response',async()=>{
+ for(const turnLayout of ['plainHiddenInput','plainComposerAfter']){
+  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout});
+  assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+ }
+});
+test('stable multiple unassociated Copy controls return diagnostics promptly without resending',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainEmpty'});
+ assert.equal(result.result.type,'error');assert.equal(result.sent,1);
+ assert.ok(result.elapsed<=6000,'elapsed '+result.elapsed);
+ assert.ok(result.reports.some(r=>r.message?.includes('new Copy: 2')&&r.message?.includes('readable: 0')));
 });
