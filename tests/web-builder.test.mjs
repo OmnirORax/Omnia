@@ -609,7 +609,7 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  }
  let renderClock=0;
  const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
-  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},Transaction,isolatedSave:false,
+  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
   createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
   dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};

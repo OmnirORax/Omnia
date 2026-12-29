@@ -567,7 +567,7 @@
    if(normalized(box instanceof HTMLTextAreaElement?box.value:textOf(box))!==normalized(prompt))throw Error('ChatGPT input changed before submission. No prompt was sent.');
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
-   await waitForReply(job,prompt,snapshot);
+   await waitForReply(job,prompt,snapshot,attachments);
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
  function beforeTurn(prompt){
@@ -575,7 +575,7 @@
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
   return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
  }
- async function waitForReply(job,prompt,snapshot){
+ async function waitForReply(job,prompt,snapshot,attachments=[]){
   let observer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
