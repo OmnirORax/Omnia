@@ -46,7 +46,7 @@ function knownGroup(registry,group){id(group);assert(own(registry.groups,group),
 // Account identity belongs to the browser origin, never a workspace group.
 // Include the SDK's derived keys (for example the PKCE verifier).
 function isWorkspaceStorageKey(key){
- return key!==MARKER&&!key.startsWith('omnia.backend.auth.');
+ return key!==MARKER&&key!=='omnium.ui.clock-position'&&!key.startsWith('omnia.backend.auth.');
 }
 export function checkSnapshot(value){
  assert(value&&typeof value==='object'&&!Array.isArray(value),'Invalid workspace snapshot.');

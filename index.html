@@ -52,7 +52,14 @@
         }
         const header = document.getElementById('workspace').closest('header');
         const clock = document.getElementById('workspace-clock');
-        let moved = false;
+        let moved = false, positionDirty = false;
+        const positionKey = 'omnium.ui.clock-position';
+        try {
+          const saved = JSON.parse(localStorage.getItem(positionKey));
+          if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+            clock.style.left = saved.x + 'px'; clock.style.top = saved.y + 'px'; moved = true;
+          }
+        } catch { /* Default placement when storage is unavailable. */ }
         function place() {
           if (moved) return;
           const rect = header.getBoundingClientRect();
@@ -76,12 +83,18 @@
           clock.style.cursor = 'grabbing';
           const x = e.clientX - parseFloat(clock.style.left), y = e.clientY - parseFloat(clock.style.top);
           clock.onpointermove = event => {
-            event.stopPropagation(); moved = true;
+            event.stopPropagation(); moved = true; positionDirty = true;
             clock.style.left = (event.clientX - x) + 'px'; clock.style.top = (event.clientY - y) + 'px';
           };
         });
         clock.addEventListener('lostpointercapture', () => { clock.onpointermove = null; clock.style.cursor = 'grab'; });
-        clock.addEventListener('pointerup', e => e.stopPropagation());
+        clock.addEventListener('pointerup', e => {
+          e.stopPropagation();
+          if (!positionDirty) return;
+          positionDirty = false;
+          try { localStorage.setItem(positionKey, JSON.stringify({x:parseFloat(clock.style.left),y:parseFloat(clock.style.top)})); } catch { /* Session-only placement. */ }
+        });
+        clock.addEventListener('pointercancel', () => { positionDirty = false; });
         clock.addEventListener('click', e => e.stopPropagation());
         clock.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
         function updateClockOcclusion() {
