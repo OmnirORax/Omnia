@@ -700,7 +700,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   function recordBuilderDiagnostic(sample:string){
-    builderDiagnostics.hidden=false;
+    builderDiagnostics.hidden=chatPanel.hidden;
     builderDiagnosticSamples.push(sample);
     if(builderDiagnosticSamples.length>80)builderDiagnosticSamples=builderDiagnosticSamples.slice(-80);
     builderDiagnosticsSummary.textContent='Builder diagnostics · '+(manualBuilder?'generating / observing':'last run');
@@ -714,7 +714,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return true;
   }
   function markBuilderDiagnosticState(state:string){
-    if(builderDiagnostics.hidden)return;
     builderDiagnosticsSummary.textContent='Builder diagnostics · '+state;
   }
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
@@ -723,7 +722,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(builderDiagnostics,chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
@@ -895,7 +894,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.type==='error'){unlinkBuilder(false,true);feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
-        builderDiagnosticSamples=[];builderDiagnostics.hidden=false;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
+        builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
         const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
         controller.signal.addEventListener('abort',()=>unlinkBuilder(),{once:true});
