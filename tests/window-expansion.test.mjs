@@ -50,3 +50,10 @@ test('document expansion bypasses the panel CSS max-width cap and restores it on
   assert.equal(records.length,2);
  }finally{Object.assign(globalThis,previous);}
 });
+
+test('horizontal arrow placement snaps to either viewport edge without changing size or vertical position',async()=>{
+ const {horizontalWindowEdge}=await import('../src/ui/windowExpansion.ts');
+ const current=box(240,170,360,280),view=box(40,20,900,640);
+ assert.deepEqual(horizontalWindowEdge(view,current,'left'),box(40,170,360,280));
+ assert.deepEqual(horizontalWindowEdge(view,current,'right'),box(580,170,360,280));
+});
