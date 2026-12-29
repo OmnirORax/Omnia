@@ -16,6 +16,7 @@ import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
 import {documentFoldBindings} from './folding.ts';
 import {compactDocumentPaste} from './clipboard.ts';
+import {bindFileDrop} from './attachmentDrop.ts';
 import {travelGlobalHistory,universalHistory} from '../core/universalHistory';
 import {registerContextActions} from '../ui/contextActions';
 import {shortcuts,shortcutBinding} from '../ui/shortcuts';
@@ -51,7 +52,7 @@ import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
-  let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined;
+  let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined,releaseDraftDrop:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,isolatedSave=false,failed = false, editor: EditorView | undefined, draftEditor: EditorView | undefined;
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
@@ -62,7 +63,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
+    speedControl();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -111,6 +112,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
+  releaseDraftDrop=bindFileDrop(draftHost,files=>{void addAttachmentFiles(files);});
   const draftAccess=new Compartment();
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;

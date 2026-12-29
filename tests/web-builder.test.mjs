@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
@@ -749,4 +750,35 @@ test('verbose prompt-identification telemetry is diagnostic-only, not user feedb
  assert.equal(isBuilderDiagnosticProgress('LIVE DIAG t=1000ms; generating=yes'),true);
  assert.equal(isBuilderDiagnosticProgress('ChatGPT conversation linked.'),false);
  assert.equal(isBuilderDiagnosticProgress('Builder failed.'),false);
+});
+
+test('Builder prompt accepts OS file drag-and-drop and cleans up its drop listeners',()=>{
+ const handlers=new Map(),target={
+  addEventListener(type,listener){handlers.set(type,listener);},
+  removeEventListener(type,listener){if(handlers.get(type)===listener)handlers.delete(type);}
+ };
+ const files=[{name:'reference.png',type:'image/png'}];
+ const received=[];
+ const release=bindFileDrop(target,items=>received.push(items));
+ const makeEvent=(type,transfer)=>({type,dataTransfer:transfer,prevented:false,stopped:false,preventDefault(){this.prevented=true;},stopPropagation(){this.stopped=true;}});
+ const textDrag=makeEvent('dragover',{types:['text/plain'],files:[],items:[],dropEffect:'none'});
+ handlers.get('dragover')(textDrag);
+ assert.equal(textDrag.prevented,false,'ordinary text drags remain native');
+ const fileDrag=makeEvent('dragover',{types:['Files'],files,items:[],dropEffect:'none'});
+ handlers.get('dragover')(fileDrag);
+ assert.equal(fileDrag.prevented,true);assert.equal(fileDrag.dataTransfer.dropEffect,'copy');
+ const dropped=makeEvent('drop',{types:['Files'],files,items:[]});
+ handlers.get('drop')(dropped);
+ assert.equal(dropped.prevented,true);assert.equal(dropped.stopped,true);
+ assert.deepEqual(received,[files]);
+ release();assert.equal(handlers.size,0);
+});
+test('Builder prompt recovers dropped files from DataTransfer items when files is empty',()=>{
+ const handlers=new Map(),target={addEventListener:(type,fn)=>handlers.set(type,fn),removeEventListener(){}};
+ const file={name:'notes.pdf',type:'application/pdf'};
+ const received=[];
+ bindFileDrop(target,files=>received.push(files));
+ const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
+ handlers.get('drop')(event);
+ assert.deepEqual(received,[[file]]);
 });
