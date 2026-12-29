@@ -192,6 +192,10 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     const panel=new FixtureNode('div',{id:'activity-panel','role':'region'});panel.innerText='Checking documentation';
     const answer=turn.children[0];answer.innerText='';const final=new FixtureNode('p');final.innerText='Done';
     answer.children=[button,panel,final];for(const node of answer.children)node.parent=answer;
+   }else if(withDisclosure==='toolbar'){
+    const copy=new FixtureNode('button',{'aria-expanded':'false','aria-label':'Copy response'});
+    const share=new FixtureNode('button',{'aria-expanded':'false','aria-label':'Share'});
+    for(const node of [copy,share]){turn.children.push(node);node.parent=turn;}
    }else for(const node of [button,unrelated]){turn.children.push(node);node.parent=turn;}
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
@@ -272,6 +276,12 @@ test('a closed data-state activity with only a title is advertised and clickable
  assert.equal(control?.expanded,false);assert.equal(control?.label,'Checking sources');
  assert.equal(fixture.disclosureClicks(),0);assert.equal(await fixture.toggle(control.id),true);
  assert.equal(fixture.disclosureClicks(),1);assert.equal(fixture.result.text,'Done');
+});
+test('assistant Copy and Share toolbar actions are never advertised as activity disclosures',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'toolbar'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const controls=fixture.reports.filter(report=>report.phase==='disclosures').flatMap(report=>report.controls);
+ assert.equal(controls.some(control=>/copy|share/i.test(control.label)),false);
 });
 test('only already captured visible controlled content is associated with a disclosure',async()=>{
  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'panel'});
