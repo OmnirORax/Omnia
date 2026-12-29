@@ -769,8 +769,16 @@
      const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity),status=activity?.label||'';
      if(status!==reportedPublicActivity){reportedPublicActivity=status;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});}
      if(activity?.control){
-      const expanded=activity.node.getAttribute('aria-expanded')==='true',signature=activity.id+'|'+status+'|'+expanded;
-      if(signature!==reportedActivitySignature){reportedActivitySignature=signature;void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true});}
+      const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true',signature=activity.id+'|'+status+'|'+expanded;
+      if(signature!==reportedActivitySignature){
+       reportedActivitySignature=signature;
+       const attr=name=>node.getAttribute(name)||'';
+       const nestedControls=node.querySelectorAll('button,[role="button"]').length;
+       const disclosureEvidence=['aria-expanded','aria-controls','data-state'].some(name=>node.hasAttribute(name));
+       const diagnostic='LIVE DIAG activity-control tag='+node.tagName.toLowerCase()+'; role='+attr('role')+'; aria-expanded='+(attr('aria-expanded')||'missing')+'; aria-controls='+(attr('aria-controls')||'missing')+'; data-state='+(attr('data-state')||'missing')+'; aria-label='+(attr('aria-label')||'missing')+'; testid='+(attr('data-testid')||'missing')+'; nestedControls='+nestedControls+'; disclosureEvidence='+(disclosureEvidence?'yes':'no');
+       void report(job,'progress',{phase:'diagnostic',message:diagnostic});
+       void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
+      }
      }else reportedActivitySignature='';
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
