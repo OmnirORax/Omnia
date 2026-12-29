@@ -23,6 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
+import { disclosurePrefix, documentDisclosure } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -43,7 +44,7 @@ import { normalizeText, plainNodeText, validateNodeText, type NodeText, type Tex
 import type { Origin, World } from '../core/model.ts';
 import { inherited } from '../core/lattice.ts';
 import { locate,addStructure } from '../core/model.ts';
-import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, sourceRefreshSpec, toSource, type Edit } from './source.ts';
+import { concatSource, literal, fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, sourceRefreshSpec, toSource, type Edit } from './source.ts';
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
@@ -67,10 +68,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
+  const withDisclosure = (source: ReturnType<typeof toSource>) => concatSource(literal(disclosurePrefix), source);
+  const savedDocument = (state: EditorState) => fromSource(sliceSource(state, disclosurePrefix.length));
+  const editorRange = <T extends ContextRange>(range: T) => ({...range, from: range.from + disclosurePrefix.length, to: range.to + disclosurePrefix.length});
   function save() {
     if (!editor||syncing||streaming) return;
     try {
-      const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
+      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
@@ -418,7 +422,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!editor)return;
     let ranges:ContextRange[]=[];
     if(contextOwner&&workspace)try{ranges=contextSelection(read(),contextOwner,origin)??[];}catch(error){feedback(error instanceof Error?error.message:String(error));}
-    editor.dispatch({effects:setContextMarks.of(ranges),annotations:Transaction.addToHistory.of(false)});
+    editor.dispatch({effects:setContextMarks.of(ranges.map(editorRange)),annotations:Transaction.addToHistory.of(false)});
   }
   function renderContextTools(){
     contextTools.hidden=!contextOwner||!workspace;
@@ -438,7 +442,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function captureContext(){
     if(!contextOwner||!workspace||!editor)return;
-    const owner=contextOwner,selected=editor.state.selection.ranges.filter(r=>!r.empty).map(r=>({from:r.from,to:r.to}));
+    const owner=contextOwner,selected=editor.state.selection.ranges.filter(r=>!r.empty&&r.to>disclosurePrefix.length).map(r=>({from:Math.max(0,r.from-disclosurePrefix.length),to:r.to-disclosurePrefix.length}));
     if(!selected.length)return;
     if(editor.state.field(glyphField).length){feedback('Passage selection currently requires a document without glyphs.');return;}
     try{
@@ -450,7 +454,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           ...(r.from<cut.from?[{from:r.from,to:cut.from}]:[]),...(r.to>cut.to?[{from:cut.to,to:r.to}]:[])]);
       }else ranges=[...ranges,...selected];
       workspace.change(world=>setContextSelection(world,owner,origin,ranges));
-      editor.dispatch({selection:{anchor:selected.at(-1)!.to},annotations:Transaction.addToHistory.of(false)});paintContext();
+      editor.dispatch({selection:{anchor:selected.at(-1)!.to+disclosurePrefix.length},annotations:Transaction.addToHistory.of(false)});paintContext();
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
   host.addEventListener('pointerup',()=>queueMicrotask(captureContext));
@@ -564,8 +568,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let marked=false;
   function sourceReviewRange(item:ReviewItem,sourceText:string){
     if(!locate(read(),item.owner)||!connectedChat(read(),item.owner)?.sources.some(s=>s.enabled&&JSON.stringify(s.node.origin)===item.proposal.node))return undefined;
-    const range=proposalRange(item.proposal,sourceText);if(!range)return undefined;
-    try{const ranges=contextSelection(read(),item.owner,origin);return !ranges||ranges.some(r=>range.from>=r.from&&range.to<=r.to)?range:undefined;}catch{return undefined;}
+    const range=proposalRange(item.proposal,sourceText.slice(disclosurePrefix.length));if(!range)return undefined;
+    try{const ranges=contextSelection(read(),item.owner,origin);return !ranges||ranges.some(r=>range.from>=r.from&&range.to<=r.to)?editorRange(range):undefined;}catch{return undefined;}
   }
   function renderSourceReviews(){
     if(!editor)return;
@@ -835,7 +839,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
-        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify(fromSource(sliceSource(target.state))));
+        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state)))));
     }
     function restore(){
       preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
@@ -881,7 +885,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(recorded||invalidated)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
-        original=JSON.stringify(fromSource(sliceSource(target.state)));responseFrom=at+prefix.length;
+        original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
         recorded=true;preview.begin(prefix);
       },
@@ -1010,7 +1014,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const visible=messages.map(({role,content})=>({role,content}));
     const replaceFrom=position===undefined?at:messages[position]?.from;
     if(replaceFrom===undefined)return;
-    const original=JSON.stringify(fromSource(sliceSource(target.state)));
+    const original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));
     const controller=new AbortController();chatAbort=controller;
     const requestWorldForDisplay=read(),hideEditProtocol=!!connectedChat(requestWorldForDisplay,origin);
     let displayedLength=0,lastFlush=performance.now(),displayCredit=0;
@@ -1192,12 +1196,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
+  const initialDocument = withDisclosure(source);
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:initialDocument.text, selection:{anchor:disclosurePrefix.length}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
-    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => initialDocument.glyphs), glyphHistory,lexiconAnnotations(read),
+    EditorState.changeFilter.of(tr => !tr.docChanged || tr.newDoc.sliceString(0, disclosurePrefix.length) === disclosurePrefix),
+    ...documentEditing, documentDisclosure, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
@@ -1230,9 +1236,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
-      const current=fromSource(sliceSource(editor.state));
+      const current=savedDocument(editor.state);
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
-        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
+        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,withDisclosure(next)),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
     }
 
@@ -1318,8 +1324,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       contextOwner=focus.owner;excludeContext=false;renderContextTools();paintContext();editor.focus();return;
     }else if(focus.kind==='context'){
       const expected=focus.source.expected;
-      if(!focus.source.included||!expected||JSON.stringify(fromSource(sliceSource(editor.state)))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
-      from=focus.source.ranges?.[0]?.from??0;to=focus.source.ranges?.[0]?.to??editor.state.doc.length;
+      if(!focus.source.included||!expected||JSON.stringify(savedDocument(editor.state))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
+      const range=focus.source.ranges?.[0];
+      from=range?editorRange(range).from:disclosurePrefix.length;to=range?editorRange(range).to:editor.state.doc.length;
     }else{
       const item=workspace?.session.forSource(origin).find(value=>value.id===focus.item.id);
       const range=item&&!editor.state.field(glyphField).length?sourceReviewRange(item,editor.state.doc.toString()):undefined;
