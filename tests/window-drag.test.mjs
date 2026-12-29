@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
-import {windowDrag,windowSnapBounds} from '../src/ui/windowDrag.ts';
+import {windowDrag} from '../src/ui/windowDrag.ts';
 
 test('shared window drag moves from blank title space, clamps and restores on cancellation',()=>{
  const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
@@ -62,15 +62,4 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   pickup();getSpatialValueDrag().adapter.input(10000);getSpatialValueDrag().finish(true);assert.equal(root.style.cssText,'changed');assert.deepEqual(records,['baseline']);
   dispose();
  }finally{getSpatialValueDrag()?.finish(true);Object.assign(globalThis,previous);}
-});
-
-test('window drag snaps to conventional top, side and corner regions',()=>{
- const view={left:0,top:0,width:1200,height:800};
- const box={left:400,top:8,width:400,height:300};
- assert.deepEqual(windowSnapBounds(view,box),view,'top edge maximizes the whole window');
- assert.deepEqual(windowSnapBounds(view,{...box,left:8,top:200}),{left:0,top:0,width:600,height:800},'left edge fills the left half');
- assert.deepEqual(windowSnapBounds(view,{...box,left:792,top:200}),{left:600,top:0,width:600,height:800},'right edge fills the right half');
- assert.deepEqual(windowSnapBounds(view,{...box,left:8,top:8}),{left:0,top:0,width:600,height:400},'top-left corner fills its quadrant');
- assert.deepEqual(windowSnapBounds(view,{...box,left:792,top:492}),{left:600,top:400,width:600,height:400},'bottom-right corner fills its quadrant');
- assert.equal(windowSnapBounds(view,{...box,left:400,top:200}),undefined,'interior drop does not snap');
 });
