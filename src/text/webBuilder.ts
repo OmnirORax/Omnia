@@ -83,14 +83,14 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string};
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;ok?:boolean};
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
      clearTimeout(deadline);
      // A live MV3 port alone does not keep its service worker awake.
      if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
-     onEvent({type:'ready'});return;
+     onEvent({type:'ready',toggleActivity:()=>{try{port?.postMessage({type:'toggle-activity'});}catch{onEvent({type:'activity-toggle-result',ok:false,message:'Builder link disconnected.'});}}});return;
     }
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});

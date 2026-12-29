@@ -35,6 +35,13 @@ function fakeRuntime(){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
+test('Omnium activity expansion command is routed through the live linked conversation',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
+ const bridge=readFileSync(new URL('../src/text/webBuilder.ts',import.meta.url),'utf8');
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.match(page,/omnium-toggle-activity/);assert.match(page,/conversation\(\)===sync\.path/);assert.match(background,/toggle-activity/);assert.match(bridge,/type:'toggle-activity'/);assert.match(editor,/Expand activity in ChatGPT/);
+});
 test('tool activity progress is relayed to the paired Omnium document',()=>{
  const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');

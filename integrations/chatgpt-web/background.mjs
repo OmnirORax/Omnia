@@ -138,6 +138,12 @@ function connectSync(port){
    }
    return;
   }
+  if(message?.type==='toggle-activity'){
+   if(!link||binding!==link||!link.ready||!Number.isInteger(link.target)){notify(port,{type:'activity-toggle-result',ok:false,message:'Link the ChatGPT conversation first.'});return;}
+   try{const result=await sendToChatGPT(link.target,{type:'omnium-toggle-activity',id:link.id});notify(port,{type:'activity-toggle-result',ok:result?.accepted===true,message:result?.error||(result?.accepted?'Activity expanded.':'Could not expand activity.')});}
+   catch(error){notify(port,{type:'activity-toggle-result',ok:false,message:error instanceof Error?error.message:'Could not reach ChatGPT.'});}
+   return;
+  }
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
   try{

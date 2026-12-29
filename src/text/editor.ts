@@ -707,6 +707,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
+  let toggleBuilderActivity:(()=>void)|undefined;
+  const builderActivityExpand=document.createElement('button');builderActivityExpand.type='button';builderActivityExpand.textContent='Expand activity in ChatGPT';builderActivityExpand.title='Expand the uniquely identifiable collapsed tool activity in the paired ChatGPT tab';builderActivityExpand.disabled=true;
+  builderActivityExpand.addEventListener('click',()=>{if(toggleBuilderActivity){builderActivityExpand.disabled=true;toggleBuilderActivity();}});
   const builderDiagnosticsCopy=document.createElement('button');builderDiagnosticsCopy.type='button';builderDiagnosticsCopy.textContent='Copy diagnostics';builderDiagnosticsCopy.title='Copy the complete available Builder diagnostic trace';
   builderDiagnosticsCopy.addEventListener('click',async()=>{
     const text=[builderDiagnosticsSummary.textContent||'',...builderDiagnosticSamples].join(String.fromCharCode(10));
@@ -714,7 +717,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const copied=document.execCommand('copy');area.remove();builderDiagnosticsCopy.textContent=copied?'Copied':'Select diagnostics to copy';}
     setTimeout(()=>{builderDiagnosticsCopy.textContent='Copy diagnostics';},1600);
   });
-  builderDiagnosticsActions.append(builderDiagnosticsCopy);
+  builderDiagnosticsActions.append(builderActivityExpand,builderDiagnosticsCopy);
   const builderDiagnosticsHistory=document.createElement('pre');builderDiagnosticsHistory.className='document-builder-diagnostics-history';
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
@@ -913,8 +916,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
-      if(event.type==='error'){unlinkBuilder(false,true);feedback(event.message);return;}
+      if(event.type==='ready'){builderLinked=true;toggleBuilderActivity=event.toggleActivity;builderActivityExpand.disabled=!toggleBuilderActivity;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
+      if(event.type==='error'){toggleBuilderActivity=undefined;builderActivityExpand.disabled=true;unlinkBuilder(false,true);feedback(event.message);return;}
+       if(event.type==='activity-toggle-result'){builderActivityExpand.disabled=false;feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
         builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';

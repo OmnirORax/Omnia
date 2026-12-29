@@ -818,6 +818,15 @@
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
    respond({accepted:true});return;
   }
+  if(message?.type==='omnium-toggle-activity'){
+   if(!sync||sync.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'The linked ChatGPT conversation is no longer active.'});return;}
+   const pattern=/searching the web|searched the web|web search|browsing|visited .*website|reading .*website|running python|running code|code interpreter|working with files|generating an image|image generation|using .*tool/i;
+   const candidates=[...document.querySelectorAll('button,[role="button"],[aria-expanded]')].filter(node=>visible(node)&&pattern.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
+   const collapsed=candidates.filter(node=>node.getAttribute('aria-expanded')==='false'||node.getAttribute('data-state')==='closed');
+   const target=collapsed.length===1?collapsed[0]:candidates.length===1?candidates[0]:undefined;
+   if(!target){respond({accepted:false,error:candidates.length?'Multiple activity controls found. Expand the desired card directly in ChatGPT.':'No uniquely identifiable collapsed tool activity is visible.'});return;}
+   target.click();respond({accepted:true});return;
+  }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
