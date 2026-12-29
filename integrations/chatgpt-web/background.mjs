@@ -131,6 +131,12 @@ function connectSync(port){
  port.onMessage.addListener(async message=>{
   // A heartbeat is valid for the lifetime of the bound port. It must not be
   // consumed by the one-shot bind guard.
+  if(message?.type==='activity-toggle'){
+   if(!link||binding!==link||!link.ready||link.suspended||!link.job||typeof message.activityId!=='string'||!link.job.activityIds?.has(message.activityId)){notify(port,{type:'manual-progress',id:link?.job?.id||'',message:'That ChatGPT activity control is no longer current.'});return;}
+   try{const reply=await sendToChatGPT(link.target,{type:'omnium-activity-toggle',binding:link.id,jobId:link.job.id,activityId:message.activityId});if(reply?.accepted!==true)notify(port,{type:'manual-progress',id:link.job.id,message:reply?.error||'ChatGPT did not accept the activity toggle.'});}
+   catch(error){notify(port,{type:'manual-progress',id:link.job.id,message:error?.message||'Could not reach the ChatGPT activity control.'});}
+   return;
+  }
   if(message?.type==='keepalive'){
    if(link&&binding===link&&link.ready&&!link.suspended){
     try{const reply=await probePage(link.target);if(binding===link&&!link.suspended&&reply.binding!==link.id)throw Error('The document link is no longer active in ChatGPT. Reconnecting…');}
@@ -266,11 +272,12 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0};notify(link.port,{type:'manual-start',id:message.id});}
+   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
   if(!manual||manual.id!==message.id)return;
+  if(message.type==='progress'&&message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'&&message.toggleable===true){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);notify(link.port,{type:'manual-activity',id:manual.id,activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
