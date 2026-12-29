@@ -45,10 +45,10 @@ test('Omnium activity expansion command is routed through the live linked conver
 test('tool activity progress is relayed to the paired Omnium document',()=>{
  const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
- assert.match(source,/function toolActivity\\(\\)/);
+ assert.match(source,/function toolActivity\(\)/);
  assert.match(source,/phase:'activity'/);
- assert.match(source,/data-testid\\*=.*tool/i);
- assert.match(background,/\\['submitted','identified','activity'\\]\\.includes\\(message\\.phase\\)/);
+ assert.match(source,/data-testid.*tool/i);
+ assert.match(background,/\['submitted','identified','activity'\]\.includes\(message\.phase\)/);
 });
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
