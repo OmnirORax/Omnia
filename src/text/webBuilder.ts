@@ -16,6 +16,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
  if(!prompt.trim()||prompt.length>200000)return Promise.reject(Error('Builder requires a nonempty prompt of at most 200,000 characters.'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
+ const validParsed=parsed.filter((file):file is NonNullable<typeof file>=>Boolean(file));
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Omnium Builder Bridge extension in Chrome or Edge and reload Omnium.'));
  return new Promise((resolve,reject)=>{
@@ -46,10 +47,10 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
-   port.postMessage({type:'send',prompt,attachments:parsed.map(({name,type,size})=>({name,type,size}))});
+   port.postMessage({type:'send',prompt,attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
     void (async()=>{
-     for(let index=0;index<parsed.length;index++){
-      const encoded=parsed[index]!.encoded;
+     for(let index=0;index<validParsed.length;index++){
+      const encoded=validParsed[index].encoded;
       for(let offset=0;offset<encoded.length;offset+=CHUNK_SIZE){if(done)return;await new Promise<void>(resolve=>{chunkAck=resolve;port!.postMessage({type:'attachment-chunk',index,chunk:encoded.slice(offset,offset+CHUNK_SIZE)});});}
      }
      if(!done)port?.postMessage({type:'attachment-finish'});
