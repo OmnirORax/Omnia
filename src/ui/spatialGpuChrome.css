@@ -54,6 +54,19 @@
  background-attachment:scroll;
  background-repeat:repeat;
 }
+/* Browser-owned input glyphs cannot be rasterized with DOM coverage.
+   Keep their native editing/selection behavior and resolve their ink through
+   the same document AC text paint used by other native text fallbacks. */
+:root[data-spatial-auto-native-text-fill] :is(textarea,select,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=month],[type=week],[type=file],[type=button],[type=submit],[type=reset])) {
+ color:var(--visual-text-color) !important;
+}
+:root[data-spatial-auto-native-text-glow] :is(textarea,select,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=month],[type=week],[type=file],[type=button],[type=submit],[type=reset])) {
+ text-shadow:var(--visual-text-textShadow,none) !important;
+}
+:root[data-spatial-auto-native-text-glow] :is(textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number]))::placeholder {
+ color:var(--visual-text-color);
+ text-shadow:var(--visual-text-textShadow,none);
+}
 :root [data-spatial-gpu-glyph]:not([data-spatial-native-read]) {
  -webkit-text-fill-color:transparent !important;
  -webkit-text-stroke-color:transparent !important;
