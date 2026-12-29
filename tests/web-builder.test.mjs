@@ -35,6 +35,16 @@ function fakeRuntime(){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
+test('native activity diagnostics inspect correlated controls without activating them',()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const start=source.indexOf('function activityControlDiagnostic(answer)');
+ const end=source.indexOf('const fail=',start);
+ assert.ok(start>=0&&end>start,'passive activity diagnostic helper exists');
+ const helper=source.slice(start,end);
+ assert.match(helper,/aria-expanded/);assert.match(helper,/data-state/);assert.match(helper,/aria-controls/);
+ assert.doesNotMatch(helper,/\.click\s*\(/,'diagnostics must never activate native controls');
+ assert.match(source,/LIVE ACTIVITY DIAG:/);
+});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
