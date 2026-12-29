@@ -62,7 +62,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
+    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -112,10 +112,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
   const draftAccess=new Compartment();
+  let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
+  let lastDocumentPaint:ResolvedPaint|undefined;
   const draftText=()=>draftEditor?.state.doc.toString()??'';
   function clearDraft(){
     if(!draftEditor?.state.doc.length)return;
     draftEditor.setState(createDraftState());
+    refreshDraftPaint();
     updateControls();
   }
   const send=document.createElement('button');send.type='button';
@@ -735,7 +738,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open){draftEditor??=new EditorView({parent:draftHost,state:createDraftState()});renderLinked();}chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open){
+    if(!draftEditor){
+      draftPalettePaint=createDocumentPalettePaint(draftHost,true);
+      draftEditor=new EditorView({parent:draftHost,state:createDraftState()});
+    }
+    refreshDraftPaint();renderLinked();
+  }chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(builderDiagnostics,chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
@@ -1125,7 +1134,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   ]));
   function createDraftState(){
     return EditorState.create({extensions:[
-      ...documentEditing,glyphField,draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
+      ...documentEditing,glyphField,documentPalette,
+      EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+      draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
       EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
       placeholder('Message ChatGPT'),
       draftShortcuts.of(draftBindings()),
@@ -1165,8 +1176,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }});
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
-  let laidOutPalette=false,laidOutTypography='';
-  let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
     const nextManaged=isConnectedDelta(read(),origin);
     if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false);}}
@@ -1203,6 +1212,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     paintSession.render(readPaint(world,'nodeText',origin));
   }
   function applyDocumentPaint(paint:ResolvedPaint){
+    lastDocumentPaint=paint;
     const size=documentFontPixels(paint,fontSizeOffset);
     for(const surface of [host,draftHost]){
       setDOMTextPaint(surface.style,paint);
@@ -1216,17 +1226,27 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       surface.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
       surface.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
     }
-    const changed=palettePaint.render(paint);
-    const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
-    const paletteKey=!!palette,typography=JSON.stringify([paint.font,size,paint.embolden]);
+    if(editor)applyEditorPalette(editor,palettePaint,paint);
+    refreshDraftPaint();
+  }
+  function refreshDraftPaint(){
+    if(draftEditor&&draftPalettePaint&&lastDocumentPaint&&!chatPanel.hidden){
+      applyEditorPalette(draftEditor,draftPalettePaint,lastDocumentPaint);
+    }
+  }
+  function applyEditorPalette(target:EditorView,painter:ReturnType<typeof createDocumentPalettePaint>,paint:ResolvedPaint){
+    const plugin=target.plugin(documentPalette);
+    if(!plugin)return;
+    painter.render(paint);
+    const palette=paint.palette??paint.fieldPalette??(painter.enabled?paint.inactiveFieldPalette:undefined);
+    const typography=JSON.stringify([paint.font,documentFontPixels(paint,fontSizeOffset),paint.embolden]);
     const effects=[];
-    if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
-    if(typography!==laidOutTypography){draftEditor?.requestMeasure();laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
-    if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
-    const nextGlow=palettePaint.gpuPixelGlow;
-    if(gpuGlow!==nextGlow){gpuGlow=nextGlow;effects.push(useDocumentGpuGlow.of(gpuGlow));}
-    if(effects.length)editor?.dispatch({effects});
-    else if(gpuGlow&&editor)editor.plugin(documentPalette)?.gpuGlow?.requestPosition();
+    if(!!palette!==!!plugin.palette)effects.push(setDocumentPalette.of(palette));
+    if(typography!==plugin.typography){effects.push(setDocumentInkTypography.of(typography));target.requestMeasure();}
+    if(painter.enabled!==plugin.enabled)effects.push(showDocumentPalette.of(painter.enabled));
+    if(!!painter.gpuPixelGlow!==!!plugin.gpuGlow)effects.push(useDocumentGpuGlow.of(painter.gpuPixelGlow));
+    if(effects.length)target.dispatch({effects});
+    else plugin.gpuGlow?.requestPosition();
   }
   function revealSearchMatch(value:string){
     if(!editor)return;
