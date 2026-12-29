@@ -1,18 +1,5 @@
 import {activateSpatialValueDrag} from './spatialValueDrag.ts';
 import {windowViewport} from './windowViewport.ts';
-type SnapRect={left:number;top:number;width:number;height:number};
-/** Conventional edge snapping: top maximizes; sides split the workspace; corners quarter it. */
-export function windowSnapBounds(view:SnapRect,box:SnapRect,threshold=16):SnapRect|undefined{
- const left=box.left<=view.left+threshold,right=box.left+box.width>=view.left+view.width-threshold;
- const top=box.top<=view.top+threshold,bottom=box.top+box.height>=view.top+view.height-threshold;
- if(top&&!left&&!right)return {...view};
- if((left||right)&&top|| (left||right)&&bottom){
-  return {left:left?view.left:view.left+view.width/2,top:top?view.top:view.top+view.height/2,width:view.width/2,height:view.height/2};
- }
- if(left||right)return {left:left?view.left:view.left+view.width/2,top:view.top,width:view.width/2,height:view.height};
- return undefined;
-}
-
 /** Shared floating-surface pickup: click to move, click to place. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
@@ -22,11 +9,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  function finish(cancel:boolean){
   const current=active;if(!current)return;active=undefined;current.releaseSlider?.();heading.style.cursor='move';
   if(cancel)root.style.cssText=current.before;
-  else if(root.isConnected&&!options){
-   const view=windowViewport(),rect=root.getBoundingClientRect(),snap=windowSnapBounds(view,{left:current.x,top:current.y,width:rect.width,height:rect.height});
-   if(snap)Object.assign(root.style,{left:`${snap.left}px`,top:`${snap.top}px`,right:'auto',width:`${snap.width}px`,height:`${snap.height}px`,minWidth:'0px',minHeight:'0px'});
-   if(root.style.cssText!==current.before)record?.(current.before);
-  }else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
+  else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
  function limits(axis:'x'|'y',current=active){
   const v=windowViewport(),min=axis==='x'?v.left:v.top;
