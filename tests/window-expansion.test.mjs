@@ -30,6 +30,38 @@ test('document expansion is repeatable and records each geometry change through 
  }finally{Object.assign(globalThis,previous);}
 });
 
+test('a fresh toggle closure detects an expanded window and recenters it from CSS geometry after reload',()=>{
+ const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
+ const props={left:'308px',top:'0px',right:'auto',width:'684px',height:'700px',minWidth:'0px',minHeight:'0px',maxWidth:'none'};
+ const style={};
+ Object.defineProperties(style,{
+  cssText:{get(){return JSON.stringify(props);},set(value){for(const key of Object.keys(props))delete props[key];Object.assign(props,JSON.parse(value));}},
+ });
+ Object.assign(style,props);
+ style.removeProperty=name=>{const key=name.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());delete props[key];delete style[key];};
+ const normal=box(350,0,246,700),expanded=box(308,0,684,700);
+ const root={style,isConnected:true,contains:()=>false,getBoundingClientRect(){return props.width?expanded:normal;}};
+ const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ let current=expanded,records=[];
+ Object.assign(globalThis,{
+  document:{querySelectorAll:()=>[root,neighbor]},
+  getComputedStyle:element=>({visibility:'visible',maxWidth:element.style.maxWidth||'calc(100vw - 16px)'})
+ });
+ try{
+  // Simulate reload: the DOM still has maximized geometry, but all closure state is new.
+  const toggle=createWindowExpansion(root,()=>view,before=>{
+   records.push(before);current=box(...['left','top','width','height'].map(key=>parseFloat(root.style[key])));
+  },()=>true);
+  toggle();
+  assert.deepEqual(current,box(527,0,246,700));
+  assert.equal(root.style.maxWidth,'calc(100vw - 16px)');
+  assert.equal(records.length,1);
+  toggle();
+  assert.deepEqual(current,expanded);
+  assert.equal(records.length,2);
+ }finally{Object.assign(globalThis,previous);}
+});
+
 test('F2 activation clicks the actual frame-toggle control, including inside document windows',()=>{
  let clicked=0,selector='';
  const active={querySelector(value){selector=value;return value==='button[aria-label="Toggle window expansion"]'?{click(){clicked++;}}:null;}};
