@@ -90,7 +90,8 @@
  function knownPublicActivity(label){
   const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
   const elapsed=key.match(/^worked for (\d{1,4})(s|m)$/);
-  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:
+  const websiteCount=key.match(/^(?:searched|visited|opened) (\d{1,4}) websites?$/);
+  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?'Searched '+websiteCount[1]+' websites':
    /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
  }
  const publicActivityControlSelector='button,[role="button"]';
@@ -112,7 +113,7 @@
    if(!node&&leaf.closest(contentSelector))continue;
    if(!node||seen.has(node)||!visible(node)||node.closest(excludedRegion))continue;
    const nodeLabel=knownPublicActivity(node.innerText||node.textContent);
-   if(nodeLabel!==label)continue;
+   if(nodeLabel!==label&&!normalized(node.innerText||node.textContent).toLowerCase().startsWith(normalized(label).toLowerCase()))continue;
    seen.add(node);
    let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}
    activityControlById.set(id,node);candidates.push({node,label,control:true,id});
@@ -139,17 +140,43 @@
    (control?headers:statuses).push(candidate);
   }
   const matches=headers.length?headers:statuses;
-  return matches.length===1?matches[0]:undefined;
+  if(matches.length===1)return matches[0];
+  if(matches.length>1){
+   const ranked=matches.map(candidate=>{
+    const region=findActivityRegion(candidate.node,candidate.label);
+    const nested=matches.filter(other=>other!==candidate&&candidate.node.contains(other.node)).length;
+    const size=region?normalized(region.innerText||region.textContent).length:0;
+    const outer=/^Worked for \d{1,4}[sm]$/.test(candidate.label)?100000:0;
+    return {candidate,score:outer+nested*10000+size};
+   }).sort((a,b)=>b.score-a.score);
+   if(ranked[0].score>ranked[1].score)return ranked[0].candidate;
+  }
+  return undefined;
  }
 
+ function findActivityRegion(node,label){
+  let region=node.parentElement;
+  for(let depth=0;region&&depth<8;depth++,region=region.parentElement){
+   if(!visible(region)||region.closest('form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
+   const text=normalized(region.innerText||region.textContent);
+   if(text.length>label.length+2&&text.length<=50000&&text.startsWith(label))return region;
+  }
+ }
  function serializeActivityTree(root){
+
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    function walk(node,depth){
     if(!node||depth>12||count>=240)return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,500)};}
     if(node.nodeType!==1||!visible(node)||node.matches(excluded))return null;
     const element=node,control=element.matches(publicActivityControlSelector),anchor=element.matches('a[href]');
-    if(control){const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);count++;return {kind:'control',id,label,expanded:element.getAttribute('aria-expanded')==='true'};}
+    if(control){
+     const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
+     let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);count++;
+     const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
+     const children=expanded?[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean):[];
+     return {kind:'control',id,label,expanded,children};
+    }
     if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,500);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\\./,'');}catch{}return {kind:'link',label,host};}}
     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);if(!children.length)return null;if(children.length===1)return children[0];count++;return {kind:'group',children};
    }return walk(root,0);
@@ -711,7 +738,7 @@
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -792,7 +819,17 @@
        void report(job,'progress',{phase:'diagnostic',message:diagnostic});
        if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
       }
-     }else if(reportedActivitySignature){reportedActivitySignature='';activityControlById.clear();void report(job,'progress',{phase:'activity-clear'});}
+      const activityRegion=findActivityRegion(activity.node,status);
+      if(activityRegion){
+       if(!job.activityRoot){job.activityRoot=activityRegion;job.activityLabel=status;}
+       const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
+       const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
+       if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
+        reportedActivityTreeSignature=signature;
+        void report(job,'progress',{phase:'activity-tree',activityId:activity.id,label:job.activityLabel||status,tree});
+       }
+       }
+     }else if(reportedActivitySignature){reportedActivitySignature='';activityControlById.clear();reportedActivityTreeSignature='';job.activityRoot=undefined;void report(job,'progress',{phase:'activity-clear'});}
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){

@@ -985,7 +985,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
         else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
         else if(event.type==='manual-activity-tree'){
-          activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;activityOutput.open=true;recordBuilderDiagnostic('APP native activity tree received; label='+event.label);
+          const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;recordBuilderDiagnostic('APP native activity tree received; label='+event.label);
         }
         else if(event.type==='manual-activity-content'){
           activitySummary.textContent='ChatGPT activity · '+event.label;activityText.textContent=event.text;activityOutput.hidden=false;activityOutput.open=true;
