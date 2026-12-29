@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EditorState,Transaction} from '@codemirror/state';
+import {history,undo,redo} from '@codemirror/commands';
 
 test('streamed Builder text is transient, then becomes one undo/redo unit on completion',()=>{
  let state=EditorState.create({doc:'Existing text',extensions:[history()]});
  const apply=spec=>{state=state.update(spec).state;};
  const dispatch=tr=>{state=tr.state;};
  const at=state.doc.length;
- const prompt='\n\n**You**\nQuestion\n\n**Builder**\n';
+ const prompt='\\n\\n**You**\\nQuestion\\n\\n**Builder**\\n';
  apply({changes:{from:at,insert:prompt}});
  const responseAt=state.doc.length;
  apply({changes:{from:responseAt,insert:'partial '},annotations:Transaction.addToHistory.of(false)});
@@ -19,15 +20,14 @@ test('streamed Builder text is transient, then becomes one undo/redo unit on com
  assert.equal(state.doc.toString(),'Existing textpartial answer');
  assert.equal(undo(state,dispatch),false);
 
- // Completion removes transient deltas without history and commits the full
- // final answer as one isolated history event.
- state=state.update({changes:{from:finalAt,insert:'Complete answer\\n\\n'},annotations:Transaction.userEvent.of('input.complete')}).state;
+ // Completion removes transient deltas and commits the final answer once.
  const finalAt='Existing text'.length;
  apply({changes:{from:finalAt,to:state.doc.length},annotations:Transaction.addToHistory.of(false)});
- assert.equal(state.doc.toString(),'Existing textComplete answer\n\n');
+ apply({changes:{from:finalAt,insert:'Complete answer\\n\\n'},annotations:Transaction.userEvent.of('input.complete')});
+ assert.equal(state.doc.toString(),'Existing textComplete answer\\n\\n');
  assert.equal(undo(state,dispatch),true);
  assert.equal(state.doc.toString(),'Existing text');
  assert.equal(undo(state,dispatch),false);
  assert.equal(redo(state,dispatch),true);
- assert.equal(state.doc.toString(),'Existing textComplete answer\n\n');
+ assert.equal(state.doc.toString(),'Existing textComplete answer\\n\\n');
 });
