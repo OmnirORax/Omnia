@@ -501,9 +501,11 @@
     if(branch.matches(composerRegion)||visibleMatches(branch,editable).length||explicitRole(branch)==='user')return scopes;
     if(!after(branch)||!layoutVisible(branch))continue;
     if(scope&&(branch===scope||branch.contains(scope)))return scopes;
-    scopes.add(branch);
-    // A status-only assistant wrapper can precede the known answer.
+    // Stop before entering the assistant answer/action toolbar. If the
+    // answer wrapper is included, Copy/Share controls can masquerade as
+    // disclosures merely because they expose aria-expanded or data-state.
     if((explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))&&(!after(scope)||!(branch.compareDocumentPosition(scope)&4)))return scopes;
+    scopes.add(branch);
    }
    if(parent.matches('main,[role="main"]'))break;
   }
