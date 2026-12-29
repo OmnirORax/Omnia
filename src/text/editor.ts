@@ -1381,7 +1381,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Temporary, in-memory fixture for validating the inline disclosure in a real node editor.
   // It is deliberately excluded from saves and external document refreshes.
   disclosureFixtureActive=true;
-  editor.dispatch({changes:{from:0,insert:'Disclosure test\\nThis is fixed sample content inside the document.\\n'},annotations:Transaction.addToHistory.of(false)});
+  editor.dispatch({changes:{from:0,insert:'Disclosure test\nThis is fixed sample content inside the document.\n'},annotations:Transaction.addToHistory.of(false)});
   if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
