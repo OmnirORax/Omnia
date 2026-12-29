@@ -493,6 +493,9 @@
  function disclosureScopes(user,scope){
   const scopes=new Set();
   const after=node=>node?.isConnected&&!node.contains(user)&&Boolean(user.compareDocumentPosition(node)&4);
+  // The answer scope itself is the correlated assistant turn. Include it,
+  // then filter its toolbar actions in disclosureEligible below.
+  if(after(scope)&&layoutVisible(scope))scopes.add(scope);
   // Only inspect the activity/status region between the submitted prompt
   // and the answer. The answer's own toolbar contains Copy, Share and other
   // real actions, not expandable activity controls.
