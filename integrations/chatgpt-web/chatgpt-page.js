@@ -96,13 +96,13 @@
   if(!root||!visible(promptNode))return 'no-document-root';
   const records=[];
   for(const node of root.querySelectorAll('*')){
-   if(records.length>=18)break;
+   if(records.length>=30)break;
    if(!visible(node)||node===promptNode||node.contains(promptNode)||promptNode.contains(node)||
-      !(promptNode.compareDocumentPosition(node)&4)||node.closest('nav,form,[role="navigation"],[role="toolbar"],[role="menu"],[role="dialog"],[hidden],.sr-only'))continue;
+      node.closest('nav,form,[role="navigation"],[role="toolbar"],[role="menu"],[role="dialog"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
    const direct=[...node.childNodes].filter(child=>child.nodeType===3).map(child=>normalized(child.textContent??child.nodeValue)).filter(Boolean).join(' ');
    const leafText=(node.children?.length??0)===0?(node.innerText??node.textContent??''):'';
-   const text=normalized(direct||leafText).slice(0,100);
-   if(text.length<2||text.length>100)continue;
+   const text=normalized(direct||leafText).slice(0,90);
+   if(text.length<2||text.length>90)continue;
    let current=node,chain=[];
    for(let depth=0;current&&depth<4;depth++,current=current.parentElement){
     const tag=String(current.tagName||'').toLowerCase();
@@ -110,12 +110,13 @@
     const label=current.getAttribute('aria-label')||'';
     const testid=current.getAttribute('data-testid')||'';
     const expanded=current.getAttribute('aria-expanded');
+    const tabindex=current.getAttribute('tabindex');
     const cls=String(current.getAttribute('class')||'').split(/\\s+/).slice(0,2).join('.');
-    chain.push([tag,role,label,testid,expanded??'',cls].join(':'));
+    chain.push([tag,role,label,testid,expanded??'',tabindex??'',cls].join(':'));
    }
    records.push(JSON.stringify(text)+' ['+chain.join(' < ')+']');
   }
-  return records.join(' | ')||'no-short-visible-text-nodes-after-prompt';
+  return records.join(' | ')||'no-short-visible-text-nodes-in-document';
  }
  function publicActivityStatus(promptNode){
   const root=promptNode?.closest('main,[role="main"]');
