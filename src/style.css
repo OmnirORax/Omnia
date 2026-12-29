@@ -162,6 +162,7 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
 .omnic-state-field{display:block;width:180px;height:150px;margin:auto}.omnic-state-values{display:flex;flex-wrap:wrap;gap:2px}.omnic-menu .omnic-state-values button{width:auto}.omnic-state-field circle{cursor:pointer}
 
 .panel[data-front-document] { z-index:9; }
+.panel[data-window-screen-cover] { z-index:9999; }
 .panel.node-document-panel { display:flex; flex-direction:column; top:0; left:max(8px,calc((100vw - 700px)/2)); right:auto; width:calc((100vw - 16px)/3); min-width:min(240px,calc((100vw - 16px)/3)); box-sizing:border-box; height:100dvh; max-height:none; overflow:hidden; }
 .panel.edge-panel > header.panel-edge { position:absolute; top:0; left:0; right:0; height:10px; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; z-index:1; }
 .panel.edge-panel > header .panel-edge-expand { position:absolute; top:0; right:3px; width:16px; height:15px; padding:0; line-height:15px; font-size:calc(12px * var(--visual-text-scale, 1)); }

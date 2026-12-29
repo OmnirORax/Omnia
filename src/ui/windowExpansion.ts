@@ -1,3 +1,5 @@
+import {windowViewport} from './windowViewport.ts';
+
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
 const right=(r:Rect)=>r.left+r.width,bottom=(r:Rect)=>r.top+r.height;
 const same=(a:Rect,b:Rect)=>Math.abs(a.left-b.left)<1&&Math.abs(a.top-b.top)<1&&Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;
@@ -125,12 +127,13 @@ export function collateralWindowBounds(source:Rect,target:Rect,others:readonly R
  return {bounds,collateral:others.map((r,i)=>({r,i})).filter(({r})=>r.width>0&&r.height>0&&r.left<right(bounds)&&right(r)>left&&r.top<bottom(bounds)&&bottom(r)>top).map(({i})=>i)};
 }
 let selectedExpansion:HTMLElement|undefined;
-let temporaryExpansion:{root:HTMLElement;geometry:string;hidden:HTMLElement[]}|undefined;
+let temporaryExpansion:{root:HTMLElement;geometry:string;hidden:HTMLElement[];cover:boolean}|undefined;
 export function restoreCollateralExpansion():boolean{
  const state=temporaryExpansion;
  if(!state){if(!selectedExpansion)return false;selectedExpansion=undefined;return true;}
  temporaryExpansion=undefined;selectedExpansion=undefined;
  state.root.style.cssText=state.geometry;
+ if(state.cover)state.root.removeAttribute('data-window-screen-cover');
  for(const other of state.hidden)other.removeAttribute('data-window-collateral-hidden');
  return true;
 }
@@ -145,8 +148,21 @@ export function selectCollateralExpansion(root:HTMLElement|undefined):boolean{
  const siblings=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).filter(other=>other!==source&&!source.contains(other)&&!other.contains(source)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none');
  const {bounds,collateral}=collateralWindowBounds(source.getBoundingClientRect(),root.getBoundingClientRect(),siblings.map(other=>other.getBoundingClientRect()));
  const hidden=collateral.map(i=>siblings[i]);
- temporaryExpansion={root:source,geometry:source.style.cssText,hidden};
+ return temporarilyExpand(source,bounds,hidden);
+}
+
+function temporarilyExpand(root:HTMLElement,bounds:Rect,hidden:HTMLElement[],cover=false){
+ temporaryExpansion={root,geometry:root.style.cssText,hidden,cover};
  for(const other of hidden)other.setAttribute('data-window-collateral-hidden','');
- Object.assign(source.style,{left:`${bounds.left}px`,top:`${bounds.top}px`,right:'auto',bottom:'auto',width:`${bounds.width}px`,height:`${bounds.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
+ if(cover)root.setAttribute('data-window-screen-cover','');
+ Object.assign(root.style,{left:`${bounds.left}px`,top:`${bounds.top}px`,right:'auto',bottom:'auto',width:`${bounds.width}px`,height:`${bounds.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
  return true;
+}
+
+/** Toggle the third mode, restoring the exact layout on exit. */
+export function toggleWindowScreenCover(root:HTMLElement|undefined):boolean{
+ if(temporaryExpansion?.cover&&temporaryExpansion.root.isConnected)return restoreCollateralExpansion();
+ if(!root?.isConnected||!root.querySelector('button[aria-label="Toggle window expansion"]'))return false;
+ restoreCollateralExpansion();
+ return temporarilyExpand(root,windowViewport(),[],true);
 }

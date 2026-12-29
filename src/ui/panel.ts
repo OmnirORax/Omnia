@@ -3,7 +3,7 @@ import {keepDocumentInViewport,windowViewport,trackWindowViewport} from './windo
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds,newcomerWindowBounds,availableWindowBounds} from './windowExpansion.ts';
+import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds,newcomerWindowBounds,availableWindowBounds,restoreCollateralExpansion} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -89,7 +89,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
     if(Math.abs(target.left-rect.left)<1)return;
     root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
   };
-  const dispose = () => { if (onClose?.() === false) return;if(frontDocument===root)frontDocument=undefined;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
+  const dispose = () => { if (onClose?.() === false) return;if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();if(frontDocument===root)frontDocument=undefined;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
   const register=()=>registerWindow(root,dispose,0,true,undefined,moveHorizontal);
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
@@ -105,7 +105,11 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
 
   });
   const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
-  maximize.onclick=createWindowExpansion(root,windowViewport,recordGeometry);
+  const toggleExpansion=createWindowExpansion(root,windowViewport,recordGeometry);
+  maximize.onclick=()=>{
+    if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();
+    else toggleExpansion();
+  };
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
     const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
