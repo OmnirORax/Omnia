@@ -23,12 +23,13 @@ test('shared guard leaves synthetic app shortcut replays alone',()=>{
 });
 
 test('global protection covers modified browser commands while preserving native editing',()=>{
- for(const extra of [{key:'4',ctrlKey:true},{key:'i',ctrlKey:true,shiftKey:true},{key:'c',ctrlKey:true,shiftKey:true},{key:'f',altKey:true}]){
+ for(const extra of [{key:'4',ctrlKey:true},{key:'i',ctrlKey:true,shiftKey:true},{key:'c',ctrlKey:true,shiftKey:true},{key:'F7'},{key:'f',altKey:true}]){
   const event=new Event('keydown',{cancelable:true});Object.assign(event,extra);blockBrowserShortcut(event);assert.equal(event.defaultPrevented,true,JSON.stringify(extra));
  }
- for(const key of ['F1','F3','F5','F6','F7','F12']){
-  const event=new Event('keydown',{cancelable:true});Object.assign(event,{key});blockBrowserShortcut(event);assert.equal(event.defaultPrevented,false,key+' must remain a native browser shortcut');
+ for(const key of ['F1','F3','F5','F6','F12']){
+  const event=new Event('keydown',{cancelable:true});Object.assign(event,{key});blockBrowserShortcut(event);assert.equal(event.defaultPrevented,true,key+' must be blocked while the Omnium page has focus');
  }
+ const fullscreen=new Event('keydown',{cancelable:true});Object.assign(fullscreen,{key:'F11'});blockBrowserShortcut(fullscreen);assert.equal(fullscreen.defaultPrevented,false,'F11 remains reserved for its separate handler');
  for(const extra of [{key:'c',ctrlKey:true},{key:'v',ctrlKey:true,shiftKey:true},{key:'ArrowLeft',ctrlKey:true,shiftKey:true},{key:'Backspace',metaKey:true},{key:'€',ctrlKey:true,altKey:true,getModifierState:key=>key==='AltGraph'}]){
   const event=new Event('keydown',{cancelable:true});Object.assign(event,extra);blockBrowserShortcut(event);assert.equal(event.defaultPrevented,false,JSON.stringify(extra));
  }
