@@ -91,7 +91,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false}){
  let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -181,7 +181,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
   if(publicActivity){
-   const status=(text,attrs={})=>{const node=new FixtureNode('div',{role:'status',...attrs});node.innerText=text;return node;};
+   const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
    const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
    button.innerText='Share';
    const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',summary:'Used GitHub and searched the web'}[publicActivity];
@@ -535,8 +535,14 @@ test('correlated public activity status is reported separately from the reply',a
   assert.equal(result.type,'complete',result.message);
   assert.equal(result.text,'Done');assert.equal(sent,1);
   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
-  const domProbe=reports.find(r=>r.message?.startsWith('LIVE DIAG public-activity-dom='))?.message||'';
-  assert.match(domProbe,/Searching the web \[div:status:/);
+ }
+});
+test('passive activity DOM probe reports visible labels without semantic status roles',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:true,probeOnly:true});
+  assert.equal(result.type,'complete',result.message);
+  assert.ok(reports.some(r=>r.message==='LIVE DIAG public-activity-dom=Searching the web [div::]'));
+  assert.ok(!reports.some(r=>r.message==='LIVE DIAG public-activity=Searching the web'));
  }
 });
 test('visible public disclosure headers are detected without activating native controls',async()=>{
