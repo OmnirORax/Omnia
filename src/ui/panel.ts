@@ -3,7 +3,7 @@ import {windowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion} from './windowExpansion.ts';
+import {createWindowExpansion,horizontalWindowEdge} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -40,7 +40,11 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
   const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry);stopGeometry=()=>{stopDrag();stopResize();stopGeometry=undefined;};};
   const dispose = () => { if (onClose?.() === false) return;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
-  stopWindow=registerWindow(root,dispose);
+  stopWindow=registerWindow(root,dispose,0,true,undefined,edge=>{
+    const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge);
+    if(Math.abs(target.left-rect.left)<1)return;
+    root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
+  });
   heading.append(caption); root.append(heading, body); document.body.append(root);
   requestAnimationFrame(() => {
     if (!root.isConnected || !point || root.dataset.historyPlacement) return;
