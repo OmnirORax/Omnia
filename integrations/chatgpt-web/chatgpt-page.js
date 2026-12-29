@@ -911,7 +911,9 @@
      const text=normalized(region.innerText||region.textContent);
      if(text.length>ownLabel.length+2&&text.length<=20000&&text.startsWith(ownLabel)){contents=text.slice(ownLabel.length).trim();activityRegion=region;break;}
     }
-    if(activityRegion){const tree=serializeActivityTree(activityRegion);if(tree)void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:ownLabel,tree});}
+    if(activityRegion&&!job.activityRoot){job.activityRoot=activityRegion;job.activityLabel=knownPublicActivity(node.innerText||node.textContent)||ownLabel;}
+    const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
+    if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree)void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}
     if(contents&&!activityRegion)void report(job,'progress',{phase:'activity-content',activityId:message.activityId,label:ownLabel,text:contents});
    },180);
    return;
