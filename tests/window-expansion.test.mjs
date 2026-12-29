@@ -36,3 +36,17 @@ test('F2 activation clicks the actual frame-toggle control, including inside doc
  assert.equal(activateWindowExpansion(active),true);assert.equal(selector,'button[aria-label="Toggle window expansion"]');assert.equal(clicked,1);
  assert.equal(activateWindowExpansion(null),false);
 });
+
+test('document expansion bypasses the panel CSS max-width cap and restores it on collapse',()=>{
+ const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
+ let current=box(350,0,246,700),records=[];
+ const root={style:{cssText:'initial',maxWidth:'calc(100vw - 16px)'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
+ const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
+ try{
+  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));},()=>true);
+  toggle();assert.equal(root.style.maxWidth,'none');assert.deepEqual(current,box(308,0,684,700));
+  toggle();assert.equal(root.style.maxWidth,'calc(100vw - 16px)');assert.deepEqual(current,box(527,0,246,700));
+  assert.equal(records.length,2);
+ }finally{Object.assign(globalThis,previous);}
+});
