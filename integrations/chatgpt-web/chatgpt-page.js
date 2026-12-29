@@ -89,10 +89,11 @@
  ]);
  function knownPublicActivity(label){
   const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
-  const elapsed=key.match(/^worked for (\d{1,4})(s|m)$/);
-  const websiteCount=key.match(/^(?:searched|visited|opened) (\d{1,4}) websites?$/);
-  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?'Searched '+websiteCount[1]+' websites':
-   /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
+  const elapsed=key.match(/^worked for (\d{1,4})(s|m)(?:$|\s)/);
+  const websiteCount=key.match(/^(?:searched|visited|opened) (\d{1,4}) websites?(?:$|\s)/);
+  const exact=publicStatusLabels.get(key);
+  return exact||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?'Searched '+websiteCount[1]+' websites':
+   /^inspecting pull request \d{1,9} commit history(?:$|\s)/.test(key)?'Inspecting pull request commit history':'');
  }
  const publicActivityControlSelector='button,[role="button"]';
  function publicActivityCandidates(){
@@ -806,7 +807,11 @@
     if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
      lastPublicActivityAt=now;
      const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity),status=activity?.label||'';
-     if(status!==reportedPublicActivity){reportedPublicActivity=status;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});}
+     if(status!==reportedPublicActivity){
+      reportedPublicActivity=status;
+      const samples=[...document.querySelectorAll('button,[role="button"],[role="status"]')].filter(visible).slice(-100).map(node=>normalized(node.innerText||node.textContent)).filter(text=>/work|search|website|visit|browse/i.test(text)).slice(-8);
+      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')+'; activityCandidates='+publicActivityCandidates().length+'; activityText='+JSON.stringify(samples)});
+     }
      if(activity?.control){
       const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true';
       const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null;
