@@ -7,9 +7,9 @@ import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSI
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 const chatGPTPage=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
 test('ChatGPT attachment uploader opens the lazy composer upload menu before resolving its native input',()=>{
- assert.match(chatGPTPage,/function locateAttachmentInput\\(box,files,job\\)/);
+ assert.match(chatGPTPage,/function locateAttachmentInput\(box,files,job\)/);
  assert.match(chatGPTPage,/composer-plus-btn/);
- assert.match(chatGPTPage,/await locateAttachmentInput\\(box,files,job\\)/);
+ assert.match(chatGPTPage,/await locateAttachmentInput\(box,files,job\)/);
  assert.doesNotMatch(chatGPTPage,/Could not locate ChatGPT’s native file-upload control/);
 });
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
