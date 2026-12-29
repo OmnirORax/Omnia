@@ -785,7 +785,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const diagnosticsHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
   function toggleBuilderProgress(){
     const activity=manualBuilder?.activity;
-    if(activity?.toggleable){if(!toggleBuilderActivity(activity.activityId))feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');return;}
+    if(activity?.toggleable){recordBuilderDiagnostic('APP activity toggle requested label='+activity.label+'; expanded='+activity.expanded);if(!toggleBuilderActivity(activity.activityId))feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');return;}
+    recordBuilderDiagnostic('APP activity toggle requested; no current expandable ChatGPT control');
     if(chatPanel.hidden)showChat(true);
     if(diagnosticsHeading.getAttribute('aria-expanded')!=='true'){
       diagnosticsHeading.click();builderDiagnostics.open=true;
@@ -973,7 +974,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
-        else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};}
+        else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
