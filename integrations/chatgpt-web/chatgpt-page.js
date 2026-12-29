@@ -99,17 +99,30 @@
   const root=document.body;
   if(!root)return [];
   const excludedRegion='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-  const candidates=[];
-  // Observe only visible, allowlisted public status headers. No panel contents,
-  // arbitrary page text, or remote control activation.
-  for(const node of [...root.querySelectorAll('[role="status"],'+publicActivityControlSelector)].slice(-120)){
-   const control=node.matches(publicActivityControlSelector);
-   if(!visible(node)||node.closest(excludedRegion)||node.querySelector(publicActivityControlSelector))continue;
-   if(control&&node.getAttribute('aria-expanded')===null)continue;
-   if(!control&&node.closest(contentSelector))continue;
-   if(node.parentElement?.closest(publicActivityControlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
-   const label=knownPublicActivity(node.innerText);
-   if(label){let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}activityControlById.set(id,node);candidates.push({node,label,control,id});}
+  const candidates=[],seen=new Set();
+  // ChatGPT renders the activity label inside a button, but the disclosure
+  // affordance may be a nested/sibling control and the button may omit
+  // aria-expanded. Anchor on the exact allowlisted label, then retain only its
+  // nearest visible interactive ancestor. Never enumerate generic action buttons.
+  for(const leaf of [...root.querySelectorAll('[role="status"],span,div')].slice(-240)){
+   if(!visible(leaf)||leaf.closest(excludedRegion)||leaf.querySelector('button,[role="button"]'))continue;
+   const label=knownPublicActivity(leaf.innerText||leaf.textContent);
+   if(!label||leaf.closest(contentSelector))continue;
+   const node=leaf.closest(publicActivityControlSelector);
+   if(!node||seen.has(node)||!visible(node)||node.closest(excludedRegion))continue;
+   const nodeLabel=knownPublicActivity(node.innerText||node.textContent);
+   if(nodeLabel!==label)continue;
+   seen.add(node);
+   let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}
+   activityControlById.set(id,node);candidates.push({node,label,control:true,id});
+  }
+  // Some layouts expose the status itself as a non-button role=status. Keep
+  // reporting it for diagnostics, but never make it remotely clickable.
+  for(const node of [...root.querySelectorAll('[role="status"]')].slice(-60)){
+   if(!visible(node)||node.closest(excludedRegion)||node.closest(contentSelector))continue;
+   const label=knownPublicActivity(node.innerText||node.textContent);
+   if(!label||candidates.some(item=>item.node===node))continue;
+   candidates.push({node,label,control:false,id:''});
   }
   return candidates;
  }
@@ -865,7 +878,7 @@
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
    const job=active,node=activityControlById.get(message.activityId);
-   if(!sync||sync.id!==message.binding||!job||job.id!==message.jobId||job.binding!==sync.id||!node||!visible(node)||!node.matches(publicActivityControlSelector)||node.getAttribute('aria-expanded')===null||!knownPublicActivity(node.innerText)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   if(!sync||sync.id!==message.binding||!job||job.id!==message.jobId||job.binding!==sync.id||!node||!visible(node)||!node.matches(publicActivityControlSelector)||!knownPublicActivity(node.innerText||node.textContent)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    node.click();respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
