@@ -30,7 +30,7 @@ test('extension ID matches manifest; only paired exact loopback source and ChatG
 });
 function fakeRuntime(){
  let receive,disconnect;const sent=[];let closed=0;
- globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);},disconnect(){closed++;disconnect?.();}};}}};
+ globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
@@ -41,6 +41,7 @@ test('Builder forwards native file payloads with the prompt',async()=>{
  const fake=fakeRuntime(),attachments=[{name:'diagram.png',data:'data:image/png;base64,AQID'},{name:'notes.txt',data:'data:text/plain;charset=utf-8;base64,aGVsbG8='}];
  try{
   const response=sendBuilder('inspect these',new AbortController().signal,()=>{},()=>{},()=>{},attachments);
+  await new Promise(resolve=>setTimeout(resolve,0));
   assert.deepEqual(fake.sent[0],{type:'send',prompt:'inspect these',attachments:[{name:'diagram.png',type:'image/png',size:3},{name:'notes.txt',type:'text/plain',size:5}]});
   assert.deepEqual(fake.sent.slice(1).map(message=>message.type),['attachment-chunk','attachment-chunk','attachment-finish']);
   fake.receive({type:'complete',text:'Reviewed both files'});assert.equal(await response,'Reviewed both files');

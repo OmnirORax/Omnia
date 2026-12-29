@@ -19,7 +19,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Omnium Builder Bridge extension in Chrome or Edge and reload Omnium.'));
  return new Promise((resolve,reject)=>{
-  let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false;
+  let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false,chunkAck:(()=>void)|undefined;
   const acknowledgeSubmission=()=>{if(!submitted){submitted=true;onSubmitted();}};
   const finish=(error?:Error,text?:string)=>{if(done)return;done=true;clearTimeout(timer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
   const abort=()=>finish(Error('Stopped waiting. The ChatGPT task may still be running; check the paired tab before retrying.'));
@@ -33,6 +33,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
    port.onMessage.addListener(value=>{
     if(done)return;
     const message=value as {type?:string;text?:string;message?:string;phase?:string};
+    if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
      lastStatus=message.message;
      if(message.phase==='submitted'||message.phase==='identified'){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}}
@@ -46,11 +47,13 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
    port.postMessage({type:'send',prompt,attachments:parsed.map(({name,type,size})=>({name,type,size}))});
-    for(let index=0;index<parsed.length;index++){
-     const encoded=parsed[index]!.encoded;
-     for(let offset=0;offset<encoded.length;offset+=CHUNK_SIZE){if(done)return;port.postMessage({type:'attachment-chunk',index,chunk:encoded.slice(offset,offset+CHUNK_SIZE)});}
-    }
-    port.postMessage({type:'attachment-finish'});
+    void (async()=>{
+     for(let index=0;index<parsed.length;index++){
+      const encoded=parsed[index]!.encoded;
+      for(let offset=0;offset<encoded.length;offset+=CHUNK_SIZE){if(done)return;await new Promise<void>(resolve=>{chunkAck=resolve;port!.postMessage({type:'attachment-chunk',index,chunk:encoded.slice(offset,offset+CHUNK_SIZE)});});}
+     }
+     if(!done)port?.postMessage({type:'attachment-finish'});
+    })().catch(error=>finish(error instanceof Error?error:Error('Attachment transfer failed.')));
   }catch{finish(Error('Could not connect to the Builder extension. Install it and pair both tabs.'));}
  });
 }
