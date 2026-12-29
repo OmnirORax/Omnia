@@ -156,24 +156,25 @@
  }
 
  function findActivityRegion(node,label){
+  const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
   let region=node.parentElement;
-  for(let depth=0;region&&depth<8;depth++,region=region.parentElement){
-   if(!visible(region)||region.closest('form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
+  for(let depth=0;region&&depth<10;depth++,region=region.parentElement){
+   if(!visible(region)||region.closest(excluded))continue;
    const text=normalized(region.innerText||region.textContent);
    if(text.length>50000)continue;
-   // The visible status is a non-interactive span. Its real disclosure button
-   // is a sibling several levels higher, alongside the "N more" button and
-   // the rendered website list. Anchor the activity tree at that shared
-   // container instead of the tiny status wrapper.
-   const buttons=[...region.querySelectorAll('button,[role="button"]')].filter(visible);
-   const matchingActivityButton=buttons.some(button=>{
-    const buttonText=normalized(button.innerText||button.textContent).replace(/[\\u2066-\\u2069]/g,'');
-    const expected=normalized(label).replace(/[\\u2066-\\u2069]/g,'');
-    return buttonText===expected||buttonText.startsWith(expected);
-   });
-   const moreButton=buttons.some(button=>/^\\d+\\s+more$/i.test(normalized(button.innerText||button.textContent).replace(/[\\u2066-\\u2069]/g,'')));
-   if(matchingActivityButton&&moreButton)return region;
-   if(text.length>label.length+2&&text.toLowerCase().startsWith(normalized(label).toLowerCase()))return region;
+   // The activity may be a non-interactive role=status span. Its expandable
+   // website controls live elsewhere in the same assistant turn, so choose
+   // the nearest structural ancestor that actually contains sibling controls.
+   const controls=[...region.querySelectorAll('button,[role="button"]')].filter(visible);
+   if(controls.length>=2)return region;
+  }
+  // Fall back only to a meaningful status-containing region, never the
+  // duplicate status span itself.
+  let fallback=node.parentElement;
+  for(let depth=0;fallback&&depth<6;depth++,fallback=fallback.parentElement){
+   if(!visible(fallback)||fallback.closest(excluded))continue;
+   const text=normalized(fallback.innerText||fallback.textContent);
+   if(text.length>label.length+2&&text.length<=50000&&!text.toLowerCase().startsWith(normalized(label).toLowerCase()))return fallback;
   }
  }
  function serializeActivityTree(root){
