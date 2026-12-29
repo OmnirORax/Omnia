@@ -104,11 +104,12 @@
   // affordance may be a nested/sibling control and the button may omit
   // aria-expanded. Anchor on the exact allowlisted label, then retain only its
   // nearest visible interactive ancestor. Never enumerate generic action buttons.
-  for(const leaf of [...root.querySelectorAll('[role="status"],span,div')].slice(-240)){
+  for(const leaf of [...root.querySelectorAll('[role="status"],button,[role="button"],span,div')].slice(-300)){
    if(!visible(leaf)||leaf.closest(excludedRegion)||leaf.querySelector('button,[role="button"]'))continue;
    const label=knownPublicActivity(leaf.innerText||leaf.textContent);
-   if(!label||leaf.closest(contentSelector))continue;
+   if(!label)continue;
    const node=leaf.closest(publicActivityControlSelector);
+   if(!node&&leaf.closest(contentSelector))continue;
    if(!node||seen.has(node)||!visible(node)||node.closest(excludedRegion))continue;
    const nodeLabel=knownPublicActivity(node.innerText||node.textContent);
    if(nodeLabel!==label)continue;
