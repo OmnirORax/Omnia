@@ -1,3 +1,9 @@
+/* F1 global shortcut mode: a distinct outlined pointer, without changing
+   semantic cursors on links, text fields, resize handles or draggable controls. */
+:root[data-shortcut-focus-override] {
+ cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 2 L5 21 L10 16 L14 25 L18 23 L14 14 L22 14 Z' fill='%230d1820' stroke='%2300e5ff' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='21' cy='6' r='4' fill='none' stroke='%2300e5ff' stroke-width='1.8'/%3E%3C/svg%3E") 5 2, auto;
+}
+
 :root { font: calc(12px * var(--visual-text-scale, 1))/1.4 ui-sans-serif, system-ui, sans-serif; color: #deded7; background: #000000; color-scheme: dark; font-synthesis: none; }
 @font-face { font-family:'Rubik Glitch'; src:url('./assets/fonts/RubikGlitch-Regular.woff') format('woff'); font-display:swap; }
 * { box-sizing: border-box; }
