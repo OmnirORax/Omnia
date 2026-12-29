@@ -299,7 +299,8 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
 
 .document-chat-composer { align-items:center; padding:4px 7px; }
-.document-chat-composer .document-chat-draft:has(.cm-editor) { flex:1; min-width:0; min-height:0; padding-block:0; }
+.document-chat-composer .document-chat-draft:has(.cm-editor) { flex:1; min-width:0; min-height:0; padding-block:0; border:1px solid color-mix(in srgb,var(--control-text-color,currentColor) 65%,transparent); border-radius:4px; }
+.document-chat-composer .document-chat-draft:focus-within { border-color:var(--control-text-color,currentColor); }
 .document-chat-draft .cm-editor { max-height:25vh; }
 .document-chat-draft .cm-content { min-height:1lh; }
 .document-chat-draft .cm-placeholder { color:inherit; -webkit-text-fill-color:inherit; text-shadow:inherit; font:inherit; opacity:1; }
