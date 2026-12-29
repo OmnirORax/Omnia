@@ -91,7 +91,7 @@ class FixtureTextarea extends FixtureNode{
  set value(value){this._value=value;}
 }
 async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false}){
- let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+ let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -103,7 +103,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const bodyRoot=new FixtureNode('body',{},[root]);
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=event=>{if(controlledDraft&&event.type==='paste'){pendingPrompt=event.clipboardData.getData('text/plain');commitAt=clock+350;field.innerText=pendingPrompt;return false;}if(sendAfterInput)send.hidden=false;return true;};}
  send.click=()=>{
-  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledDraft?committedPrompt:input.value??input.innerText;
+  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledDraft?committedPrompt:input.value??input.innerText;submittedPrompt=userText;
   let user,turn;
   if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
    const plain=turnLayout!=='transient';
@@ -188,7 +188,10 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,crypto:{randomUUID:()=> 'manual-job'},
-   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
+   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
+    if(command==='selectAll')return true;
+    if(command==='delete'){focused.innerText='';return true;}
+    assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
    Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
   });
@@ -219,7 +222,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft};
+ return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt};
 }
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
@@ -295,6 +298,25 @@ test('content script refuses ambiguous inputs and preserves existing drafts',asy
  const busy=await pageFixture({fields:[draft]});
  assert.equal(busy.sent,0);assert.match(busy.result.message,/contains a different unsent draft/);assert.equal(draft.value,'unsent draft');
 });
+test('content script replaces a different unsent text draft before sending the new prompt',async()=>{
+ const draft=new FixtureTextarea({id:'prompt-textarea'});
+ draft.value='old unsent draft';
+ const result=await pageFixture({fields:[draft],prompt:'new Builder prompt',existingDraft:'old unsent draft'});
+ assert.equal(result.sent,1);
+ assert.equal(result.submittedPrompt,'new Builder prompt');
+ assert.equal(draft.value,'new Builder prompt');
+ assert.equal(result.result.type,'complete',result.result.message);
+});
+test('attachment-only request clears an unrelated unsent text draft before uploading',async()=>{
+ const draft=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const result=await pageFixture({fields:[draft],prompt:'',existingDraft:'old unsent draft',attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true});
+ assert.equal(result.sent,1);
+ assert.equal(result.submittedPrompt,'');
+ assert.equal(draft.innerText,'');
+ assert.equal(result.fileInput.files[0].name,'reference.png');
+ assert.equal(result.result.type,'complete',result.result.message);
+});
+
 test('content script ignores a generic standalone editor without composer identity',async()=>{
  const editor=new FixtureNode('div',{contenteditable:'true','aria-label':'Search'});
  const result=await pageFixture({fields:[editor],form:false});

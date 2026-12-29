@@ -537,9 +537,17 @@
  const draftText=box=>box instanceof HTMLTextAreaElement?box.value:textOf(box);
  function putPrompt(box,prompt){
   box.focus();
-  if(box instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;setter?.call(box,prompt);box.dispatchEvent(new Event('input',{bubbles:true}));}
-  else if(!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
-  if(box.isConnected&&draftText(box).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete prompt. Nothing was submitted.');
+  if(box instanceof HTMLTextAreaElement){
+   const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
+   setter?.call(box,prompt);
+   box.dispatchEvent(new Event('input',{bubbles:true}));
+  }else{
+   // Replace the entire editing host, not the current caret selection. This
+   // also deliberately clears stale text for attachment-only requests.
+   if(!document.execCommand('selectAll',false,null)||!document.execCommand('delete',false,null))throw Error('Could not replace the existing ChatGPT draft safely.');
+   if(prompt&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
+  }
+  if(box.isConnected&&draftText(box).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete replacement prompt. Nothing was submitted.');
  }
  // Establish the ordinary text draft before touching file input. With files
  // present, Send can be enabled even when the editor's visible text has not
@@ -579,12 +587,15 @@
    }
    const isGenerating=generating();
    if(isGenerating)throw Error('ChatGPT is still generating in the paired tab. Wait for its response to finish, then retry.');
-   const existingDraft=box instanceof HTMLTextAreaElement?box.value:textOf(box);
+   const existingDraft=draftText(box);
    const hasDraft=Boolean(existingDraft.trim());
-   if(hasDraft&&normalized(existingDraft)!==normalized(prompt))throw Error('The ChatGPT composer contains a different unsent draft ('+existingDraft.length+' characters). It was preserved. Clear or send that draft, then retry.');
+   const sameDraft=hasDraft&&normalized(existingDraft)===normalized(prompt);
    const snapshot=beforeTurn(prompt);
-   if(hasDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
-   if(prompt.trim()&&!hasDraft){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
+   if(sameDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
+   else if(hasDraft||prompt.trim()){
+    void report(job,'progress',{message:hasDraft?'Replacing the existing ChatGPT draft…':'Inserting the prompt…'});
+    putPrompt(box,prompt);
+   }
    // A mixed request must first pass the same enabled-Send gate as a text-only
    // turn, before file selection can independently enable that control.
    let finished,filesReady;
