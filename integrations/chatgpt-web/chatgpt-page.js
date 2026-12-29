@@ -107,7 +107,7 @@
     const testid=current.getAttribute('data-testid')||'';
     const expanded=current.getAttribute('aria-expanded');
     const tabindex=current.getAttribute('tabindex');
-    const cls=String(current.getAttribute('class')||'').split(/\\s+/).slice(0,3).join('.');
+    const cls=String(current.getAttribute('class')||'').split(/\s+/).slice(0,3).join('.');
     chain.push([tag,role,testid,expanded??'',tabindex??'',cls].join(':'));
    }
    records.push(known+' ['+chain.join(' < ')+']');
