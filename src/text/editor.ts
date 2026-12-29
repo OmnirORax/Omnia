@@ -1,7 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
-import {createBuilderActivity} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -65,9 +64,9 @@ const builderDisclosureFixture=ViewPlugin.fromClass(class{
     if(line.text!=='Disclosure test')continue;
     ranges.push(Decoration.widget({widget:new class extends WidgetType{
      toDOM(){
-      const wrap=document.createElement('span');wrap.className='document-inline-disclosure';
-      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent='›';button.title='Expand sample text';button.setAttribute('aria-expanded','false');
-      const detail=document.createElement('span');detail.className='document-inline-disclosure-detail';detail.hidden=true;detail.textContent='This is fixed sample content inside the document. The disclosure works without AI activity.';
+      const wrap=document.createElement('span');wrap.className='document-inline-disclosure';wrap.style.display='inline-flex';wrap.style.flexDirection='column';wrap.style.verticalAlign='middle';wrap.style.alignItems='flex-start';
+      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.style.padding='0 3px';button.style.minWidth='18px';button.style.lineHeight='1';button.textContent='›';button.title='Expand sample text';button.setAttribute('aria-expanded','false');
+      const detail=document.createElement('span');detail.className='document-inline-disclosure-detail';detail.style.display='block';detail.style.marginLeft='8px';detail.style.whiteSpace='pre-wrap';detail.hidden=true;detail.textContent='This is fixed sample content inside the document. The disclosure works without AI activity.';
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();detail.hidden=!detail.hidden;button.textContent=detail.hidden?'›':'⌄';button.setAttribute('aria-expanded',String(!detail.hidden));});
       wrap.append(button,detail);return wrap;
      }
