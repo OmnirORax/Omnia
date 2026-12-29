@@ -798,24 +798,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===JSON.stringify(fromSource(sliceSource(target.state)));
     }
     function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderTimer=setTimeout(()=>{renderScheduled=false;renderNext();},Number.isFinite(outputRate())?16:0);}}
-    // Keep the streaming caret visible only when it actually leaves the
-    // editor viewport. Scrolling on every character forces repeated layout
-    // and scrollbar animation, producing visible flicker during the type-in.
-    let caretScrollScheduled=false;
-    function keepCaretVisible(){
-      if(caretScrollScheduled||!target.coordsAtPos||!target.scrollDOM?.getBoundingClientRect)return;
-      caretScrollScheduled=true;
-      requestAnimationFrame(()=>{
-        caretScrollScheduled=false;
-        if(invalidated||!recorded)return;
-        const position=responseTo,caret=target.coordsAtPos(position);
-        if(!caret)return;
-        const viewport=target.scrollDOM.getBoundingClientRect(),margin=20;
-        if(caret.top<viewport.top+margin||caret.bottom>viewport.bottom-margin){
-          target.dispatch({effects:EditorView.scrollIntoView(position,{y:caret.top<viewport.top+margin?'start':'end'})});
-        }
-      });
-    }
     function renderNext(){
       if(invalidated||!recorded||!expectedDoc)return;
       if(!currentDocumentMatches()){
@@ -832,14 +814,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!receivedText.startsWith(responseText)){
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
-        ownDispatch=true;try{target.dispatch({changes:{from:responseFrom+common,to:responseTo},selection:{anchor:responseFrom+common}});}finally{ownDispatch=false;}
-        responseText=responseText.slice(0,common);responseTo=responseFrom+common;keepCaretVisible();
+        ownDispatch=true;try{target.dispatch({changes:{from:responseFrom+common,to:responseTo}});}finally{ownDispatch=false;}
+        responseText=responseText.slice(0,common);responseTo=responseFrom+common;
       }else if(responseText.length<receivedText.length){
         const letter=pacedChunk(receivedText,responseText.length,Math.floor(credit));
         if(!letter){scheduleRender();return;}
         if(Number.isFinite(credit))credit-=Array.from(letter).length;
-        ownDispatch=true;try{target.dispatch({changes:{from:responseTo,insert:letter},selection:{anchor:responseTo+letter.length}});}finally{ownDispatch=false;}
-        responseText+=letter;responseTo+=letter.length;keepCaretVisible();
+        ownDispatch=true;try{target.dispatch({changes:{from:responseTo,insert:letter}});}finally{ownDispatch=false;}
+        responseText+=letter;responseTo+=letter.length;
       }
       if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
       expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));
@@ -847,7 +829,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       credit=0;lastRender=performance.now();
       if(completionPending){
         const at=responseTo,insert='\n\n';
-        ownDispatch=true;try{target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});}finally{ownDispatch=false;}
+        ownDispatch=true;try{target.dispatch({changes:{from:at,insert}});}finally{ownDispatch=false;}
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);return;
       }
