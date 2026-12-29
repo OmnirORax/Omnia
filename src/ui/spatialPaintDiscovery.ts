@@ -82,7 +82,8 @@ export function createSpatialPaintDiscovery(){
  let unsubscribeAppearance:(()=>void)|undefined;
  let queued=false,enabled=false;
  let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
- const owned=(element:Element)=>element.hasAttribute('data-ui-paint-owner')||element.hasAttribute('data-spatial-exclude');
+ const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
+const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
  const changes=new Map<Element,PaintChange>();
  type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
  const contexts=new Map<Element,Context>();
@@ -94,7 +95,7 @@ export function createSpatialPaintDiscovery(){
   const own=element instanceof HTMLElement?fixedPaintOwner(element,style):undefined;
   const result={owner:own??inherited.owner,excluded:inherited.excluded||owned(element),
    blocked:inherited.blocked||style.display==='none'||style.contentVisibility==='hidden'||style.opacity==='0'||
-    spatialOutput(element)||element.hasAttribute('data-ui-paint-owner')||element instanceof SVGElement||
+    spatialOutput(element)||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element)||element instanceof SVGElement||
     element.matches('img,video,canvas,iframe,object,embed')};
   contexts.set(element,result);return result;
  }
@@ -218,6 +219,20 @@ export function createSpatialPaintDiscovery(){
  function tree(branch:Element,visit:(element:Element)=>void){
   if(spatialOutput(branch))return;
   visit(branch);
+  if(documentPaintOwner(branch)){
+   // CodeMirror owns ordinary document glyphs, but SVG symbols embedded in
+   // its content still use the shared automatic UI-symbol paint pipeline.
+   const symbols=(parent:Element)=>{
+    for(const child of parent.children){
+     if(child instanceof SVGSVGElement){tree(child,visit);continue;}
+     if(child.hasAttribute('data-ui-paint-owner')||child.hasAttribute('data-spatial-exclude')||
+       child.matches('img,video,canvas,iframe,object,embed'))continue;
+     symbols(child);
+    }
+   };
+   symbols(branch);
+   return;
+  }
   if(branch.hasAttribute('data-ui-paint-owner')||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
   for(const child of branch.children)tree(child,visit);
  }
