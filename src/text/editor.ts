@@ -1,6 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent,type BuilderDisclosure} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -23,7 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { documentDisclosure } from './documentDisclosure.ts';
+import { documentDisclosure,disclosurePlacements,setDocumentDisclosures } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -831,6 +831,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
     let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
+    let controls:BuilderDisclosure[]=[];
+    const publishDisclosures=()=>dispatchStreamPreview({effects:setDocumentDisclosures.of(controls.length?{from:responseFrom,placements:disclosurePlacements(receivedText,controls)}:null)});
     let settle:((ok:boolean)=>void)|undefined;
     let renderTimer:ReturnType<typeof setTimeout>|undefined,lastRender=performance.now(),credit=0;
     let preview:ReturnType<typeof createDocumentStreamPreview>|undefined;
@@ -844,7 +846,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
     }
     function stop(ok=false){
-      restore();invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
+      restore();if(!ok&&view.root.isConnected&&editor===target){controls=[];publishDisclosures();}invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
       if(renderTimer!==undefined)clearTimeout(renderTimer);
       if(view.root.isConnected&&!ok)refreshAppearance();
     }
@@ -886,15 +888,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
-        recorded=true;preview.begin(prefix);
+        recorded=true;preview.begin(prefix);publishDisclosures();
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
           if(!invalidated)feedback('Document unavailable or changed. Builder response remains in the paired ChatGPT tab.');
           stop();return false;
         }
-        receivedText=reply;scheduleRender();return true;
+        receivedText=reply;if(controls.length)publishDisclosures();scheduleRender();return true;
       },
+      disclosures(next:BuilderDisclosure[]){if(!recorded||invalidated||editor!==target)return;controls=next;publishDisclosures();},
       complete(reply:string){
         if(!this.update(reply))return Promise.resolve(false);
         completionPending=true;return new Promise<boolean>(resolve=>{settle=resolve;scheduleRender();});
@@ -955,6 +958,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        else if(event.type==='manual-disclosures'){manual.transcript?.disclosures(event.controls);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -983,7 +987,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles,controls=>transcript.disclosures(controls));
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}

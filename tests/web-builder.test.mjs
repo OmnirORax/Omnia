@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,toggleBuilderDisclosure,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -91,8 +91,8 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false}){
- let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,withDisclosure=false}){
+ let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,disclosureClicks=0,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -177,6 +177,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
   }
+  if(withDisclosure){
+   const button=new FixtureNode('button',{'aria-expanded':'false'});button.innerText='Checking sources';
+   button.click=()=>{disclosureClicks++;button.attrs['aria-expanded']=button.attrs['aria-expanded']==='true'?'false':'true';};
+   const unrelated=new FixtureNode('button',{'aria-expanded':'false','aria-haspopup':'menu'});unrelated.innerText='More';
+   for(const node of [button,unrelated]){turn.children.push(node);node.parent=turn;}
+  }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
@@ -223,8 +229,35 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt};
+ const toggle=id=>{let reply;listener({type:'omnium-disclosure-toggle',id},{id:'bridge'},value=>{reply=value;});return reply?.accepted;};
+ return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,toggle,disclosureClicks:()=>disclosureClicks};
 }
+test('visible reply disclosure is advertised independently and toggles only the original control',async()=>{
+ for(const manualMode of [undefined,'enter']){
+  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',manualMode,withDisclosure:true});
+  assert.equal(fixture.result.type,'complete',fixture.result.message);
+  assert.equal(fixture.result.text,'Done');
+  const controls=fixture.reports.find(report=>report.phase==='disclosures')?.controls;
+  assert.equal(controls?.length,1);assert.equal(controls[0].label,'Checking sources');
+  assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle('unknown'),false);
+  assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),1);
+  assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),2);
+ }
+});
+test('disclosure metadata does not become answer text and click can use the completed link',async()=>{
+ const fake=fakeRuntime(),controls=[],deltas=[];
+ try{
+  const result=sendBuilder('test',new AbortController().signal,()=>{},()=>{},text=>deltas.push(text),[],value=>controls.push(value));
+  const item={id:'control',label:'Checking sources',expanded:false};
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  fake.receive({type:'disclosures',controls:[item]});
+  fake.receive({type:'delta',text:'Answer'});
+  fake.receive({type:'complete',text:'Answer complete'});
+  assert.equal(await result,'Answer complete');assert.deepEqual(controls,[[item]]);assert.deepEqual(deltas,['Answer']);
+  globalThis.chrome.runtime.sendMessage=(id,message,callback)=>{assert.equal(id,BUILDER_EXTENSION_ID);assert.deepEqual(message,{type:'disclosure-toggle',id:'control'});callback({accepted:true});};
+  assert.equal(await toggleBuilderDisclosure('control'),true);
+ }finally{delete globalThis.chrome;}
+});
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:files,fileUpload:true});
@@ -575,7 +608,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
    return {accepted:true};
   }},
   scripting:{executeScript:async({target,files})=>{assert.equal(target.tabId,2);assert.equal(target.frameIds[0],0);assert.equal(files[0],'chatgpt-page.js');injections++;if(injectionFails)throw Error('Script unavailable');receiver=true;}},
-  runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
+  runtime:{onConnectExternal:channel('connect'),onMessageExternal:channel('external'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
  }});
  // Loaded tabs with no live receiver must remain hollow. Retry recovery
  // only after cooldown, without requiring the user to reload either page.
@@ -666,6 +699,7 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  let value='',persisted='',nextId=0,streaming=false,syncing=false;const changes=[],timers=new Map(),saves=[];
  const makeDoc=text=>({length:text.length,eq(other){return other===this;}});
  const editor={state:{doc:makeDoc(value)},dispatch({changes:change}){
+  if(!change)return;
   changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
   this.state={doc:makeDoc(value)};
   if(!streaming&&!syncing){persisted=value;saves.push(value);}
@@ -675,7 +709,7 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  }
  let renderClock=0;
  const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
-  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
+  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,savedDocument:()=>value,setDocumentDisclosures:{of:value=>value},feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
   createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
   dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};

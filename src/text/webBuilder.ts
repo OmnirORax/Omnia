@@ -11,8 +11,17 @@ const parseAttachment=(file:BuilderAttachment)=>{
  return size<=limit?{name:file.name,type:match[1],size,encoded}:undefined;
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
-type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
+type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;sendMessage?(extensionId:string,message:unknown,callback:(response?:{accepted?:boolean})=>void):void;lastError?:{message?:string}};
+export type BuilderDisclosure={id:string;label:string;expanded:boolean};
+function disclosures(value:unknown):BuilderDisclosure[]|undefined{
+ if(!Array.isArray(value)||value.length>8)return;
+ return value.every(control=>control&&typeof control.id==='string'&&control.id.length<=64&&typeof control.label==='string'&&control.label.length>0&&control.label.length<=180&&typeof control.expanded==='boolean')?value:undefined;
+}
+export function toggleBuilderDisclosure(id:string):Promise<boolean>{
+ const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
+ return new Promise(resolve=>{try{if(!runtime?.sendMessage){resolve(false);return;}runtime.sendMessage(BUILDER_EXTENSION_ID,{type:'disclosure-toggle',id},response=>{resolve(!runtime.lastError&&response?.accepted===true);});}catch{resolve(false);}});
+}
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onDisclosures:(controls:BuilderDisclosure[])=>void=()=>{}):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -33,7 +42,8 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder bridge disconnected. Check installation and the paired ChatGPT tab before retrying.'));});
    port.onMessage.addListener(value=>{
     if(done)return;
-    const message=value as {type?:string;text?:string;message?:string;phase?:string};
+    const message=value as {type?:string;text?:string;message?:string;phase?:string;controls?:unknown};
+    if(message?.type==='disclosures'){const controls=disclosures(message.controls);if(submitted&&controls)onDisclosures(controls);return;}
     if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
      lastStatus=message.message;
@@ -63,6 +73,7 @@ export type BuilderSyncEvent=
  | {type:'ready'}
  | {type:'pending'}
  | {type:'error';message:string}
+ | {type:'manual-disclosures';id:string;controls:BuilderDisclosure[]}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
@@ -83,7 +94,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string};
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;controls?:unknown};
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
@@ -93,7 +104,8 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
      onEvent({type:'ready'});return;
     }
     const id=event.id;if(typeof id!=='string')return;
-    if(event.type==='manual-start')onEvent({type:event.type,id});
+    if(event.type==='manual-disclosures'){const controls=disclosures(event.controls);if(controls)onEvent({type:event.type,id,controls});}
+    else if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});

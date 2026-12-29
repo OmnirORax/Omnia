@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync;
+ let active,sync,disclosureTurn,streamingScope;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -290,6 +290,7 @@
  // receives the response toolbar/author markers used by readTurns(). Capture
  // only the first visible message body after the exact correlated user turn.
  function streamingAssistantTextAfter(userRecord){
+  streamingScope=null;
   if(!userRecord?.node?.isConnected)return '';
   // Do not wait for ChatGPT to add a turn wrapper, author marker or action
   // toolbar. The rendered message body itself is enough to observe streaming.
@@ -300,17 +301,20 @@
   const candidates=visibleMatches(document,contentSelector).filter(node=>
    afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
   for(const content of candidates){
+   const scope=content.closest(actionWrapperSelector)||content;
+   if(!streamingScope&&!scope.contains(userRecord.node))streamingScope=scope;
    const value=contentText(content).trim();
-   if(value)return value;
+   if(value){streamingScope=scope;return value;}
   }
   // Alternate layouts may expose the message body only inside a turn wrapper.
   const following=visibleMatches(document,actionWrapperSelector).filter(node=>
    afterUser(node)&&turnRole(node)!=='user');
   for(const node of following){
+   if(!streamingScope)streamingScope=node;
    const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
    if(!content||content.contains(userRecord.node))continue;
    const value=contentText(content).trim();
-   if(value)return value;
+   if(value){streamingScope=node;return value;}
   }
   return '';
  }
@@ -419,7 +423,7 @@
  // is anchored to the exact prompt row, independent of response actions.
  let plainStreamStatus='not-run',plainStreamNode=null;
  function plainStreamingText(promptLeaf,beforeCopies){
-  plainStreamNode=null;plainStreamStatus='no-unique-body';
+  plainStreamNode=null;streamingScope=null;plainStreamStatus='no-unique-body';
   const copies=visibleMatches(document,copySelector).filter(copy=>
    !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
    Boolean(promptLeaf.compareDocumentPosition(copy)&4));
@@ -440,7 +444,9 @@
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>128)return '';
     if(branch.nodeType===1){
-     if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
+     if(!layoutVisible(branch))continue;
+     if(!streamingScope&&(branch.matches(disclosureSelector)||branch.querySelector(disclosureSelector)))streamingScope=branch;
+     if(branch.matches(chromeOnly))continue;
      // Never capture the composer or anything beyond it.
      if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
      if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
@@ -465,6 +471,28 @@
   try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
   catch{return Promise.resolve();}
  };
+ // Advertise only existing, visible disclosure buttons in the correlated reply.
+ const disclosureSelector='button[aria-expanded]:not([aria-haspopup])';
+ const disclosureLabel=button=>normalized(button.innerText||button.getAttribute('aria-label')||'');
+ const disclosureEligible=button=>visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form')&&Boolean(disclosureLabel(button))&&disclosureLabel(button).length<=180;
+ function observeDisclosures(job,scope,user){
+  // Optional UI metadata; failure cannot interrupt answer capture.
+  try{
+   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),signature:'[]'};
+   const turn=disclosureTurn;turn.path=conversation();
+   const nodes=new Map(),controls=[];
+   if(scope?.isConnected&&user?.isConnected&&!scope.contains(user)&&Boolean(user.compareDocumentPosition(scope)&4)){
+    for(const button of [...(scope.matches(disclosureSelector)?[scope]:[]),...scope.querySelectorAll(disclosureSelector)]){
+     if(!disclosureEligible(button))continue;
+     const id=[...turn.nodes].find(([,node])=>node===button)?.[0]||crypto.randomUUID();
+     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded:button.getAttribute('aria-expanded')==='true'});
+     if(controls.length===8)break;
+    }
+   }
+   turn.nodes=nodes;const signature=JSON.stringify(controls);
+   if(signature!==turn.signature){turn.signature=signature;void report(job,'progress',{phase:'disclosures',controls});}
+  }catch{}
+ }
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
   const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
  function attachmentCandidates(box,files){
@@ -632,7 +660,7 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
-   plainStreamNode=null;plainStreamStatus='not-run';
+   plainStreamNode=null;streamingScope=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
@@ -701,6 +729,7 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
+      observeDisclosures(job,answer?.node||streamingScope,ourUser.node);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
@@ -716,6 +745,7 @@
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
      const busy=generating();
+     observeDisclosures(job,streamingScope||plainStreamNode,plainUser);
      // When ChatGPT's plain layout never yields a uniquely associated Copy
      // action, the exact-prompt-anchored body may still be finalized after it
      // stops generating, displays multiple new non-code response controls,
@@ -789,6 +819,11 @@
  }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='omnium-disclosure-toggle'){
+   const turn=disclosureTurn,button=turn?.nodes.get(message.id);
+   if(!turn||turn.path!==conversation()||!button||!disclosureEligible(button)||(active&&active.id!==turn.id)){respond({accepted:false});return;}
+   button.click();respond({accepted:true});return;
+  }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
