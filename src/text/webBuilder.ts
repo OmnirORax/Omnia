@@ -12,7 +12,7 @@ const parseAttachment=(file:BuilderAttachment)=>{
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string,activity?:{expandable:boolean;expanded:boolean})=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -33,7 +33,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder bridge disconnected. Check installation and the paired ChatGPT tab before retrying.'));});
    port.onMessage.addListener(value=>{
     if(done)return;
-    const message=value as {type?:string;text?:string;message?:string;phase?:string};
+    const message=value as {type?:string;text?:string;message?:string;phase?:string;activityExpandable?:boolean;activityExpanded?:boolean};
     if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
      lastStatus=message.message;
@@ -41,7 +41,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
      // Deadline belongs to the foreground app, not to the throttled target tab.
      if(message.phase==='submitted'&&turnTimer===undefined)turnTimer=setTimeout(()=>finish(Error('Builder sent the prompt but could not identify the new ChatGPT turn within 25 seconds. '+lastStatus+' Check the paired tab before retrying.')),25_000);
      if(message.phase==='identified'&&turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}
-     onStatus(message.message);
+     onStatus(message.message,message.phase==='activity'?{expandable:message.activityExpandable===true,expanded:message.activityExpanded===true}:undefined);
     }
     else if(message?.type==='delta'&&submitted&&typeof message.text==='string'&&message.text.length<=200000){try{onDelta(message.text);}catch(error){finish(error instanceof Error?error:Error('Could not stream Builder text.'));}}
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
@@ -66,7 +66,8 @@ export type BuilderSyncEvent=
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
- | {type:'manual-progress'|'manual-error';id:string;message:string}
+ | {type:'manual-progress';id:string;message:string;phase?:string;activityExpandable?:boolean;activityExpanded?:boolean}
+ | {type:'manual-error';id:string;message:string}
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
 /** One live document link, independent of outbound Builder requests. */
@@ -84,7 +85,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;ok?:boolean};
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;ok?:boolean;phase?:string;activityExpandable?:boolean;activityExpanded?:boolean};
     if(event.type==='activity-toggle-result'&&typeof event.ok==='boolean'&&typeof event.message==='string'){onEvent({type:'activity-toggle-result',ok:event.ok,message:event.message});return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
@@ -98,7 +99,8 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
-    else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
+    else if(event.type==='manual-progress'&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message,phase:event.phase,activityExpandable:event.activityExpandable===true,activityExpanded:event.activityExpanded===true});
+    else if(event.type==='manual-error'&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
    deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),25_000);
    port.postMessage({type:'bind'});

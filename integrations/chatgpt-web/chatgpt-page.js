@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync;
+ let active,sync,currentActivityControl;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -622,9 +622,36 @@
    await waitForReply(job,prompt,snapshot,attachments);
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
- function toolActivity(){
+ function activityExpanded(node){
+  const aria=node.getAttribute('aria-expanded');
+  if(aria==='true')return true;
+  if(aria==='false')return false;
+  const state=node.getAttribute('data-state');
+  if(state==='open')return true;
+  if(state==='closed')return false;
+  return undefined;
+ }
+ function toolActivity(turns){
+  currentActivityControl=undefined;
+  const assistant=turns?.filter(turn=>turn.role==='assistant').at(-1)?.node;
+  if(!assistant)return {message:'',expandable:false,expanded:false};
+  const controls=[...assistant.querySelectorAll('button,[role="button"],[aria-expanded],[data-state="open"],[data-state="closed"]')].filter(node=>visible(node)&&typeof node.click==='function');
+  const analysisPattern=/^(?:thought for\s+\d|thinking(?:\b|$)|analy[sz]ing(?:\b|$)|reasoning(?:\b|$)|working(?:\b|$)|show (?:thinking|reasoning|analysis)|view (?:reasoning|analysis)|analysis(?:\b|$))/i;
+  const analysis=controls.filter(node=>{
+   const state=activityExpanded(node);
+   const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
+   const testId=node.getAttribute('data-testid')||'';
+   return state!==undefined&&(analysisPattern.test(label)||/analysis|reasoning|thinking/i.test(testId));
+  });
+  const preferred=analysis.filter(node=>/thought for|analy[sz]ing|thinking|reasoning|working/i.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
+  const target=preferred.length===1?preferred[0]:analysis.length===1?analysis[0]:undefined;
+  if(target){
+   currentActivityControl=target;
+   const label=normalized(target.getAttribute('aria-label')||target.getAttribute('title')||textOf(target))||'Thinking';
+   return {message:label,expandable:true,expanded:activityExpanded(target)};
+  }
   const selectors='[data-testid*="tool" i],[data-testid*="search" i],[data-testid*="browser" i],[data-testid*="execution" i],[data-testid*="code" i],[aria-label*="tool" i]';
-  const candidates=[...document.querySelectorAll(selectors)];
+  const candidates=[...assistant.querySelectorAll(selectors)].filter(visible);
   const patterns=[
    [/searching the web|web search|searched the web/i,'Searching the web'],
    [/browsing|opening website|reading website|visiting .*website/i,'Browsing the web'],
@@ -634,12 +661,15 @@
    [/calling .*tool|using .*tool/i,'Using a tool']
   ];
   for(const node of candidates){
-   if(!visible(node))continue;
-   const text=(node.getAttribute('aria-label')||textOf(node)||'').replace(/\\s+/g,' ').trim().slice(0,240);
+   const text=normalized(node.getAttribute('aria-label')||textOf(node)).slice(0,240);
    if(!text)continue;
-   for(const [pattern,label] of patterns)if(pattern.test(text))return label+': '+text;
+   for(const [pattern,label] of patterns)if(pattern.test(text)){
+    const control=node.matches('button,[role="button"],[aria-expanded]')?node:node.closest('button,[role="button"],[aria-expanded]');
+    if(control&&visible(control)&&activityExpanded(control)!==undefined)currentActivityControl=control;
+    return {message:label+': '+text,expandable:Boolean(currentActivityControl),expanded:currentActivityControl?activityExpanded(currentActivityControl):false};
+   }
   }
-  return '';
+  return {message:'',expandable:false,expanded:false};
  }
  function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
@@ -696,10 +726,17 @@
      if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     }
     const now=Date.now();
-    const activity=toolActivity();
-    if(activity&&activity!==lastActivity){lastActivity=activity;void report(job,'progress',{message:'ChatGPT is '+activity.toLowerCase()+'…',phase:'activity'});}
-    else if(!activity&&lastActivity){lastActivity='';void report(job,'progress',{message:'ChatGPT is processing the response…',phase:'activity'});}
-    const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
+    const messages=readTurns(prompt);
+    const activity=toolActivity(messages);
+    const activitySignature=activity.message+'|'+activity.expandable+'|'+activity.expanded;
+    if(activity.message&&activitySignature!==lastActivity){
+     lastActivity=activitySignature;
+     void report(job,'progress',{message:'ChatGPT is '+activity.message.toLowerCase()+'…',phase:'activity',activityExpandable:activity.expandable,activityExpanded:activity.expanded});
+    }else if(!activity.message&&lastActivity){
+     lastActivity='';
+     void report(job,'progress',{message:'ChatGPT is processing the response…',phase:'activity',activityExpandable:false,activityExpanded:false});
+    }
+    const users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
      ourUser=lastUser;
@@ -820,12 +857,10 @@
   }
   if(message?.type==='omnium-toggle-activity'){
    if(!sync||sync.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'The linked ChatGPT conversation is no longer active.'});return;}
-   const pattern=/searching the web|searched the web|web search|browsing|visited .*website|reading .*website|running python|running code|code interpreter|working with files|generating an image|image generation|using .*tool/i;
-   const candidates=[...document.querySelectorAll('button,[role="button"],[aria-expanded]')].filter(node=>visible(node)&&pattern.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
-   const collapsed=candidates.filter(node=>node.getAttribute('aria-expanded')==='false'||node.getAttribute('data-state')==='closed');
-   const target=collapsed.length===1?collapsed[0]:candidates.length===1?candidates[0]:undefined;
-   if(!target){respond({accepted:false,error:candidates.length?'Multiple activity controls found. Expand the desired card directly in ChatGPT.':'No uniquely identifiable collapsed tool activity is visible.'});return;}
-   target.click();respond({accepted:true});return;
+   const target=currentActivityControl;
+   if(!target||!visible(target)||activityExpanded(target)===undefined){respond({accepted:false,error:'No expandable analysis or activity control is currently identified in the active ChatGPT response.'});return;}
+   target.click();
+   respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}

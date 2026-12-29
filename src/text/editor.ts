@@ -709,8 +709,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderActivityExpand.addEventListener('click',()=>{if(toggleBuilderActivity){builderActivityExpand.disabled=true;toggleBuilderActivity();}});
   builderActivityRow.append(builderActivityExpand,builderActivityText);
   composer.before(builderActivityRow);
-  function showBuilderActivity(message:string){builderActivityText.textContent=message;builderActivityRow.hidden=false;builderActivityExpand.hidden=false;builderActivityExpand.disabled=!toggleBuilderActivity;}
-  function clearBuilderActivity(){builderActivityRow.hidden=true;builderActivityText.textContent='';builderActivityExpand.hidden=true;builderActivityExpand.disabled=true;}
+  let builderActivityExpandable=false,builderActivityExpanded=false;
+  function showBuilderActivity(message:string,state?:{expandable:boolean;expanded:boolean}){
+    builderActivityText.textContent=message;builderActivityRow.hidden=false;
+    if(state){builderActivityExpandable=state.expandable;builderActivityExpanded=state.expanded;}
+    builderActivityExpand.hidden=!builderActivityExpandable;
+    builderActivityExpand.textContent=builderActivityExpanded?'Collapse':'Expand';
+    builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;
+  }
+  function clearBuilderActivity(){builderActivityRow.hidden=true;builderActivityText.textContent='';builderActivityExpand.hidden=true;builderActivityExpand.disabled=true;builderActivityExpandable=false;builderActivityExpanded=false;}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
@@ -942,9 +949,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;toggleBuilderActivity=event.toggleActivity;builderActivityExpand.disabled=!toggleBuilderActivity;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
+      if(event.type==='ready'){builderLinked=true;toggleBuilderActivity=event.toggleActivity;builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
       if(event.type==='error'){toggleBuilderActivity=undefined;builderActivityExpand.disabled=true;clearBuilderActivity();unlinkBuilder(false,true);feedback(event.message);return;}
-       if(event.type==='activity-toggle-result'){builderActivityExpand.disabled=false;feedback(event.message);return;}
+       if(event.type==='activity-toggle-result'){builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
         builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
@@ -956,7 +963,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
-        else if(event.type==='manual-progress'){if(event.message&&/search|brows|python|code|file|image|tool|processing|thinking|analy/i.test(event.message))showBuilderActivity(event.message);if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message,{expandable:event.activityExpandable===true,expanded:event.activityExpanded===true});if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -985,7 +992,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      clearBuilderActivity();
+      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message,activity);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}

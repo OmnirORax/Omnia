@@ -140,7 +140,7 @@ function connectSync(port){
   }
   if(message?.type==='toggle-activity'){
    if(!link||binding!==link||!link.ready||!Number.isInteger(link.target)){notify(port,{type:'activity-toggle-result',ok:false,message:'Link the ChatGPT conversation first.'});return;}
-   try{const result=await sendToChatGPT(link.target,{type:'omnium-toggle-activity',id:link.id});notify(port,{type:'activity-toggle-result',ok:result?.accepted===true,message:result?.error||(result?.accepted?'Activity expanded.':'Could not expand activity.')});}
+   try{const result=await sendToChatGPT(link.target,{type:'omnium-toggle-activity',id:link.id});notify(port,{type:'activity-toggle-result',ok:result?.accepted===true,message:result?.error||(result?.accepted?'Activity toggled.':'Could not toggle activity.')});}
    catch(error){notify(port,{type:'activity-toggle-result',ok:false,message:error instanceof Error?error.message:'Could not reach ChatGPT.'});}
    return;
   }
@@ -294,7 +294,8 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     const relayMessage=diagnostic
      ?message.message+'; bridgeSeq='+manual.diagnosticCount+'; bridgeDeltaCount='+manual.deltaCount+'; bridgeReceivedAt='+Date.now()+'; bridgeForwardedAt='+Date.now()
      :message.message;
-    const forwarded=notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage});
+    const activity=message.phase==='activity'?{phase:'activity',activityExpandable:message.activityExpandable===true,activityExpanded:message.activityExpanded===true}:{};
+    const forwarded=notify(link.port,{type:'manual-progress',id:manual.id,message:relayMessage,...activity});
     if(diagnostic&&!forwarded)manual.lastDiagnosticForwardFailure=Date.now();
    }
    return;
@@ -307,7 +308,10 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  const job=active;
  if(!isPairedResult(sender,job,message))return;
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}
- if(message.type==='progress'){notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:['submitted','identified','activity'].includes(message.phase)?message.phase:undefined});return;}
+ if(message.type==='progress'){
+  const activity=message.phase==='activity'?{activityExpandable:message.activityExpandable===true,activityExpanded:message.activityExpanded===true}:{};
+  notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:['submitted','identified','activity'].includes(message.phase)?message.phase:undefined,...activity});return;
+ }
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);

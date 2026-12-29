@@ -40,14 +40,14 @@ test('Omnium activity expansion command is routed through the live linked conver
  const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
  const bridge=readFileSync(new URL('../src/text/webBuilder.ts',import.meta.url),'utf8');
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- assert.match(page,/omnium-toggle-activity/);assert.match(page,/conversation\(\)===sync\.path/);assert.match(background,/toggle-activity/);assert.match(bridge,/type:'toggle-activity'/);assert.match(editor,/Expand activity in ChatGPT/);
+ assert.match(page,/omnium-toggle-activity/);assert.match(page,/conversation\(\)!==sync\.path/);assert.match(page,/analysisPattern/);assert.match(page,/working/);assert.match(page,/currentActivityControl/);assert.match(background,/toggle-activity/);assert.match(bridge,/type:'toggle-activity'/);assert.match(editor,/Expand activity in ChatGPT/);
 });
 test('tool activity progress is relayed to the paired Omnium document',()=>{
  const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
- assert.match(source,/function toolActivity\(\)/);
+ assert.match(source,/function toolActivity\(turns\)/);
  assert.match(source,/phase:'activity'/);
- assert.match(source,/data-testid.*tool/i);
+ assert.match(source,/data-testid.*tool/i);assert.match(source,/activityExpanded/);assert.match(background,/activityExpandable/);assert.match(bridge,/activityExpandable/);
  assert.match(background,/\['submitted','identified','activity'\]\.includes\(message\.phase\)/);
 });
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
