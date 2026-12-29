@@ -98,6 +98,7 @@ test('manual recovery never treats a graph with rejected dependencies as valid c
 
 test('partial import metadata follows selected settings and content', () => {
   const source=emptyWorld(),first=addStructure(source,[0,0,0],1);
+  source.scene.image=null;
   addStructure(source,[2,0,0],2);
   const full=createPartsFile(source,fullChoice(source));
   for(const choice of [
@@ -118,12 +119,13 @@ test('partial import metadata follows selected settings and content', () => {
 
 function axisWorld(born, id) {
   const world = emptyWorld(), a = addStructure(world,[0,0,0],born), b = addStructure(world,[1,0,0],born+1);
+  world.scene.image=null;
   world.axes = [{id,ends:[a.origin,b.origin],members:[a.origin,b.origin],x:[1,0,0],y:[0,1,0],z:[0,0,1]}];
   world.activeAxis = id;
   return validateWorld(world);
 }
 test('complete replacement of an axis-free save removes the destination axes and active axis', () => {
-  const source = emptyWorld(); addStructure(source,[4,0,0],100);
+  const source = emptyWorld(); source.scene.image=null; addStructure(source,[4,0,0],100);
   const current = axisWorld(10,'destination'), before = structuredClone(current);
   const file = parsePartsFile(JSON.stringify(createPartsFile(source,fullChoice(source))));
   assert.equal(file.world.axes,undefined);
