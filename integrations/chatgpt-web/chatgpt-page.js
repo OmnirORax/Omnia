@@ -93,7 +93,7 @@
  }
  function publicActivityDomProbe(promptNode){
   const root=document.body;
-  if(!root||!visible(promptNode))return 'no-document-root';
+  if(!root)return 'no-document-root';
   const records=[];
   for(const node of root.querySelectorAll('*')){
    if(records.length>=30)break;
