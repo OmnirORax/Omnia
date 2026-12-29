@@ -23,7 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
+import { EditorState, StateEffect, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType, ViewPlugin, drawSelection, keymap, scrollPastEnd, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
@@ -51,27 +51,35 @@ import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } 
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 
+const builderDisclosureToggle=StateEffect.define<void>();
 const builderDisclosureFixture=ViewPlugin.fromClass(class{
  decorations:DecorationSet;
- constructor(view:EditorView){this.decorations=this.build(view);}
- update(update:import('@codemirror/view').ViewUpdate){if(update.docChanged||update.viewportChanged)this.decorations=this.build(update.view);}
+ expanded=false;
+ constructor(readonly view:EditorView){this.decorations=this.build(view);}
+ update(update:import('@codemirror/view').ViewUpdate){
+  if(update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.expanded=!this.expanded;
+  if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.decorations=this.build(update.view);
+ }
  build(view:EditorView){
   const ranges:import('@codemirror/state').Range<Decoration>[]=[];
+  const doc=view.state.doc;
   for(const visible of view.visibleRanges){
-   const doc=view.state.doc;
    for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
     const line=doc.line(n);
     if(line.text!=='Disclosure test')continue;
     ranges.push(Decoration.widget({widget:new class extends WidgetType{
      toDOM(){
-      const wrap=document.createElement('span');wrap.className='document-inline-disclosure';wrap.style.display='inline-flex';wrap.style.flexDirection='column';wrap.style.verticalAlign='middle';wrap.style.alignItems='flex-start';
-      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.style.padding='0 3px';button.style.minWidth='18px';button.style.lineHeight='1';button.textContent='›';button.title='Expand sample text';button.setAttribute('aria-expanded','false');
-      const detail=document.createElement('span');detail.className='document-inline-disclosure-detail';detail.style.display='block';detail.style.marginLeft='8px';detail.style.whiteSpace='pre-wrap';detail.hidden=true;detail.textContent='This is fixed sample content inside the document. The disclosure works without AI activity.';
-      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();detail.hidden=!detail.hidden;button.textContent=detail.hidden?'›':'⌄';button.setAttribute('aria-expanded',String(!detail.hidden));});
-      wrap.append(button,detail);return wrap;
+      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent=thisExpanded?'⌄':'›';button.title='Expand/collapse sample text';button.setAttribute('aria-expanded',String(thisExpanded));
+      button.addEventListener('mousedown',event=>event.preventDefault());
+      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();view.dispatch({effects:builderDisclosureToggle.of()});});
+      return button;
      }
      ignoreEvent(){return true;}
-    }(),side:1}).range(line.to));
+    }(this.expanded),side:1}).range(line.to));
+    if(!this.expanded&&n<doc.lines){
+     const detail=doc.line(n+1);
+     if(detail.text==='This is fixed sample content inside the document.')ranges.push(Decoration.replace({}).range(detail.from,detail.to));
+    }
    }
   }
   return Decoration.set(ranges,true);
@@ -1226,7 +1234,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  const disclosureFixtureText='Disclosure test\n';
+  const disclosureFixtureText='Disclosure test\nThis is fixed sample content inside the document.\n';
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:disclosureFixtureText+source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
