@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {createBuilderActivity} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -817,4 +818,36 @@ test('Builder prompt recovers dropped files from DataTransfer items when files i
  const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
  handlers.get('drop')(event);
  assert.deepEqual(received,[[file]]);
+});
+
+
+test('Builder activity text has an adjacent independently working disclosure',()=>{
+ class Element{
+  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.hidden=false;this.attrs={};this.listeners={};this.textContent='';this.className='';this.title='';this.type='';}
+  append(...children){this.children.push(...children);}
+  addEventListener(type,listener){this.listeners[type]=listener;}
+  setAttribute(name,value){this.attrs[name]=value;}
+  click(){this.listeners.click?.();}
+ }
+ const activity=createBuilderActivity({createElement:tag=>new Element(tag)});
+ assert.equal(activity.element.hidden,true);
+ activity.show('Working');
+ const [line,content]=activity.element.children;
+ const [label,toggle]=line.children;
+ assert.equal(label.textContent,'Working');
+ assert.equal(toggle.textContent,'›');
+ assert.equal(content.hidden,true);
+ toggle.click();
+ assert.equal(content.hidden,false);
+ assert.equal(content.textContent,'Working');
+ assert.equal(toggle.attrs['aria-expanded'],'true');
+ activity.show('Running tool');
+ assert.equal(label.textContent,'Running tool');
+ assert.equal(content.textContent,'Working\nRunning tool');
+ toggle.click();
+ assert.equal(content.hidden,true);
+ activity.clear();
+ assert.equal(activity.element.hidden,true);
+ assert.equal(content.textContent,'');
+ assert.equal(toggle.attrs['aria-expanded'],'false');
 });
