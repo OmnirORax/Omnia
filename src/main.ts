@@ -1209,6 +1209,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Toggle window background Raw hue',key:'Alt+G',run:toggleBackgroundRawHue},
  {label:'Toggle window contour Raw hue',key:'Ctrl+G',run:toggleWindowContourRawHue},
  {label:'Toggle native window contour glow',key:'Ctrl+Shift+G',run:toggleNativeWindowContourGlow},
+  {label:'Toggle performance overlay',key:'å',run:()=>performanceOverlay.setEnabled(!performanceOverlay.enabled())},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
