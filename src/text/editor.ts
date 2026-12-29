@@ -115,7 +115,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
   releaseDraftDrop=localChat?bindFileDrop(view.root,files=>{void addAttachmentFiles(files);}):undefined;
-  const draftAccess=new Compartment();
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;
   let draftHint=true;
@@ -1008,7 +1007,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const target=editor;
     const files=override===undefined?attachments.slice():[];
     const images=files.flatMap(file=>file.image?[file.image]:[]),documents=files.flatMap(file=>file.data?[{name:file.name,data:file.data}]:[]);
-    const prompt=override??[draftText().trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
+    const submittedDraft=draftText();
+    const prompt=override??[submittedDraft.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
     if(!prompt){draftEditor?.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
@@ -1039,7 +1039,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';
     if(!preview){reasoningSummaryText.textContent='';reasoningSummaryPanel.hidden=true;reasoningSummaryPanel.open=false;}
-    chatting=true;updateControls();renderAttachments();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(true))});feedback(preview?'Preparing local estimate…':'responding...');
+    chatting=true;updateControls();renderAttachments();feedback(preview?'Preparing local estimate…':'responding...');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
@@ -1105,7 +1105,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
         if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,proposals);if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
-        clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
+        if(override===undefined&&draftText()===submittedDraft)clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       if(result.limited)feedback('API output limit reached. Partial response saved.');
@@ -1120,14 +1120,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
             const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+(connectedChat(requestWorldForDisplay,origin)?visibleEditReply(received,false):received):'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
-              if(!failed){clearDraft();}
+              if(!failed&&override===undefined&&draftText()===submittedDraft){clearDraft();}
             }
           }
           feedback('ChatGPT generation stopped.');
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(false))});if(view.root.isConnected)refreshAppearance();}
+    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();}
   }
   const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
@@ -1172,8 +1172,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
       ...documentEditing,glyphField,documentPalette,
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-      draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
-      EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
