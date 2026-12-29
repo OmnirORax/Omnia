@@ -23,7 +23,8 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { disclosurePrefix, documentDisclosure, setDocumentDisclosureVisible } from './documentDisclosure.ts';
+import { disclosurePrefix, documentDisclosure } from './documentDisclosure.ts';
+import { documentActivity, setDocumentActivity } from './documentActivity.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -713,11 +714,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
-  function showBuilderActivity(message:string,disclosure=false){
+  function showBuilderActivity(message:string,_disclosure=false){
     feedback(message);
-    if(editor&&editor.state.field(documentDisclosure).visible!==disclosure)editor.dispatch({effects:setDocumentDisclosureVisible.of(disclosure),annotations:Transaction.addToHistory.of(false)});
+    if(editor)editor.dispatch({effects:setDocumentActivity.of(message),annotations:Transaction.addToHistory.of(false)});
   }
-  function clearBuilderActivity(){if(editor?.state.field(documentDisclosure).visible)editor.dispatch({effects:setDocumentDisclosureVisible.of(false),annotations:Transaction.addToHistory.of(false)});}
+  function clearBuilderActivity(){if(editor?.state.field(documentActivity).message!==null)editor.dispatch({effects:setDocumentActivity.of(null),annotations:Transaction.addToHistory.of(false)});}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
@@ -1213,7 +1214,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => initialDocument.glyphs), glyphHistory,lexiconAnnotations(read),
     EditorState.changeFilter.of(tr => !tr.docChanged || tr.newDoc.sliceString(0, disclosurePrefix.length) === disclosurePrefix),
-    ...documentEditing, documentDisclosure, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentDisclosure, documentActivity, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),

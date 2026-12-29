@@ -249,6 +249,7 @@ test('explicit public status labels update without opening or reading disclosure
  const main=new FixtureNode('main',{},[old,promptNode,status,disclosure,box]);
  const [getStatus,getDisclosure]=runInNewContext(pageSource.slice(start,end)+'\n[publicActivityStatus,publicActivityDisclosure]',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
  assert.equal(getStatus(promptNode),'Computing result');
+ assert.equal(getStatus(null),'Analyzing','activity must be visible before prompt-node correlation succeeds');
  assert.equal(getDisclosure(promptNode),true);
  delete disclosure.attrs['aria-expanded'];
  assert.equal(getDisclosure(promptNode),false);

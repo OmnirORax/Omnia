@@ -201,14 +201,17 @@
  // Public status labels only: never inspect disclosure contents or operate analysis controls.
  const publicToolStatusSelector='[role="status"][data-testid="tool-status"],[role="status"][data-testid="tool-activity-status"]';
  function publicActivityStatus(promptNode){
-  if(!promptNode?.isConnected)return '';
-  if(!generating())return 'Waiting for reply';
+  if(!generating())return '';
   const box=composer();
+  // Activity belongs to this already-submitted, paired turn. Prompt-node
+  // correlation improves status-label selection but must not gate visibility:
+  // ChatGPT can begin reasoning before its message wrapper is identifiable.
   const statuses=visibleMatches(document,publicToolStatusSelector).filter(node=>
-   Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
+   (!promptNode||Boolean(promptNode.compareDocumentPosition(node)&4))&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
    (!box||Boolean(node.compareDocumentPosition(box)&4)));
-  const label=statuses.at(-1)?.getAttribute('aria-label')?.trim();
-  return label&&label.length<=160?label:'Working';
+  const status=statuses.at(-1);
+  const label=status?.getAttribute('aria-label')?.trim()||textOf(status);
+  return label&&label.length<=160?label:'Analyzing';
  }
  // Observe only the existence of the visible disclosure affordance; never read its contents or activate it.
  const publicDisclosureSelector='button[aria-expanded][aria-label="Analysis"],button[aria-expanded][aria-label="Thinking"],button[aria-expanded][aria-label="Working"]';
