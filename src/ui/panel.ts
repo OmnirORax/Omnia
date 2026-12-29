@@ -1,5 +1,5 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
-import {windowViewport} from './windowViewport.ts';
+import {windowViewport,trackWindowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
@@ -38,7 +38,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   let stopHistory:(()=>void)|undefined;
   const recordGeometry=(before:string)=>{if(root.dataset.historyWindow){root.dispatchEvent(new Event(VIEW_GEOMETRY));return;}stopHistory??=universalHistory.register(owner,{read:()=>root.style.cssText,write:value=>{root.style.cssText=value;}});universalHistory.record(owner,before,root.style.cssText,['ui'],['omnium',owner]);};
   let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
-  const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry);stopGeometry=()=>{stopDrag();stopResize();stopGeometry=undefined;};};
+  const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry),stopViewport=trackWindowViewport(root);stopGeometry=()=>{stopViewport();stopDrag();stopResize();stopGeometry=undefined;};};
   const moveHorizontal=(edge:'left'|'right')=>{
     const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge,otherWindowBounds(root));
     if(Math.abs(target.left-rect.left)<1)return;
