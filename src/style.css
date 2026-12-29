@@ -350,3 +350,10 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 [data-window-collateral-hidden], [data-window-collateral-hidden] * { visibility:hidden !important; pointer-events:none !important; }
 [data-window-collateral-hidden] { opacity:0 !important; }
+
+.document-chat-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px; padding:2px 7px; }
+.document-chat-category { min-width:0; }
+.document-chat-category[open] { grid-column:1/-1; }
+.document-chat-category > summary { cursor:pointer; padding:3px 5px; }
+.document-chat-category > .document-chat-controls { padding:4px 0; }
+.document-chat-category .document-chat-controls[hidden] { display:none; }

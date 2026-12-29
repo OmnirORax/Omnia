@@ -701,8 +701,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const files=Array.from(picker.files??[]);picker.value='';
     await addAttachmentFiles(files);
   };
-  controls.insertBefore(githubButton,billingLabel);
-  composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,draftHost,send,builderButton,builderSyncButton);
+
+  composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -753,8 +753,22 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     refreshDraftPaint();renderLinked();
   }chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
-  if(localChat){view.body.append(builderDiagnostics,chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
+  const categories=document.createElement('div');categories.className='document-chat-categories';
+  function category(name:string,...items:HTMLElement[]){
+    const section=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('div');
+    section.className='document-chat-category';heading.textContent=name;body.className='document-tools document-chat-controls';body.append(...items);section.append(heading,body);categories.append(section);return section;
+  }
+  accountPanel.hidden=false;
+  controls.replaceChildren(billingLabel,model,effort,regenerate);
+  category('Accounts',accountPanel);
+  category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
+  category('Context',contextButton,cacheModeSelect,linkedControls);
+  category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
+  category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
+  category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  categories.addEventListener('keydown',event=>event.stopPropagation());
+  chatPanel.append(controls,categories,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
