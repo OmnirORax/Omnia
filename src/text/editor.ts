@@ -1226,8 +1226,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  const disclosureFixtureText=(source.text?'\n\n':'')+'Disclosure test';
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text+disclosureFixtureText, extensions:[
+  const disclosureFixtureText='Disclosure test\n';
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:disclosureFixtureText+source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
