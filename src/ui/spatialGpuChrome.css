@@ -1,0 +1,106 @@
+@property --omnium-spatial-background {
+ syntax: "*";
+ inherits: false;
+ initial-value: none;
+}
+@property --omnium-spatial-background-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-border-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-hide-background {
+ syntax: "*";
+ inherits: false;
+}
+@property --omnium-spatial-hide-border {
+ syntax: "*";
+ inherits: false;
+}
+@property --omnium-spatial-hide-shadow {
+ syntax: "*";
+ inherits: false;
+}
+:root [data-spatial-gpu-background]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-background:transparent;
+ background-color:transparent !important;
+}
+:root [data-spatial-gpu-border]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-border:transparent;
+ border-color:transparent !important;
+}
+
+:root[data-visual-text] [data-spatial-glow-replaced]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-shadow:var(--omnium-custom-shadow,0 0 0 transparent);
+ box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
+}
+
+/* Fixed descendants escape the panel scroll clip while staying in its stacking context. */
+.spatial-gpu-window-paint {
+ position:fixed;
+ z-index:-1;
+ pointer-events:none;
+}
+
+:root [data-spatial-native-ink]:not([data-spatial-native-read]) {
+ background-image:var(--omnium-native-spatial-field,none);
+ background-position:var(--omnium-native-spatial-x,0px) var(--omnium-native-spatial-y,0px);
+ background-origin:border-box;
+ background-size:100vw 100vh;
+ background-attachment:scroll;
+ background-repeat:repeat;
+}
+:root [data-spatial-gpu-glyph]:not([data-spatial-native-read]) {
+ -webkit-text-fill-color:transparent !important;
+ -webkit-text-stroke-color:transparent !important;
+ text-shadow:none !important;
+}
+/* Conceal only the directly reconstructed glyphs, not an independently painted child. */
+:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :not([data-spatial-gpu-glyph])) {
+ -webkit-text-fill-color:currentColor;
+ -webkit-text-stroke-color:currentColor;
+ text-shadow:var(--visual-text-textShadow,none);
+}
+.spatial-ui-glyph-paint {
+ position:absolute;
+ pointer-events:none;
+}
+@property --omnium-native-spatial-manual {
+ syntax:"*";
+ inherits:false;
+ initial-value:no;
+}
+
+/* Preserve layout, hit testing and accessibility while the shared mask presents the ink. */
+:root [data-spatial-gpu-svg]:not([data-spatial-native-read]) {
+ opacity:0 !important;
+}
+
+/* Solid fills rejected by the shared GPU presentation keep their native geometry,
+   stacking order. Automatic fills own opacity regardless of their native alpha.
+   GPU-enrolled paint always wins. */
+:root[data-spatial-auto-background] [data-spatial-native-surface="background"]:not([data-spatial-native-read]):not([data-spatial-gpu-background]),
+:root[data-spatial-auto-button] [data-spatial-native-surface="button"]:not([data-spatial-native-read]):not([data-spatial-gpu-background]){
+ --omnium-spatial-hide-background:rgb(from var(--omnium-native-surface-ink) calc(r * var(--omnium-spatial-background-brightness)) calc(g * var(--omnium-spatial-background-brightness)) calc(b * var(--omnium-spatial-background-brightness)) / alpha);
+ background-color:var(--omnium-spatial-hide-background) !important;
+}
+:root [data-spatial-native-surface="background"]{--omnium-native-surface-ink:var(--omnium-native-spatial-background-ink)}
+:root [data-spatial-native-surface="button"]{--omnium-native-surface-ink:var(--omnium-native-spatial-button-ink)}
+:root [data-spatial-native-ink]:not([data-spatial-native-read]){
+ filter:brightness(var(--omnium-native-spatial-icon-brightness,1));
+ opacity:var(--omnium-native-spatial-icon-opacity,1);
+}
+
+/* Contour ink is local to the paint owner; a button must not recolor a nested window. */
+@property --omnium-contour-ink {
+ syntax:"*";
+ inherits:false;
+}
+@property --omnium-contour-halo {
+ syntax:"*";
+ inherits:false;
+}
