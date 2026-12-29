@@ -22,7 +22,7 @@ import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
-import { closeHistory, defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
@@ -834,8 +834,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         ownDispatch=true;
         try{
           if(responseTo>responseFrom)target.dispatch({changes:{from:responseFrom,to:responseTo},annotations:Transaction.addToHistory.of(false)});
-          target.dispatch(closeHistory(target.state.update({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true})));
-          target.dispatch(closeHistory(target.state.update({})));
+          target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});
         }finally{ownDispatch=false;}
         responseTo=at+finalText.length;responseText=finalText;
         if(!failed)feedback('Builder response received from ChatGPT Web.');
