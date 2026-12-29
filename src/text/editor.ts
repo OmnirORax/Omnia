@@ -76,7 +76,7 @@ const builderDisclosureFixture=ViewPlugin.fromClass(class{
   }
   return Decoration.set(ranges,true);
  }
-});
+},{decorations:value=>value.decorations});
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
