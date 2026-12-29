@@ -767,7 +767,9 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
  const disclosurePositions=[];const tx=create(editor,'question',position=>disclosurePositions.push(position));tx.submit();
  assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
- assert.deepEqual(disclosurePositions,[value.length-1]);
+ assert.deepEqual(disclosurePositions,[],'no disclosure affordance before ChatGPT exposes a genuine expandable activity');
+ tx.setActivityDisclosure(true);
+ assert.deepEqual(disclosurePositions,[value.length-1],'a genuine expandable activity reveals the disclosure affordance');
  tx.update('Partial');tick();tick();assert.equal(persisted,'');assert.equal(saves.length,0);
  let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
  await Promise.resolve();assert.equal(finished,false);
