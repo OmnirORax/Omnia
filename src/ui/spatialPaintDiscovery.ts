@@ -158,7 +158,7 @@ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||ele
     }
     if(element.shadowRoot)parts.push({kind:'symbol',source:'shadow root',reason:'Shadow-tree paint requires a separate discovery boundary.'});
     if(element.matches('select,textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=month],[type=week],[type=file],[type=button],[type=submit],[type=reset])'))
-     parts.push({kind:'text',source:'native field',reason:'Browser-owned control value or placeholder has no DOM glyph coverage.'});
+     parts.push({kind:'text',source:'native field'});
     if(element.matches('input[type=checkbox],input[type=radio],input[type=range],input[type=color]')&&style.appearance!=='none')
      parts.push({kind:'symbol',source:'native control',reason:'The browser owns this control’s internal geometry.'});
     if(!replacedElement)for(const node of element.childNodes)if(node instanceof Text&&node.data.trim())text.push(node);
