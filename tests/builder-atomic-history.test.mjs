@@ -38,8 +38,9 @@ test('Builder preview inserts no universal or editor history, even while unrelat
  preview.restore(true);assert.equal(active(),false);assert.equal(target.state.doc.toString(),'Existing text');
  const complete=prefix+'Complete answer\n\n';
  target.dispatch({changes:{from:at,insert:complete},annotations:Transaction.userEvent.of('input.complete')});
- assert.equal(persisted(),'Existing text'+complete);assert.equal(journal.candidates('undo').length,initial+1);
- store.undo();assert.equal(persisted(),'Existing text');store.redo();assert.equal(persisted(),'Existing text'+complete);
+ assert.equal(persisted(),'Existing text'+complete);assert.equal(journal.candidates('undo').length,initial+2,'the unrelated edit and completed Builder response each produce one undo entry');
+ store.undo();assert.equal(persisted(),'Existing text');assert.equal(otherPersisted(),'other document edit');store.redo();assert.equal(persisted(),'Existing text'+complete);
+ store.undo();assert.equal(persisted(),'Existing text');assert.equal(otherPersisted(),'other document edit');
  store.undo();assert.equal(otherPersisted(),'','universal undo becomes available immediately after completion');
 });
 
