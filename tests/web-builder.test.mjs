@@ -851,3 +851,27 @@ test('Builder activity text has an adjacent independently working disclosure',()
  assert.equal(content.textContent,'');
  assert.equal(toggle.attrs['aria-expanded'],'false');
 });
+
+
+test('Builder activity disclosure can show a fixed test payload without AI events',()=>{
+ class Element{
+  constructor(tag){this.children=[];this.hidden=false;this.attrs={};this.listeners={};this.textContent='';}
+  append(...children){this.children.push(...children);}
+  addEventListener(type,listener){this.listeners[type]=listener;}
+  setAttribute(name,value){this.attrs[name]=value;}
+  click(){this.listeners.click?.();}
+ }
+ const activity=createBuilderActivity({createElement:tag=>new Element(tag)});
+ activity.show('Disclosure test','Fixed test payload');
+ const [line,content]=activity.element.children;
+ const [label,toggle]=line.children;
+ assert.equal(activity.element.hidden,false);
+ assert.equal(label.textContent,'Disclosure test');
+ assert.equal(content.textContent,'Fixed test payload');
+ assert.equal(content.hidden,true);
+ toggle.click();
+ assert.equal(content.hidden,false);
+ assert.equal(content.textContent,'Fixed test payload');
+ toggle.click();
+ assert.equal(content.hidden,true);
+});

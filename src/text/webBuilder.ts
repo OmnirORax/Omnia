@@ -107,7 +107,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
  return close;
 }
 
-export type BuilderActivityView={element:HTMLDivElement;show:(message:string)=>void;clear:()=>void};
+export type BuilderActivityView={element:HTMLDivElement;show:(message:string,detail?:string)=>void;clear:()=>void};
 
 /** Independent disclosure for the latest public Builder activity text. */
 export function createBuilderActivity(document:Pick<Document,'createElement'>):BuilderActivityView{
@@ -128,12 +128,12 @@ export function createBuilderActivity(document:Pick<Document,'createElement'>):B
  const updates:string[]=[];
  return {
   element,
-  show(message:string){
+  show(message:string,detail?:string){
    if(!message)return;
    if(updates.at(-1)!==message)updates.push(message);
    if(updates.length>50)updates.shift();
    label.textContent=message;
-   content.textContent=updates.join('\n');
+   content.textContent=detail??updates.join('\n');
    element.hidden=false;
   },
   clear(){

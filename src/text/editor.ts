@@ -713,6 +713,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   host.after(builderActivity.element);
   function showBuilderActivity(message:string){builderActivity.show(message);}
   function clearBuilderActivity(){builderActivity.clear();}
+  // Fixed fixture: renders independently of any AI/bridge events.
+  builderActivity.show('Disclosure test','This is fixed sample content. The arrow should expand and collapse this text independently of ChatGPT activity.');
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
