@@ -209,7 +209,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=!chatting&&(loading||!model.value);
-    builderButton.disabled=!builderRunning&&(busy||!input.value.trim());
+    builderButton.disabled=!builderRunning&&(busy||(!input.value.trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
     setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
@@ -659,7 +659,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
   let attachments:{name:string;text?:string;image?:string;data?:string}[]=[];
   function renderAttachments(){
-    attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);renderAttachments();}};return button;}));
+    attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);updateControls();renderAttachments();}};return button;}));
   }
   attach.onclick=()=>{if(!chatting&&!loading)picker.click();};
   picker.onchange=async()=>{
@@ -926,9 +926,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   async function buildWithWeb(){
     const draft=input.value,prompt=draft.trim();
-    if(!editor||chatting||loading||!prompt||builderButton.hidden)return;
+    if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
-    const transcript=builderTranscript(editor,prompt);
+    const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'));
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
     feedback('Connecting to paired ChatGPT Web using its selected model…');
@@ -940,7 +940,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}

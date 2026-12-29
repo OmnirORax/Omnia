@@ -1,4 +1,4 @@
-import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validAttachments,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
+import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
 let active,binding,pairStateRevision=0;
 // Keep explicit tab pairing across extension service-worker and extension reloads.
 const pairing=async()=>await chrome.storage.local.get(['source','target','wantSource','wantTarget']);
@@ -246,7 +246,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
  port.onMessage.addListener(message=>{
   if(!used){used=true;
-   if(message?.type!=='send'||!validPrompt(message.prompt)||(message.attachments!==undefined&&!validAttachments(message.attachments))){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
+   if(message?.type!=='send'||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
    job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt};active=job;
    job.ready=(async()=>{const pair=await pairing();if(active!==job)throw Error('Builder task cancelled.');if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');await readyChatGPTTab(pair.target);if(active!==job)throw Error('Builder task cancelled.');job.target=pair.target;notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});const reply=await sendToChatGPT(job.target,{type:'omnium-send-start',id:job.id,prompt:job.prompt,attachments:message.attachments||[]});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');})().catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;

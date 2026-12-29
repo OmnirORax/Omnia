@@ -2,19 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
+import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
-const chatGPTPage=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
-test('ChatGPT attachment uploader opens the lazy composer upload menu before resolving its native input',()=>{
- assert.match(chatGPTPage,/function locateAttachmentInput\(box,files,job\)/);
- assert.match(chatGPTPage,/composer-plus-btn/);
- assert.match(chatGPTPage,/suppressPicker/);
- assert.match(chatGPTPage,/DOM diagnostics/);
- assert.match(chatGPTPage,/attachmentCandidates/);
- assert.match(chatGPTPage,/await locateAttachmentInput\(box,files,job\)/);
- assert.doesNotMatch(chatGPTPage,/Could not locate ChatGPT’s native file-upload control/);
-});
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
  const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
@@ -31,6 +21,7 @@ test('extension ID matches manifest; only paired exact loopback source and ChatG
  assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:6}},job,{id:'one',type:'complete'}),true);
  assert.equal(validPrompt(' '),false);assert.equal(validPrompt('a'.repeat(200001)),false);
  const image={name:'reference.png',type:'image/png',size:20*1024*1024};
+ assert.equal(validRequest('',[image]),true);assert.equal(validRequest('',[]),false);assert.equal(validRequest('text',[]),true);
  assert.equal(validAttachments([image]),true);assert.equal(validAttachments([]),true);
  assert.equal(validAttachments([{...image,name:'../secret.png'}]),false);
  assert.equal(validAttachments([{...image,size:20*1024*1024+1}]),false);
@@ -45,7 +36,7 @@ function fakeRuntime(){
 }
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
- try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
+ try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
 });
 test('Builder forwards native file payloads with the prompt',async()=>{
  const fake=fakeRuntime(),attachments=[{name:'diagram.png',data:'data:image/png;base64,AQID'},{name:'notes.txt',data:'data:text/plain;charset=utf-8;base64,aGVsbG8='}];
@@ -63,7 +54,7 @@ test('Builder rejects malformed or oversized attachment payloads before connecti
  finally{delete globalThis.chrome;}
 });
 test('cancel and disconnect never resend a task',async()=>{
- const fake=fakeRuntime(),controller=new AbortController();try{const result=sendBuilder('make change',controller.signal,()=>{});controller.abort();await assert.rejects(result,/may still be running/);assert.equal(fake.sent.length,1);const next=fakeRuntime();const result2=sendBuilder('second',new AbortController().signal,()=>{});next.disconnect();await assert.rejects(result2,/disconnected/);assert.equal(next.sent.length,1);}finally{delete globalThis.chrome;}
+ const fake=fakeRuntime(),controller=new AbortController();try{const result=sendBuilder('make change',controller.signal,()=>{});controller.abort();await assert.rejects(result,/may still be running/);assert.equal(fake.sent.length,2);const next=fakeRuntime();const result2=sendBuilder('second',new AbortController().signal,()=>{});next.disconnect();await assert.rejects(result2,/disconnected/);assert.equal(next.sent.length,2);}finally{delete globalThis.chrome;}
 });
 
 // Exercise the actual content-script message handler with small DOM fixtures.
@@ -99,13 +90,14 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false}){
  let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
- const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:'image/*,.pdf'}):undefined;
+ const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
+ const specialized=fourInputs?['image/*','image/*,video/*','image/*'].map((accept,i)=>{const node=new FixtureNode('input',{type:'file',accept});node.multiple=i!==0;node.files=[];node.onDispatch=()=>assert.fail('Specialized input selected');return node;}):[];
  if(fileInput){fileInput.multiple=true;fileInput.files=[];}
- const wrapper=new FixtureNode(form?'form':'div',{},[...fields,...(fileInput?[fileInput]:[]),send]);
+ const wrapper=new FixtureNode(form?'form':'div',{},[...fields,...specialized,...(fileInput?[fileInput]:[]),send]);
  if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change')for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}};
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
@@ -185,6 +177,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    ];for(const child of answer.children)child.parent=answer;
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
+  if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
   if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
   if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
@@ -219,6 +212,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    events.get('click')({type:'click',target:send,isTrusted:true});
    if(manualMode!=='failed')send.click();
   }
+ }else if(chunked){
+  const metadata=attachments.map(file=>({name:file.name,type:file.data.slice(5,file.data.indexOf(';')),size:Buffer.from(file.data.split(',')[1],'base64').length}));
+  listener({type:'omnium-send-start',id:'job',prompt,attachments:metadata},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  attachments.forEach((file,index)=>listener({type:'omnium-attachment-chunk',id:'job',index,chunk:file.data.split(',')[1]},{id:'bridge'},()=>{}));
+  listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
  return {result,sent,reports,focused,elapsed:clock-100_000,fileInput};
@@ -230,13 +228,29 @@ test('content script uploads real image and document Files through ChatGPT nativ
  assert.deepEqual(result.fileInput.files.map(file=>({name:file.name,type:file.type})),[{name:'reference.png',type:'image/png'},{name:'brief.pdf',type:'application/pdf'}]);
  assert.ok(result.reports.some(report=>report.message==='Uploading 2 attachments to ChatGPT…'));
 });
+test('image-only request selects general file input among four and correlates the new turn',async()=>{
+ const files=[{name:'reference.png',data:'data:image/png;base64,AQID'}];
+ const result=await pageFixture({fields:[new FixtureTextarea()],prompt:'',attachments:files,fileUpload:true,fourInputs:true,chunked:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.fileInput.files[0].name,'reference.png');
+});
+test('Builder forwards an image without manufacturing prompt text',async()=>{
+ const fake=fakeRuntime();
+ try{
+  await assert.rejects(sendBuilder('',new AbortController().signal,()=>{}),/requires text or/);
+  const response=sendBuilder('',new AbortController().signal,()=>{},()=>{},()=>{},[{name:'image.png',data:'data:image/png;base64,AQID'}]);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(fake.sent[0].prompt,'');assert.equal(fake.sent[0].attachments.length,1);
+  fake.receive({type:'complete',text:'Done'});assert.equal(await response,'Done');
+ }finally{delete globalThis.chrome;}
+});
 test('content script confirms image previews even when ChatGPT does not expose filenames',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,hideAttachmentNames:true});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
 });
 test('content script refuses to send attachments if ChatGPT exposes no native upload input',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}]});
- assert.equal(result.sent,0);assert.match(result.result.message,/native file-upload control/);
+ assert.equal(result.sent,0);assert.match(result.result.message,/native file input/);
 });
 test('content script waits for a new-layout composer and submits once via its scoped send control',async()=>{
  const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
@@ -339,7 +353,7 @@ test('foreground identification deadline disconnects an unrecognized submitted t
   fake.receive({type:'progress',phase:'submitted',message:'Waiting for submitted turn (user: 0)'});
   const rejected=assert.rejects(result,/25 seconds.*user: 0/);
   t.mock.timers.tick(25000);
-  await rejected;assert.equal(fake.sent.length,1);assert.equal(fake.closed(),1);
+  await rejected;assert.equal(fake.sent.length,2);assert.equal(fake.closed(),1);
  }finally{delete globalThis.chrome;t.mock.timers.reset();}
 });
 test('identified turn clears the short timeout and can still complete a long task',async(t)=>{
@@ -511,7 +525,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  const targetTab={id:2,url:'https://chatgpt.com/',status:'complete'};
  const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
- runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date:{now:()=>clock},crypto:{randomUUID:()=> 'link'},chrome:{
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,validAttachments,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date:{now:()=>clock},crypto:{randomUUID:()=> 'link'},chrome:{
   action:{onClicked:channel('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{

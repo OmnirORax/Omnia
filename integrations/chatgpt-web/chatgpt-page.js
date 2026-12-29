@@ -149,7 +149,12 @@
  }
  function matchesPrompt(record,prompt,attachments=[]){
   const expected=normalized(prompt),actual=normalized(turnText(record,'user'));
-  if(actual===expected||attachments.length&&actual.includes(expected))return true;
+  if(!expected){
+    if(!attachments.length)return false;
+    const names=attachments.every(file=>[record.node,...record.node.querySelectorAll('[title],[aria-label],[alt]')].some(node=>normalized([textOf(node),node.getAttribute('title'),node.getAttribute('aria-label'),node.getAttribute('alt')].filter(Boolean).join(' ')).includes(normalized(file.name))));
+    return names||(!actual&&attachments.every(file=>(file.type||file.data||'').match(/^(?:data:)?image\//i))&&visibleMatches(record.node,'img').length>=attachments.length);
+   }
+   if(actual===expected||attachments.length&&actual.includes(expected))return true;
   // Some turn wrappers include a heading/edit toolbar, but a message-content
   // descendant can still independently match the full rendered prompt.
   return [...record.content.querySelectorAll('p,div,span')].some(node=>
@@ -465,10 +470,9 @@
  function attachmentCandidates(box,files){
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
   const local=[...region.querySelectorAll('input[type="file"]')];
-  const global=[...document.querySelectorAll('input[type="file"]')];
-  const all=unique([...local,...global]).filter(input=>!input.disabled);
-  const matches=all.filter(input=>files.every(file=>{
-   const accept=(input.getAttribute('accept')||'').toLowerCase();
+  const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
+  const matches=all.filter(input=>input.isConnected&&!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
+   const accept=(input.getAttribute('accept')||'').toLowerCase().trim();
    if(!accept)return true;
    const mime=(file.type||file.data?.slice(5,file.data.indexOf(';'))||'').toLowerCase();
    const ext='.'+(file.name.split('.').pop()||'').toLowerCase();
@@ -479,48 +483,14 @@
  }
  function attachmentInput(box,files){
   const candidates=attachmentCandidates(box,files);
-  const multi=candidates.filter(input=>files.length===1||input.multiple);
-  return one(multi.length?multi:candidates);
+  const general=candidates.filter(input=>input.multiple&&!(input.getAttribute('accept')||'').trim());
+  return one(general)||one(candidates);
  }
- async function locateAttachmentInput(box,files,job){
-  let candidates=attachmentCandidates(box,files),input=attachmentInput(box,files);
+ function locateAttachmentInput(box,files){
+  const input=attachmentInput(box,files);
   if(input)return input;
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
-  const describe=node=>[node.getAttribute('aria-label'),node.getAttribute('title'),node.getAttribute('data-testid'),node.getAttribute('data-state'),node.innerText||node.textContent].filter(Boolean).join(' ').replace(/\\s+/g,' ').trim().slice(0,100);
-  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
-  const localButtons=buttons.filter(button=>region.contains(button));
-  const score=button=>{
-   const value=describe(button).toLowerCase();
-   return (/attach|upload|add (photos|files)|plus/.test(value)?4:0)+
-    (/composer|file|upload/.test((button.getAttribute('data-testid')||'').toLowerCase())?2:0)+
-    (button.getAttribute('aria-haspopup')==='menu'?1:0);
-  };
-  const trigger=localButtons.filter(button=>score(button)>0).sort((x,y)=>score(y)-score(x))[0]||
-   buttons.filter(button=>score(button)>0&&button.closest('main,[role="main"]')).sort((x,y)=>score(y)-score(x))[0];
-  if(trigger){
-   trigger.click();
-   for(let i=0;i<12&&active===job;i++){
-    await pause(100);input=attachmentInput(composer()||box,files);if(input)return input;
-   }
-   const menuItems=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(visible);
-   const item=menuItems.find(node=>/add photos.*files|upload.*computer|attach.*files|add files/i.test(describe(node)));
-   if(item){
-    const suppressPicker=event=>{if(event.target instanceof HTMLInputElement&&event.target.type==='file')event.preventDefault();};
-    document.addEventListener('click',suppressPicker,true);
-    try{item.click();}finally{document.removeEventListener('click',suppressPicker,true);}
-    for(let i=0;i<20&&active===job;i++){
-     await pause(100);input=attachmentInput(composer()||box,files);if(input)return input;
-    }
-   }
-  }
-  // Last resort: some ChatGPT builds keep a single hidden file input mounted
-  // outside the composer and use accept only as a picker hint, not a validator.
-  const every=[...document.querySelectorAll('input[type="file"]')].filter(input=>!input.disabled);
-  if(every.length===1&&(files.length===1||every[0].multiple))return every[0];
-  const summary={
-   fileInputs:every.slice(0,8).map(input=>({accept:input.accept,multiple:input.multiple,disabled:input.disabled,connected:input.isConnected,insideComposer:region.contains(input)})),
-   buttons:buttons.map(describe).filter(Boolean).filter(value=>/attach|upload|add|plus|file/i.test(value)).slice(0,12)
-  };
+  const summary={fileInputs:[...document.querySelectorAll('input[type="file"]')].slice(0,8).map(input=>({accept:input.getAttribute('accept')||'',multiple:input.multiple,disabled:input.disabled,connected:input.isConnected,insideComposer:region.contains(input)}))};
   throw Error('Could not identify ChatGPT’s native file input. No prompt was sent. DOM diagnostics: '+JSON.stringify(summary));
  }
  function attachmentLabels(box){
@@ -534,13 +504,13 @@
  }
  function attachmentChipCount(box){
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
-  return region.querySelectorAll('[data-testid*="attachment"],[data-testid*="file"],[aria-label*="Remove"],[title*="Remove"]').length;
+  return region.querySelectorAll('button[aria-label*="Remove"],button[title*="Remove"]').length;
  }
  async function uploadAttachments(box,files,job){
   if(!files.length)return;
-  const input=await locateAttachmentInput(box,files,job);
   const existing=files.filter(file=>!attachmentNamesPresent(box,[file]));
   if(!existing.length)return;
+  const input=locateAttachmentInput(box,existing);
   const initialChipCount=attachmentChipCount(box);
   let transfer;
   try{transfer=new DataTransfer();}catch{throw Error('This browser does not expose the native file-transfer control needed for ChatGPT uploads.');}
@@ -593,7 +563,7 @@
     const afterUpload=box instanceof HTMLTextAreaElement?box.value:textOf(box);
     if(afterUpload.trim()&&normalized(afterUpload)!==normalized(prompt))throw Error('ChatGPT composer changed during file upload. The draft was preserved and nothing was sent.');
    }
-   if(!(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
+   if(prompt.trim()&&!(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
    let button;for(let i=0;i<40&&active===job;i++){
     const current=composer();
     // A fresh home composer may be mounted again when its empty state
@@ -603,7 +573,7 @@
      box=current;
      const draft=box instanceof HTMLTextAreaElement?box.value:textOf(box);
      if(draft.trim()&&normalized(draft)!==normalized(prompt))throw Error('ChatGPT replaced its message input with a different draft. Nothing was submitted.');
-     if(!draft.trim())putPrompt(box,prompt);
+     if(prompt.trim()&&!draft.trim())putPrompt(box,prompt);
     }
     button=sendButton(box);
     if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;
@@ -797,7 +767,7 @@
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type==='omnium-send-start'){
    const attachments=message.attachments??[];
-   if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
+   if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;respond({accepted:true});return;
   }
   if(message?.type==='omnium-attachment-chunk'){
@@ -809,7 +779,7 @@
    respond({accepted:true});void run(job,job.prompt,job.attachments);return;
   }
   if(message?.type==='omnium-send'){
-   const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000)return;
+   const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
    const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
  };
