@@ -59,12 +59,16 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
  });
 }
 
+let builderSyncPort:BridgePort|undefined;
+export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',activityId});return true;}catch{return false;}}
+
 export type BuilderSyncEvent=
  | {type:'ready'}
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
+ | {type:'manual-activity';id:string;activityId:string;label:string;expanded:boolean;toggleable:boolean}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
@@ -72,14 +76,14 @@ export type BuilderSyncEvent=
 export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
- const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);try{port?.disconnect();}catch{}};
+ const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);if(builderSyncPort===port)builderSyncPort=undefined;try{port?.disconnect();}catch{}};
  const fail=(message:string)=>{if(closed)return;close();onEvent({type:'error',message});};
  // Report startup errors asynchronously so callers can retain the disposer.
  queueMicrotask(()=>{
   if(closed)return;
   if(!runtime?.connect){fail('Install the Omnium Builder Bridge extension and reload Omnium.');return;}
   try{
-   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});
+   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});builderSyncPort=port;
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
@@ -94,6 +98,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     }
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});
+    else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
