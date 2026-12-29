@@ -39,17 +39,17 @@ export function centeredWindowBounds(available:Rect,normal:Rect):Rect{
 }
 
 /** Read the window's CSS-defined normal size without relying on the previous toggle's closure. */
-function naturalWindowBounds(root:HTMLElement):{bounds:Rect;maxWidth:string}{
+function naturalWindowBounds(root:HTMLElement):{bounds:Rect;maxWidth:string;maxHeight:string}{
  const style=root.style,inline=style.cssText;
  for(const property of ['left','top','right','bottom','width','height','min-width','min-height','max-width','max-height'])style.removeProperty(property);
- const rect=root.getBoundingClientRect(),maxWidth=getComputedStyle(root).maxWidth;
+ const rect=root.getBoundingClientRect(),computed=getComputedStyle(root),maxWidth=computed.maxWidth,maxHeight=computed.maxHeight;
  style.cssText=inline;
- return {bounds:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},maxWidth};
+ return {bounds:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},maxWidth,maxHeight};
 }
 
 /** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
-export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,isDocument:()=>boolean){
- let expanded=false,normalBounds:Rect|undefined,normalMaxWidth:string|undefined;
+export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void){
+ let expanded=false,normalBounds:Rect|undefined,normalMaxWidth:string|undefined,normalMaxHeight:string|undefined;
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
@@ -67,17 +67,17 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   if(same(current,target)){
    // Keep the remembered normal geometry and max-width state coherent even
    // when the requested transition happens to be geometrically a no-op.
-   if(collapsing){if(isDocument()&&normalMaxWidth!==undefined)root.style.maxWidth=normalMaxWidth;else if(isDocument()&&natural)root.style.maxWidth=natural.maxWidth;expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
-   else {expanded=true;normalBounds??=current;if(isDocument())normalMaxWidth??=root.style.maxWidth;}
+   if(collapsing){root.style.maxWidth=normalMaxWidth??natural?.maxWidth??'';root.style.maxHeight=normalMaxHeight??natural?.maxHeight??'';expanded=false;normalBounds=undefined;normalMaxWidth=undefined;normalMaxHeight=undefined;}
+   else {expanded=true;normalBounds??=current;normalMaxWidth??=root.style.maxWidth??'';normalMaxHeight??=root.style.maxHeight??'';}
    return;
   }
   const before=root.style.cssText;
   if(collapsing){
-   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:normalMaxWidth??natural?.maxWidth??''}:{})});
-   expanded=false;normalBounds=undefined;normalMaxWidth=undefined;
+   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:normalMaxWidth??natural?.maxWidth??'',maxHeight:normalMaxHeight??natural?.maxHeight??''});
+   expanded=false;normalBounds=undefined;normalMaxWidth=undefined;normalMaxHeight=undefined;
   }else{
-   if(isDocument())normalMaxWidth=root.style.maxWidth;
-   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:'none'}:{})});
+   normalMaxWidth=root.style.maxWidth??'';normalMaxHeight=root.style.maxHeight??'';
+   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
    expanded=true;normalBounds=current;
   }
   record(before);

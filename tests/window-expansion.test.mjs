@@ -22,7 +22,7 @@ test('document expansion is repeatable and records each geometry change through 
  const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
  try{
-  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));},()=>true);
+  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));});
   toggle();assert.deepEqual(current,box(308,0,684,700));
   toggle();assert.deepEqual(current,box(527,0,246,700));
   toggle();assert.deepEqual(current,box(308,0,684,700));
@@ -49,7 +49,7 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
   // Simulate reload: the DOM still has maximized geometry, but all closure state is new.
   const toggle=createWindowExpansion(root,()=>view,before=>{
    records.push(before);current=box(...['left','top','width','height'].map(key=>parseFloat(root.style[key])));
-  },()=>true);
+  });
   toggle();
   assert.deepEqual(current,box(527,0,246,700));
   assert.equal(root.style.maxWidth,'calc(100vw - 16px)');
@@ -67,16 +67,16 @@ test('F2 activation clicks the actual frame-toggle control, including inside doc
  assert.equal(activateWindowExpansion(null),false);
 });
 
-test('document expansion bypasses the panel CSS max-width cap and restores it on collapse',()=>{
+test('shared expansion bypasses both CSS size caps and restores them on collapse',()=>{
  const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
  let current=box(350,0,246,700),records=[];
- const root={style:{cssText:'initial',maxWidth:'calc(100vw - 16px)'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
+ const root={style:{cssText:'initial',maxWidth:'calc(100vw - 16px)',maxHeight:'calc(100dvh - 16px)'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
  const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
  try{
-  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));},()=>true);
-  toggle();assert.equal(root.style.maxWidth,'none');assert.deepEqual(current,box(308,0,684,700));
-  toggle();assert.equal(root.style.maxWidth,'calc(100vw - 16px)');assert.deepEqual(current,box(527,0,246,700));
+  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));});
+  toggle();assert.equal(root.style.maxHeight,'none');assert.equal(root.style.maxWidth,'none');assert.deepEqual(current,box(308,0,684,700));
+  toggle();assert.equal(root.style.maxHeight,'calc(100dvh - 16px)');assert.equal(root.style.maxWidth,'calc(100vw - 16px)');assert.deepEqual(current,box(527,0,246,700));
   assert.equal(records.length,2);
  }finally{Object.assign(globalThis,previous);}
 });

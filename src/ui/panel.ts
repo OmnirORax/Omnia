@@ -58,11 +58,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
 
   });
   const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
-  const isDocument=()=>root.classList.contains('node-document-panel');
-  maximize.onclick=createWindowExpansion(root,()=>{
-    const v=windowViewport(),documentPanel=isDocument(),horizontalMargin=documentPanel?0:8,verticalMargin=documentPanel?0:8;
-    return {left:v.left+horizontalMargin,top:v.top+verticalMargin,width:Math.max(1,v.width-2*horizontalMargin),height:Math.max(1,v.height-2*verticalMargin)};
-  },recordGeometry,isDocument);
+  maximize.onclick=createWindowExpansion(root,windowViewport,recordGeometry);
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
     const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
