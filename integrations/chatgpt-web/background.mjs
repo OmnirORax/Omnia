@@ -277,7 +277,12 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   const manual=link.job;
   if(!manual||manual.id!==message.id)return;
-  if(message.type==='progress'&&message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'&&message.toggleable===true){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);notify(link.port,{type:'manual-activity',id:manual.id,activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
+  if(message.type==='progress'&&message.phase==='activity'){
+   const valid=typeof message.activityId==='string'&&message.activityId.length>0&&typeof message.label==='string'&&message.label.length>0&&typeof message.expanded==='boolean';
+   if(valid){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);notify(link.port,{type:'manual-activity',id:manual.id,activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});}
+   else notify(link.port,{type:'manual-progress',id:manual.id,message:'LIVE DIAG activity event rejected by bridge: activityId='+typeof message.activityId+'; label='+typeof message.label+'; expanded='+typeof message.expanded+'; toggleable='+typeof message.toggleable});
+   return;
+  }
   if(message.type==='progress'&&message.phase==='activity-clear'){manual.activityIds?.clear();notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
