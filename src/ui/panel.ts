@@ -38,10 +38,10 @@ export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds){
 export function placeDocumentPanel(root:HTMLElement){
   if(!root.isConnected||root.dataset.historyPlacement)return;
   const v=windowViewport();
-  if(makeRoomForPanel(root,{left:v.left,top:v.top,width:Math.max(1,(v.width-16)/4),height:v.height}))return;
+  if(makeRoomForPanel(root,{left:v.left,top:v.top,width:Math.max(1,(v.width-16)/3),height:v.height}))return;
   const margin=8,available=Math.max(1,window.innerWidth-2*margin);
   const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>({panel,box:panel.getBoundingClientRect()})).sort((a,b)=>a.box.left-b.box.left);
-  const width=Math.min(available/4,available/(existing.length+1));
+  const width=Math.min(available/3,available/(existing.length+1));
   const total=existing.reduce((sum,item)=>sum+item.box.width,0);
   const scale=total>0?Math.min(1,(available-width)/total):1;
   let left=margin+Math.max(0,(available-(total*scale+width))/2);

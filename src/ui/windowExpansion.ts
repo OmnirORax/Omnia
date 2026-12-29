@@ -63,7 +63,7 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   const collapsing=expanded||same(current,available);
   const natural=collapsing&&!normalBounds?naturalWindowBounds(root):undefined;
   const normal=normalBounds??natural?.bounds??current;
-  const target=collapsing?centeredWindowBounds(available,normal):available;
+  const target=collapsing?centeredWindowBounds(available,{...normal,width:view.width/3}):available;
   if(same(current,target)){
    // Keep the remembered normal geometry and max-width state coherent even
    // when the requested transition happens to be geometrically a no-op.
