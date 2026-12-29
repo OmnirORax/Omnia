@@ -23,8 +23,9 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { EditorState, StateEffect, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, Decoration, WidgetType, ViewPlugin, drawSelection, keymap, scrollPastEnd, type DecorationSet } from '@codemirror/view';
+import { documentDisclosure } from './documentDisclosure.ts';
+import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
+import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -51,44 +52,11 @@ import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } 
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 
-const builderDisclosureToggle=StateEffect.define<void>();
-const builderDisclosureFixture=ViewPlugin.fromClass(class{
- decorations:DecorationSet;
- expanded=false;
- constructor(readonly view:EditorView){this.decorations=this.build();}
- update(update:import('@codemirror/view').ViewUpdate){
-  if(update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.expanded=!this.expanded;
-  if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.decorations=this.build();
- }
- build(){
-  const expanded=this.expanded;
-  const widget=Decoration.widget({side:-1,widget:new class extends WidgetType{
-   eq(other:WidgetType){return other instanceof this.constructor&&expanded===(other as any).expanded;}
-   constructor(readonly expanded:boolean){super();}
-   toDOM(){
-    const button=document.createElement('button');
-    button.type='button';button.className='document-inline-disclosure-toggle';
-    button.textContent=this.expanded?'⌄':'›';
-    button.title='Toggle inline disclosure test';
-    button.setAttribute('aria-label','Toggle inline disclosure test');
-    button.setAttribute('aria-expanded',String(this.expanded));
-    button.style.cssText='display:inline-block!important;visibility:visible!important;opacity:1!important;position:relative!important;z-index:5!important;min-width:20px!important;width:20px!important;height:20px!important;padding:0!important;margin:0 4px 0 0!important;color:inherit!important;background:transparent!important;border:1px solid currentColor!important;line-height:16px!important;vertical-align:middle!important;pointer-events:auto!important;';
-    button.addEventListener('mousedown',event=>event.preventDefault());
-    button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();view.dispatch({effects:builderDisclosureToggle.of()});});
-    return button;
-   }
-   ignoreEvent(){return true;}
-  }(expanded)});
-  return Decoration.set([widget.range(0)],true);
- }
-},{decorations:value=>value.decorations});
-
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined,releaseDraftDrop:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,isolatedSave=false,failed = false, editor: EditorView | undefined, draftEditor: EditorView | undefined;
-  let disclosureFixtureActive=false;
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
@@ -101,11 +69,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
-  const disclosureFixturePrefix='Disclosure test\nThis is fixed sample content inside the document.\n';
   function save() {
     if (!editor||syncing||streaming) return;
     try {
-      const text = fromSource(sliceSource(editor.state,disclosureFixtureActive?disclosureFixturePrefix.length:0));syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
+      const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
@@ -1238,7 +1205,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, builderDisclosureFixture, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentDisclosure, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
@@ -1268,7 +1235,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function refreshAppearance(){
     const nextManaged=isConnectedDelta(read(),origin);
     if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false);}}
-    if(editor&&!failed&&!syncing&&!streaming&&!disclosureFixtureActive){
+    if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
       const current=fromSource(sliceSource(editor.state));
@@ -1375,10 +1342,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
   try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
   refreshAppearance();
-  // Temporary, in-memory fixture for validating the inline disclosure in a real node editor.
-  // It is deliberately excluded from saves and external document refreshes.
-  disclosureFixtureActive=true;
-  editor.dispatch({changes:{from:0,insert:disclosureFixturePrefix},annotations:Transaction.addToHistory.of(false)});
   if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
