@@ -1,5 +1,4 @@
 import {makeRoomForPanel,registerFloatingPlacement} from '../../../ui/panel.ts';
-import {windowViewport} from '../../../ui/windowViewport.ts';
 import {registerWindow} from '../../../ui/windowDismissal.ts';
 import {horizontalWindowEdge,otherWindowBounds} from '../../../ui/windowExpansion.ts';
 import {residentRenderSlice} from './renderSubscriptions';

@@ -951,7 +951,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     try{
       const builderFiles=await Promise.all(attachments.map(async file=>{
         let data=file.image??file.data;
-        if(!data&&file.text!==undefined)data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not prepare '+file.name+' for Builder upload.'));reader.readAsDataURL(new Blob([file.text],{type:'text/plain;charset=utf-8'}));});
+        if(!data&&typeof file.text==='string'){const text=file.text;data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result??''));reader.onerror=()=>reject(Error('Could not prepare '+file.name+' for Builder upload.'));reader.readAsDataURL(new Blob([text],{type:'text/plain;charset=utf-8'}));});}
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
@@ -1110,7 +1110,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
   const bindings=[
-      { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
+      { key:'Escape',run: (v:EditorView) => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
       ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);draftEditor?.focus();return true;}}]:[]),
     ...editingBindings,
   ];
