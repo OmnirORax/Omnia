@@ -308,9 +308,12 @@ export function createWorld(host: HTMLElement, input: Input) {
       return style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0||!root.getClientRects().length||rect.width<=0||rect.height<=0?[]:[{left:rect.left,top:rect.top,width:rect.width,height:rect.height}];
     });
     const next=new Set<string>();
-    for(const [id,visual] of visuals){
-      const projected=nodeCenter(visual).project(camera);
-      if(pointCoveredByWindow(projected,{left:canvasRect.left,top:canvasRect.top,width:canvasRect.width,height:canvasRect.height},windows))next.add(id);
+    if(windows.length){
+      const projected=new T.Vector3(),viewport={left:canvasRect.left,top:canvasRect.top,width:canvasRect.width,height:canvasRect.height};
+      for(const [id,visual] of visuals){
+        visual.body.getWorldPosition(projected).project(camera);
+        if(pointCoveredByWindow(projected,viewport,windows))next.add(id);
+      }
     }
     if(next.size===windowOccludedNodes.size&&[...next].every(id=>windowOccludedNodes.has(id)))return false;
     windowOccludedNodes.clear();for(const id of next)windowOccludedNodes.add(id);
