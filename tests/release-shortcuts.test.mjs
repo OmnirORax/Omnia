@@ -23,6 +23,31 @@ test('installed gateway dispatches a command only on physical release and cancel
  }finally{releaseShortcuts.cancel();Object.assign(globalThis,saved);}
 });
 
+test('F1 focus override routes arrows and uncatalogued plain keys through the same app event path',async()=>{
+ const {installReleaseShortcuts,releaseShortcuts}=await import('../src/ui/releaseShortcuts.ts');
+ const {toggleShortcutFocusOverride}=await import('../src/ui/shortcutFocusOverride.ts');
+ const saved=Object.fromEntries(['window','document','Node','Element','KeyboardEvent'].map(name=>[name,globalThis[name]])),listeners=new Map(),seen=[];
+ class Node{isConnected=true;dispatchEvent(event){event.target=this;emit(event.type,event);return true;}}
+ class Element extends Node{closest(){return null;}}
+ class KeyboardEvent{isTrusted=false;constructor(type,init){this.type=type;Object.assign(this,init);}preventDefault(){}stopImmediatePropagation(){}}
+ const emit=(type,event)=>{for(const listener of listeners.get(type)??[])listener(event);};
+ const root=new Element(),input=new Element(),documentElement={toggleAttribute(){}};
+ Object.assign(globalThis,{Node,Element,KeyboardEvent,window:{addEventListener(type,listener){listeners.set(type,[...(listeners.get(type)??[]),listener]);}},document:{activeElement:input,documentElement,hidden:false,addEventListener(){}}});
+ const physical=type=>({isTrusted:true,...key(type,{code:type}),target:input,preventDefault(){},stopImmediatePropagation(){}});
+ try{
+  toggleShortcutFocusOverride();
+  installReleaseShortcuts(()=>false);
+  for(const type of ['keydown','keyup'])listeners.get(type).push(event=>{if(!event.isTrusted)seen.push([event.type,event.key,event.target]);});
+  for(const name of ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','a']){
+   emit('keydown',physical(name));emit('keyup',physical(name));
+  }
+  assert.deepEqual(seen.map(([type,key])=>[type,key]),['ArrowLeft','ArrowLeft','ArrowRight','ArrowRight','ArrowUp','ArrowUp','ArrowDown','ArrowDown','a','a']);
+  assert.ok(seen.every(([, ,target])=>target===root||target===globalThis.document.documentElement),'replayed app events must not target the focused editor');
+ }finally{
+  toggleShortcutFocusOverride();releaseShortcuts.cancel();Object.assign(globalThis,saved);
+ }
+});
+
 test('a released cancel command suppresses other still-held pending commands',()=>{const queue=createReleaseShortcuts();let changed=false;queue.press(key('x'),()=>changed=true);queue.press(key('Escape'),()=>queue.cancel());queue.release(key('Escape'));queue.release(key('x'));assert.equal(changed,false);});
 
 test('consuming an origin chord cancels its press session immediately and release cannot author it later',()=>{
