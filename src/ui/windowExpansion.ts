@@ -32,27 +32,36 @@ export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Re
  return best;
 }
 
-export function collapseWindowBounds(free:Rect,view:Rect,previous?:Rect):Rect{
- const width=Math.min(free.width,previous?.width??view.width/3),height=Math.min(free.height,previous?.height??free.height);
- return {left:free.left+(free.width-width)/2,top:free.top+(free.height-height)/2,width,height};
+/** Center the remembered normal-size window inside the largest available rectangle. */
+export function centeredWindowBounds(available:Rect,normal:Rect):Rect{
+ const width=Math.min(normal.width,available.width),height=Math.min(normal.height,available.height);
+ return {left:available.left+(available.width-width)/2,top:available.top+(available.height-height)/2,width,height};
 }
 
-/** Repeated expansion re-evaluates the largest available region instead of collapsing. */
+/** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
- let expandedBounds:Rect|undefined;
+ let expandedBounds:Rect|undefined,normalBounds:Rect|undefined;
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
    .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
    .map(other=>other.getBoundingClientRect());
-  const next=availableWindowBounds(view,current,neighbors);
-  if(!next)return;
+  const available=availableWindowBounds(view,current,neighbors);
+  if(!available)return;
   const collapsing=!!expandedBounds&&same(current,expandedBounds);
-  const target=collapsing?collapseWindowBounds(current,view):next;
+  const target=collapsing?centeredWindowBounds(available,normalBounds??current):available;
   if(same(current,target))return;
   const before=root.style.cssText;
   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px'});
-  expandedBounds=collapsing?undefined:next;
+  if(collapsing){expandedBounds=undefined;normalBounds=undefined;}
+  else {expandedBounds=target;normalBounds=current;}
   record(before);
  };
+}
+
+/** Activate the real frame toggle used by every floating window. */
+export function activateWindowExpansion(root:Pick<HTMLElement,'querySelector'>|null|undefined):boolean{
+ const button=root?.querySelector<HTMLButtonElement>('[data-ui-frame-toggle]');
+ if(!button)return false;
+ button.click();return true;
 }

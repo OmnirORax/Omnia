@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableWindowBounds,collapseWindowBounds,createWindowExpansion} from '../src/ui/windowExpansion.ts';
+import {availableWindowBounds,centeredWindowBounds,createWindowExpansion,activateWindowExpansion} from '../src/ui/windowExpansion.ts';
 const box=(left,top,width,height)=>({left,top,width,height});
 const view=box(8,0,984,700);
-test('expands exactly to neighboring document edges and collapses to one-third viewport width in the gap',()=>{
+test('finds the largest available area and centers the normal-size window within it',()=>{
  const free=availableWindowBounds(view,box(350,0,246,700),[box(8,0,300,700),box(850,0,142,700)]);
  assert.deepEqual(free,box(308,0,542,700));
- assert.deepEqual(collapseWindowBounds(free,view),box(415,0,328,700));
+ assert.deepEqual(centeredWindowBounds(free,box(350,0,246,700)),box(456,0,246,700));
  assert.deepEqual(availableWindowBounds(view,box(350,0,246,700),[]),view);
 });
 test('uses all free space in two dimensions without crossing any obstructing window',()=>{
@@ -24,8 +24,15 @@ test('document expansion is repeatable and records each geometry change through 
  try{
   const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));},()=>true);
   toggle();assert.deepEqual(current,box(308,0,684,700));
-  toggle();assert.deepEqual(current,box(486,0,328,700));
+  toggle();assert.deepEqual(current,box(527,0,246,700));
   toggle();assert.deepEqual(current,box(308,0,684,700));
   assert.equal(records.length,3);
  }finally{Object.assign(globalThis,previous);}
+});
+
+test('F2 activation clicks the actual frame-toggle control, including inside document windows',()=>{
+ let clicked=0,selector='';
+ const active={querySelector(value){selector=value;return value==='[data-ui-frame-toggle]'?{click(){clicked++;}}:null;}};
+ assert.equal(activateWindowExpansion(active),true);assert.equal(selector,'[data-ui-frame-toggle]');assert.equal(clicked,1);
+ assert.equal(activateWindowExpansion(null),false);
 });
