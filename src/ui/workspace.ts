@@ -42,14 +42,14 @@ export function workspacePanel(host: Host) {
     const content = document.createElement('details'), summary = document.createElement('summary'), nodeRows = document.createElement('div');
     const contentInput = check('Node contents', true, value => { choice.nodes = value ? [...available.nodes] : []; draw(); });
     contentInput.disabled = !available.nodes.length;
-    // Keep the disclosure marker after the checkbox label.
+    // The disclosure marker precedes the compact checkbox label.
     summary.style.display = 'flex';
     summary.style.alignItems = 'center';
     summary.style.gap = '4px';
     const arrow = document.createElement('span');
     arrow.textContent = '▸'; arrow.setAttribute('aria-hidden', 'true');
     content.ontoggle = () => { arrow.textContent = content.open ? '▾' : '▸'; };
-    summary.append(contentInput.parentElement!, arrow);
+    summary.append(arrow, contentInput.parentElement!);
     content.append(summary, nodeRows); rows.append(content);
     nodeRows.style.paddingInlineStart = '1em';
     world.nodes.forEach((node, index) => {
