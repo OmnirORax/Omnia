@@ -10,6 +10,8 @@ test('ChatGPT attachment uploader opens the lazy composer upload menu before res
  assert.match(chatGPTPage,/function locateAttachmentInput\(box,files,job\)/);
  assert.match(chatGPTPage,/composer-plus-btn/);
  assert.match(chatGPTPage,/suppressPicker/);
+ assert.match(chatGPTPage,/DOM diagnostics/);
+ assert.match(chatGPTPage,/attachmentCandidates/);
  assert.match(chatGPTPage,/await locateAttachmentInput\(box,files,job\)/);
  assert.doesNotMatch(chatGPTPage,/Could not locate ChatGPT’s native file-upload control/);
 });

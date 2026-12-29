@@ -462,47 +462,66 @@
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
   const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
- function attachmentInput(box,files){
+ function attachmentCandidates(box,files){
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
   const local=[...region.querySelectorAll('input[type="file"]')];
-  const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
-  const compatible=all.filter(input=>!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
-   const accept=(input.getAttribute('accept')||'').toLowerCase();if(!accept)return true;
-   const mime=(file.type||file.data?.slice(5,file.data.indexOf(';'))||'').toLowerCase(),ext='.'+(file.name.split('.').pop()||'').toLowerCase();
+  const global=[...document.querySelectorAll('input[type="file"]')];
+  const all=unique([...local,...global]).filter(input=>!input.disabled);
+  const matches=all.filter(input=>files.every(file=>{
+   const accept=(input.getAttribute('accept')||'').toLowerCase();
+   if(!accept)return true;
+   const mime=(file.type||file.data?.slice(5,file.data.indexOf(';'))||'').toLowerCase();
+   const ext='.'+(file.name.split('.').pop()||'').toLowerCase();
    return accept.split(',').map(value=>value.trim()).some(value=>value===mime||value===ext||value.endsWith('/*')&&mime.startsWith(value.slice(0,-1)));
   }));
-  return one(compatible);
+  const preferred=matches.filter(input=>local.includes(input));
+  return preferred.length?preferred:matches;
+ }
+ function attachmentInput(box,files){
+  const candidates=attachmentCandidates(box,files);
+  const multi=candidates.filter(input=>files.length===1||input.multiple);
+  return one(multi.length?multi:candidates);
  }
  async function locateAttachmentInput(box,files,job){
-  let input=attachmentInput(box,files);if(input)return input;
+  let candidates=attachmentCandidates(box,files),input=attachmentInput(box,files);
+  if(input)return input;
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
-  // ChatGPT can lazy-mount its file input when the composer's plus menu opens.
-  // Open the menu only; selecting its upload item would launch the OS picker.
-  const buttons=[...region.querySelectorAll('button')].filter(visible);
-  const plus=one(buttons.filter(button=>button.getAttribute('data-testid')==='composer-plus-btn'));
-  const labelled=buttons.filter(button=>/^(attach files|add files|add photos and files|add photos & files|upload files)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim()));
-  const trigger=plus||one(labelled);
+  const describe=node=>[node.getAttribute('aria-label'),node.getAttribute('title'),node.getAttribute('data-testid'),node.getAttribute('data-state'),node.innerText||node.textContent].filter(Boolean).join(' ').replace(/\\s+/g,' ').trim().slice(0,100);
+  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
+  const localButtons=buttons.filter(button=>region.contains(button));
+  const score=button=>{
+   const value=describe(button).toLowerCase();
+   return (/attach|upload|add (photos|files)|plus/.test(value)?4:0)+
+    (/composer|file|upload/.test((button.getAttribute('data-testid')||'').toLowerCase())?2:0)+
+    (button.getAttribute('aria-haspopup')==='menu'?1:0);
+  };
+  const trigger=localButtons.filter(button=>score(button)>0).sort((x,y)=>score(y)-score(x))[0]||
+   buttons.filter(button=>score(button)>0&&button.closest('main,[role="main"]')).sort((x,y)=>score(y)-score(x))[0];
   if(trigger){
    trigger.click();
-   for(let i=0;i<8&&active===job;i++){
-    await pause(100);
-    input=attachmentInput(composer()||box,files);if(input)return input;
+   for(let i=0;i<12&&active===job;i++){
+    await pause(100);input=attachmentInput(composer()||box,files);if(input)return input;
    }
-   // ChatGPT may mount its file input only after its upload menu item is selected.
-   // Suppress that item's native picker click while preserving ChatGPT's handler.
-   const item=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(visible)
-    .find(node=>/^(add photos\s*(?:&|and)\s*files|upload from computer|attach files|add files)$/i.test((node.innerText||node.textContent||'').trim()));
+   const menuItems=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(visible);
+   const item=menuItems.find(node=>/add photos.*files|upload.*computer|attach.*files|add files/i.test(describe(node)));
    if(item){
     const suppressPicker=event=>{if(event.target instanceof HTMLInputElement&&event.target.type==='file')event.preventDefault();};
     document.addEventListener('click',suppressPicker,true);
     try{item.click();}finally{document.removeEventListener('click',suppressPicker,true);}
     for(let i=0;i<20&&active===job;i++){
-     await pause(100);
-     input=attachmentInput(composer()||box,files);if(input)return input;
+     await pause(100);input=attachmentInput(composer()||box,files);if(input)return input;
     }
    }
   }
-  return undefined;
+  // Last resort: some ChatGPT builds keep a single hidden file input mounted
+  // outside the composer and use accept only as a picker hint, not a validator.
+  const every=[...document.querySelectorAll('input[type="file"]')].filter(input=>!input.disabled);
+  if(every.length===1&&(files.length===1||every[0].multiple))return every[0];
+  const summary={
+   fileInputs:every.slice(0,8).map(input=>({accept:input.accept,multiple:input.multiple,disabled:input.disabled,connected:input.isConnected,insideComposer:region.contains(input)})),
+   buttons:buttons.map(describe).filter(Boolean).filter(value=>/attach|upload|add|plus|file/i.test(value)).slice(0,12)
+  };
+  throw Error('Could not identify ChatGPT’s native file input. No prompt was sent. DOM diagnostics: '+JSON.stringify(summary));
  }
  function attachmentLabels(box){
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
@@ -520,7 +539,6 @@
  async function uploadAttachments(box,files,job){
   if(!files.length)return;
   const input=await locateAttachmentInput(box,files,job);
-  if(!input)throw Error('ChatGPT’s attachment menu did not expose a compatible native file input. No prompt was sent.');
   const existing=files.filter(file=>!attachmentNamesPresent(box,[file]));
   if(!existing.length)return;
   const initialChipCount=attachmentChipCount(box);
