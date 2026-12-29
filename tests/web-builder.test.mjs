@@ -536,7 +536,7 @@ test('correlated public activity status is reported separately from the reply',a
   assert.equal(result.text,'Done');assert.equal(sent,1);
   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
   const domProbe=reports.find(r=>r.message?.startsWith('LIVE DIAG public-activity-dom='))?.message||'';
-  assert.match(domProbe,/Searching the web \\[div:status:/);
+  assert.match(domProbe,/Searching the web \[div:status:/);
  }
 });
 test('visible public disclosure headers are detected without activating native controls',async()=>{
