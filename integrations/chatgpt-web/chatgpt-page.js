@@ -100,9 +100,9 @@
   // Public activity headers can themselves be disclosure buttons. Recognize
   // only bounded public labels, never invoke controls or inspect their panels.
   for(const node of [...root.querySelectorAll('[role="status"],'+controlSelector)].slice(-48)){
-   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4)||
-      node.closest(excludedRegion)||node.closest(contentSelector)||node.querySelector(controlSelector))continue;
    const control=node.matches(controlSelector);
+   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4)||
+      node.closest(excludedRegion)||(!control&&node.closest(contentSelector))||node.querySelector(controlSelector))continue;
    if(node.parentElement?.closest(controlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
    const known=knownPublicActivity(node.innerText);
    if(known)(control?headers:statuses).add(known);
