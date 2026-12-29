@@ -83,7 +83,8 @@ export function createSpatialPaintDiscovery(){
  let queued=false,enabled=false;
  let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
  const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
-const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
+ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||
+  element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
  const changes=new Map<Element,PaintChange>();
  type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
  const contexts=new Map<Element,Context>();
