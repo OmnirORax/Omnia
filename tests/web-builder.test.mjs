@@ -184,10 +184,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const status=(text,attrs={})=>{const node=new FixtureNode('div',{role:'status',...attrs});node.innerText=text;return node;};
    const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
    button.innerText='Share';
-   const headerText={button:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',summary:'Used GitHub and searched the web'}[publicActivity];
+   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',summary:'Used GitHub and searched the web'}[publicActivity];
    const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{'aria-expanded':'false',...(publicActivity==='github'?{role:'button'}:{})}):null;
    if(header){header.innerText=headerText;header.click=()=>assert.fail('Public activity control must not be activated');}
-   const activityNodes=header?[header,publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
+   const nestedContent=publicActivity==='nestedButton'&&header?new FixtureNode('div',{class:'markdown'},[header]):null;
+   const activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
    for(const node of activityNodes){root.children.push(node);node.parent=root;}
    turn.children.push(button);button.parent=turn;button.click=()=>assert.fail('Unrelated action must not be activated');
   }
@@ -538,7 +539,7 @@ test('correlated public activity status is reported separately from the reply',a
 });
 test('visible public disclosure headers are detected without activating native controls',async()=>{
  for(const turnLayout of ['turn','plain']){
-  for(const [publicActivity,label] of [['button','Searching the web'],['github','Inspecting pull request commit history'],['complete','Worked for 28s'],['summary','Used GitHub and searched the web']]){
+  for(const [publicActivity,label] of [['button','Searching the web'],['nestedButton','Searching the web'],['github','Inspecting pull request commit history'],['complete','Worked for 28s'],['summary','Used GitHub and searched the web']]){
    const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity});
    assert.equal(result.type,'complete',result.message);
    assert.equal(result.text,'Done');assert.equal(sent,1);
