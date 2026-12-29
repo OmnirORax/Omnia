@@ -472,22 +472,72 @@
   catch{return Promise.resolve();}
  };
  // Advertise only existing, visible disclosure buttons in the correlated reply.
- const disclosureSelector='button[aria-expanded]:not([aria-haspopup])';
+ const disclosureSelector='button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]';
  const disclosureLabel=button=>normalized(button.innerText||button.getAttribute('aria-label')||'');
- const disclosureEligible=button=>visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form')&&Boolean(disclosureLabel(button))&&disclosureLabel(button).length<=180;
- function observeDisclosures(job,scope,user){
+ const disclosureExpanded=button=>{
+  const expanded=button.getAttribute('aria-expanded'),state=button.getAttribute('data-state');
+  if(expanded!==null)return expanded==='true';
+  if(state==='open'||state==='closed')return state==='open';
+  const id=button.getAttribute('aria-controls');return Boolean(id&&visible(document.getElementById?.(id)));
+ };
+ const disclosureEligible=button=>visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!button.getAttribute('aria-haspopup')||button.getAttribute('aria-haspopup')==='false')&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form')&&Boolean(disclosureLabel(button))&&disclosureLabel(button).length<=180;
+ // Activities can precede the actual message body. Inspect the bounded sibling
+ // interval after the correlated prompt, stopping at the answer or composer.
+ function disclosureScopes(user,scope){
+  const scopes=new Set();
+  const after=node=>node?.isConnected&&!node.contains(user)&&Boolean(user.compareDocumentPosition(node)&4);
+  if(after(scope))scopes.add(scope);
+  let examined=0;
+  for(let node=user.closest(actionWrapperSelector)||user,depth=0;node?.parentElement&&depth<12;node=node.parentElement,depth++){
+   const parent=node.parentElement;
+   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
+   const siblings=[...parent.children];
+   for(const branch of siblings.slice(siblings.indexOf(node)+1)){
+    if(++examined>32)return scopes;
+    if(branch.matches(composerRegion)||branch.querySelector(editable)||explicitRole(branch)==='user')return scopes;
+    if(!after(branch)||!layoutVisible(branch))continue;
+    scopes.add(branch);
+    if(scope&&(branch===scope||branch.contains(scope)))return scopes;
+    if(explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))return scopes;
+   }
+   if(parent.matches('main,[role="main"]'))break;
+  }
+  return scopes;
+ }
+ // Only associate text that the normal response capture ALREADY returned.
+ // Never read a hidden panel or add its contents to the response stream.
+ function disclosureBody(button,reply){
+  if(!disclosureExpanded(button)||!reply)return '';
+  const id=button.getAttribute('aria-controls');
+  let panel=id?document.getElementById?.(id):null;
+  if(!panel){
+   const parent=button.parentElement;
+   const siblings=parent?[...parent.children]:[];
+   const next=siblings[siblings.indexOf(button)+1];
+   if(next?.matches('[role="region"],[data-state="open"]')||(next&&button.id&&next.getAttribute('aria-labelledby')===button.id))panel=next;
+  }
+  if(!panel||!visible(panel)||panel.contains(button))return '';
+  const body=contentText(panel).trim(),at=reply.indexOf(body);
+  return body&&at>=0&&reply.indexOf(body,at+body.length)<0?body:'';
+ }
+ function observeDisclosures(job,scope,user,reply){
   // Optional UI metadata; failure cannot interrupt answer capture.
   try{
-   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),signature:'[]'};
+   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),bodies:new Map(),signature:'[]'};
    const turn=disclosureTurn;turn.path=conversation();
    const nodes=new Map(),controls=[];
-   if(scope?.isConnected&&user?.isConnected&&!scope.contains(user)&&Boolean(user.compareDocumentPosition(scope)&4)){
-    for(const button of [...(scope.matches(disclosureSelector)?[scope]:[]),...scope.querySelectorAll(disclosureSelector)]){
+   if(user?.isConnected){
+    const candidates=unique([...disclosureScopes(user,scope)].flatMap(branch=>[...(branch.matches(disclosureSelector)?[branch]:[]),...branch.querySelectorAll(disclosureSelector)]));
+    for(const button of candidates){
      if(!disclosureEligible(button))continue;
      const id=[...turn.nodes].find(([,node])=>node===button)?.[0]||crypto.randomUUID();
-     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded:button.getAttribute('aria-expanded')==='true'});
+     const expanded=disclosureExpanded(button),body=disclosureBody(button,reply);
+     if(body)turn.bodies.set(id,body);
+     const knownBody=turn.bodies.get(id);
+     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded,...(knownBody&&reply.includes(knownBody)?{body:knownBody}:{})});
      if(controls.length===8)break;
     }
+    for(const id of turn.bodies.keys())if(!nodes.has(id))turn.bodies.delete(id);
    }
    turn.nodes=nodes;const signature=JSON.stringify(controls);
    if(signature!==turn.signature){turn.signature=signature;void report(job,'progress',{phase:'disclosures',controls});}
@@ -729,7 +779,7 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
-      observeDisclosures(job,answer?.node||streamingScope,ourUser.node);
+      observeDisclosures(job,answer?.node||streamingScope,ourUser.node,result);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
@@ -745,7 +795,6 @@
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
      const busy=generating();
-     observeDisclosures(job,streamingScope||plainStreamNode,plainUser);
      // When ChatGPT's plain layout never yields a uniquely associated Copy
      // action, the exact-prompt-anchored body may still be finalized after it
      // stops generating, displays multiple new non-code response controls,
@@ -754,6 +803,7 @@
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const snapshot=result||preview;
+     observeDisclosures(job,streamingScope||plainStreamNode||match.answer?.node,plainUser,snapshot);
      if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';

@@ -181,13 +181,21 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const button=new FixtureNode('button',{'aria-expanded':'false'});button.innerText='Checking sources';
    button.click=()=>{disclosureClicks++;button.attrs['aria-expanded']=button.attrs['aria-expanded']==='true'?'false':'true';};
    const unrelated=new FixtureNode('button',{'aria-expanded':'false','aria-haspopup':'menu'});unrelated.innerText='More';
-   for(const node of [button,unrelated]){turn.children.push(node);node.parent=turn;}
+   if(withDisclosure==='early'){
+    root.pendingActivity=new FixtureNode('div',{},[button,unrelated]);
+   }else if(withDisclosure==='panel'){
+    button.attrs['aria-expanded']='true';button.attrs['aria-controls']='activity-panel';
+    const panel=new FixtureNode('div',{id:'activity-panel','role':'region'});panel.innerText='Checking documentation';
+    const answer=turn.children[0];answer.innerText='';const final=new FixtureNode('p');final.innerText='Done';
+    answer.children=[button,panel,final];for(const node of answer.children)node.parent=answer;
+   }else for(const node of [button,unrelated]){turn.children.push(node);node.parent=turn;}
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
   if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
   if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
+  if(root.pendingActivity){root.children.push(root.pendingActivity);root.pendingActivity.parent=root;}
   root.children.push(turn);turn.parent=root;
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
@@ -195,7 +203,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,crypto:{randomUUID:()=> 'manual-job'},
-   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
+   document:{getElementById:id=>root.querySelector('#'+id),addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
@@ -243,6 +251,40 @@ test('visible reply disclosure is advertised independently and toggles only the 
   assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),1);
   assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),2);
  }
+});
+test('collapsed activity preceding the answer is available before any answer delta',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'early'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const index=fixture.reports.findIndex(report=>report.phase==='disclosures');
+ assert.ok(index>=0&&index<fixture.reports.findIndex(report=>report.phase==='delta'));
+ const control=fixture.reports[index].controls[0];
+ assert.equal(control.expanded,false);assert.equal(control.label,'Checking sources');
+ assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle(control.id),true);
+});
+test('only already captured visible controlled content is associated with a disclosure',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'panel'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const control=fixture.reports.find(report=>report.phase==='disclosures')?.controls[0];
+ assert.equal(control?.expanded,true);assert.equal(control?.body,'Checking documentation');
+ assert.ok(fixture.result.text.includes(control.body));assert.ok(fixture.result.text.includes('Done'));
+});
+test('collapsing a document activity hides only its range, preserving edits and final answer',async()=>{
+ const {EditorState}=await import('@codemirror/state');
+ const {documentDisclosure,disclosurePlacements,setDocumentDisclosures,toggleDocumentDisclosure}=await import('../src/text/documentDisclosure.ts');
+ const reply='Checking sources\nChecking documentation\nSecond activity line\nFinal answer';
+ const body='Checking documentation\nSecond activity line';
+ const control={id:'activity',label:'Checking sources',expanded:true,body};
+ let state=EditorState.create({doc:reply,extensions:[documentDisclosure]});
+ const apply=spec=>{state=state.update(spec).state;};
+ const ranges=()=>{const result=[];state.field(documentDisclosure).decorations.between(0,state.doc.length,(from,to)=>{if(from<to)result.push(state.doc.sliceString(from,to));});return result;};
+ apply({effects:setDocumentDisclosures.of({from:0,placements:disclosurePlacements(reply,[control]),committed:true})});
+ assert.deepEqual(ranges(),[]);
+ apply({changes:{from:reply.indexOf('documentation'),to:reply.indexOf('documentation')+13,insert:'sources'}});
+ const edited=state.doc.toString();
+ apply({effects:toggleDocumentDisclosure.of({id:'activity',expanded:false})});
+ assert.deepEqual(ranges(),['Checking sources\nSecond activity line']);assert.equal(state.doc.toString(),edited);
+ apply({effects:toggleDocumentDisclosure.of({id:'activity',expanded:true})});
+ assert.deepEqual(ranges(),[]);assert.equal(state.doc.toString(),edited);
 });
 test('disclosure metadata does not become answer text and click can use the completed link',async()=>{
  const fake=fakeRuntime(),controls=[],deltas=[];

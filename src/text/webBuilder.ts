@@ -12,10 +12,10 @@ const parseAttachment=(file:BuilderAttachment)=>{
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;sendMessage?(extensionId:string,message:unknown,callback:(response?:{accepted?:boolean})=>void):void;lastError?:{message?:string}};
-export type BuilderDisclosure={id:string;label:string;expanded:boolean};
+export type BuilderDisclosure={id:string;label:string;expanded:boolean;body?:string};
 function disclosures(value:unknown):BuilderDisclosure[]|undefined{
  if(!Array.isArray(value)||value.length>8)return;
- return value.every(control=>control&&typeof control.id==='string'&&control.id.length<=64&&typeof control.label==='string'&&control.label.length>0&&control.label.length<=180&&typeof control.expanded==='boolean')?value:undefined;
+ return value.every(control=>control&&typeof control.id==='string'&&control.id.length<=64&&typeof control.label==='string'&&control.label.length>0&&control.label.length<=180&&typeof control.expanded==='boolean'&&(control.body===undefined||(typeof control.body==='string'&&control.body.length<=200000)))?value:undefined;
 }
 export function toggleBuilderDisclosure(id:string):Promise<boolean>{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;

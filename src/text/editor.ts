@@ -875,7 +875,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const finalText=prefix+responseText+'\n\n';
         restore();
         isolatedSave=true;
-        try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
+        try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete'),...(controls.length?{effects:setDocumentDisclosures.of({from:responseFrom,placements:disclosurePlacements(responseText,controls),committed:true})}:{})});}finally{isolatedSave=false;}
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);
       }

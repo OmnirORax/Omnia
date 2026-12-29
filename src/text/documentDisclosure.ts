@@ -1,10 +1,11 @@
-import {StateEffect} from '@codemirror/state';
-import {Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate} from '@codemirror/view';
+import {StateEffect,StateField, type Text, type ChangeDesc} from '@codemirror/state';
+import {Decoration, EditorView, WidgetType, type DecorationSet} from '@codemirror/view';
 import {toggleBuilderDisclosure,type BuilderDisclosure} from './webBuilder.ts';
 
-type Placement={control:BuilderDisclosure;offset:number|null};
-type DisclosureState={from:number;placements:Placement[]};
+type Placement={control:BuilderDisclosure;offset:number|null;body?:{from:number;to:number}};
+type DisclosureState={from:number;placements:Placement[];committed?:boolean};
 export const setDocumentDisclosures=StateEffect.define<DisclosureState|null>();
+export const toggleDocumentDisclosure=StateEffect.define<{id:string;expanded:boolean}>();
 const normalize=(value:string)=>value.replace(/\*\*/g,'').replace(/\s+/g,' ').trim().toLowerCase().replace(/(?:\.{3}|…)$/,'');
 export function disclosurePlacements(reply:string,controls:BuilderDisclosure[]):Placement[]{
   const lines=reply.split('\n');let offset=0;
@@ -12,13 +13,16 @@ export function disclosurePlacements(reply:string,controls:BuilderDisclosure[]):
   for(const line of lines){offset+=line.length;ends.set(normalize(line),offset);offset++;}
   return controls.map(control=>{
     const label=normalize(control.label);
-    return {control,offset:ends.get(label)??(label==='chatgpt is responding'?ends.get('responding'):label==='responding'?ends.get('chatgpt is responding'):undefined)??null};
+    const offset=ends.get(label)??(label==='chatgpt is responding'?ends.get('responding'):label==='responding'?ends.get('chatgpt is responding'):undefined)??null;
+    const start=control.body?reply.indexOf(control.body):-1;
+    const body=start>=0&&control.body&&reply.indexOf(control.body,start+control.body.length)<0?{from:start,to:start+control.body.length}:undefined;
+    return {control,offset,body};
   });
 }
 class DisclosureWidget extends WidgetType {
   constructor(readonly control:BuilderDisclosure,readonly standalone:boolean){super();}
   eq(other:DisclosureWidget){return this.control.id===other.control.id&&this.control.label===other.control.label&&this.control.expanded===other.control.expanded&&this.standalone===other.standalone;}
-  toDOM(){
+  toDOM(view:EditorView){
     const wrap=document.createElement('span');wrap.className='document-inline-disclosure-toggle';
     wrap.style.cssText='display:inline-block;color:inherit;font:inherit';
     if(this.standalone)wrap.append(document.createTextNode(this.control.label));
@@ -28,28 +32,45 @@ class DisclosureWidget extends WidgetType {
     arrow.setAttribute('aria-expanded',String(this.control.expanded));
     arrow.style.cssText='margin-inline-start:.25em;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;pointer-events:auto';
     arrow.addEventListener('mousedown',event=>event.preventDefault());
-    arrow.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();arrow.disabled=true;void toggleBuilderDisclosure(this.control.id).then(ok=>{if(ok){const expanded=arrow.getAttribute('aria-expanded')!=='true';arrow.setAttribute('aria-expanded',String(expanded));arrow.textContent=expanded?'⌄':'›';arrow.disabled=false;}});});
+    arrow.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();arrow.disabled=true;void toggleBuilderDisclosure(this.control.id).then(ok=>{if(ok){view.dispatch({effects:toggleDocumentDisclosure.of({id:this.control.id,expanded:!this.control.expanded})});}arrow.disabled=false;});});
     wrap.append(arrow);if(this.standalone)wrap.append(document.createTextNode(' '));return wrap;
   }
   ignoreEvent(){return true;}
 }
-export const documentDisclosure=ViewPlugin.fromClass(class {
-  private scope:DisclosureState|null=null;
-  decorations:DecorationSet=Decoration.none;
-  constructor(_view:EditorView){}
-  update(update:ViewUpdate){
-    let changed=false;
-    for(const transaction of update.transactions)for(const effect of transaction.effects)if(effect.is(setDocumentDisclosures)){this.scope=effect.value;changed=true;}
-    if(!changed&&!update.docChanged)return;
-    const scope=this.scope,doc=update.state.doc;
-    if(!scope||scope.from>doc.length){this.decorations=Decoration.none;return;}
-    this.decorations=Decoration.set(scope.placements.map(({control,offset})=>{
-      const end=offset===null?scope.from:scope.from+offset;
-      // Do not place an arrow against a partially rendered activity line.
-      const line=end<=doc.length?doc.lineAt(end):null;
-      const label=normalize(control.label),actual=line?normalize(line.text):'';
-      const inline=offset!==null&&line?.to===end&&(label===actual||[label,actual].sort().join('|')==='chatgpt is responding|responding');
-      return Decoration.widget({widget:new DisclosureWidget(control,!inline),side:inline?1:-1}).range(inline?end:scope.from);
-    }),true);
-  }
-},{decorations:value=>value.decorations});
+// Document text remains editable and persisted. Only the associated visible
+// interval is replaced in the view while its disclosure is collapsed.
+function disclosureDecorations(scope:DisclosureState|null,doc:Text):DecorationSet{
+  if(!scope||scope.from>doc.length)return Decoration.none;
+  const ranges=scope.placements.flatMap(({control,offset,body})=>{
+    const end=offset===null?scope.from:scope.from+offset;
+    const line=end>=0&&end<=doc.length?doc.lineAt(end):null;
+    const label=normalize(control.label),actual=line?normalize(line.text):'';
+    const inline=offset!==null&&line?.to===end&&(label===actual||[label,actual].sort().join('|')==='chatgpt is responding|responding');
+    const arrow=Decoration.widget({widget:new DisclosureWidget(control,!inline),side:inline?1:-1}).range(inline?end:scope.from);
+    if(control.expanded||!body)return [arrow];
+    const from=scope.from+body.from,to=scope.from+body.to;
+    if(from<scope.from||to>doc.length||from>=to||(!scope.committed&&doc.sliceString(from,to)!==control.body))return [arrow];
+    return [arrow,Decoration.replace({inclusive:false}).range(from,to)];
+  });
+  return Decoration.set(ranges,true);
+}
+function mapCommitted(scope:DisclosureState,changes:ChangeDesc):DisclosureState{
+  const from=changes.mapPos(scope.from,-1);
+  const position=(offset:number,assoc:number)=>changes.mapPos(scope.from+offset,assoc)-from;
+  return {...scope,from,placements:scope.placements.map(p=>({...p,offset:p.offset===null?null:position(p.offset,1),body:p.body?{from:position(p.body.from,-1),to:position(p.body.to,1)}:undefined}))};
+}
+export const documentDisclosure=StateField.define<{scope:DisclosureState|null;decorations:DecorationSet}>({
+  create:()=>({scope:null,decorations:Decoration.none}),
+  update(value,tr){
+    let scope=value.scope,changed=false;
+    if(scope?.committed&&tr.docChanged)scope=mapCommitted(scope,tr.changes);
+    for(const effect of tr.effects){
+      if(effect.is(setDocumentDisclosures)){scope=effect.value;changed=true;}
+      else if(effect.is(toggleDocumentDisclosure)&&scope){
+        scope={...scope,placements:scope.placements.map(p=>p.control.id===effect.value.id?{...p,control:{...p.control,expanded:effect.value.expanded}}:p)};changed=true;
+      }
+    }
+    return changed||tr.docChanged?{scope,decorations:disclosureDecorations(scope,tr.newDoc)}:value;
+  },
+  provide:field=>EditorView.decorations.from(field,value=>value.decorations)
+});
