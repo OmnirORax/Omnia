@@ -461,7 +461,7 @@
   catch{return Promise.resolve();}
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
- const validBuilderAttachments=files=>Array.isArray(files)&&files.length<=4&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&!file.name.includes('\\')&&!/[\u0000-\u001f]/.test(file.name)&&typeof file.data==='string'&&file.data.length<=4_200_000&&/^data:[\w.+-]+\/[\w.+-]+(?:;charset=[\w.-]+)?;base64,[A-Za-z0-9+/]*={0,2}$/.test(file.data))&&files.reduce((total,file)=>total+file.data.length,0)<=16_800_000;
+  const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>{if(!file||typeof file.name!=='string'||!file.name||file.name.length>255||file.name.includes('/')||typeof file.data!=='string')return false;const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data);if(!match)return false;const encoded=match[2],size=encoded.length*3/4-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0);return size<=(match[1].startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024);});
  function attachmentInput(box,files){
   const region=box.closest(composerRegion)||box.closest('form');
   const local=region?[...region.querySelectorAll('input[type="file"]')]:[];

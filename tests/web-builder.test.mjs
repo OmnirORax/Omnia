@@ -24,7 +24,7 @@ test('extension ID matches manifest; only paired exact loopback source and ChatG
  assert.equal(validAttachments([image]),true);assert.equal(validAttachments([]),true);
  assert.equal(validAttachments([{...image,name:'../secret.png'}]),false);
  assert.equal(validAttachments([{...image,data:'not-a-data-url'}]),false);
- assert.equal(validAttachments(Array(5).fill(image)),false);
+ assert.equal(validAttachments(Array(12).fill(image)),true);
 });
 function fakeRuntime(){
  let receive,disconnect;const sent=[];let closed=0;

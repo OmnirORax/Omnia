@@ -668,7 +668,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     loading=true;updateControls();
     try{
       for(const file of files){
-        if(attachments.length>=4||file.size>3000000)throw Error('Attach up to four files, each at most 3 MB.');
+        const imageFile=/^image\/(png|jpeg|webp|gif)$/.test(file.type),csvFile=/\.csv$/i.test(file.name),maxSize=imageFile?20*1024*1024:csvFile?50*1024*1024:512*1024*1024;
+        if(file.size>maxSize)throw Error(imageFile?'ChatGPT image limit: 20 MB per image.':csvFile?'ChatGPT spreadsheet limit: approximately 50 MB.':'ChatGPT document limit: 512 MB per file.');
         const name=file.name.replace(/[\r\n]/g,' ');
         if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
           const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read image.'));reader.readAsDataURL(file);});
@@ -677,8 +678,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
           attachments.push({name,data});
         }else if(/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
-          const text=await file.text();if(text.length>100000)throw Error('Text attachment exceeds 100,000 characters.');
-          attachments.push({name,text});
+          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
+          attachments.push({name,data});
         }else throw Error('Unsupported attachment type.');
       }
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
