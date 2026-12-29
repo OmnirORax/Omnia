@@ -8,7 +8,7 @@ export function createWindowDismissal() {
   // hovered window wins; recency is only the fallback when nothing is hovered.
   const top=()=>{
     const live=[...entries].filter(([root])=>root.isConnected);
-    const hovered=live.filter(([root])=>(root as HTMLElement).matches(':hover'));
+    const hovered=live.filter(([root])=>typeof (root as HTMLElement).matches==='function'&&(root as HTMLElement).matches(':hover'));
     const candidates=hovered.length?hovered:live;
     const deepest=candidates.filter(([root])=>!candidates.some(([other])=>other!==root&&root.contains(other as Node)));
     return deepest.sort((a,b)=>b[1].priority-a[1].priority||b[1].order-a[1].order)[0];
