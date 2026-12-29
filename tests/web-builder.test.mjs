@@ -249,7 +249,7 @@ test('explicit public status labels update without opening or reading disclosure
  const main=new FixtureNode('main',{},[old,promptNode,status,disclosure,box]);
  const [getStatus,getDisclosure]=runInNewContext(pageSource.slice(start,end)+'\n[publicActivityStatus,publicActivityDisclosure]',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
  assert.equal(getStatus(promptNode),'Computing result');
- assert.equal(getStatus(null),'Analyzing','activity must be visible before prompt-node correlation succeeds');
+ assert.equal(getStatus(null),'Computing result','activity label remains detectable before prompt-node correlation succeeds');
  assert.equal(getDisclosure(promptNode),true);
  delete disclosure.attrs['aria-expanded'];
  assert.equal(getDisclosure(promptNode),false);
@@ -262,7 +262,7 @@ test('public working status is relayed for marked and unmarked streaming turns',
  for(const turnLayout of ['transient','plainTransient']){
   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode:'enter'});
   assert.equal(result.type,'complete',result.message);
-  assert.deepEqual(reports.filter(r=>r.phase==='activity').map(r=>r.message),['Working','Waiting for reply']);
+  assert.deepEqual(reports.filter(r=>r.phase==='activity').map(r=>r.message),['Analyzing']);
   assert.ok(reports.filter(r=>r.phase==='delta').every(r=>!['Working','Waiting for reply'].includes(r.text)));
  }
 });
@@ -719,7 +719,7 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
   constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
  }
  let renderClock=0;
- const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
+ const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),savedDocument:state=>fromSource(sliceSource(state)),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
   inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
   createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
   dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},

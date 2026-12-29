@@ -4,7 +4,8 @@ import {Decoration, EditorView, WidgetType} from '@codemirror/view';
 export const setDocumentActivity = StateEffect.define<string|null>();
 
 class ActivityWidget extends WidgetType {
-  constructor(readonly message:string) { super(); }
+  readonly message:string;
+  constructor(message:string) { super(); this.message=message; }
   eq(other:ActivityWidget) { return this.message===other.message; }
   toDOM() {
     const label=document.createElement('span');
