@@ -755,10 +755,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   const categories=document.createElement('div');categories.className='document-chat-categories';
   const categoryBodies=document.createElement('div');categoryBodies.className='document-chat-category-bodies';
+  const categoryTabs:Array<{heading:HTMLButtonElement;body:HTMLDivElement;name:string}>=[];
   function category(name:string,...items:HTMLElement[]){
     const heading=makeButton('▸ '+name),body=document.createElement('div');
     heading.className='document-chat-category';heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
-    heading.onclick=()=>{body.hidden=!body.hidden;heading.textContent=(body.hidden?'▸ ':'▾ ')+name;heading.setAttribute('aria-expanded',String(!body.hidden));};return heading;
+    categoryTabs.push({heading,body,name});
+    heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.textContent=(active?'▾ ':'▸ ')+tab.name;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
   controls.replaceChildren(billingLabel,model,effort,regenerate);
