@@ -4,6 +4,7 @@ import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
+import {pointCoveredByWindow} from './world/windowOcclusion.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
 import {createRenderScheduler} from './world/renderScheduler.ts';
 import {hasOriginDirections} from './core/originDirections.ts';
@@ -222,6 +223,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   function request(){pipeline.refreshTextCenter();renderScheduler.request();}
   function renderFrame(now:number){
       if(pendingAppearance){const next=pendingAppearance;pendingAppearance=undefined;applyAppearance(next);}
+      if(gesture?.mode==='move'||drive.active||relocating.size)refreshWindowOcclusionAndPresent();
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
       for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const marked=selectionMarked(id);if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
       for (const child of edges.children) if (child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
@@ -253,7 +255,7 @@ export function createWorld(host: HTMLElement, input: Input) {
    end(){xrInputTask=undefined;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}resizeWorld();},
    feedback:input.feedback,
   });
-  controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion); request(); });
+  controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion);refreshWindowOcclusionAndPresent();request(); });
   function pointer(p: Point) { const r = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((p.x-r.left)/r.width*2-1, -(p.y-r.top)/r.height*2+1), camera); }
   function pointed(p: Point, exclude?: ReadonlySet<string>, nodesOnly=false): { origin?: Origin; edge?: Edge;axis?:string;axisIndex?:number } {
     pointer(p); ray.params.Line!.threshold = scale * .15;
@@ -296,7 +298,46 @@ export function createWorld(host: HTMLElement, input: Input) {
   function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=connector.arrow.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);for(const mesh of [connector.line,connector.arrow])spatialPaint.apply(mesh.material,!active&&connector.line.userData.spatialAutomatic,connector.line.userData.spatialBrightness,'binders');}}request();}
   let movementVisible=false;
   let visibleGraph=false;
+  const windowOccludedNodes=new Set<string>();
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
+  function refreshWindowOcclusion(){
+    camera.updateMatrixWorld();
+    const canvasRect=canvas.getBoundingClientRect();
+    const windows=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).flatMap(root=>{
+      const style=getComputedStyle(root),rect=root.getBoundingClientRect();
+      return style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0||!root.getClientRects().length||rect.width<=0||rect.height<=0?[]:[{left:rect.left,top:rect.top,width:rect.width,height:rect.height}];
+    });
+    const next=new Set<string>();
+    for(const [id,visual] of visuals){
+      const projected=nodeCenter(visual).project(camera);
+      if(pointCoveredByWindow(projected,{left:canvasRect.left,top:canvasRect.top,width:canvasRect.width,height:canvasRect.height},windows))next.add(id);
+    }
+    if(next.size===windowOccludedNodes.size&&[...next].every(id=>windowOccludedNodes.has(id)))return false;
+    windowOccludedNodes.clear();for(const id of next)windowOccludedNodes.add(id);
+    return true;
+  }
+  function refreshWindowOcclusionAndPresent(){
+    if(!refreshWindowOcclusion())return false;
+    refreshNodeVisibility();connections();rebuildPicks();request();return true;
+  }
+  const observedWindowRoots=new Map<HTMLElement,MutationObserver>();
+  const windowBoundsObserver=new ResizeObserver(()=>refreshWindowOcclusionAndPresent());
+  const windowRegistryObserver=new MutationObserver(()=>{
+    const current=new Set(document.querySelectorAll<HTMLElement>('[data-registered-window]'));
+    for(const [root,observer] of observedWindowRoots)if(!current.has(root)){observer.disconnect();windowBoundsObserver.unobserve(root);observedWindowRoots.delete(root);}
+    for(const root of current)if(!observedWindowRoots.has(root)){
+      const observer=new MutationObserver(()=>refreshWindowOcclusionAndPresent());
+      observer.observe(root,{attributes:true,attributeFilter:['style','class','hidden']});
+      observedWindowRoots.set(root,observer);windowBoundsObserver.observe(root);
+    }
+    refreshWindowOcclusionAndPresent();
+  });
+  windowRegistryObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-registered-window']});
+  window.addEventListener('resize',refreshWindowOcclusionAndPresent);
+  window.addEventListener('scroll',refreshWindowOcclusionAndPresent,true);
+  globalThis.visualViewport?.addEventListener('resize',refreshWindowOcclusionAndPresent);
+  globalThis.visualViewport?.addEventListener('scroll',refreshWindowOcclusionAndPresent);
+  refreshWindowOcclusion();
   let aiContextStates=new Map<string,ConnectedChatIndicators>();
   let aiBadgeTexts=new Map<string,string>();
   let aiStatusWorld:World|undefined;
@@ -440,7 +481,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     for(const [id,cached]of edgeCaptions)if(cached.mesh.parent!==edges){disposeLabel(cached.mesh);edgeCaptions.delete(id);}
   }
   function visibility(node: Structure) {
-    return nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
+    return !windowOccludedNodes.has(key(node.origin))&&nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
   }
   function styleVisual(visual:Visual,actual:Structure,textPaint:Paint,candidate:World,inheritedNode:Structure){
     visual.actual=actual;updateLabelPaint(visual.text,textPaint);if(visual.aiBadge)updateLabelPaint(visual.aiBadge,textPaint);
@@ -531,7 +572,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.group.visible=true;
     }
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
-    refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
+    refreshWindowOcclusion();refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
   const navigatorOffset = new T.Vector3();
