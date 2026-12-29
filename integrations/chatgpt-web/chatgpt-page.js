@@ -4,6 +4,8 @@
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
  let active,sync;
+ const activityControlIds=new WeakMap();let activityControlSequence=0;
+ const activityControlById=new Map();
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -93,6 +95,7 @@
  }
  const publicActivityControlSelector='button,[role="button"]';
  function publicActivityCandidates(){
+  activityControlById.clear();
   const root=document.body;
   if(!root)return [];
   const excludedRegion='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
@@ -106,26 +109,23 @@
    if(!control&&node.closest(contentSelector))continue;
    if(node.parentElement?.closest(publicActivityControlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
    const label=knownPublicActivity(node.innerText);
-   if(label)candidates.push({node,label,control});
+   if(label){let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}activityControlById.set(id,node);candidates.push({node,label,control,id});}
   }
   return candidates;
  }
  function publicActivityStatus(promptNode,beforeActivity){
-  if(!visible(promptNode))return '';
-  const headers=new Set(),statuses=new Set();
-  const priorLabels=new Set(beforeActivity.values());
+  if(!visible(promptNode))return;
+  const headers=[],statuses=[],priorLabels=new Set(beforeActivity.values());
   const conversationRoot=promptNode.closest('main,[role="main"]');
-  for(const {node,label,control} of publicActivityCandidates()){
+  for(const candidate of publicActivityCandidates()){
+   const {node,label,control}=candidate;
    if(node.contains(promptNode)||promptNode.contains(node)||beforeActivity.has(node))continue;
-   // Within the conversation, require a position after the current prompt.
-   // For detached/portal headers, reject previously seen labels as well as
-   // identities: a remounted old header is not evidence for this turn.
-   if(conversationRoot?.contains(node)){
-    if(!(promptNode.compareDocumentPosition(node)&4))continue;
-   }else if(priorLabels.has(label))continue;
-   (control?headers:statuses).add(label);
+   if(conversationRoot?.contains(node)){if(!(promptNode.compareDocumentPosition(node)&4))continue;}
+   else if(priorLabels.has(label))continue;
+   (control?headers:statuses).push(candidate);
   }
-  return headers.size===1?[...headers][0]:headers.size===0&&statuses.size===1?[...statuses][0]:'';
+  const matches=headers.length?headers:statuses;
+  return matches.length===1?matches[0]:undefined;
  }
 
  function explicitRole(node){
@@ -685,7 +685,7 @@
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -752,11 +752,12 @@
     }
     if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
      lastPublicActivityAt=now;
-     const status=publicActivityStatus(ourUser?.node||plainUser,beforeActivity);
-     if(status!==reportedPublicActivity){
-      reportedPublicActivity=status;
-      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});
-     }
+     const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity),status=activity?.label||'';
+     if(status!==reportedPublicActivity){reportedPublicActivity=status;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});}
+     if(activity?.control){
+      const expanded=activity.node.getAttribute('aria-expanded')==='true',signature=activity.id+'|'+status+'|'+expanded;
+      if(signature!==reportedActivitySignature){reportedActivitySignature=signature;void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true});}
+     }else reportedActivitySignature='';
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
@@ -862,6 +863,11 @@
    respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-activity-toggle'){
+   const job=active,node=activityControlById.get(message.activityId);
+   if(!sync||sync.id!==message.binding||!job||job.id!==message.jobId||job.binding!==sync.id||!node||!visible(node)||!node.matches(publicActivityControlSelector)||node.getAttribute('aria-expanded')===null||!knownPublicActivity(node.innerText)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   node.click();respond({accepted:true});return;
+  }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type==='omnium-send-start'){
