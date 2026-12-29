@@ -37,7 +37,10 @@ export function installBrowserShortcutGuard(root:Window=window){
   guarded.add(target);target.addEventListener('keydown',event=>{
    // App shortcuts are replayed as synthetic events after key release. Synthetic
    // events cannot invoke browser defaults and must reach document-level handlers.
-   if(event.isTrusted)blockBrowserShortcut(event as KeyboardEvent);
+   // Chrome's toolbar, tab strip and omnibox are outside the document. When
+   // one of them owns focus, Chrome may still deliver a trusted key event to
+   // the last page target; document.hasFocus() distinguishes that case.
+   if(event.isTrusted&&root.document.hasFocus())blockBrowserShortcut(event as KeyboardEvent);
   });
  };
  root.addEventListener('keydown',capture,true);
