@@ -47,7 +47,10 @@ export function workspacePanel(host: Host) {
     const arrow = document.createElement('span');
     arrow.textContent = '▸'; arrow.setAttribute('aria-hidden', 'true');
     content.ontoggle = () => { arrow.textContent = content.open ? '▾' : '▸'; };
-    summary.append(contentInput.parentElement!, arrow);
+    const contentLabel = contentInput.parentElement!;
+    contentLabel.style.flex = '1';
+    contentLabel.style.minWidth = '0';
+    summary.append(contentLabel, arrow);
     content.append(summary, nodeRows); rows.append(content);
     nodeRows.style.paddingInlineStart = '1em';
     world.nodes.forEach((node, index) => {
