@@ -671,22 +671,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);updateControls();renderAttachments();}};return button;}));
   }
   attach.onclick=()=>{if(!chatting&&!loading)picker.click();};
-  picker.onchange=async()=>{
-    const files=Array.from(picker.files??[]);picker.value='';
-    if(chatting||loading)return;
+  async function addAttachmentFiles(files:File[]){
+    if(chatting||loading||!files.length)return;
     loading=true;updateControls();
     try{
       for(const file of files){
         const imageFile=file.type.startsWith('image/'),csvFile=/\.csv$/i.test(file.name),maxSize=imageFile?20*1024*1024:csvFile?50*1024*1024:512*1024*1024;
         if(file.size>maxSize)throw Error(imageFile?'ChatGPT image limit: 20 MB per image.':csvFile?'ChatGPT spreadsheet limit: approximately 50 MB.':'ChatGPT document limit: 512 MB per file.');
-        const name=file.name.replace(/[\r\n]/g,' ');
+        const name=(file.name||('pasted-'+(imageFile?'image':'file')+'.'+(file.type.split('/')[1]||'bin'))).replace(/[\r\n]/g,' ');
         if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
           const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read image.'));reader.readAsDataURL(file);});
           attachments.push({name,image});
-        }else if(/\.(pdf|doc|docx|rtf|odt|ppt|pptx|xls|xlsx|csv)$/i.test(name)){
-          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
-          attachments.push({name,data});
-        }else if(/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
+        }else if(/\.(pdf|doc|docx|rtf|odt|ppt|pptx|xls|xlsx|csv)$/i.test(name)||/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
           const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
           attachments.push({name,data});
         }else{
@@ -696,6 +692,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
+  }
+  picker.onchange=async()=>{
+    const files=Array.from(picker.files??[]);picker.value='';
+    await addAttachmentFiles(files);
   };
   controls.insertBefore(githubButton,billingLabel);
   composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,draftHost,send,builderButton,builderSyncButton);
@@ -1141,6 +1141,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       placeholder('Message ChatGPT'),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Message ChatGPT',spellcheck:'true'}),
+      EditorView.domEventHandlers({
+        paste:event=>{
+          const clipboard=event.clipboardData;
+          if(!clipboard)return false;
+          const files=Array.from(clipboard.files??[]);
+          if(!files.length)for(const item of Array.from(clipboard.items??[])){
+            if(item.kind==='file'){const file=item.getAsFile();if(file)files.push(file);}
+          }
+          if(!files.length)return false;
+          event.preventDefault();void addAttachmentFiles(files);return true;
+        },
+      }),
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
