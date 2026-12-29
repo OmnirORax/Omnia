@@ -12,6 +12,7 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
 import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
 import {patternSourceTargets,ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
+import {shouldPresentContour} from './spatialContourSelection.ts';
 import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 
 type ContourChannel='border'|'buttonBorder';
@@ -225,7 +226,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
    const auto=fill[box.channel];
    const halo=isContour(box.channel)&&!!elementPaint.get(box.element)?.managedGlow&&contours[box.channel].enabled&&!!contours[box.channel].ac;
-   if(!(auto&&box.alpha))continue;
+   if(!shouldPresentContour(auto,box.alpha,halo))continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
    const tuning=effectivePaintTuning(palette,box.channel,auto),surface=!isContour(box.channel);
