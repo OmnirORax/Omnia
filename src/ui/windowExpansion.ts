@@ -52,7 +52,13 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   // previously assigned CSS geometry is brittle (rounding, zoom and layout).
   const collapsing=expanded;
   const target=collapsing?centeredWindowBounds(available,normalBounds??current):available;
-  if(same(current,target)){expanded=collapsing?false:true;return;}
+  if(same(current,target)){
+   // Keep the remembered normal geometry and max-width state coherent even
+   // when the requested transition happens to be geometrically a no-op.
+   if(collapsing){expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
+   else {expanded=true;normalBounds??=current;if(isDocument())normalMaxWidth??=root.style.maxWidth;}
+   return;
+  }
   const before=root.style.cssText;
   if(collapsing){
    Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:normalMaxWidth??''}:{})});
@@ -71,4 +77,9 @@ export function activateWindowExpansion(root:Pick<HTMLElement,'querySelector'>|n
  const button=root?.querySelector<HTMLButtonElement>('button[aria-label="Toggle window expansion"]');
  if(!button)return false;
  button.click();return true;
+}
+
+/** Keep a window's size and vertical position while snapping it to a viewport edge. */
+export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right'):Rect{
+ return {...current,left:edge==='left'?view.left:view.left+view.width-current.width};
 }
