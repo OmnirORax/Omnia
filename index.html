@@ -84,9 +84,32 @@
         clock.addEventListener('pointerup', e => e.stopPropagation());
         clock.addEventListener('click', e => e.stopPropagation());
         clock.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
-        new ResizeObserver(place).observe(header);
-        window.addEventListener('resize', place);
-        place(); tick(); setInterval(tick, 1000);
+        function updateClockOcclusion() {
+          if (!clock.isConnected) return;
+          const clockRect = clock.getBoundingClientRect();
+          let covered = false;
+          for (const windowElement of document.querySelectorAll('[data-registered-window]')) {
+            if (!(windowElement instanceof HTMLElement) || !windowElement.isConnected) continue;
+            const style = getComputedStyle(windowElement);
+            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+            const rect = windowElement.getBoundingClientRect();
+            const left = Math.max(clockRect.left, rect.left), right = Math.min(clockRect.right, rect.right);
+            const top = Math.max(clockRect.top, rect.top), bottom = Math.min(clockRect.bottom, rect.bottom);
+            if (right <= left || bottom <= top) continue;
+            const topmost = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+            if (topmost && windowElement.contains(topmost)) { covered = true; break; }
+          }
+          clock.style.visibility = covered ? 'hidden' : 'visible';
+          clock.style.pointerEvents = covered ? 'none' : 'auto';
+        }
+        const clockOcclusionObserver = new MutationObserver(updateClockOcclusion);
+        clockOcclusionObserver.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['style','class','hidden']});
+        new ResizeObserver(() => { place(); updateClockOcclusion(); }).observe(header);
+        window.addEventListener('resize', () => { place(); updateClockOcclusion(); });
+        window.addEventListener('scroll', updateClockOcclusion, true);
+        place(); tick(); updateClockOcclusion();
+        setInterval(tick, 1000);
+        setInterval(updateClockOcclusion, 100);
       })();
     </script>
     <script type="module" src="/src/main.ts"></script>
