@@ -484,9 +484,22 @@
   const trigger=plus||one(labelled);
   if(trigger){
    trigger.click();
-   for(let i=0;i<20&&active===job;i++){
+   for(let i=0;i<8&&active===job;i++){
     await pause(100);
     input=attachmentInput(composer()||box,files);if(input)return input;
+   }
+   // ChatGPT may mount its file input only after its upload menu item is selected.
+   // Suppress that item's native picker click while preserving ChatGPT's handler.
+   const item=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(visible)
+    .find(node=>/^(add photos\s*(?:&|and)\s*files|upload from computer|attach files|add files)$/i.test((node.innerText||node.textContent||'').trim()));
+   if(item){
+    const suppressPicker=event=>{if(event.target instanceof HTMLInputElement&&event.target.type==='file')event.preventDefault();};
+    document.addEventListener('click',suppressPicker,true);
+    try{item.click();}finally{document.removeEventListener('click',suppressPicker,true);}
+    for(let i=0;i<20&&active===job;i++){
+     await pause(100);
+     input=attachmentInput(composer()||box,files);if(input)return input;
+    }
    }
   }
   return undefined;

@@ -9,6 +9,7 @@ const chatGPTPage=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page
 test('ChatGPT attachment uploader opens the lazy composer upload menu before resolving its native input',()=>{
  assert.match(chatGPTPage,/function locateAttachmentInput\(box,files,job\)/);
  assert.match(chatGPTPage,/composer-plus-btn/);
+ assert.match(chatGPTPage,/suppressPicker/);
  assert.match(chatGPTPage,/await locateAttachmentInput\(box,files,job\)/);
  assert.doesNotMatch(chatGPTPage,/Could not locate ChatGPT’s native file-upload control/);
 });
