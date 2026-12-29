@@ -1138,9 +1138,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
       EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
-      placeholder('Message ChatGPT'),
+      placeholder('Prompt...'),
       draftShortcuts.of(draftBindings()),
-      EditorView.contentAttributes.of({'aria-label':'Message ChatGPT',spellcheck:'true'}),
+      EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
         paste:event=>{
           const clipboard=event.clipboardData;
