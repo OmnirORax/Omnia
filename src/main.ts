@@ -287,9 +287,33 @@ let reloadForModule=false;
 const statusText=document.createTextNode(''),reloadModuleButton=document.createElement('button');
 reloadModuleButton.textContent='Reload';reloadModuleButton.type='button';reloadModuleButton.hidden=true;reloadModuleButton.style.marginLeft='5px';
 reloadModuleButton.onclick=()=>{flushLiveForms();location.reload();};status.replaceChildren(statusText,reloadModuleButton);
+const systemMessageLog=document.createElement('section');systemMessageLog.id='system-message-log';systemMessageLog.hidden=true;systemMessageLog.setAttribute('aria-label','Chronological system message log');
+const systemMessageLogHeader=document.createElement('header'),systemMessageLogTitle=document.createElement('strong'),systemMessageLogClose=document.createElement('button');
+systemMessageLogTitle.textContent='System log';systemMessageLogClose.type='button';systemMessageLogClose.textContent='×';systemMessageLogClose.title='Close system log';systemMessageLogClose.setAttribute('aria-label','Close system log');
+systemMessageLogHeader.append(systemMessageLogTitle,systemMessageLogClose);
+const systemMessageLogEntries=document.createElement('ol');systemMessageLogEntries.setAttribute('role','log');systemMessageLogEntries.setAttribute('aria-live','off');
+systemMessageLog.append(systemMessageLogHeader,systemMessageLogEntries);document.body.append(systemMessageLog);
+systemMessageLogClose.onclick=()=>{systemMessageLog.hidden=true;};
+let systemMessageTimer:ReturnType<typeof setTimeout>|undefined;
+function showSystemMessage(text:string){
+ if(!text){message='';clearTimeout(systemMessageTimer);statusText.data=store.message||'';status.hidden=!statusText.data;return;}
+ message=text;status.hidden=false;statusText.data=text;
+ const now=new Date(),time=now.toLocaleTimeString();
+ const item=document.createElement('li'),stamp=document.createElement('time'),content=document.createElement('span');
+ stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.append(stamp,content);systemMessageLogEntries.append(item);
+ clearTimeout(systemMessageTimer);
+ systemMessageTimer=setTimeout(()=>{if(statusText.data===text){message='';statusText.data=store.message||'';status.hidden=!statusText.data;}},4500);
+}
+systemMessageLogClose.onclick=()=>{systemMessageLog.hidden=true;};
+window.addEventListener('keydown',event=>{
+ const target=event.target instanceof Element?event.target:undefined;
+ if((event.key!=='<'&&event.code!=='IntlBackslash')||target?.closest('input,textarea,select,[contenteditable="true"],.cm-editor,[data-input-owner]'))return;
+ event.preventDefault();event.stopPropagation();systemMessageLog.hidden=!systemMessageLog.hidden;
+ if(!systemMessageLog.hidden)systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
+},true);
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
-function feedback(text: string) { message = text; refresh(); }
+function feedback(text: string) { showSystemMessage(text); refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
 const gInputs=new Map<ACSliderField,{input:HTMLInputElement;sync:()=>void}>();
 const gSliderField=(saturation:boolean):ACSliderField=>gGlowKey==='i'?'intensity':gGlowKey==='o'?'spread':saturation?'saturation':'transparency';
@@ -490,7 +514,7 @@ function pickScreenColor(){
  preview();
 }
 // Status-only browser input diagnostics must not rebuild the scene or forms.
-window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<string>).detail;statusText.data=store.message||message;});
+window.addEventListener(SYSTEM_MESSAGE,event=>{showSystemMessage((event as CustomEvent<string>).detail);});
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function nativeSliderSettings(world:World){
  const rule=world.appearance?.imageColors?.default;
