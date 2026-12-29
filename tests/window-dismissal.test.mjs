@@ -107,3 +107,19 @@ test('hovered window becomes the shared target for Escape, confirmation and owne
  assert.equal(windows.topElement(),older);
  windows.close();assert.deepEqual(closed,['hovered','older']);
 });
+
+test('horizontal edge commands use the same hovered-first window resolver as Escape',()=>{
+ const windows=createWindowDismissal(),moved=[];
+ const make=()=>{const item=root();item.hovered=false;item.matches=selector=>selector===':hover'&&item.hovered;return item;};
+ const recent=make(),hovered=make();
+ windows.register(recent,()=>{},0,true,undefined,edge=>moved.push(['recent',edge]));
+ windows.register(hovered,()=>{},0,true,undefined,edge=>moved.push(['hovered',edge]));
+ windows.activate(recent);hovered.hovered=true;
+ assert.equal(windows.moveHorizontal('left'),true);
+ assert.deepEqual(moved,[['hovered','left']]);
+ hovered.hovered=false;
+ assert.equal(windows.moveHorizontal('right'),true);
+ assert.deepEqual(moved,[['hovered','left'],['recent','right']]);
+ const empty=createWindowDismissal();
+ assert.equal(empty.moveHorizontal('left'),false);
+});
