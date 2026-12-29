@@ -692,6 +692,13 @@ html[data-ui-edit-mode] .ui-field-edge:hover { background: color-mix(in srgb, va
 @media(prefers-reduced-motion:reduce){.tool-cursor-pulse{animation:none}}
 
 .tool-cursor.visual-selector-cursor{color:var(--omnium-accent,#60ddec)}
+/* The native focus-mode pointer is hidden while a tool cursor is rendered.
+   Carry its cyan locator ring onto that shared cursor instead. */
+html[data-shortcut-focus-override] .tool-cursor::after{
+ content:"";position:absolute;left:75%;top:0;width:8px;height:8px;
+ border:1.8px solid #00e5ff;border-radius:50%;box-sizing:border-box;
+ pointer-events:none;filter:drop-shadow(0 0 1px #0d1820);
+}
 
 .selector-pick-feedback{position:absolute;left:100%;top:100%;width:max-content;max-width:240px;padding:2px 4px;border:1px solid currentColor;border-radius:3px;background:#07131ef2;color:var(--warning,#ffd27d);font-size:calc(11px * var(--visual-text-scale, 1));line-height:1.25;white-space:nowrap}
 
