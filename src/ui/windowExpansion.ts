@@ -12,7 +12,8 @@ export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Re
  const offer=(left:number,top:number,width:number,height:number)=>{
   if(width<24||height<24)return; // Keep the expansion button accessible.
   const d=Math.hypot(Math.max(left-x,0,x-left-width),Math.max(top-y,0,y-top-height)),a=width*height;
-  if(d<distance||d===distance&&a>area){best={left,top,width,height};distance=d;area=a;}
+  // Prefer the most usable space; use proximity only to break equal-area ties.
+  if(a>area||a===area&&d<distance){best={left,top,width,height};distance=d;area=a;}
  };
  // A maximal empty rectangle has its edges on a window or viewport edge.
  // For each horizontal interval, merge the obstructed vertical intervals.
@@ -36,21 +37,16 @@ export function collapseWindowBounds(free:Rect,view:Rect,previous?:Rect):Rect{
  return {left:free.left+(free.width-width)/2,top:free.top+(free.height-height)/2,width,height};
 }
 
-/** One shared toggle for native panels and edge-only document panels. */
-export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,isDocument:()=>boolean){
- let expanded:Rect|undefined,previous:Rect|undefined;
+/** Repeated expansion re-evaluates the largest available region instead of collapsing. */
+export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('.panel[data-registered-window],.floating-window[data-registered-window]'))
    .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
    .map(other=>other.getBoundingClientRect());
-  const free=availableWindowBounds(view,current,neighbors);
-  if(!free)return;
-  const collapsing=same(current,expanded??free)||same(current,free);
-  const next=collapsing?collapseWindowBounds(free,view,isDocument()?undefined:previous):free;
-  if(same(current,next))return;
+  const next=availableWindowBounds(view,current,neighbors);
+  if(!next||same(current,next))return;
   const before=root.style.cssText;
-  if(collapsing)expanded=undefined;else{previous=current;expanded=next;}
   Object.assign(root.style,{left:`${next.left}px`,top:`${next.top}px`,right:'auto',width:`${next.width}px`,height:`${next.height}px`,minWidth:'0px',minHeight:'0px'});
   record(before);
  };
