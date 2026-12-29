@@ -2,7 +2,7 @@ import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/sp
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette,glyphSmoothing,setGlyphSmoothing} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
@@ -213,4 +213,19 @@ test('exclusive same-size source fields reuse textures while shared fields remai
   wallpaper.resize(640,480);
   assert.notStrictEqual(fields.update().base,changed.base,'different dimensions retain the normal allocation path');
  }finally{second.dispose();fields.dispose();useDocumentWallpaper(host);wallpaper.dispose();}
+});
+
+test('glyph smoothing persists outside workspace branches and restores its saved value after reload',()=>{
+ const previousStorage=globalThis.localStorage,previous=glyphSmoothing();
+ const values=new Map();
+ globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+ try{
+  setGlyphSmoothing(true,73.25);
+  assert.deepEqual(JSON.parse(values.get('omnium.glyph-smoothing.1')),{enabled:true,amount:73.25});
+  setGlyphSmoothing(false,previous.amount);
+  assert.deepEqual(JSON.parse(values.get('omnium.glyph-smoothing.1')),{enabled:false,amount:previous.amount});
+ }finally{
+  setGlyphSmoothing(previous.enabled,previous.amount);
+  if(previousStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=previousStorage;
+ }
 });
