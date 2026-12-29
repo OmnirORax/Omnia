@@ -293,7 +293,6 @@ systemMessageLogTitle.textContent='System log';systemMessageLogClose.type='butto
 systemMessageLogHeader.append(systemMessageLogTitle,systemMessageLogClose);
 const systemMessageLogEntries=document.createElement('ol');systemMessageLogEntries.setAttribute('role','log');systemMessageLogEntries.setAttribute('aria-live','off');
 systemMessageLog.append(systemMessageLogHeader,systemMessageLogEntries);document.body.append(systemMessageLog);
-systemMessageLogClose.onclick=()=>{systemMessageLog.hidden=true;};
 let systemMessageTimer:ReturnType<typeof setTimeout>|undefined;
 function showSystemMessage(text:string){
  if(!text){message='';clearTimeout(systemMessageTimer);statusText.data=store.message||'';status.hidden=!statusText.data;return;}
