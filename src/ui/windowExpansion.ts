@@ -117,3 +117,36 @@ export function newcomerWindowBounds(view:Rect,current:Rect,windows:readonly Rec
  const existing=windows.map(r=>{const next={left,top:view.top,width:r.width*scale,height:view.height};left+=next.width;return next;});
  return {existing,newcomer:{left,top:view.top,width,height:view.height}};
 }
+
+/** Bounding rectangle of the selected pair, with only intersecting siblings hidden. */
+export function collateralWindowBounds(source:Rect,target:Rect,others:readonly Rect[]){
+ const left=Math.min(source.left,target.left),top=Math.min(source.top,target.top);
+ const bounds={left,top,width:Math.max(right(source),right(target))-left,height:Math.max(bottom(source),bottom(target))-top};
+ return {bounds,collateral:others.map((r,i)=>({r,i})).filter(({r})=>r.width>0&&r.height>0&&r.left<right(bounds)&&right(r)>left&&r.top<bottom(bounds)&&bottom(r)>top).map(({i})=>i)};
+}
+let selectedExpansion:HTMLElement|undefined;
+let temporaryExpansion:{root:HTMLElement;geometry:string;hidden:HTMLElement[]}|undefined;
+export function restoreCollateralExpansion():boolean{
+ const state=temporaryExpansion;
+ if(!state){if(!selectedExpansion)return false;selectedExpansion=undefined;return true;}
+ temporaryExpansion=undefined;selectedExpansion=undefined;
+ state.root.style.cssText=state.geometry;
+ for(const other of state.hidden)other.removeAttribute('data-window-collateral-hidden');
+ return true;
+}
+export function selectCollateralExpansion(root:HTMLElement|undefined):boolean{
+ if(temporaryExpansion)restoreCollateralExpansion();
+ if(!root||!root.matches(':hover')||!root.querySelector('button[aria-label="Toggle window expansion"]'))return false;
+ if(!selectedExpansion?.isConnected){selectedExpansion=root;return true;}
+ const source=selectedExpansion;
+ if(source===root){selectedExpansion=undefined;return true;}
+ if(source.contains(root)||root.contains(source))return false;
+ selectedExpansion=undefined;
+ const siblings=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).filter(other=>other!==source&&!source.contains(other)&&!other.contains(source)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none');
+ const {bounds,collateral}=collateralWindowBounds(source.getBoundingClientRect(),root.getBoundingClientRect(),siblings.map(other=>other.getBoundingClientRect()));
+ const hidden=collateral.map(i=>siblings[i]);
+ temporaryExpansion={root:source,geometry:source.style.cssText,hidden};
+ for(const other of hidden)other.setAttribute('data-window-collateral-hidden','');
+ Object.assign(source.style,{left:`${bounds.left}px`,top:`${bounds.top}px`,right:'auto',bottom:'auto',width:`${bounds.width}px`,height:`${bounds.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
+ return true;
+}

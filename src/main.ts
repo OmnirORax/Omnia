@@ -22,7 +22,7 @@ import {reconnectBinder} from './core/connections';
 import {WORLD_GESTURES,DOCUMENT_GESTURES} from './ui/gestureShortcuts';
 import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
 import {activeWindowElement} from './ui/windowDismissal.ts';
-import {activateWindowExpansion} from './ui/windowExpansion.ts';
+import {activateWindowExpansion,selectCollateralExpansion,restoreCollateralExpansion} from './ui/windowExpansion.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
 import {shortcutFocusOverrideActive,toggleShortcutFocusOverride,isShortcutFocusToggle} from './ui/shortcutFocusOverride.ts';
 // PageDown toggles global Omnium shortcut routing without moving DOM focus.
@@ -34,9 +34,9 @@ window.addEventListener('keydown',event=>{
 // ahead of the general world shortcut dispatcher so function-key handling
 // cannot be swallowed by its context/typing guards.
 window.addEventListener('keydown',event=>{
- if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||capturingShortcut())return;
  const active=activeWindowElement();
- if(!activateWindowExpansion(active))return;
+ if(event.shiftKey){if(!selectCollateralExpansion(active))return;}else if(!restoreCollateralExpansion()&&!activateWindowExpansion(active))return;
  event.preventDefault();event.stopImmediatePropagation();
 },true);
 

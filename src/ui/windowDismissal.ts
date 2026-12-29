@@ -7,7 +7,7 @@ export function createWindowDismissal() {
   // One shared target resolver for every window operation. The pointer's
   // hovered window wins; recency is only the fallback when nothing is hovered.
   const top=()=>{
-    const live=[...entries].filter(([root])=>root.isConnected);
+    const live=[...entries].filter(([root])=>root.isConnected&&!(root as HTMLElement).hasAttribute?.('data-window-collateral-hidden'));
     const hovered=live.filter(([root])=>typeof (root as HTMLElement).matches==='function'&&(root as HTMLElement).matches(':hover'));
     const candidates=hovered.length?hovered:live;
     const deepest=candidates.filter(([root])=>!candidates.some(([other])=>other!==root&&root.contains(other as Node)));

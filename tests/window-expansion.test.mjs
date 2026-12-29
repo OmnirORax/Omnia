@@ -101,3 +101,8 @@ test('newcomers reserve space even when existing panels fill the viewport',async
  assert.deepEqual(newcomerWindowBounds(v,current,[box(0,0,500,700),box(500,0,500,700)]),{existing:[box(0,0,375,700),box(375,0,375,700)],newcomer:box(750,0,250,700)});
  assert.equal(newcomerWindowBounds(v,current,[box(0,0,400,700)]),undefined);
 });
+
+test('collateral expansion spans the selected pair and hides only intersecting windows',async()=>{
+ const {collateralWindowBounds}=await import('../src/ui/windowExpansion.ts');
+ assert.deepEqual(collateralWindowBounds(box(0,0,100,200),box(200,0,100,200),[box(100,0,100,200),box(200,0,100,200),box(300,0,100,200),box(0,200,100,100)]),{bounds:box(0,0,300,200),collateral:[0,1]});
+});

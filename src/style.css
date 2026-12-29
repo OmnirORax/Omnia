@@ -341,3 +341,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-cache-state,.document-chat-cache-legend { font-size: .75em; opacity: .8; white-space: nowrap; }
 .document-chat-cache-legend { font-variant-numeric: tabular-nums; }
+
+[data-window-collateral-hidden], [data-window-collateral-hidden] * { visibility:hidden !important; pointer-events:none !important; }
+[data-window-collateral-hidden] { opacity:0 !important; }
