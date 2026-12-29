@@ -67,7 +67,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false}){
  let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -130,6 +130,24 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=userText;
    const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';
    turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);
+  }
+  if(formatted&&turnLayout==='transient'){
+   const answer=turn.children[0];answer.innerText='';
+   const bold=new FixtureNode('strong');bold.innerText='Partial answer';bold.parent=answer;answer.children=[bold];
+   const finalize=transientFinalize;transientFinalize=()=>{finalize();answer.innerText='';bold.innerText='Partial answer, now complete.';};
+  }else if(formatted){
+   const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
+   const answer=turn.children[0];
+   answer.innerText='';answer.children=[
+    el('h2','Heading'),
+    el('p','Intro ',{},[el('strong','bold'),el('span',' and '),el('em','italic'),el('span',' with '),el('code','file_name'),el('span',' or '),el('del','old')]),
+    el('ul','',{},[el('li','First',{},[el('ol','',{start:'3'},[el('li','Nested')])]),el('li','Second')]),
+    el('table','',{},[el('thead','',{},[el('tr','',{},[el('th','Name'),el('th','Value')])]),el('tbody','',{},[el('tr','',{},[el('td','A'),el('td','B | C')])])]),
+    el('div','',{},[el('pre','',{},[el('code','one\n\n  two',{class:'language-js'}),el('button','Copy code',{'aria-label':'Copy'})])]),
+    el('blockquote','',{},[el('p','Note')]),
+    el('p','',{},[el('a','Docs',{href:'https://example.com/a'})]),
+    el('span','hidden',{ 'aria-hidden':'true' })
+   ];for(const child of answer.children)child.parent=answer;
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   root.children.push(user);user.parent=root;
@@ -335,7 +353,7 @@ test('unmarked response with direct text in the Copy row is recovered',async()=>
 });
 test('unmarked response body with embedded code Copy is retained, not rejected wholesale',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainCode'});
- assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done\nexample code');
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done\n\n'+String.fromCharCode(96).repeat(3)+'\nexample code\n'+String.fromCharCode(96).repeat(3));
 });
 test('unmarked separate body and toolbar correlate only with assistant-specific action',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainSplit'});
@@ -593,4 +611,24 @@ test('page readiness is acknowledged once even when the script is injected twice
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
  assert.equal(reply.bridge,true);assert.equal(reply.path,'/');
+});
+
+test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
+ const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'js\none\n\n  two\n'+fence,'> Note','[Docs](https://example.com/a)'].join('\n\n');
+ for(const turnLayout of ['turn','plain']){
+  for(const manualMode of [undefined,'enter']){
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});
+   assert.equal(result.type,'complete',result.message);
+   assert.equal(result.text,expected);
+   assert.ok(reports.every(report=>report.type!=='delta'||!report.text.includes('Copy code')));
+  }
+ }
+});
+
+test('formatted streaming snapshots and final completion retain Markdown',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient',formatted:true});
+ assert.equal(result.type,'complete',result.message);
+ assert.equal(result.text,'**Partial answer, now complete.**');
+ assert.ok(reports.some(report=>report.text==='**Partial answer**'),JSON.stringify(reports.map(r=>({type:r.type,text:r.text}))));
 });

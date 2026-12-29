@@ -105,7 +105,7 @@
   return scope.querySelector(contentSelector)||scope;
  }
  function turnText(record,role){
-  let value=textOf(record.content);
+  let value=role==='assistant'?contentText(record.content):textOf(record.content);
   return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
  }
  function readTurns(prompt){
@@ -196,13 +196,90 @@
  const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
- function contentText(node){
+ // Serialize the selected response's semantic DOM, not the entire page.
+ // Block boundaries and inline whitespace are handled independently; code
+ // whitespace stays untouched. Plain layouts retain the existing fallback.
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex';
+ const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
+ const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
+ const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
+ const rawText=node=>node.nodeType===3?String(node.nodeValue??''):node.nodeType===1&&!excluded(node)?[...node.childNodes].map(rawText).join(''):'';
+ const tick='\x60';
+ function markdown(node){
+  if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
+  if(node.nodeType!==1||excluded(node))return '';
+  const tag=node.tagName.toUpperCase();
+  const children=()=>[...node.childNodes].map(markdown).join('');
+  const blocks=()=>{
+   const out=[];let inline='';
+   const flush=()=>{if(inline.trim())out.push(inline.trim());inline='';};
+   for(const child of node.childNodes){
+    if(child.nodeType===1&&blockTag.test(child.tagName.toUpperCase())){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
+    else inline+=markdown(child);
+   }
+   flush();return out.join('\n\n');
+  };
+  const wrap=marker=>{const value=children(),body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;};
+  if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
+  if(tag==='STRONG'||tag==='B')return wrap('**');
+  if(tag==='EM'||tag==='I')return wrap('*');
+  if(tag==='S'||tag==='DEL'||tag==='STRIKE')return wrap('~~');
+  if(tag==='BR')return '  \n';
+  if(tag==='HR')return '---';
+  if(tag==='A'){
+   const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
+   return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
+  }
+  if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');
+  if(node.matches('.katex')){
+   const tex=node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+   if(tex)return '$'+tex+'$';
+  }
+  if(tag==='PRE'||tag==='CODE'){
+   const code=tag==='PRE'?(node.querySelector('code')||node):node;
+   const body=rawText(code).replace(/\r\n/g,'\n');
+   const fence=tick.repeat(Math.max(tag==='PRE'?3:1,...(body.match(/`+/g)||[]).map(run=>run.length+1)));
+   if(tag==='CODE')return fence+(body.startsWith(tick)||body.endsWith(tick)?' '+body+' ':body)+fence;
+   const language=(code.getAttribute('class')||'').match(/(?:^|\s)language-([\w+-]+)/)?.[1]||'';
+   return fence+language+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
+  }
+  if(tag==='UL'||tag==='OL'){
+   const start=Number(node.getAttribute('start')||1);
+   return [...node.children].filter(child=>child.tagName==='LI'&&!excluded(child)).map((item,i)=>{
+    const marker=tag==='OL'?(start+i)+'. ':'- ';
+    const parts=[];let inline='';
+    const flush=()=>{if(inline.trim())parts.push(inline.trim());inline='';};
+    for(const child of item.childNodes){
+     if(child.nodeType===1&&['UL','OL','P','DIV','PRE','BLOCKQUOTE'].includes(child.tagName)){flush();const value=markdown(child);if(value.trim())parts.push(value.trim());}
+     else inline+=markdown(child);
+    }
+    flush();
+    const check=item.querySelector('input[type="checkbox"]');
+    const body=(check?(check.checked||check.getAttribute('checked')!==null?'[x] ':'[ ] '):'')+parts.join('\n');
+    return marker+body.replace(/\n/g,'\n'+' '.repeat(marker.length));
+   }).join('\n');
+  }
+  if(tag==='BLOCKQUOTE')return blocks().split('\n').map(line=>'> '+line).join('\n');
+  if(tag==='TABLE'){
+   const rows=[...node.querySelectorAll('tr')].filter(row=>!excluded(row)).map(row=>[...row.children].filter(cell=>['TH','TD'].includes(cell.tagName)).map(cell=>childrenForCell(cell)));
+   if(!rows.length)return '';
+   const width=Math.max(...rows.map(row=>row.length));
+   if(!width)return '';
+   const line=row=>'| '+Array.from({length:width},(_,i)=>row[i]||'').join(' | ')+' |';
+   return [line(rows[0]),line(Array(width).fill('---')),...rows.slice(1).map(line)].join('\n');
+  }
+  if(blockTag.test(tag))return blocks();
+  return children();
+ }
+ function childrenForCell(cell){return markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n+/g,' ');}
+ function contentText(node,formatted=true){
   if(node.nodeType===3)return String(node.nodeValue??'');
   if(!layoutVisible(node)||node.matches(chromeOnly))return '';
+  if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
   // Fast path: normal rendered prose. Recursion is limited to the small
   // selected response branch, and only needed to remove nested controls.
   if(visible(node)&&!node.querySelector(chromeOnly))return textOf(node);
-  return [...node.childNodes].map(contentText).filter(t=>t.trim()).join('\n');
+  return [...node.childNodes].map(child=>contentText(child,formatted)).filter(t=>t.trim()).join('\n');
  }
  // During generation ChatGPT can render the assistant body before its turn
  // receives the response toolbar/author markers used by readTurns(). Capture
@@ -240,10 +317,10 @@
    // Direct text children matter as much as preceding element siblings.
    const siblings=[...container.childNodes],earlier=siblings.slice(0,siblings.indexOf(child));
    if(container.matches('[role="toolbar"]'))continue;
-   const text=earlier.map(contentText).filter(t=>t.trim()).join('\n');
+   const text=earlier.map(child=>contentText(child)).filter(t=>t.trim()).join('\n\n');
    if(text)parts.unshift(text);
   }
-  return parts.join('\n').trim();
+  return parts.join('\n\n').trim();
  }
 
  // Some layouts put the rendered response in a shared presentation branch
@@ -299,8 +376,8 @@
     // Hidden input templates are not a competing composer. A visible composer
     // following the Copy action is also outside the response text boundary.
     if(visibleMatches(reply,editable).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
-    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&contentText(node).trim());
-    const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!visibleMatches(node,editable).length&&contentText(node).trim());
+    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&contentText(node,false).trim());
+    const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!visibleMatches(node,editable).length&&contentText(node,false).trim());
     // An intervening visible body is normally ambiguous. The sole exception
     // is a single copy-free content sibling directly preceding an explicitly
     // assistant-specific toolbar (e.g. response feedback or read-aloud).
@@ -563,8 +640,8 @@
     if(job.binding&&now-lastDiagnosticAt>=1000){
      lastDiagnosticAt=now;
      const candidates=visibleMatches(document,contentSelector);
-     const candidateChars=candidates.reduce((n,node)=>n+contentText(node).length,0);
-     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?contentText(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     const candidateChars=candidates.reduce((n,node)=>n+textOf(node).length,0);
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?textOf(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
     await pause(500);
