@@ -21,7 +21,19 @@ import {releaseShortcuts,installReleaseShortcuts,createHeldCommands} from './ui/
 import {reconnectBinder} from './core/connections';
 import {WORLD_GESTURES,DOCUMENT_GESTURES} from './ui/gestureShortcuts';
 import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
+import {activeWindowElement} from './ui/windowDismissal.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
+// F2 directly invokes the active window's own expansion control. Keep this
+// ahead of the general world shortcut dispatcher so function-key handling
+// cannot be swallowed by its context/typing guards.
+window.addEventListener('keydown',event=>{
+ if(event.code!=='F2'||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ const active=activeWindowElement();
+ const button=active?.querySelector<HTMLButtonElement>('button[aria-label="Toggle window expansion"]');
+ if(!button)return;
+ event.preventDefault();event.stopImmediatePropagation();button.click();
+},true);
+
 import {selectionCenter,applyGroupTargets} from './core/groupPlacement';
 import {controlShortcutDefinitions,registerControlShortcutCatalog,shortcutContextFor,assignedShortcuts,installContextActions,registerContextActions,refreshContextActions} from './ui/contextActions';
 import {aimFrame,aimFramePoint,axisCenter,activeWorldAxes,createAxis,shiftAxisOrigin,setSpatialOrigin,slotNode} from './core/axes.ts';
