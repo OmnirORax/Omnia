@@ -93,6 +93,8 @@ import { workspacePanel } from './ui/workspace.ts';
 import { field } from './ui/fields.ts';
 import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
+// Route browser-bound keys before any app shortcut capture handlers.
+installBrowserShortcutGuard();
 try{shortcuts.initialize({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(!universalHistory.branches.active&&!universalHistory.branches.transitioning)localStorage.setItem(key,value);}});}catch{/* Session-only bindings when storage is unavailable. */}
 let writingBranchShortcuts=false,lastShortcutState=shortcuts.getSnapshot();
 universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:validateShortcutOverrides,saveMain:next=>{try{localStorage.setItem('omnium.shortcuts.1',JSON.stringify(next));}catch{/* Session-only bindings. */}},write:next=>{
@@ -191,7 +193,6 @@ installReleaseShortcuts(event=>{
 },event=>{const chord=hierarchyCommands.match(event);return chord?[chord.prefix]:[];},event=>{const chord=hierarchyCommands.match(event);if(chord)return {release:chord.run,cancel:()=>{}};const element=event.target instanceof Element?event.target:undefined;if(!matchesShortcut(event,originShortcutBinding())||element?.closest('input,textarea,select,[contenteditable],[data-input-owner],.cm-editor')||element&&shortcutContextFor(element)==='Omnic')return;return view?.beginOriginSet()??{release:()=>feedback('Point inside the world to set its origin.'),cancel:()=>{}};});
 installShortcutCapture();
 installPrimaryClickGate();
-installBrowserShortcutGuard();
 installCursorTracking();
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const tools = element('tools'), status = element('status'), search = document.createElement('input');

@@ -53,3 +53,28 @@ test('native browser keys are not blocked while Chrome chrome owns focus',()=>{
  pageFocused=true;
  assert.equal(dispatch().defaultPrevented,true,'Omnium document focus must block native F-keys');
 });
+
+test('native browser keys bypass app capture after leaving the viewport even if the page retains focus',()=>{
+ const root=new EventTarget(),viewport=new EventTarget(),focus=new EventTarget(),doc=Object.assign(new EventTarget(),{documentElement:viewport,hasFocus:()=>true,fullscreenElement:null,pointerLockElement:null});
+ Object.defineProperty(root,'document',{value:doc});
+ installBrowserShortcutGuard(root);
+ let appKeys=0;
+ root.addEventListener('keydown',event=>{appKeys++;if(event.key==='F12')event.preventDefault();});
+ const trusted=(type,props)=>{const event=new Event(type,{cancelable:true});Object.assign(event,props);Object.defineProperty(event,'isTrusted',{value:true});return event;};
+ const boundary=(type,props={})=>viewport.dispatchEvent(trusted(type,{pointerType:'mouse',buttons:0,relatedTarget:null,...props}));
+ const key=(key='F12',props={})=>{const event=trusted('keydown',{key,...props});Object.defineProperty(event,'composedPath',{value:()=>[focus,root]});root.dispatchEvent(event);if(!event.cancelBubble)focus.dispatchEvent(event);return event;};
+ assert.equal(key().defaultPrevented,true);
+ boundary('pointerleave');
+ const before=appKeys;
+ for(const [name,props] of [['F12',{}],['F5',{}],['i',{ctrlKey:true,shiftKey:true}],['r',{ctrlKey:true}]])assert.equal(key(name,props).defaultPrevented,false,name);
+ assert.equal(appKeys,before,'native shortcuts must bypass app capture handlers');
+ assert.equal(key('F11').defaultPrevented,false);assert.equal(appKeys,before+1,'F11 remains on the immersive path');
+ boundary('pointerenter');assert.equal(key().defaultPrevented,true,'pointer re-entry re-arms protection');
+ boundary('pointerleave',{buttons:1});assert.equal(key().defaultPrevented,true,'dragging outside does not disarm protection');
+ boundary('pointerleave',{pointerType:'touch'});assert.equal(key().defaultPrevented,true,'touch release does not disarm protection');
+ boundary('pointerleave');root.dispatchEvent(trusted('pointerdown',{}));assert.equal(key().defaultPrevented,true,'click inside also re-arms protection');
+ boundary('pointerleave');doc.fullscreenElement=viewport;assert.equal(key().defaultPrevented,true,'fullscreen preserves protection');
+ doc.fullscreenElement=null;doc.dispatchEvent(new Event('fullscreenchange'));assert.equal(key().defaultPrevented,true);
+ boundary('pointerleave');doc.pointerLockElement=viewport;assert.equal(key().defaultPrevented,true,'pointer lock preserves protection');
+ doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));assert.equal(key().defaultPrevented,true);
+});
