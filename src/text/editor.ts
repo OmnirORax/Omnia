@@ -10,6 +10,7 @@ import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTyp
 import {createDocumentPaintSession} from './paintSession.ts';
 import {documentFontPixels,paintColor,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
+import {guardBuilderHistoryKeymap} from './builderUndoGuard.ts';
 import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
 import {documentFoldBindings} from './folding.ts';
