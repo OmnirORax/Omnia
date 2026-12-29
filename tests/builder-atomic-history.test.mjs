@@ -17,7 +17,7 @@ function setup(){
   const tr=this.state.update(spec);this.state=tr.state;
   if(tr.docChanged&&!streaming&&!syncing)store.changeDocument(origin,{version:1,content:[this.state.doc.toString()]});
  }};
- const setStreaming=(active:boolean)=>{streaming=active;if(active){releaseHistoryTravel??=journal.suspendTravel();}else{releaseHistoryTravel?.();releaseHistoryTravel=undefined;}};
+ const setStreaming=(active)=>{streaming=active;if(active){releaseHistoryTravel??=journal.suspendTravel();}else{releaseHistoryTravel?.();releaseHistoryTravel=undefined;}};
  const preview=createDocumentStreamPreview(target,setStreaming,spec=>{syncing=true;try{target.dispatch(spec);}finally{syncing=false;}});
  return {target,preview,journal,store,origin,other,persisted:()=>store.world.nodes[0].text.content.join(''),otherPersisted:()=>store.world.nodes[1].text?.content.join('')??'',active:()=>streaming};
 }

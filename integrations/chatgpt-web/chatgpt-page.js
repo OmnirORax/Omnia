@@ -531,15 +531,18 @@
   }
   throw Error('ChatGPT did not confirm that every attachment finished uploading. The prompt was not sent; check the paired tab.');
  }
- function putPrompt(box,prompt){
+ function putPrompt(box,prompt,withAttachments){
   box.focus();
   if(box instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;setter?.call(box,prompt);box.dispatchEvent(new Event('input',{bubbles:true}));}
   else{
-   if(!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
-   // Some React-backed rich-text composers update their visible DOM before
-   // their controlled editor state. Explicitly notify the native input path
-   // after insertion, then verify the exact text before enabling Send.
-   box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
+   let handled=false;
+   if(withAttachments){
+    const clipboardData=new DataTransfer();
+    clipboardData.setData('text/plain',prompt);
+    const paste=new ClipboardEvent('paste',{bubbles:true,cancelable:true,composed:true,clipboardData});
+    handled=!box.dispatchEvent(paste)||Boolean(textOf(box));
+   }
+   if(!handled&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
   }
   if((box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete prompt. Nothing was submitted.');
  }
@@ -569,7 +572,7 @@
     const afterUpload=box instanceof HTMLTextAreaElement?box.value:textOf(box);
     if(afterUpload.trim()&&normalized(afterUpload)!==normalized(prompt))throw Error('ChatGPT composer changed during file upload. The draft was preserved and nothing was sent.');
    }
-   if(prompt.trim()&&!(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
+   if(prompt.trim()&&!(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt,attachments.length>0);if(attachments.length)await pause(0);}
    let button;for(let i=0;i<40&&active===job;i++){
     const current=composer();
     // A fresh home composer may be mounted again when its empty state
@@ -579,7 +582,7 @@
      box=current;
      const draft=box instanceof HTMLTextAreaElement?box.value:textOf(box);
      if(draft.trim()&&normalized(draft)!==normalized(prompt))throw Error('ChatGPT replaced its message input with a different draft. Nothing was submitted.');
-     if(prompt.trim()&&!draft.trim())putPrompt(box,prompt);
+     if(prompt.trim()&&!draft.trim())putPrompt(box,prompt,attachments.length>0);
     }
     button=sendButton(box);
     if(button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true')break;
