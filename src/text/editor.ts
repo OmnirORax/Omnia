@@ -23,7 +23,7 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorView, drawSelection, keymap, placeholder, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -53,7 +53,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const current = locate(read(), origin); if (!current) return;
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
-  let syncing=false,isolatedSave=false,failed = false, editor: EditorView | undefined;
+  let syncing=false,isolatedSave=false,failed = false, editor: EditorView | undefined, draftEditor: EditorView | undefined;
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
@@ -62,7 +62,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -75,19 +75,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
   host.addEventListener('keydown',event => {event.stopPropagation();});
   host.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.repeat){event.preventDefault();event.stopImmediatePropagation();}},true);
-  const run = (command: StateCommand) => { if (editor) { command(editor); editor.focus(); } };
+  const run = (command: StateCommand, target=editor) => { if (target) { command(target); target.focus(); } };
   let headingMenu: HTMLElement | undefined;
-  const chooseHeading = () => {
+  const chooseHeading = (target:EditorView) => {
     headingMenu?.remove(); headingMenu = document.createElement('div'); headingMenu.className = 'document-tools';
-    for (let level = 0; level <= 6; level++) { const b = document.createElement('button'); b.textContent = level ? `H${level}` : '¶'; b.onclick = () => { run(heading(level)); headingMenu?.remove(); headingMenu = undefined; }; headingMenu.append(b); }
-    host.before(headingMenu); return true;
+    for (let level = 0; level <= 6; level++) { const b = document.createElement('button'); b.textContent = level ? `H${level}` : '¶'; b.onclick = () => { run(heading(level),target); headingMenu?.remove(); headingMenu = undefined; }; headingMenu.append(b); }
+    (target===draftEditor?draftHost:host).before(headingMenu); return true;
   };
   let fontSizeOffset = 0;
   const font = (delta: number) => () => { const paint=readPaint(read(),'nodeText',origin); fontSizeOffset=documentFontPixels(paint,documentFontPixels(paint,fontSizeOffset)-documentFontPixels(paint)+delta)-documentFontPixels(paint); applyDocumentPaint(paint); return true; };
-  const regex = () => {
-    if (!editor) return false;
-    const q = getSearchQuery(editor.state); editor.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search:q.search,replace:q.replace,caseSensitive:q.caseSensitive,regexp:true })) });
-    return openSearchPanel(editor);
+  const regex = (target:EditorView) => {
+    const q = getSearchQuery(target.state); target.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search:q.search,replace:q.replace,caseSensitive:q.caseSensitive,regexp:true })) });
+    return openSearchPanel(target);
   };
   const copy = (event: ClipboardEvent, cut: boolean) => {
     if (!editor || !event.clipboardData) return false;
@@ -111,7 +110,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let stopBuilderSync:(()=>void)|undefined,builderLinked=false,builderLinkWanted=false,builderLinkRetry:ReturnType<typeof setTimeout>|undefined;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
-  const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
+  const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
+  const draftAccess=new Compartment();
+  const draftText=()=>draftEditor?.state.doc.toString()??'';
+  function clearDraft(){
+    if(!draftEditor?.state.doc.length)return;
+    draftEditor.setState(createDraftState());
+    updateControls();
+  }
   const send=document.createElement('button');send.type='button';
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
@@ -198,7 +204,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;setIcon(webSearch,'Web search','Web search '+(webSearchEnabled?'on':'off'));webSearch.setAttribute('aria-pressed',String(webSearchEnabled));
-    generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();setIcon(generateImageButton,'Generate image');
+    generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!draftText().trim();setIcon(generateImageButton,'Generate image');
     workspaceToolsButton.hidden=selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
@@ -209,7 +215,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=!chatting&&(loading||!model.value);
-    builderButton.disabled=!builderRunning&&(busy||(!input.value.trim()&&!attachments.length));
+    builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
     setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
@@ -689,7 +695,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     finally{loading=false;updateControls();renderAttachments();}
   };
   controls.insertBefore(githubButton,billingLabel);
-  composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,input,send,builderButton,builderSyncButton);
+  composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,draftHost,send,builderButton,builderSyncButton);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -729,7 +735,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open){draftEditor??=new EditorView({parent:draftHost,state:createDraftState()});renderLinked();}chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(builderDiagnostics,chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
@@ -737,12 +743,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
-  input.addEventListener('input',updateControls);
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
   workspaceToolsButton.onclick=()=>{if(!chatting){workspaceToolsEnabled=!workspaceToolsEnabled;updateControls();}};
   async function generateWorkspaceImage(){
-    const prompt=input.value.trim(),accountIndex=Number(account.value);
+    const prompt=draftText().trim(),accountIndex=Number(account.value);
     if(!prompt||selectedAccount()?.provider!=='api'||!selectedAccount()?.connected)return;
     const controller=new AbortController();imageGenerationAbort=controller;loading=true;updateControls();feedback('Generating image with the paid API…');
     try{
@@ -782,10 +787,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
   view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
-  composer.addEventListener('keydown',event=>{
-    event.stopPropagation();
-    if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!event.ctrlKey&&!event.metaKey){event.preventDefault();if(builderLinked)void buildWithWeb();else void sendChat();}
-  });
+  composer.addEventListener('keydown',event=>event.stopPropagation());
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
     let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
@@ -925,7 +927,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
   }
   async function buildWithWeb(){
-    const draft=input.value,prompt=draft.trim();
+    const draft=draftText(),prompt=draft.trim();
     if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'));
@@ -940,7 +942,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -961,8 +963,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const target=editor;
     const files=override===undefined?attachments.slice():[];
     const images=files.flatMap(file=>file.image?[file.image]:[]),documents=files.flatMap(file=>file.data?[{name:file.name,data:file.data}]:[]);
-    const prompt=override??[input.value.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
-    if(!prompt){input.focus();return;}
+    const prompt=override??[draftText().trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
+    if(!prompt){draftEditor?.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
     const prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n';
@@ -992,7 +994,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';
     if(!preview){reasoningSummaryText.textContent='';reasoningSummaryPanel.hidden=true;reasoningSummaryPanel.open=false;}
-    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
+    chatting=true;updateControls();renderAttachments();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(true))});feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
@@ -1058,11 +1060,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
         if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,proposals);if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
-        input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
+        clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       if(result.limited)feedback('API output limit reached. Partial response saved.');
-      input.focus();
+      draftEditor?.focus();
      }catch(error){
       restore();
       if(view.root.isConnected){
@@ -1073,18 +1075,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
             const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+(connectedChat(requestWorldForDisplay,origin)?visibleEditReply(received,false):received):'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
-              if(!failed){input.value='';}
+              if(!failed){clearDraft();}
             }
           }
           feedback('ChatGPT generation stopped.');
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(false))});if(view.root.isConnected)refreshAppearance();}
   }
-  const bindings: import('@codemirror/view').KeyBinding[] = [
-      { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
-      ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);input.focus();return true;}}]:[]),
+  const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
       { key:'Mod-b',run:wrap('**') }, { key:'Mod-i',run:wrap('*') },
       { key:'Mod-ArrowUp',run:moveLines(-1) }, { key:'Mod-ArrowDown',run:moveLines(1) },
@@ -1096,15 +1096,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       { key:'Mod-PageUp',run:font(1) }, { key:'Mod-PageDown',run:font(-1) },
       ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
+  const bindings=[
+      { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
+      ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);draftEditor?.focus();return true;}}]:[]),
+    ...editingBindings,
+  ];
   const effectiveBindings=documentHistoryBindings(bindings,direction=>{if(!streaming)travelGlobalHistory(direction);});
   const shortcutMap=new Compartment();
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
-    EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
-    EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
-    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
-    EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
-    markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
+  const documentEditing=[
+    history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
+    documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
+    markdown({extensions:[Strikethrough,TaskList,Table],addKeymap:false}),documentTablePresentation(read),
+    codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
@@ -1112,7 +1115,30 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       { tag:tags.heading3,fontSize:'calc(1.3em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'calc(1.15em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading5,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading6,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.processingInstruction,color:'var(--document-text-color)',textShadow:'var(--document-text-shadow)' },
     ])),
-    search({ top:true }),
+    EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
+  ];
+  const draftShortcuts=new Compartment();
+  const draftBindings=()=>Prec.highest(keymap.of([
+    {key:'Mod-Enter',run:()=>{if(!chatting){if(builderLinked)void buildWithWeb();else void sendChat();}return true;}},
+    {key:'Escape',run:v=>{if(headingMenu){headingMenu.remove();headingMenu=undefined;return true;}return closeSearchPanel(v)||singleCursor(v);}},
+    ...remapDocumentBindings(editingBindings),
+  ]));
+  function createDraftState(){
+    return EditorState.create({extensions:[
+      ...documentEditing,glyphField,draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
+      EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
+      placeholder('Message ChatGPT'),
+      draftShortcuts.of(draftBindings()),
+      EditorView.contentAttributes.of({'aria-label':'Message ChatGPT',spellcheck:'true'}),
+      EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
+    ]});
+  }
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
+    EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+    deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
+    EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
+    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
+    ...documentEditing, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
@@ -1131,9 +1157,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       },
     }),
     EditorView.updateListener.of(update => { if (update.docChanged) {save();queueSourceReview();} }),
-    EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0',minHeight:'120px'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
   ] }) });
-  releaseShortcuts=shortcuts.subscribe(()=>{if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
+  releaseShortcuts=shortcuts.subscribe(()=>{draftEditor?.dispatch({effects:draftShortcuts.reconfigure(draftBindings())});if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
   const labels=new Map(documentShortcutCatalog().map(item=>[item.id,item.label]));
   releaseActions=registerContextActions({label:'Document',owns:element=>view.root.contains(element),read:()=>{
     const seen=new Set<string>();return documentBindings(effectiveBindings).flatMap(({definition,binding})=>{if(seen.has(definition.id))return [];seen.add(definition.id);const label=labels.get(definition.id)??definition.label;return [{id:definition.id,defaultKey:definition.defaultKey,label,key:shortcutBinding('Document',definition.id,definition.defaultKey),run:()=>{if(editor){binding.run?.(editor);editor.focus();}}}];});
@@ -1167,31 +1192,36 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function refreshPaint(world:World){
     const node=readPaint(world,'nodes',origin);
     const color=brightHex(node.color!,node.brightness??1);
+    draftHost.style.setProperty('--document-highlight-fill',paintColor({...node,color}));
     host.style.setProperty('--document-highlight-fill',paintColor({...node,color}));
     host.style.setProperty('--document-highlight-edge',paintColor({color,opacity:node.opacity}));
+    draftHost.style.setProperty('--document-highlight-edge',paintColor({color,opacity:node.opacity}));
     const rule=world.appearance?.imageColors?.default,palette=world.appearance?.text?.palette;
     const autoGlow=ruleAuto(rule,'textGlow')&&!palette?.debugPattern?palette?.colors[0]:undefined;
     host.style.setProperty('--document-highlight-glow',textGlowShadow(node.glow??0,paintColor({color:autoGlow??node.glowColor??color,opacity:node.opacity})));
+    draftHost.style.setProperty('--document-highlight-glow',textGlowShadow(node.glow??0,paintColor({color:autoGlow??node.glowColor??color,opacity:node.opacity})));
     paintSession.render(readPaint(world,'nodeText',origin));
   }
   function applyDocumentPaint(paint:ResolvedPaint){
-    setDOMTextPaint(host.style,paint);
     const size=documentFontPixels(paint,fontSizeOffset);
-    host.style.fontSize=`${size}px`;
-    host.style.setProperty('--document-text-color',host.style.color);
-    host.style.setProperty('--document-text-shadow',host.style.textShadow);
-    const singleFace=!!paint.font&&isImportedFont(paint.font);
-    host.style.setProperty('--document-bold-scale',String(documentBoldScale(paint.embolden,singleFace)));
-    host.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
-    const stroke=documentBoldStroke(paint.embolden);
-    host.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
-    host.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
+    for(const surface of [host,draftHost]){
+      setDOMTextPaint(surface.style,paint);
+      surface.style.fontSize=`${size}px`;
+      surface.style.setProperty('--document-text-color',surface.style.color);
+      surface.style.setProperty('--document-text-shadow',surface.style.textShadow);
+      const singleFace=!!paint.font&&isImportedFont(paint.font);
+      surface.style.setProperty('--document-bold-scale',String(documentBoldScale(paint.embolden,singleFace)));
+      surface.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
+      const stroke=documentBoldStroke(paint.embolden);
+      surface.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
+      surface.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
+    }
     const changed=palettePaint.render(paint);
     const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
     const paletteKey=!!palette,typography=JSON.stringify([paint.font,size,paint.embolden]);
     const effects=[];
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
-    if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
+    if(typography!==laidOutTypography){draftEditor?.requestMeasure();laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
     if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
     const nextGlow=palettePaint.gpuPixelGlow;
     if(gpuGlow!==nextGlow){gpuGlow=nextGlow;effects.push(useDocumentGpuGlow.of(gpuGlow));}
