@@ -769,12 +769,13 @@
      const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity),status=activity?.label||'';
      if(status!==reportedPublicActivity){reportedPublicActivity=status;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});}
      if(activity?.control){
-      const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true',signature=activity.id+'|'+status+'|'+expanded;
+      const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true';
+      const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null;
+      const signature=activity.id+'|'+status+'|'+expanded+'|'+disclosureEvidence;
       if(signature!==reportedActivitySignature){
        reportedActivitySignature=signature;
        const attr=name=>node.getAttribute(name)||'';
        const nestedControls=node.querySelectorAll('button,[role="button"]').length;
-       const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null;
        const diagnostic='LIVE DIAG activity-control tag='+node.tagName.toLowerCase()+'; role='+attr('role')+'; aria-expanded='+(attr('aria-expanded')||'missing')+'; aria-controls='+(attr('aria-controls')||'missing')+'; data-state='+(attr('data-state')||'missing')+'; aria-label='+(attr('aria-label')||'missing')+'; testid='+(attr('data-testid')||'missing')+'; nestedControls='+nestedControls+'; disclosureEvidence='+(disclosureEvidence?'yes':'no');
        void report(job,'progress',{phase:'diagnostic',message:diagnostic});
        if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
