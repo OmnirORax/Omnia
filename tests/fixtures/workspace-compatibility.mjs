@@ -196,3 +196,9 @@ workspaceFixtures.push({id:'native-slider-text-carrier',edit:world=>{
  const created=createLibraryInkPreset(world,{color:'#12ab34',brightness:.5,transparency:.3,stops:2,spread:7});
  acApplyAppearance(world,created.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
 }});
+
+workspaceFixtures.push({id:'node-bound-axis-frame',edit:world=>{
+ const a=addStructure(world,[0,0,0],1),b=addStructure(world,[1,0,0],2);
+ world.axes=[{id:'fixture-axis',ends:[a.origin,b.origin],members:[a.origin,b.origin],x:[1,0,0],y:[0,1,0],z:[0,0,1]}];
+ world.activeAxis='fixture-axis';
+}});

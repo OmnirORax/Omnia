@@ -115,3 +115,41 @@ test('partial import metadata follows selected settings and content', () => {
     assert.equal(imported.nodes.length,current.nodes.length+choice.nodes.length);
   }
 });
+
+function axisWorld(born, id) {
+  const world = emptyWorld(), a = addStructure(world,[0,0,0],born), b = addStructure(world,[1,0,0],born+1);
+  world.axes = [{id,ends:[a.origin,b.origin],members:[a.origin,b.origin],x:[1,0,0],y:[0,1,0],z:[0,0,1]}];
+  world.activeAxis = id;
+  return validateWorld(world);
+}
+test('complete replacement of an axis-free save removes the destination axes and active axis', () => {
+  const source = emptyWorld(); addStructure(source,[4,0,0],100);
+  const current = axisWorld(10,'destination'), before = structuredClone(current);
+  const file = parsePartsFile(JSON.stringify(createPartsFile(source,fullChoice(source))));
+  assert.equal(file.world.axes,undefined);
+  const next = preparePartsImport(current,file,availableChoice(file),true);
+  assert.deepEqual(next.nodes,source.nodes);
+  assert.equal(next.axes,undefined); assert.equal(next.activeAxis,undefined);
+  assert.deepEqual(current,before);
+  validateWorld(next);
+});
+test('full workspace export and replacement preserve source axis frames, not destination frames', () => {
+  const source = axisWorld(100,'source'), current = axisWorld(10,'destination');
+  const file = parsePartsFile(JSON.stringify(createPartsFile(source,fullChoice(source))));
+  assert.deepEqual(file.world.axes,source.axes); assert.equal(file.world.activeAxis,'source');
+  const next = preparePartsImport(current,file,availableChoice(file),true);
+  assert.deepEqual(next.axes,source.axes); assert.equal(next.activeAxis,'source');
+  validateWorld(next);
+});
+test('partial export excludes incomplete frames; additive and settings imports leave destination axes intact', () => {
+  const source = axisWorld(100,'source'), current = axisWorld(10,'destination');
+  const partial = createPartsFile(source,content([source.nodes[0]]));
+  assert.deepEqual(partial.world.axes,[]); assert.equal(partial.world.activeAxis,undefined);
+  assert.equal(partial.world.nodes.length,1);
+  for (const choice of [availableChoice(partial),{nodes:[],settings:true,scene:false,appearance:false}]) {
+    const file = parsePartsFile(JSON.stringify(createPartsFile(source,choice)));
+    const next = preparePartsImport(current,file,availableChoice(file),false);
+    assert.deepEqual(next.axes,current.axes); assert.equal(next.activeAxis,'destination');
+    validateWorld(next);
+  }
+});
