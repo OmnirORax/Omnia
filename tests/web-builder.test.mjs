@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -711,6 +711,11 @@ test('plain-layout manual streaming emits a partial body before the response Cop
  assert.equal(result.result.type,'complete',result.result.message);
  assert.deepEqual(result.reports.filter(r=>r.phase==='delta').map(r=>r.text),['Partial answer','Partial answer, now complete.']);
  assert.equal(result.result.text,'Partial answer, now complete.');
+});
+
+test('linked Builder activity disclosure sends a scoped toggle command to the paired tab',async()=>{
+ const fake=fakeRuntime(),events=[];
+ try{const close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));fake.receive({type:'ready'});assert.equal(toggleBuilderActivity('activity-7'),true);assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',activityId:'activity-7'}]);close();assert.equal(toggleBuilderActivity('activity-7'),false);}finally{delete globalThis.chrome;}
 });
 
 test('outbound Builder forwards cumulative deltas only after submission',async()=>{
