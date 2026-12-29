@@ -13,7 +13,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {isNativePaintLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,sceneSliderArgs,type SceneNumericRow} from './sceneSlider.ts';
-import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
+import {acTransparencyBinding,acSaturationBinding,acHueBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
 import {glyphSmoothing,setGlyphSmoothing,subscribeGlyphSmoothing,previewGlyphSmoothing} from './documentWallpaper.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -831,7 +831,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
- const hueOffsetRow=materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueOffsetRow=registerMaterialRow('edgeHueGap',slider(...sceneSliderArgs(acHueBinding(()=>material().edgeHueGap,{commit:updateMaterial,preview:previewMaterial,mixed:()=>mixedMaterial('edgeHueGap')},!origin))));
  const hueCoupleRow=checkbox('',()=>!!selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).value,on=>{cancelEdits();updateMaterial({backgroundHueCouple:on});sync();},()=>!materialEditable(),()=>selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).mixed);
  const hueCouple=hueCoupleRow.querySelector('input')!;
  hueCoupleRow.title='Also apply WB hue offset to Spatial AC window contour glow';

@@ -342,7 +342,7 @@ function positionGSlider(x:number,y:number,saturation=false,syncNow=true){
   const preview=binding.preview;
   const row=slider(...sceneSliderArgs({...binding,preview:n=>{
    preview?.(n);
-   if(n!==undefined)showTransientCursorReadout((field==='intensity'?'Text intensity · ':field==='spread'?'Text spread · ':field==='saturation'?'Text saturation · ':field==='hue'?'Text hue · ':'Window background transparency · ')+input.value,cursorPosition());
+   if(n!==undefined)showTransientCursorReadout((field==='intensity'?'Text intensity · ':field==='spread'?'Text spread · ':field==='saturation'?'Text saturation · ':field==='hue'?'Text hue offset · ':'Window background transparency · ')+input.value,cursorPosition());
   }}));
   row.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;overflow:hidden;';
   row.setAttribute('aria-hidden','true');row.setAttribute('data-spatial-exclude','');

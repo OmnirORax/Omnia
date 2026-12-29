@@ -26,24 +26,20 @@ test('closed-panel chord projections use the AC field domains and fractional rea
  assert.equal(acReadMaterial(world,undefined,['ordinary:icon']).saturation,1.24375);
  assert.equal(transparency.read(),37.25);assert.equal(commits,2);
 });
-test('G+H projects the native text raw-hue slider and activates its hue source when edited',()=>{
+test('G+H projects text hue offset without changing glow source',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
  setPaintHierarchyActive(world,undefined,keys,true);
  let preview=world,commits=0;
  const host={read:()=>world,change:edit=>{commits++;edit(world);},preview:next=>{preview=next;},canEdit:()=>true};
- const hue=globalACShortcutBinding('hue',host),glyph=['ordinary:glyphGlow'];
- const panel=acHueBinding(()=>acReadGlow(world,undefined,glyph),{commit:delta=>{acApplyAppearance(world,acEditGlowWorld(world,undefined,glyph,delta,true));},preview(){}},true);
- assert.deepEqual(domain(hue),domain(panel));
- assert.equal(hue.label,'Text hue %');assert.equal(hue.read(),100);
- const before=structuredClone(world);
- hue.preview(42.5);assert.deepEqual(world,before);assert.equal(commits,0);
- assert.equal(acReadGlow(preview,undefined,glyph).sourceMode,'hue');
- assert.ok(Math.abs(acReadGlow(preview,undefined,glyph).rawHueStrength-.425)<1e-12);
+ const hue=globalACShortcutBinding('hue',host),text=['ordinary:text','ordinary:icon'],glyph=['ordinary:glyphGlow'];
+ const panel=acHueBinding(()=>acReadMaterial(world,undefined,text).edgeHueGap,{commit(){},preview(){}},true);
+ assert.deepEqual(domain(hue),domain(panel));assert.equal(hue.label,'Hue offset %');
+ const before=structuredClone(world),glow=structuredClone(acReadGlow(world,undefined,glyph));
+ hue.preview(-25.5);assert.deepEqual(world,before);assert.equal(commits,0);
+ assert.equal(acReadMaterial(preview,undefined,text).edgeHueGap,-.255);
  hue.preview();assert.equal(preview,world);
- hue.commit(42.5);
- assert.equal(acReadGlow(world,undefined,glyph).sourceMode,'hue');
- assert.ok(Math.abs(acReadGlow(world,undefined,glyph).rawHueStrength-.425)<1e-12);
- assert.equal(hue.read(),42.5);assert.equal(commits,1);
+ hue.commit(42.5);assert.equal(acReadMaterial(world,undefined,text).edgeHueGap,.425);
+ assert.deepEqual(acReadGlow(world,undefined,glyph),glow);assert.equal(hue.read(),42.5);assert.equal(commits,1);
 });
 test('intensity and spread inherit live modes and preserve independent fields',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);

@@ -2,7 +2,7 @@ import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import type {World} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
-import {AC_GLOW_MAX_SPREAD,AC_RAW_HUE_STRENGTH,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
+import {AC_GLOW_MAX_SPREAD,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
 import {AC_TEXT_HUE_SLIDER_ID,AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,type IntensityMode,acBackgroundTransparency,acReadMaterial,acReadGlow,acEditMaterialWorld,acEditGlowWorld,acApplyAppearance,acEditedPaintVisible} from './acIntensity.ts';
 import type {GlowEdit} from './imageV2Settings.ts';
 import type {PaintLeafKey} from './autoColorChannels.ts';
@@ -30,8 +30,8 @@ export function acTransparencyBinding(value:()=>number,host:NumericHost<{transpa
 export function acSaturationBinding(value:()=>number,host:NumericHost<{saturation:number}>,global:boolean){
  return percentBinding('Saturation %',200,value,n=>({saturation:n/100}),host,global?AC_TEXT_SATURATION_SLIDER_ID:undefined);
 }
-export function acHueBinding(glow:()=>ACGlowSettings,host:DeltaHost<GlowEdit>,global:boolean){
- return percentBinding('Text hue %',100,()=>glow().rawHueStrength??AC_RAW_HUE_STRENGTH.initial,n=>({rawHueStrength:n/100,sourceMode:'hue'}),host,global?AC_TEXT_HUE_SLIDER_ID:undefined);
+export function acHueBinding(value:()=>number,host:NumericHost<{edgeHueGap:number}>,global:boolean){
+ return {...percentBinding('Hue offset %',50,value,n=>({edgeHueGap:n/100}),host,global?AC_TEXT_HUE_SLIDER_ID:undefined),min:-50,format:(n:number)=>(n>0?'+':'')+formatACTransparencyPercent(n)};
 }
 export function acIntensityBinding(mode:()=>IntensityMode,glow:()=>ACGlowSettings,host:DeltaHost<GlowEdit>&{profiles?:()=>ACGlowSettings[]},global:boolean){
  const domain=()=>intensityDomain(mode()),delta=(n:number)=>domain().delta(n);
@@ -84,9 +84,10 @@ export function globalACShortcutBinding(field:ACSliderField,host:ShortcutHost):S
   ...editHost(text,(world,delta:{saturation:number})=>acEditMaterialWorld(world,undefined,text,delta,true)),
   mixed:()=>mixedValues(text.map(key=>acReadMaterial(host.read(),undefined,[key]).saturation))
  },true);
+ if(field==='hue')return acHueBinding(()=>acReadMaterial(host.read(),undefined,text).edgeHueGap,{...editHost(text,(world,delta:{edgeHueGap:number})=>acEditMaterialWorld(world,undefined,text,delta,true)),mixed:()=>mixedValues(text.map(key=>acReadMaterial(host.read(),undefined,[key]).edgeHueGap))},true);
  const glow=()=>acReadGlow(host.read(),undefined,glyph);
  const edit=editHost(glyph,(world,delta:GlowEdit)=>acEditGlowWorld(world,undefined,glyph,delta,true));
- if(field==='hue')return acHueBinding(glow,edit,true);
+
  if(field==='intensity')return acIntensityBinding(()=>modes.intensity,glow,edit,true).binding;
  return acSpreadBinding(()=>modes.spread,glow,()=>acSpreadValues(glow(),modes.spread),edit,true).binding;
 }
