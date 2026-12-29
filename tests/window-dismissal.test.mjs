@@ -58,7 +58,7 @@ test('Enter on a focused dial button confirms on release rather than clicking th
  const typing=event(input);keyboard.keydown(typing);keyboard.keyup(event(input));assert.equal(typing.prevented,undefined);assert.equal(calls.length,2);
  const outside=event({kind:'other button'});keyboard.keydown(outside);assert.equal(outside.prevented,undefined);
  keyboard.keydown(event());keyboard.cancel();keyboard.keyup(event());assert.equal(calls.length,2);
- keyboard.keydown(event());windows.register({isConnected:true,contains:()=>true},()=>{},2,true,()=>calls.push('different'));keyboard.keyup(event());assert.deepEqual(calls,['apply','apply']);
+ keyboard.keydown(event());windows.register({isConnected:true,contains:()=>false},()=>{},2,true,()=>calls.push('different'));keyboard.keyup(event());assert.deepEqual(calls,['apply','apply']);
 });
 
 test('pointer selection transfers Enter ownership from the opening field to its active dial',async()=>{
