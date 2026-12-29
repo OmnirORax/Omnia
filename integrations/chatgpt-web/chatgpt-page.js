@@ -92,27 +92,29 @@
    /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
  }
  function publicActivityDomProbe(promptNode){
-  const root=promptNode?.closest('main,[role="main"]');
-  if(!root||!visible(promptNode))return 'no-root';
-  const labels=new Set(),records=[];
+  const root=document.body;
+  if(!root||!visible(promptNode))return 'no-document-root';
+  const records=[];
   for(const node of root.querySelectorAll('*')){
-   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4))continue;
-   const known=knownPublicActivity(node.innerText);
-   if(!known||labels.has(known))continue;
-   labels.add(known);
+   if(records.length>=18)break;
+   if(!visible(node)||node===promptNode||node.contains(promptNode)||promptNode.contains(node)||
+      !(promptNode.compareDocumentPosition(node)&4)||node.closest('nav,form,[role="navigation"],[role="toolbar"],[role="menu"],[role="dialog"],[hidden],.sr-only'))continue;
+   const direct=[...node.childNodes].filter(child=>child.nodeType===3).map(child=>normalized(child.textContent)).filter(Boolean).join(' ');
+   const text=normalized(direct||((node.children?.length??0)===0?node.textContent:'' )).slice(0,100);
+   if(text.length<2||text.length>100)continue;
    let current=node,chain=[];
-   for(let depth=0;current&&depth<5;depth++,current=current.parentElement){
+   for(let depth=0;current&&depth<4;depth++,current=current.parentElement){
     const tag=String(current.tagName||'').toLowerCase();
     const role=current.getAttribute('role')||'';
+    const label=current.getAttribute('aria-label')||'';
     const testid=current.getAttribute('data-testid')||'';
     const expanded=current.getAttribute('aria-expanded');
-    const tabindex=current.getAttribute('tabindex');
-    const cls=String(current.getAttribute('class')||'').split(/\s+/).slice(0,3).join('.');
-    chain.push([tag,role,testid,expanded??'',tabindex??'',cls].join(':'));
+    const cls=String(current.getAttribute('class')||'').split(/\\s+/).slice(0,2).join('.');
+    chain.push([tag,role,label,testid,expanded??'',cls].join(':'));
    }
-   records.push(known+' ['+chain.join(' < ')+']');
+   records.push(JSON.stringify(text)+' ['+chain.join(' < ')+']');
   }
-  return records.slice(-8).join(' | ')||'no-allowlisted-label-nodes';
+  return records.join(' | ')||'no-short-visible-text-nodes-after-prompt';
  }
  function publicActivityStatus(promptNode){
   const root=promptNode?.closest('main,[role="main"]');
