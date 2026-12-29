@@ -1,6 +1,7 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
+import {createBuilderActivity} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -708,22 +709,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
-  const builderActivityRow=document.createElement('div');builderActivityRow.className='document-builder-activity';builderActivityRow.hidden=true;
-  const builderActivityDisclosure=document.createElement('details');
-  const builderActivityText=document.createElement('summary');builderActivityText.className='document-builder-activity-text';builderActivityText.title='Show previous public progress updates';
-  const builderActivityHistory=document.createElement('div');builderActivityHistory.style.whiteSpace='pre-wrap';
-  builderActivityDisclosure.append(builderActivityText,builderActivityHistory);
-  builderActivityRow.append(builderActivityDisclosure);
-  host.after(builderActivityRow);
-  const builderActivityUpdates:string[]=[];
-  function showBuilderActivity(message:string){
-    if(builderActivityUpdates.at(-1)===message)return;
-    builderActivityUpdates.push(message);if(builderActivityUpdates.length>50)builderActivityUpdates.shift();
-    builderActivityText.textContent=message;
-    builderActivityHistory.textContent=builderActivityUpdates.slice(0,-1).join('\n');
-    builderActivityRow.hidden=false;
-  }
-  function clearBuilderActivity(){builderActivityRow.hidden=true;builderActivityUpdates.length=0;builderActivityText.textContent='';builderActivityHistory.textContent='';builderActivityDisclosure.open=false;}
+  const builderActivity=createBuilderActivity(document);
+  host.after(builderActivity.element);
+  function showBuilderActivity(message:string){builderActivity.show(message);}
+  function clearBuilderActivity(){builderActivity.clear();}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';

@@ -363,3 +363,12 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-category.document-chat-icon { display:inline-flex; align-items:center; justify-content:flex-start; gap:5px; width:auto; min-width:0; }
 .document-chat-category.document-chat-icon svg { flex:none; }
+
+
+/* Builder activity: the disclosure is adjacent to the live status label,
+   with its text payload directly below rather than hidden in a history menu. */
+.document-builder-activity { display:grid; gap:3px; padding:2px 7px 5px; font-size:calc(12px * var(--visual-text-scale,1)); }
+.document-builder-activity-line { display:flex; align-items:center; gap:3px; min-width:0; }
+.document-builder-activity-label { min-width:0; overflow-wrap:anywhere; color:#aeb5a5; }
+.document-builder-activity-toggle { display:inline-grid; place-items:center; flex:none; width:18px; height:18px; padding:0; color:#aeb5a5; font-size:14px; line-height:1; }
+.document-builder-activity-content { margin:0 0 0 7px; padding:5px 8px; border-left:1px solid #596052; color:#c8cec0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }
