@@ -99,8 +99,8 @@
    if(records.length>=18)break;
    if(!visible(node)||node===promptNode||node.contains(promptNode)||promptNode.contains(node)||
       !(promptNode.compareDocumentPosition(node)&4)||node.closest('nav,form,[role="navigation"],[role="toolbar"],[role="menu"],[role="dialog"],[hidden],.sr-only'))continue;
-   const direct=[...node.childNodes].filter(child=>child.nodeType===3).map(child=>normalized(child.textContent)).filter(Boolean).join(' ');
-   const text=normalized(direct||((node.children?.length??0)===0?node.textContent:'' )).slice(0,100);
+   const direct=[...node.childNodes].filter(child=>child.nodeType===3).map(child=>normalized(child.textContent??child.nodeValue)).filter(Boolean).join(' ');
+   const text=normalized(direct||((node.children?.length??0)===0?(node.innerText??node.textContent??'') )).slice(0,100);
    if(text.length<2||text.length>100)continue;
    let current=node,chain=[];
    for(let depth=0;current&&depth<4;depth++,current=current.parentElement){
