@@ -138,9 +138,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   speedSlider.title='Controls displayed text speed, not model inference';
   speedLabel.append('Output speed',speedSlider);
   let speed=100,speedPreview:number|undefined;
-  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speed=Math.max(5,Math.min(100,Math.round(Number(saved))));}catch{}
+  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speed=Math.max(5,Math.min(400,Math.round(Number(saved))));}catch{}
   const outputRate=()=>speedPreview??speed;
-  const speedControl=bindOperationValueControl(speedSlider,{label:'Output speed',min:5,max:100,step:1,integer:true,range:speedLabel,read:()=>speed,format:n=>Math.round(n)+' ch/s',feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:n=>{speedPreview=n;},commit:n=>{speed=n;speedPreview=undefined;try{localStorage.setItem('omnia.outputSpeed',String(n));}catch{}}});
+  const speedControl=bindOperationValueControl(speedSlider,{label:'Output speed',min:5,max:400,step:1,integer:true,range:speedLabel,read:()=>speed,format:n=>Math.round(n)+' ch/s',feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:n=>{speedPreview=n;},commit:n=>{speed=n;speedPreview=undefined;try{localStorage.setItem('omnia.outputSpeed',String(n));}catch{}}});
   function pacedChunk(text:string,offset:number,budget:number){if(!Number.isFinite(budget))return text.slice(offset);let end=offset;while(end<text.length&&budget-->=1)end+=text.codePointAt(end)!>0xffff?2:1;return text.slice(offset,end);}
   function outputBudget(elapsed:number){return Math.min(250,Math.max(0,elapsed))*outputRate()/1000;}
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
