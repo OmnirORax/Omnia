@@ -83,15 +83,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'neutralBlackOnly'|'neutralNoGlow'|'edgeExcludeBW'>;
- function numeric(key:NumericKey,label:string,max:number,bitmap:boolean,previewInterval=0){
-  const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
-   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,previewInterval,
-  });
-  if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
-  return row;
- }
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys[0];
  const availableCarrierLeaves=origin?NODE_PAINT_LEAVES:PAINT_LEAVES;
  const availableCarrierKey=(key:PaintLeafKey)=>availableCarrierLeaves.includes(paintKeyParts(key)[1]);

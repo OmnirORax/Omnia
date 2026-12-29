@@ -13,7 +13,7 @@ class DisclosureWidget extends WidgetType {
 }
 const matcher = new MatchDecorator({
   regexp: /^\s*(?:\*\*)?(?:ChatGPT is responding|responding)(?:\.{3}|…)?(?:\*\*)?[^\S\n]*$/gi,
-  decorate(add, from, to) {
+  decorate(add, _from, to) {
     add(to, to, Decoration.widget({widget: new DisclosureWidget(), side: 1}));
   },
 });

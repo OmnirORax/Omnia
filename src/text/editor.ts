@@ -732,9 +732,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderDiagnostics.hidden=chatPanel.hidden;
     builderDiagnosticSamples.push(sample);
     if(builderDiagnosticSamples.length>80)builderDiagnosticSamples=builderDiagnosticSamples.slice(-80);
-    builderDiagnosticsSummary.textContent='Builder diagnostics · '+(manualBuilder?'generating / observing':'last run');
+    builderDiagnosticsSummary.textContent='Builder diagnostics · '+(builderRunning?'generating / observing':'last run');
     builderDiagnosticsLatest.textContent=sample;
     builderDiagnosticsHistory.textContent=builderDiagnosticSamples.join(String.fromCharCode(10));
+  }
+  function beginBuilderDiagnostic(source:'web'|'omnium'){
+    builderDiagnosticSamples=[];
+    recordBuilderDiagnostic('APP start source='+source+'; submitted=no; responseChars=0');
+    markBuilderDiagnosticState('starting');
+    builderDiagnostics.open=true;
   }
   function showBuilderDiagnostic(message:string){
     if(!isBuilderDiagnosticProgress(message))return false;
@@ -942,12 +948,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
-      if(event.type==='pending'){builderLinked=false;updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
-      if(event.type==='error'){unlinkBuilder(false,true);feedback(event.message);return;}
+      if(event.type==='pending'){builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
+      if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
+      if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
-        builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
+        beginBuilderDiagnostic('web');
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
         const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
         controller.signal.addEventListener('abort',()=>unlinkBuilder(),{once:true});
@@ -955,7 +961,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
-        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
+        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
@@ -975,9 +981,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'));
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
+    beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
     feedback('Connecting to paired ChatGPT Web using its selected model…');
-    let completed=false;
+    let completed=false,receivedChars=0,submitted=false;
+    const startedAt=performance.now();
+    const heartbeat=setInterval(()=>recordBuilderDiagnostic('APP waiting; submitted='+(submitted?'yes':'no')+'; responseChars='+receivedChars+'; elapsed='+Math.round(performance.now()-startedAt)+'ms'),2000);
     try{
       const builderFiles=await Promise.all(attachments.map(async file=>{
         let data=file.image??file.data;
@@ -985,11 +994,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!isBuilderDiagnosticProgress(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
-    }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+      recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
+      markBuilderDiagnosticState(completed?'completed':'failed · document changed');
+    }catch(error){if(view.root.isConnected){markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(error instanceof Error?error.message:String(error));}}
+    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}
