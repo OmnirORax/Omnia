@@ -33,12 +33,10 @@ test('document expansion is repeatable and records each geometry change through 
 test('a fresh toggle closure detects an expanded window and recenters it from CSS geometry after reload',()=>{
  const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
  const props={left:'308px',top:'0px',right:'auto',width:'684px',height:'700px',minWidth:'0px',minHeight:'0px',maxWidth:'none'};
- const style={};
- Object.defineProperties(style,{
-  cssText:{get(){return JSON.stringify(props);},set(value){for(const key of Object.keys(props))delete props[key];Object.assign(props,JSON.parse(value));}},
+ const style=new Proxy({removeProperty(name){const key=name.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());delete props[key];}},{
+  get(target,key){if(key==='cssText')return JSON.stringify(props);if(key in target)return target[key];return props[key];},
+  set(target,key,value){if(key==='cssText'){for(const name of Object.keys(props))delete props[name];Object.assign(props,JSON.parse(value));return true;}props[key]=String(value);return true;}
  });
- Object.assign(style,props);
- style.removeProperty=name=>{const key=name.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());delete props[key];delete style[key];};
  const normal=box(350,0,246,700),expanded=box(308,0,684,700);
  const root={style,isConnected:true,contains:()=>false,getBoundingClientRect(){return props.width?expanded:normal;}};
  const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
