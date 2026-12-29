@@ -299,15 +299,17 @@ function showSystemMessage(text:string){
  message=text;status.hidden=false;statusText.data=text;
  const now=new Date(),time=now.toLocaleTimeString();
  const item=document.createElement('li'),stamp=document.createElement('time'),content=document.createElement('span');
- stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.append(stamp,content);systemMessageLogEntries.append(item);
+ stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.append(stamp,content);systemMessageLogEntries.append(item);if(!systemMessageLog.hidden)item.scrollIntoView({block:'nearest'});
  clearTimeout(systemMessageTimer);
  systemMessageTimer=setTimeout(()=>{if(statusText.data===text){message='';statusText.data=store.message||'';status.hidden=!statusText.data;}},4500);
 }
 systemMessageLogClose.onclick=()=>{systemMessageLog.hidden=true;};
 window.addEventListener('keydown',event=>{
  const target=event.target instanceof Element?event.target:undefined;
- if((event.key!=='<'&&event.code!=='IntlBackslash')||target?.closest('input,textarea,select,[contenteditable="true"],.cm-editor,[data-input-owner]'))return;
- event.preventDefault();event.stopPropagation();systemMessageLog.hidden=!systemMessageLog.hidden;
+ if(event.defaultPrevented||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
+   (event.key!=='<'&&event.code!=='IntlBackslash')||
+   target?.closest('input,textarea,select,[contenteditable="true"],.cm-editor,[data-input-owner]'))return;
+ event.preventDefault();event.stopImmediatePropagation();systemMessageLog.hidden=!systemMessageLog.hidden;
  if(!systemMessageLog.hidden)systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
 },true);
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
