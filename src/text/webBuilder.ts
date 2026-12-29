@@ -60,7 +60,8 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 }
 
 export type BuilderSyncEvent=
- | {type:'ready'}
+ | {type:'ready';toggleActivity:()=>void}
+ | {type:'activity-toggle-result';ok:boolean;message:string}
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
@@ -84,6 +85,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
     const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;ok?:boolean};
+    if(event.type==='activity-toggle-result'&&typeof event.ok==='boolean'&&typeof event.message==='string'){onEvent({type:'activity-toggle-result',ok:event.ok,message:event.message});return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
