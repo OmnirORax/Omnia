@@ -250,7 +250,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  if(port.name!==PORT_NAME||!isOmnium(port.sender?.url)){port.disconnect();return;}
  let used=false,job;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
- port.onMessage.addListener(message=>{
+ port.onMessage.addListener(async message=>{
   if(!used){used=true;
    if(message?.type!=='send'||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
