@@ -16,6 +16,7 @@ export function createWindowDismissal() {
       if (root) entries.get(root)!.order = ++sequence;
       return root;
     },
+    topElement(){return top()?.[0] as HTMLElement|undefined;},
     owns(target:Node){return !!top()?.[0].contains(target);},
     confirmWithin(root:WindowRoot){const active=top();if(!active?.[1].confirm||!root.contains(active[0] as Node))return false;active[1].confirm();return true;},
     canConfirm(){return !!top()?.[1].confirm;},
@@ -65,6 +66,7 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
   return ()=>{dispose();root.removeAttribute('data-registered-window');};
 }
 export const closeActiveWindow = () => windows.close();
+export const activeWindowElement=()=>windows.topElement();;
 
 export const confirmActiveWindow=()=>windows.confirm();
 export const hasConfirmableWindow=()=>windows.canConfirm();

@@ -48,7 +48,7 @@ import {installQuestPointer} from './ui/questPointer.ts';
 import {installValueDrag,setValueDragShortcutTarget} from './ui/valueDrag.ts';
 import {sceneSlider,sceneSliderArgs} from './scene/sceneSlider.ts';
 import {globalACShortcutBinding,type ACSliderField} from './scene/acSliderBindings.ts';
-import {closeActiveWindow} from './ui/windowDismissal.ts';
+import {closeActiveWindow,activeWindowElement} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
 import {COMPARISON_SHORTCUTS,installComparisonControls,reserveComparisonShortcuts} from './ui/stateComparisonControls.ts';
@@ -1197,6 +1197,7 @@ function worldShortcutActions(includeUnavailable=false){return [
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
  {label:'Open Omnium',key:'F1',scope:'application',run:openWorkspace},
+ {label:'Expand active window',key:'F2',scope:'application',run:()=>activeWindowElement()?.querySelector<HTMLButtonElement>('button[aria-label="Toggle window expansion"]')?.click()},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
  {label:'Scene · UI',key:'U',run:()=>openScene('image')},
