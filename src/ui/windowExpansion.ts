@@ -145,10 +145,18 @@ export function selectCollateralExpansion(root:HTMLElement|undefined):boolean{
  if(source===root){selectedExpansion=undefined;return true;}
  if(source.contains(root)||root.contains(source))return false;
  selectedExpansion=undefined;
- const siblings=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).filter(other=>other!==source&&!source.contains(other)&&!other.contains(source)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none');
+ const siblings=visibleExpansionSiblings(source);
  const {bounds,collateral}=collateralWindowBounds(source.getBoundingClientRect(),root.getBoundingClientRect(),siblings.map(other=>other.getBoundingClientRect()));
  const hidden=collateral.map(i=>siblings[i]);
  return temporarilyExpand(source,bounds,hidden);
+}
+
+function visibleExpansionSiblings(root:HTMLElement){
+ return Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).filter(other=>{
+  if(other===root||root.contains(other)||other.contains(root)||!other.isConnected)return false;
+  const style=getComputedStyle(other);
+  return style.visibility!=='hidden'&&style.display!=='none';
+ });
 }
 
 function temporarilyExpand(root:HTMLElement,bounds:Rect,hidden:HTMLElement[],cover=false){
@@ -164,5 +172,5 @@ export function toggleWindowScreenCover(root:HTMLElement|undefined):boolean{
  if(temporaryExpansion?.cover&&temporaryExpansion.root.isConnected)return restoreCollateralExpansion();
  if(!root?.isConnected||!root.querySelector('button[aria-label="Toggle window expansion"]'))return false;
  restoreCollateralExpansion();
- return temporarilyExpand(root,windowViewport(),[],true);
+ return temporarilyExpand(root,windowViewport(),visibleExpansionSiblings(root),true);
 }
