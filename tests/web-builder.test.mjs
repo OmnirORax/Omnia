@@ -290,13 +290,12 @@ test('content script resumes the exact matching unsent prompt without inserting 
  assert.ok(result.reports.some(r=>r.message?.includes('resuming without duplicating')));
 });
 
-test('content script refuses ambiguous inputs and preserves existing drafts',async()=>{
+test('content script refuses ambiguous inputs without modifying either candidate draft',async()=>{
  const a=new FixtureTextarea(),b=new FixtureTextarea();
+ a.value='first draft';b.value='second draft';
  const ambiguous=await pageFixture({fields:[a,b]});
  assert.equal(ambiguous.sent,0);assert.match(ambiguous.result.message,/visible editable fields: 2, send controls: 1/);
- const draft=new FixtureTextarea({id:'prompt-textarea'});draft.value='unsent draft';
- const busy=await pageFixture({fields:[draft]});
- assert.equal(busy.sent,0);assert.match(busy.result.message,/contains a different unsent draft/);assert.equal(draft.value,'unsent draft');
+ assert.equal(a.value,'first draft');assert.equal(b.value,'second draft');
 });
 test('content script replaces a different unsent text draft before sending the new prompt',async()=>{
  const draft=new FixtureTextarea({id:'prompt-textarea'});
