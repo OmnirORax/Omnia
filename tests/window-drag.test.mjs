@@ -17,6 +17,27 @@ test('shared window drag moves from blank title space, clamps and restores on ca
  }finally{Object.assign(globalThis,previous);}
 });
 
+test('Escape closes through the window owner instead of cancelling reposition; a second left click places it',()=>{
+ const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ class Element{closest(){return null;}}
+ const listeners=new Map();const fire=(type,event={})=>{for(const fn of [...(listeners.get(type)??[])])fn({button:0,key:'Escape',code:'Escape',preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...event});};
+ Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600});
+ try{
+  const root={isConnected:true,style:{cssText:'baseline',left:'',top:'',right:'auto'},getBoundingClientRect:()=>({left:100,top:80})},heading={style:{}};
+  const records=[];const dispose=windowDrag(root,heading,before=>records.push(before));
+  heading.onpointerdown({button:0,target:new Element(),clientX:150,clientY:100,preventDefault(){}});
+  fire('pointerup');fire('pointermove',{clientX:220,clientY:140});
+  const moved=root.style.cssText;
+  const escape=fire('keydown');
+  assert.equal(escape.prevented,undefined,'Escape must remain available to the global focused-window dismissal handler');
+  assert.equal(root.style.cssText,moved,'Escape must not roll the reposition back');
+  fire('pointerdown');
+  assert.deepEqual(records,['baseline'],'a second left click finishes and records the reposition');
+  assert.notEqual(root.style.cssText,'baseline');
+  dispose();
+ }finally{Object.assign(globalThis,previous);}
+});
+
 test('dial move handle translates its relative surface at the displayed scale and releases bindings',()=>{
  const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element{closest(){return this;}}
