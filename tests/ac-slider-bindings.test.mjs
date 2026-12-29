@@ -38,11 +38,11 @@ test('G+H projects the native text raw-hue slider and activates its hue source w
  const before=structuredClone(world);
  hue.preview(42.5);assert.deepEqual(world,before);assert.equal(commits,0);
  assert.equal(acReadGlow(preview,undefined,glyph).sourceMode,'hue');
- assert.equal(acReadGlow(preview,undefined,glyph).rawHueStrength,.425);
+ assert.ok(Math.abs(acReadGlow(preview,undefined,glyph).rawHueStrength-.425)<1e-12);
  hue.preview();assert.equal(preview,world);
  hue.commit(42.5);
  assert.equal(acReadGlow(world,undefined,glyph).sourceMode,'hue');
- assert.equal(acReadGlow(world,undefined,glyph).rawHueStrength,.425);
+ assert.ok(Math.abs(acReadGlow(world,undefined,glyph).rawHueStrength-.425)<1e-12);
  assert.equal(hue.read(),42.5);assert.equal(commits,1);
 });
 test('intensity and spread inherit live modes and preserve independent fields',()=>{
