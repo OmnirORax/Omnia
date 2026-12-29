@@ -3,14 +3,33 @@ import {windowViewport,trackWindowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds} from './windowExpansion.ts';
+import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds,newcomerWindowBounds,availableWindowBounds} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
 
+function makeRoomForPanel(root:HTMLElement,desired:ReturnType<typeof windowViewport>){
+  const view=windowViewport();
+  const others=Array.from(document.querySelectorAll<HTMLElement>('.panel[data-registered-window]')).filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none').map(panel=>({panel,box:panel.getBoundingClientRect()})).filter(({box})=>box.width>0&&box.height>0).sort((a,b)=>a.box.left-b.box.left);
+  const bounds=others.map(({box})=>box),plan=newcomerWindowBounds(view,desired,bounds);
+  const apply=(panel:HTMLElement,box:ReturnType<typeof windowViewport>)=>{
+    const before=panel.style.cssText;
+    Object.assign(panel.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
+    if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
+  };
+  if(plan){others.forEach(({panel},i)=>apply(panel,plan.existing[i]));apply(root,plan.newcomer);return true;}
+  const free=availableWindowBounds(view,desired,bounds);
+  if(others.length&&free&&bounds.some(b=>desired.left<b.left+b.width&&desired.left+desired.width>b.left&&desired.top<b.top+b.height&&desired.top+desired.height>b.top)){
+    apply(root,{...desired,left:Math.max(free.left,Math.min(desired.left,free.left+free.width-desired.width)),top:Math.max(free.top,Math.min(desired.top,free.top+free.height-desired.height))});return true;
+  }
+  return false;
+}
+
 export function placeDocumentPanel(root:HTMLElement){
   if(!root.isConnected||root.dataset.historyPlacement)return;
+  const v=windowViewport();
+  if(makeRoomForPanel(root,{left:v.left,top:v.top,width:Math.max(1,(v.width-16)/4),height:v.height}))return;
   const margin=8,available=Math.max(1,window.innerWidth-2*margin);
   const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>({panel,box:panel.getBoundingClientRect()})).sort((a,b)=>a.box.left-b.box.left);
   const width=Math.min(available/4,available/(existing.length+1));
@@ -49,11 +68,13 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
   requestAnimationFrame(() => {
-    if (!root.isConnected || !point || root.dataset.historyPlacement) return;
+    if (!root.isConnected || root.dataset.historyPlacement || root.classList.contains('node-document-panel')) return;
     const box = root.getBoundingClientRect();
     const v=windowViewport();
-    const left = Math.max(v.left, Math.min(point.x-box.width/2, v.left+v.width-box.width));
-    const top = Math.max(v.top, Math.min(point.y-box.height/2, v.top+v.height-box.height));
+    const left = Math.max(v.left, Math.min((point?.x??box.left+box.width/2)-box.width/2, v.left+v.width-box.width));
+    const top = Math.max(v.top, Math.min((point?.y??box.top+box.height/2)-box.height/2, v.top+v.height-box.height));
+    if(makeRoomForPanel(root,{left,top,width:box.width,height:box.height}))return;
+    if(!point)return;
     root.style.left = `${left}px`; root.style.top = `${top}px`; root.style.right = 'auto';
 
   });

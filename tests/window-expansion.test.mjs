@@ -93,3 +93,11 @@ test('horizontal arrow placement falls back to viewport edges when no neighborin
  assert.deepEqual(horizontalWindowEdge(view,current,'left'),box(40,170,360,280));
  assert.deepEqual(horizontalWindowEdge(view,current,'right'),box(580,170,360,280));
 });
+
+test('newcomers reserve space even when existing panels fill the viewport',async()=>{
+ const {newcomerWindowBounds}=await import('../src/ui/windowExpansion.ts');
+ const v=box(0,0,1000,700),current=box(300,100,250,300);
+ assert.deepEqual(newcomerWindowBounds(v,current,[v]),{existing:[box(0,0,750,700)],newcomer:box(750,0,250,700)});
+ assert.deepEqual(newcomerWindowBounds(v,current,[box(0,0,500,700),box(500,0,500,700)]),{existing:[box(0,0,375,700),box(375,0,375,700)],newcomer:box(750,0,250,700)});
+ assert.equal(newcomerWindowBounds(v,current,[box(0,0,400,700)]),undefined);
+});

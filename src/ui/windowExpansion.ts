@@ -104,3 +104,16 @@ export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right',
  const available=availableWindowBounds(view,current,windows)??view;
  return {...current,left:edge==='left'?available.left:available.left+available.width-current.width};
 }
+
+/** Reserve a newcomer column, proportionally compressing existing windows. Opening-time only. */
+export function newcomerWindowBounds(view:Rect,current:Rect,windows:readonly Rect[]):{existing:Rect[];newcomer:Rect}|undefined{
+ if(!windows.length)return;
+ const free=availableWindowBounds(view,current,windows);
+ if(free&&free.width>=Math.min(current.width,view.width)&&free.height>=Math.min(current.height,view.height))return;
+ const width=Math.min(current.width,view.width/(windows.length+1));
+ const total=windows.reduce((sum,r)=>sum+r.width,0);
+ const scale=Math.min(1,(view.width-width)/total);
+ let left=view.left;
+ const existing=windows.map(r=>{const next={left,top:view.top,width:r.width*scale,height:view.height};left+=next.width;return next;});
+ return {existing,newcomer:{left,top:view.top,width,height:view.height}};
+}
