@@ -488,7 +488,9 @@
  function disclosureScopes(user,scope){
   const scopes=new Set();
   const after=node=>node?.isConnected&&!node.contains(user)&&Boolean(user.compareDocumentPosition(node)&4);
-  if(after(scope))scopes.add(scope);
+  // Only inspect the activity/status region between the submitted prompt
+  // and the answer. The answer's own toolbar contains Copy, Share and other
+  // real actions, not expandable activity controls.
   let examined=0;
   for(let node=user.closest(actionWrapperSelector)||user,depth=0;node?.parentElement&&depth<12;node=node.parentElement,depth++){
    const parent=node.parentElement;
@@ -498,8 +500,8 @@
     if(++examined>32)return scopes;
     if(branch.matches(composerRegion)||visibleMatches(branch,editable).length||explicitRole(branch)==='user')return scopes;
     if(!after(branch)||!layoutVisible(branch))continue;
-    scopes.add(branch);
     if(scope&&(branch===scope||branch.contains(scope)))return scopes;
+    scopes.add(branch);
     // A status-only assistant wrapper can precede the known answer.
     if((explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))&&(!after(scope)||!(branch.compareDocumentPosition(scope)&4)))return scopes;
    }

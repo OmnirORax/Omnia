@@ -263,14 +263,14 @@ test('collapsed activity preceding the answer is available before any answer del
  assert.ok(index>=0&&index<fixture.reports.findIndex(report=>report.phase==='delta'));
  const control=fixture.reports[index].controls[0];
  assert.equal(control.expanded,false);assert.equal(control.label,'Checking sources');
- assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle(control.id),true);
+ assert.equal(fixture.disclosureClicks(),0);assert.equal(await fixture.toggle(control.id),true);
 });
 test('a closed data-state activity with only a title is advertised and clickable before expansion',async()=>{
  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'closed-state'});
  assert.equal(fixture.result.type,'complete',fixture.result.message);
  const control=fixture.reports.find(report=>report.phase==='disclosures')?.controls[0];
  assert.equal(control?.expanded,false);assert.equal(control?.label,'Checking sources');
- assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle(control.id),true);
+ assert.equal(fixture.disclosureClicks(),0);assert.equal(await fixture.toggle(control.id),true);
  assert.equal(fixture.disclosureClicks(),1);assert.equal(fixture.result.text,'Done');
 });
 test('only already captured visible controlled content is associated with a disclosure',async()=>{
