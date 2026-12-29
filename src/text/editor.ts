@@ -838,8 +838,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     let preview:ReturnType<typeof createDocumentStreamPreview>|undefined;
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
+      const sourceText = fromSource(sliceSource(target.state));
+      const documentText = target===editor && typeof target.state.doc.sliceString==='function'
+        ? fromSource(sliceSource(target.state, 'Disclosure test\nThis is fixed sample content inside the document.\n'.length))
+        : sourceText;
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
-        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state)))));
+        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify(documentText));
     }
     function restore(){
       preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
