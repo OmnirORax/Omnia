@@ -994,7 +994,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!isBuilderDiagnosticProgress(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));

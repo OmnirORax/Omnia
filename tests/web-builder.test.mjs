@@ -35,16 +35,6 @@ function fakeRuntime(){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
-test('native activity diagnostics inspect correlated controls without activating them',()=>{
- const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- const start=source.indexOf('function activityControlDiagnostic(answer)');
- const end=source.indexOf('const fail=',start);
- assert.ok(start>=0&&end>start,'passive activity diagnostic helper exists');
- const helper=source.slice(start,end);
- assert.match(helper,/aria-expanded/);assert.match(helper,/data-state/);assert.match(helper,/aria-controls/);
- assert.doesNotMatch(helper,/\.click\s*\(/,'diagnostics must never activate native controls');
- assert.match(source,/LIVE ACTIVITY DIAG:/);
-});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
@@ -527,11 +517,24 @@ test('drafts, untrusted gestures, unlinked or other conversations are not mirror
   assert.equal(result.reports.length,0);
  }
 });
+test('page lifecycle diagnostics arrive for marked and plain outbound runs and native runs',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  for(const manualMode of [undefined,'enter']){
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode});
+   assert.equal(result.type,'complete',result.message);
+   const diag=reports.filter(r=>r.phase==='diagnostic'&&r.message.startsWith('LIVE DIAG page='));
+   assert.deepEqual(diag.map(r=>r.message),['LIVE DIAG page=waiting-for-turn; match=none','LIVE DIAG page=turn-match; match='+(turnLayout==='plain'?'plain':'marked')]);
+   assert.ok(reports.indexOf(diag[0])<reports.findIndex(r=>r.type==='complete'));
+  }
+ }
+});
 test('native gesture that does not result in a new turn does not transmit a prompt',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'failed'});
  assert.equal(result.sent,0);
  assert.equal(result.result.type,'error');
  assert.equal(result.reports.filter(r=>r.prompt).length,0);
+ assert.ok(result.reports.some(r=>r.phase==='diagnostic'&&r.message==='LIVE DIAG page=waiting-for-turn; match=none'));
+ assert.ok(!result.reports.some(r=>r.phase==='diagnostic'&&r.message.startsWith('LIVE DIAG page=turn-match')));
 });
 test('existing outbound route remains distinct when the document is also linked',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'outbound'});

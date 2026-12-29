@@ -36,7 +36,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     const message=value as {type?:string;text?:string;message?:string;phase?:string};
     if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
-     lastStatus=message.message;
+     if(!isBuilderDiagnosticProgress(message.message))lastStatus=message.message;
      if(message.phase==='submitted'||message.phase==='identified'){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}}
      // Deadline belongs to the foreground app, not to the throttled target tab.
      if(message.phase==='submitted'&&turnTimer===undefined)turnTimer=setTimeout(()=>finish(Error('Builder sent the prompt but could not identify the new ChatGPT turn within 25 seconds. '+lastStatus+' Check the paired tab before retrying.')),25_000);

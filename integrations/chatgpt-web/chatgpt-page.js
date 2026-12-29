@@ -465,26 +465,6 @@
   try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
   catch{return Promise.resolve();}
  };
- // Passive-only inspection of the correlated assistant turn. This deliberately
- // records control metadata without retaining nodes or invoking any control.
- function activityControlDiagnostic(answer){
-  const root=answer?.node;
-  if(!root?.isConnected)return 'assistant-turn=not-yet-present';
-  const selector='button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state="open"],[data-state="closed"]';
-  const controls=unique([...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)]).filter(visible).slice(0,24);
-  const items=controls.map(node=>{
-   const label=normalized(node.innerText||node.getAttribute('aria-label')||node.getAttribute('title')).slice(0,64);
-   const testId=(node.getAttribute('data-testid')||'').replace(/[^a-z0-9_-]/gi,'').slice(0,48);
-   return (node.tagName||'NODE').toLowerCase()+
-    (label?' "'+label+'"':'')+
-    (testId?' testid='+testId:'')+
-    ' expanded='+(node.getAttribute('aria-expanded')??'∅')+
-    ' state='+(node.getAttribute('data-state')??'∅')+
-    ' controls='+(node.getAttribute('aria-controls')?'yes':'no');
-  });
-  return 'assistant-turn=present; visible-controls='+controls.length+
-   (items.length?'; '+items.join(' | '):'; no visible controls');
- }
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
   const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
  function attachmentCandidates(box,files){
@@ -653,7 +633,8 @@
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
-   let activityDiagnosticSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
+   let reportedMatch='none',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -713,17 +694,17 @@
       }
      }
     }
+    const matchKind=ourUser?'marked':plainUser?'plain':'none';
+    if(matchKind!==reportedMatch){
+     reportedMatch=matchKind;
+     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=turn-match; match='+matchKind});
+    }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const activityDiagnostic=activityControlDiagnostic(answer);
-      if(activityDiagnostic!==activityDiagnosticSignature){
-       activityDiagnosticSignature=activityDiagnostic;
-       void report(job,'progress',{message:'LIVE ACTIVITY DIAG: '+activityDiagnostic});
-      }
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
