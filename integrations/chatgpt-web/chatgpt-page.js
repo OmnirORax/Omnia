@@ -3,7 +3,9 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync,currentActivityControl;
+ let active,sync,currentActivityControl,activityTargetSequence=0;
+ const activityTargetIds=new WeakMap();
+ function activityTargetKey(node){if(!node)return '';let key=activityTargetIds.get(node);if(!key){key=String(++activityTargetSequence);activityTargetIds.set(node,key);}return key;}
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -629,26 +631,34 @@
   const state=node.getAttribute('data-state');
   if(state==='open')return true;
   if(state==='closed')return false;
+  const controls=(node.getAttribute('aria-controls')||'').split(/\s+/).filter(Boolean);
+  if(controls.length){
+   const panels=controls.map(id=>document.getElementById(id)).filter(Boolean);
+   if(panels.length)return panels.every(panel=>!visible(panel));
+  }
+  const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
+  if(/^(?:hide|collapse|close)\b/i.test(label))return true;
+  if(/^(?:show|expand|open|view)\b/i.test(label))return false;
   return undefined;
  }
  function toolActivity(turns){
   currentActivityControl=undefined;
   const assistant=turns?.filter(turn=>turn.role==='assistant').at(-1)?.node;
-  if(!assistant)return {message:'',expandable:false,expanded:false};
-  const controls=[...assistant.querySelectorAll('button,[role="button"],[aria-expanded],[data-state="open"],[data-state="closed"]')].filter(node=>visible(node)&&typeof node.click==='function');
-  const analysisPattern=/^(?:thought for\s+\d|thinking(?:\b|$)|analy[sz]ing(?:\b|$)|reasoning(?:\b|$)|working(?:\b|$)|show (?:thinking|reasoning|analysis)|view (?:reasoning|analysis)|analysis(?:\b|$))/i;
+  if(!assistant)return {message:'',expandable:false,expanded:false,key:''};
+  const controls=[...assistant.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state="open"],[data-state="closed"]')].filter(node=>visible(node)&&typeof node.click==='function');
+  const analysisPattern=/^(?:thought for\s+\d|thinking(?:\b|$)|analy[sz]ing(?:\b|$)|reasoning(?:\b|$)|working(?:\b|$)|show (?:thinking|reasoning|analysis)|view (?:reasoning|analysis)|analysis(?:\b|$)|expand (?:thinking|reasoning|analysis)|show more (?:thinking|reasoning|analysis))/i;
   const analysis=controls.filter(node=>{
-   const state=activityExpanded(node);
    const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
    const testId=node.getAttribute('data-testid')||'';
-   return state!==undefined&&(analysisPattern.test(label)||/analysis|reasoning|thinking/i.test(testId));
+   const state=activityExpanded(node);
+   return state!==undefined||analysisPattern.test(label)||/analysis|reasoning|thinking/i.test(testId);
   });
-  const preferred=analysis.filter(node=>/thought for|analy[sz]ing|thinking|reasoning|working/i.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
-  const target=preferred.length===1?preferred[0]:analysis.length===1?analysis[0]:undefined;
+  const preferred=analysis.filter(node=>analysisPattern.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
+  const target=(preferred.length?preferred:analysis).at(-1);
   if(target){
    currentActivityControl=target;
    const label=normalized(target.getAttribute('aria-label')||target.getAttribute('title')||textOf(target))||'Thinking';
-   return {message:label,expandable:true,expanded:activityExpanded(target)};
+   return {message:label,expandable:true,expanded:activityExpanded(target)??false,key:activityTargetKey(target)};
   }
   const selectors='[data-testid*="tool" i],[data-testid*="search" i],[data-testid*="browser" i],[data-testid*="execution" i],[data-testid*="code" i],[aria-label*="tool" i]';
   const candidates=[...assistant.querySelectorAll(selectors)].filter(visible);
@@ -660,18 +670,20 @@
    [/generating image|creating image/i,'Generating an image'],
    [/calling .*tool|using .*tool/i,'Using a tool']
   ];
-  for(const node of candidates){
+  for(const node of candidates.reverse()){
    const text=normalized(node.getAttribute('aria-label')||textOf(node)).slice(0,240);
    if(!text)continue;
    for(const [pattern,label] of patterns)if(pattern.test(text)){
-    const control=node.matches('button,[role="button"],[aria-expanded]')?node:node.closest('button,[role="button"],[aria-expanded]');
-    if(control&&visible(control)&&activityExpanded(control)!==undefined)currentActivityControl=control;
-    return {message:label+': '+text,expandable:Boolean(currentActivityControl),expanded:currentActivityControl?activityExpanded(currentActivityControl):false};
+    const parentControl=node.matches('button,[role="button"],[aria-expanded],[aria-controls]')?node:node.closest('button,[role="button"],[aria-expanded],[aria-controls]');
+    const childControl=node.querySelector('button[aria-expanded],button[aria-controls],[role="button"][aria-expanded],[role="button"][aria-controls],button[aria-label],[role="button"][aria-label]');
+    const control=parentControl||childControl;
+    if(control&&visible(control)&&typeof control.click==='function')currentActivityControl=control;
+    return {message:label+': '+text,expandable:Boolean(currentActivityControl),expanded:currentActivityControl?(activityExpanded(currentActivityControl)??false):false,key:activityTargetKey(currentActivityControl||node)};
    }
   }
-  return {message:'',expandable:false,expanded:false};
+  return {message:'',expandable:false,expanded:false,key:''};
  }
- function beforeTurn(prompt){
+  function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
   return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
@@ -728,7 +740,7 @@
     const now=Date.now();
     const messages=readTurns(prompt);
     const activity=toolActivity(messages);
-    const activitySignature=activity.message+'|'+activity.expandable+'|'+activity.expanded;
+    const activitySignature=activity.message+'|'+activity.expandable+'|'+activity.expanded+'|'+activity.key;
     if(activity.message&&activitySignature!==lastActivity){
      lastActivity=activitySignature;
      void report(job,'progress',{message:'ChatGPT is '+activity.message.toLowerCase()+'…',phase:'activity',activityExpandable:activity.expandable,activityExpanded:activity.expanded});
