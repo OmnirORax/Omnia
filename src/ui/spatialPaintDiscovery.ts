@@ -227,6 +227,9 @@ export function createSpatialPaintDiscovery(){
    const symbols=(parent:Element)=>{
     for(const child of parent.children){
      if(child instanceof SVGSVGElement){tree(child,visit);continue;}
+     // AI panels are explicitly delegated back to universal discovery. Unlike
+     // other owned subtrees, recurse through them rather than skipping them.
+     if(aiPaintOwner(child)){tree(child,visit);continue;}
      if(child.hasAttribute('data-ui-paint-owner')||child.hasAttribute('data-spatial-exclude')||
        child.matches('img,video,canvas,iframe,object,embed'))continue;
      symbols(child);
