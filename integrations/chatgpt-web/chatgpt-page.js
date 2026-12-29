@@ -739,7 +739,7 @@
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityRegionSignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -824,23 +824,25 @@
        void report(job,'progress',{phase:'diagnostic',message:diagnostic});
        if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
       }
-      const activityRegion=findActivityRegion(activity.node,status);
-      if(activityRegion&&!activity.control){
-       const controls=[...activityRegion.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,20).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',expanded:node.getAttribute('aria-expanded')||'',controls:node.getAttribute('aria-controls')||'',state:node.getAttribute('data-state')||'',tabindex:node.getAttribute('tabindex')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
-       const direct=[...activityRegion.children].slice(0,12).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
-       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct});
-       if(snapshot!==reportedActivityTreeSignature){reportedActivityTreeSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
+     }
+     const activityRegion=activity?findActivityRegion(activity.node,status):undefined;
+     if(activityRegion){
+      const controls=[...activityRegion.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,24).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',expanded:node.getAttribute('aria-expanded')||'',controls:node.getAttribute('aria-controls')||'',state:node.getAttribute('data-state')||'',tabindex:node.getAttribute('tabindex')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
+      const direct=[...activityRegion.children].slice(0,12).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
+      const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct});
+      if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
+      if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
+      const treeRoot=job.activityRoot;
+      const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
+      if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
+       reportedActivityTreeSignature=signature;
+       void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
       }
-      if(activityRegion){
-       if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
-       const treeRoot=job.activityRoot;
-       const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
-       if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
-        reportedActivityTreeSignature=signature;
-        void report(job,'progress',{phase:'activity-tree',activityId:activity.id,label:job.activityLabel||status,tree});
-       }
-       }
-     }else if(reportedActivitySignature){reportedActivitySignature='';activityControlById.clear();reportedActivityTreeSignature='';job.activityRoot=undefined;void report(job,'progress',{phase:'activity-clear'});}
+     }else if(!activity){
+      if(reportedActivitySignature){reportedActivitySignature='';activityControlById.clear();job.activityRoot=undefined;void report(job,'progress',{phase:'activity-clear'});}
+      reportedActivityRegionSignature='';
+      reportedActivityTreeSignature='';
+     }
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
