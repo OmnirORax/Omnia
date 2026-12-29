@@ -683,7 +683,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   controls.insertBefore(githubButton,billingLabel);
   composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,input,send,builderButton,builderSyncButton);
-  const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
+  const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;builderDiagnostics.setAttribute('data-ui-paint-owner','ai');
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
@@ -717,8 +717,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(builderDiagnostics.hidden)return;
     builderDiagnosticsSummary.textContent='Builder diagnostics · '+state;
   }
-  const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
-  const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
+  const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;chatPanel.setAttribute('data-ui-paint-owner','ai');
+  const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.setAttribute('data-ui-paint-owner','ai');chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
