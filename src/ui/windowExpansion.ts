@@ -91,7 +91,16 @@ export function activateWindowExpansion(root:Pick<HTMLElement,'querySelector'>|n
  button.click();return true;
 }
 
-/** Keep a window's size and vertical position while snapping it to a viewport edge. */
-export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right'):Rect{
- return {...current,left:edge==='left'?view.left:view.left+view.width-current.width};
+/** Visible sibling windows are the same obstacles used by maximize/expand. */
+export function otherWindowBounds(root:HTMLElement):Rect[]{
+ return Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
+  .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
+  .map(other=>other.getBoundingClientRect());
+}
+
+/** Snap horizontally to the edge of the largest unobstructed region, using
+ * exactly the same partitioning as window expansion. */
+export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right',windows:readonly Rect[]=[]):Rect{
+ const available=availableWindowBounds(view,current,windows)??view;
+ return {...current,left:edge==='left'?available.left:available.left+available.width-current.width};
 }
