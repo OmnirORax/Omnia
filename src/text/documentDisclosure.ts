@@ -20,7 +20,9 @@ export function disclosurePlacements(reply:string,controls:BuilderDisclosure[]):
   });
 }
 class DisclosureWidget extends WidgetType {
-  constructor(readonly control:BuilderDisclosure,readonly standalone:boolean){super();}
+  readonly control:BuilderDisclosure;
+  readonly standalone:boolean;
+  constructor(control:BuilderDisclosure,standalone:boolean){super();this.control=control;this.standalone=standalone;}
   eq(other:DisclosureWidget){return this.control.id===other.control.id&&this.control.label===other.control.label&&this.control.expanded===other.control.expanded&&this.standalone===other.standalone;}
   toDOM(view:EditorView){
     const wrap=document.createElement('span');wrap.className='document-inline-disclosure-toggle';

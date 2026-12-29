@@ -181,7 +181,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const button=new FixtureNode('button',{'aria-expanded':'false'});button.innerText='Checking sources';
    button.click=()=>{disclosureClicks++;button.attrs['aria-expanded']=button.attrs['aria-expanded']==='true'?'false':'true';};
    const unrelated=new FixtureNode('button',{'aria-expanded':'false','aria-haspopup':'menu'});unrelated.innerText='More';
-   if(withDisclosure==='early'){
+   if(withDisclosure==='early'||withDisclosure==='closed-state'){
+    if(withDisclosure==='closed-state'){
+     delete button.attrs['aria-expanded'];button.attrs['data-state']='closed';button.attrs.title='Checking sources';button.innerText='';
+     button.click=()=>{disclosureClicks++;button.attrs['data-state']=button.attrs['data-state']==='closed'?'open':'closed';};
+    }
     root.pendingActivity=new FixtureNode('div',{},[button,unrelated]);
    }else if(withDisclosure==='panel'){
     button.attrs['aria-expanded']='true';button.attrs['aria-controls']='activity-panel';
@@ -260,6 +264,14 @@ test('collapsed activity preceding the answer is available before any answer del
  const control=fixture.reports[index].controls[0];
  assert.equal(control.expanded,false);assert.equal(control.label,'Checking sources');
  assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle(control.id),true);
+});
+test('a closed data-state activity with only a title is advertised and clickable before expansion',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'closed-state'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const control=fixture.reports.find(report=>report.phase==='disclosures')?.controls[0];
+ assert.equal(control?.expanded,false);assert.equal(control?.label,'Checking sources');
+ assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle(control.id),true);
+ assert.equal(fixture.disclosureClicks(),1);assert.equal(fixture.result.text,'Done');
 });
 test('only already captured visible controlled content is associated with a disclosure',async()=>{
  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',withDisclosure:'panel'});

@@ -472,9 +472,10 @@
   catch{return Promise.resolve();}
  };
  // Advertise only existing, visible disclosure buttons in the correlated reply.
- const disclosureSelector='button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]';
- const disclosureLabel=button=>normalized(button.innerText||button.getAttribute('aria-label')||'');
+ const disclosureSelector='button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls], button[data-state="open"], button[data-state="closed"], [role="button"][data-state="open"], [role="button"][data-state="closed"], summary';
+ const disclosureLabel=button=>normalized(button.innerText)||normalized(button.getAttribute('aria-label'))||normalized(button.getAttribute('title'));
  const disclosureExpanded=button=>{
+  if(button.matches('summary'))return !!button.parentElement&&button.parentElement.getAttribute('open')!==null;
   const expanded=button.getAttribute('aria-expanded'),state=button.getAttribute('data-state');
   if(expanded!==null)return expanded==='true';
   if(state==='open'||state==='closed')return state==='open';
@@ -494,11 +495,12 @@
    const siblings=[...parent.children];
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>32)return scopes;
-    if(branch.matches(composerRegion)||branch.querySelector(editable)||explicitRole(branch)==='user')return scopes;
+    if(branch.matches(composerRegion)||visibleMatches(branch,editable).length||explicitRole(branch)==='user')return scopes;
     if(!after(branch)||!layoutVisible(branch))continue;
     scopes.add(branch);
     if(scope&&(branch===scope||branch.contains(scope)))return scopes;
-    if(explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))return scopes;
+    // A status-only assistant wrapper can precede the known answer.
+    if((explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))&&(!after(scope)||!(branch.compareDocumentPosition(scope)&4)))return scopes;
    }
    if(parent.matches('main,[role="main"]'))break;
   }
@@ -520,26 +522,59 @@
   const body=contentText(panel).trim(),at=reply.indexOf(body);
   return body&&at>=0&&reply.indexOf(body,at+body.length)<0?body:'';
  }
+ // Only fold an unambiguous insertion into already captured response text.
+ // Never attribute a growing answer tail to an activity.
+ function insertedDisclosureBody(before,after){
+  if(!before||after.length<=before.length)return '';
+  let start=0,end=0;
+  while(start<before.length&&before[start]===after[start])start++;
+  while(end<before.length-start&&before[before.length-1-end]===after[after.length-1-end])end++;
+  if(!start||!end||start+end!==before.length)return '';
+  const body=after.slice(start,after.length-end).trim();
+  const at=after.indexOf(body);
+  return body&&at>=0&&after.indexOf(body,at+body.length)<0?body:'';
+ }
  function observeDisclosures(job,scope,user,reply){
   // Optional UI metadata; failure cannot interrupt answer capture.
   try{
-   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),bodies:new Map(),signature:'[]'};
+   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),bodies:new Map(),states:new Map(),previousReply:'',diagnostic:'',signature:'[]'};
    const turn=disclosureTurn;turn.path=conversation();
    const nodes=new Map(),controls=[];
    if(user?.isConnected){
-    const candidates=unique([...disclosureScopes(user,scope)].flatMap(branch=>[...(branch.matches(disclosureSelector)?[branch]:[]),...branch.querySelectorAll(disclosureSelector)]));
+    const scopes=[...disclosureScopes(user,scope)];
+    const candidates=unique(scopes.flatMap(branch=>[...(branch.matches(disclosureSelector)?[branch]:[]),...branch.querySelectorAll(disclosureSelector)]));
+    // Report only visible control metadata, not content.
+    if(job.binding){
+     const buttons=unique(scopes.flatMap(branch=>[...(branch.matches('button,[role="button"],summary')?[branch]:[]),...branch.querySelectorAll('button,[role="button"],summary')])).filter(visible).slice(0,20);
+     const diagnostic=JSON.stringify(buttons.map(button=>({
+      tag:button.tagName,role:button.getAttribute('role'),expanded:button.getAttribute('aria-expanded'),controls:!!button.getAttribute('aria-controls'),
+      state:button.getAttribute('data-state'),testId:(button.getAttribute('data-testid')||'').replace(/[^a-z0-9_-]/gi,'').slice(0,80),
+      named:!!disclosureLabel(button),svg:!!button.querySelector('svg'),eligible:disclosureEligible(button)
+     })));
+     if(diagnostic!==turn.diagnostic){turn.diagnostic=diagnostic;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG disclosure scopes='+scopes.length+'; controls='+diagnostic});}
+    }
+    const opened=[];
     for(const button of candidates){
      if(!disclosureEligible(button))continue;
      const id=[...turn.nodes].find(([,node])=>node===button)?.[0]||crypto.randomUUID();
      const expanded=disclosureExpanded(button),body=disclosureBody(button,reply);
      if(body)turn.bodies.set(id,body);
-     const knownBody=turn.bodies.get(id);
-     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded,...(knownBody&&reply.includes(knownBody)?{body:knownBody}:{})});
+     if(expanded&&turn.states.get(id)===false)opened.push(id);
+     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded});
      if(controls.length===8)break;
+    }
+    if(opened.length===1&&!turn.bodies.has(opened[0])){
+     const body=insertedDisclosureBody(turn.previousReply,reply);
+     if(body)turn.bodies.set(opened[0],body);
+    }
+    for(const control of controls){
+     const body=turn.bodies.get(control.id);
+     if(body&&reply.includes(body))control.body=body;
     }
     for(const id of turn.bodies.keys())if(!nodes.has(id))turn.bodies.delete(id);
    }
-   turn.nodes=nodes;const signature=JSON.stringify(controls);
+   turn.nodes=nodes;turn.states=new Map(controls.map(control=>[control.id,control.expanded]));if(reply)turn.previousReply=reply;
+   const signature=JSON.stringify(controls);
    if(signature!==turn.signature){turn.signature=signature;void report(job,'progress',{phase:'disclosures',controls});}
   }catch{}
  }
