@@ -17,6 +17,11 @@ export function createWindowDismissal() {
       return root;
     },
     topElement(){return top()?.[0] as HTMLElement|undefined;},
+    hoveredElement(){
+      const hovered=[...entries.keys()].filter(root=>root.isConnected&&(root as HTMLElement).matches(':hover'));
+      // Prefer the innermost hovered window when windows are nested.
+      return hovered.find(root=>!hovered.some(other=>other!==root&&root.contains(other as Node))) as HTMLElement|undefined;
+    },
     owns(target:Node){return !!top()?.[0].contains(target);},
     confirmWithin(root:WindowRoot){const active=top();if(!active?.[1].confirm||!root.contains(active[0] as Node))return false;active[1].confirm();return true;},
     canConfirm(){return !!top()?.[1].confirm;},
@@ -67,6 +72,7 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
 }
 export const closeActiveWindow = () => windows.close();
 export const activeWindowElement=()=>windows.topElement();;
+export const hoveredWindowElement=()=>windows.hoveredElement();
 
 export const confirmActiveWindow=()=>windows.confirm();
 export const hasConfirmableWindow=()=>windows.canConfirm();

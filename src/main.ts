@@ -21,7 +21,7 @@ import {releaseShortcuts,installReleaseShortcuts,createHeldCommands} from './ui/
 import {reconnectBinder} from './core/connections';
 import {WORLD_GESTURES,DOCUMENT_GESTURES} from './ui/gestureShortcuts';
 import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
-import {activeWindowElement} from './ui/windowDismissal.ts';
+import {activeWindowElement,hoveredWindowElement} from './ui/windowDismissal.ts';
 import {activateWindowExpansion} from './ui/windowExpansion.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
 // F2 directly invokes the active window's own expansion control. Keep this
@@ -29,7 +29,7 @@ import {shortcutWindow} from './ui/shortcutWindow';
 // cannot be swallowed by its context/typing guards.
 window.addEventListener('keydown',event=>{
  if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
- const active=activeWindowElement();
+ const active=hoveredWindowElement()??activeWindowElement();
  if(!activateWindowExpansion(active))return;
  event.preventDefault();event.stopImmediatePropagation();
 },true);
@@ -1209,7 +1209,7 @@ function worldShortcutActions(includeUnavailable=false){return [
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
  {label:'Open Omnium',key:'F1',scope:'application',run:openWorkspace},
- {label:'Expand active window',key:'F2',scope:'application',run:()=>activateWindowExpansion(activeWindowElement())},
+ {label:'Expand active window',key:'F2',scope:'application',run:()=>activateWindowExpansion(hoveredWindowElement()??activeWindowElement())},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
  {label:'Scene · UI',key:'U',run:()=>openScene('image')},
