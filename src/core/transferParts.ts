@@ -114,14 +114,14 @@ export function inspectPartsFile(text:string):{file:PartsFile;excluded:ExcludedT
     parts:{...choice,complete:false}},excluded};
 }
 
-export function preparePartsImport(current: World, file: PartsFile, choice: TransferChoice, replace: boolean): World {
+export function preparePartsImport(current: World, file: PartsFile, choice: TransferChoice, replace: boolean | 'selected'): World {
   const available = availableChoice(file);
   checkChoice(file.world, choice);
   if (choice.nodes.some(id => !available.nodes.includes(id)) || choice.settings && !available.settings || choice.scene && !available.scene || choice.appearance && !available.appearance) throw Error('Choose parts present in this file.');
   const incoming = subsetWorld(file.world, choice), next = structuredClone(current);
   if(incoming.version===3)next.version=3;
-  if (replace) {
-    if (file.parts?.complete === false || choice.nodes.length !== available.nodes.length) throw Error('Only complete selected content can replace the workspace.');
+  if (replace === true || replace === 'selected' && choice.nodes.length > 0) {
+    if (replace === true && (file.parts?.complete === false || choice.nodes.length !== available.nodes.length)) throw Error('Only complete selected content can replace the workspace.');
     next.nodes = incoming.nodes; next.assets = incoming.assets; next.relationships = incoming.relationships;
     // Never leave references to the graph that was just replaced. Older files
     // without axis data explicitly restore a graph without frames.
@@ -201,6 +201,7 @@ export function preparePartsImport(current: World, file: PartsFile, choice: Tran
     for (const asset of incoming.assets ?? []) { if (assets.has(asset.id) && JSON.stringify(assets.get(asset.id)) !== JSON.stringify(asset)) throw Error('Conflicting visual asset.'); assets.set(asset.id, asset); }
     next.assets = [...assets.values()];
   }
+  if(replace==='selected'&&choice.settings&&!choice.nodes.length){next.atlases=incoming.atlases;next.activeAtlas=incoming.activeAtlas;}
   for (const part of ['settings','scene','appearance'] as const) if (choice[part]) Object.assign(next, { [part]: incoming[part] });
   return checkedWorld(next);
 }

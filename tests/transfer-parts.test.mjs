@@ -155,3 +155,14 @@ test('partial export excludes incomplete frames; additive and settings imports l
     validateWorld(next);
   }
 });
+
+test('selected replacement keeps unchecked categories and replaces only the chosen graph subset',()=>{
+ const source=emptyWorld(),a=addStructure(source,[0,0,0],1);addStructure(source,[2,0,0],2);source.settings.names='all';
+ const current=emptyWorld();addStructure(current,[9,0,0],10);current.appearance={background:{color:'#123456'}};
+ const choice=content([a]),file=createPartsFile(source,choice);
+ const next=preparePartsImport(current,file,choice,'selected');
+ assert.deepEqual(next.nodes,[a]);assert.deepEqual(next.settings,current.settings);assert.deepEqual(next.appearance,current.appearance);
+ const settings={nodes:[],settings:true,scene:false,appearance:false};
+ const updated=preparePartsImport(current,createPartsFile(source,settings),settings,'selected');
+ assert.deepEqual(updated.nodes,current.nodes);assert.equal(updated.settings.names,'all');
+});
