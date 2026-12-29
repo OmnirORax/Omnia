@@ -5,6 +5,7 @@
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
  let active,sync,currentActivityControl,activityTargetSequence=0;
  const activityTargetIds=new WeakMap();
+ let activityManualExpanded=new WeakMap();
  function activityTargetKey(node){if(!node)return '';let key=activityTargetIds.get(node);if(!key){key=String(++activityTargetSequence);activityTargetIds.set(node,key);}return key;}
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
@@ -639,7 +640,7 @@
   const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
   if(/^(?:hide|collapse|close)\b/i.test(label))return true;
   if(/^(?:show|expand|open|view)\b/i.test(label))return false;
-  return undefined;
+  return activityManualExpanded.get(node);
  }
  function toolActivity(turns){
   currentActivityControl=undefined;
@@ -871,6 +872,7 @@
    if(!sync||sync.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'The linked ChatGPT conversation is no longer active.'});return;}
    const target=currentActivityControl;
    if(!target||!visible(target)||activityExpanded(target)===undefined){respond({accepted:false,error:'No expandable analysis or activity control is currently identified in the active ChatGPT response.'});return;}
+   activityManualExpanded.set(target,!(activityExpanded(target)??false));
    target.click();
    respond({accepted:true});return;
   }
