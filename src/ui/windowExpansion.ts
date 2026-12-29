@@ -39,8 +39,8 @@ export function centeredWindowBounds(available:Rect,normal:Rect):Rect{
 }
 
 /** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
-export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
- let expanded=false,normalBounds:Rect|undefined;
+export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,isDocument:()=>boolean){
+ let expanded=false,normalBounds:Rect|undefined,normalMaxWidth:string|undefined;
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
@@ -54,9 +54,14 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   const target=collapsing?centeredWindowBounds(available,normalBounds??current):available;
   if(same(current,target)){expanded=collapsing?false:true;return;}
   const before=root.style.cssText;
-  Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px'});
-  if(collapsing){expanded=false;normalBounds=undefined;}
-  else {expanded=true;normalBounds=current;}
+  if(collapsing){
+   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:normalMaxWidth??''}:{})});
+   expanded=false;normalBounds=undefined;normalMaxWidth=undefined;
+  }else{
+   if(isDocument())normalMaxWidth=root.style.maxWidth;
+   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:'none'}:{})});
+   expanded=true;normalBounds=current;
+  }
   record(before);
  };
 }
