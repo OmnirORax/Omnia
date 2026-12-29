@@ -622,6 +622,25 @@
    await waitForReply(job,prompt,snapshot,attachments);
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
+ function toolActivity(){
+  const selectors='[data-testid*="tool" i],[data-testid*="search" i],[data-testid*="browser" i],[data-testid*="execution" i],[data-testid*="code" i],[aria-label*="tool" i]';
+  const candidates=[...document.querySelectorAll(selectors)];
+  const patterns=[
+   [/searching the web|web search|searched the web/i,'Searching the web'],
+   [/browsing|opening website|reading website|visiting .*website/i,'Browsing the web'],
+   [/running code|running python|executing code|code interpreter/i,'Running code'],
+   [/reading .*file|opening .*file|processing .*file/i,'Working with files'],
+   [/generating image|creating image/i,'Generating an image'],
+   [/calling .*tool|using .*tool/i,'Using a tool']
+  ];
+  for(const node of candidates){
+   if(!visible(node))continue;
+   const text=(node.getAttribute('aria-label')||textOf(node)||'').replace(/\\s+/g,' ').trim().slice(0,240);
+   if(!text)continue;
+   for(const [pattern,label] of patterns)if(pattern.test(text))return label+': '+text;
+  }
+  return '';
+ }
  function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
@@ -631,7 +650,7 @@
   let observer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
-   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,lastActivity='',ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
@@ -677,6 +696,9 @@
      if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     }
     const now=Date.now();
+    const activity=toolActivity();
+    if(activity&&activity!==lastActivity){lastActivity=activity;void report(job,'progress',{message:'ChatGPT is '+activity.toLowerCase()+'…',phase:'activity'});}
+    else if(!activity&&lastActivity){lastActivity='';void report(job,'progress',{message:'ChatGPT is processing the response…',phase:'activity'});}
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
