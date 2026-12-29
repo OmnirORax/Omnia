@@ -59,9 +59,9 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
  };
 }
 
-/** Activate the real frame toggle used by every floating window. */
+/** Activate the document panel's dedicated maximize/center control. */
 export function activateWindowExpansion(root:Pick<HTMLElement,'querySelector'>|null|undefined):boolean{
- const button=root?.querySelector<HTMLButtonElement>('[data-ui-frame-toggle]');
+ const button=root?.querySelector<HTMLButtonElement>('button[aria-label="Toggle window expansion"]');
  if(!button)return false;
  button.click();return true;
 }

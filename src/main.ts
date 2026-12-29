@@ -28,7 +28,7 @@ import {shortcutWindow} from './ui/shortcutWindow';
 // ahead of the general world shortcut dispatcher so function-key handling
 // cannot be swallowed by its context/typing guards.
 window.addEventListener('keydown',event=>{
- if(event.code!=='F2'||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
  const active=activeWindowElement();
  if(!activateWindowExpansion(active))return;
  event.preventDefault();event.stopImmediatePropagation();

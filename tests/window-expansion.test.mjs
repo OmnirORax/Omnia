@@ -32,7 +32,7 @@ test('document expansion is repeatable and records each geometry change through 
 
 test('F2 activation clicks the actual frame-toggle control, including inside document windows',()=>{
  let clicked=0,selector='';
- const active={querySelector(value){selector=value;return value==='[data-ui-frame-toggle]'?{click(){clicked++;}}:null;}};
- assert.equal(activateWindowExpansion(active),true);assert.equal(selector,'[data-ui-frame-toggle]');assert.equal(clicked,1);
+ const active={querySelector(value){selector=value;return value==='button[aria-label="Toggle window expansion"]'?{click(){clicked++;}}:null;}};
+ assert.equal(activateWindowExpansion(active),true);assert.equal(selector,'button[aria-label="Toggle window expansion"]');assert.equal(clicked,1);
  assert.equal(activateWindowExpansion(null),false);
 });
