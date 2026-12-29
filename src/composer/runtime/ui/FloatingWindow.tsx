@@ -1,3 +1,5 @@
+import {makeRoomForPanel,registerFloatingPlacement} from '../../../ui/panel.ts';
+import {windowViewport} from '../../../ui/windowViewport.ts';
 import {registerWindow} from '../../../ui/windowDismissal.ts';
 import {horizontalWindowEdge,otherWindowBounds} from '../../../ui/windowExpansion.ts';
 import {residentRenderSlice} from './renderSubscriptions';
@@ -40,6 +42,7 @@ export function FloatingWindow({
   contextController = false,
   onInteract,
   shape = 'rectangle',
+  makeRoomOnOpen = false,
 }: {
   id: string;
   title: string;
@@ -68,10 +71,12 @@ export function FloatingWindow({
   contextController?: boolean;
   onInteract?: () => void;
   shape?:'rectangle'|'circle';
+  makeRoomOnOpen?:boolean;
 }) {
   const ui = useUITracked(ui=>residentRenderSlice(ui,`window:${id}`));
   const { ref, bounds, element } = useFrameBounds();
   const dragged=useRef(false);
+  const placementDone=useRef(false);
   const initial: WindowState = {
     x: x ?? (window.innerWidth - width) / 2,
     y: y ?? Math.max(8, (window.innerHeight - height) / 2),
@@ -117,6 +122,34 @@ export function FloatingWindow({
       });
     });
   },[element,key,saved.closed,dismissOnEscape,owner,stacked,dockFill,available.x,available.width,ui.update]);
+  useLayoutEffect(() => {
+    if (!element || owner || saved.closed || saved.collapsed) return;
+    const frame = element.closest<HTMLElement>('.floating-window');
+    if (!frame) return;
+    const stop = registerFloatingPlacement(frame, box => {
+      const left = Math.max(box.left, 8), top = Math.max(box.top, 8);
+      const right = Math.min(box.left + box.width, innerWidth - 8);
+      const bottom = Math.min(box.top + box.height, innerHeight - 8);
+      const availableWidth = Math.max(1, right - left), availableHeight = Math.max(1, bottom - top);
+      const size = shape === 'circle' ? Math.min(availableWidth, availableHeight) : undefined;
+      const width = size ?? availableWidth, height = size ?? availableHeight;
+      ui.update(layout => {
+        const current = layout.windows[id] ?? initial;
+        return {...layout, windows: {...layout.windows, [id]: {
+          ...current, x: left + (availableWidth - width) / 2,
+          y: top + (availableHeight - height) / 2, width, height,
+          viewport: undefined, floatingOverflow: false,
+        }}};
+      });
+    });
+    if (makeRoomOnOpen && !placementDone.current) requestAnimationFrame(() => {
+      if (!frame.isConnected || placementDone.current) return;
+      placementDone.current = true;
+      const rect = frame.getBoundingClientRect();
+      makeRoomForPanel(frame, {left:rect.left, top:rect.top, width:rect.width, height:rect.height});
+    });
+    return stop;
+  }, [element, owner, saved.closed, saved.collapsed, id, shape, makeRoomOnOpen, ui.update]);
   useLayoutEffect(() => { if (!contextController && !saved.closed && !state.collapsed) activateFrameContext(ui, key); }, [id, openingKey,contextController]);
   // Mounting a caller-controlled window is an explicit open request. Repair
   // stale closed flags from tab/fallback closes through the same model path.

@@ -9,11 +9,20 @@ import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
 
-function makeRoomForPanel(root:HTMLElement,desired:ReturnType<typeof windowViewport>){
+type PlacementBounds=ReturnType<typeof windowViewport>;
+const floatingPlacements=new Map<HTMLElement,(bounds:PlacementBounds)=>void>();
+export function registerFloatingPlacement(root:HTMLElement,apply:(bounds:PlacementBounds)=>void){
+  floatingPlacements.set(root,apply);
+  return ()=>{floatingPlacements.delete(root);};
+}
+export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds){
   const view=windowViewport();
-  const others=Array.from(document.querySelectorAll<HTMLElement>('.panel[data-registered-window]')).filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none').map(panel=>({panel,box:panel.getBoundingClientRect()})).filter(({box})=>box.width>0&&box.height>0).sort((a,b)=>a.box.left-b.box.left);
+  const candidates=[...document.querySelectorAll<HTMLElement>('.panel[data-registered-window]'),...floatingPlacements.keys()];
+  const others=candidates.filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none').map(panel=>({panel,box:panel.getBoundingClientRect()})).filter(({box})=>box.width>0&&box.height>0).sort((a,b)=>a.box.left-b.box.left);
   const bounds=others.map(({box})=>box),plan=newcomerWindowBounds(view,desired,bounds);
   const apply=(panel:HTMLElement,box:ReturnType<typeof windowViewport>)=>{
+    const floating=floatingPlacements.get(panel);
+    if(floating){floating(box);return;}
     const before=panel.style.cssText;
     Object.assign(panel.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
     if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
