@@ -198,36 +198,7 @@
  // Extract the visible message body without throwing away an entire content
  // branch merely because it contains code-block Copy or other inline controls.
  // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
- // Public status labels only: never inspect disclosure contents or operate analysis controls.
- const publicToolStatusSelector='[role="status"][data-testid="tool-status"],[role="status"][data-testid="tool-activity-status"]';
- // Only public activity labels and visible controls, never disclosure bodies.
- const publicDisclosureSelector='button[aria-expanded]';
- const publicActivityLabel=/^(?:analysis|analyzing|thinking|working|searching(?: the web)?|browsing(?: the web)?|running code|using (?:a )?tool|reading (?:files?|documents?)|creating (?:an? )?image)(?:[.…]+)?$/i;
- function publicActivityNodes(promptNode,selector){
-  if(!promptNode?.isConnected)return [];
-  const box=composer();
-  return visibleMatches(document,selector).filter(node=>
-   Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
-   (!box||Boolean(node.compareDocumentPosition(box)&4)));
- }
- function publicControlLabel(node){
-  const visibleLabel=String(node.innerText||'').trim();
-  const accessibleLabel=node.getAttribute('aria-label')?.trim()||'';
-  return publicActivityLabel.test(visibleLabel)?visibleLabel:publicActivityLabel.test(accessibleLabel)?accessibleLabel:'';
- }
- function publicActivityStatus(promptNode){
-  if(!generating())return '';
-  const statuses=publicActivityNodes(promptNode,publicToolStatusSelector);
-  const label=statuses.at(-1)?.getAttribute('aria-label')?.trim()||'';
-  if(label&&label.length<=160)return label;
-  // The control's visible label may differ from its accessible name. Read
-  // only the control, not the associated content, and accept known labels.
-  return publicActivityNodes(promptNode,publicDisclosureSelector).map(publicControlLabel).findLast(Boolean)||'';
- }
- function publicActivityDisclosure(promptNode){
-  return publicActivityNodes(promptNode,publicDisclosureSelector).some(node=>Boolean(publicControlLabel(node)));
- }
- const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable+','+publicToolStatusSelector;
+ const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
  // Serialize the selected response's semantic DOM, not the entire page.
@@ -651,7 +622,7 @@
    await waitForReply(job,prompt,snapshot,attachments);
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
-  function beforeTurn(prompt){
+ function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
   return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
@@ -660,7 +631,7 @@
   let observer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
-   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,lastActivity='',lastDisclosure=false,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
@@ -706,8 +677,7 @@
      if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     }
     const now=Date.now();
-    const messages=readTurns(prompt);
-    const users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
+    const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
      ourUser=lastUser;
@@ -723,10 +693,6 @@
       }
      }
     }
-    const activityPrompt=ourUser?.node||plainUser;
-    const activity=publicActivityStatus(activityPrompt),disclosure=publicActivityDisclosure(activityPrompt);
-    if(activity&&(activity!==lastActivity||disclosure!==lastDisclosure))void report(job,'progress',{message:activity,phase:'activity',disclosure});
-    lastActivity=activity;lastDisclosure=disclosure;
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));

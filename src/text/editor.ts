@@ -50,7 +50,6 @@ import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
-
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined,releaseDraftDrop:(()=>void)|undefined;
@@ -68,11 +67,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
-  const savedDocument = (state: EditorState) => fromSource(sliceSource(state));
   function save() {
     if (!editor||syncing||streaming) return;
     try {
-      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
+      const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
@@ -830,14 +828,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   composer.addEventListener('keydown',event=>event.stopPropagation());
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
-    let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0,activityText='',lastActivity='';
+    let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
     let settle:((ok:boolean)=>void)|undefined;
     let renderTimer:ReturnType<typeof setTimeout>|undefined,lastRender=performance.now(),credit=0;
     let preview:ReturnType<typeof createDocumentStreamPreview>|undefined;
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
-        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state)))));
+        JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify(fromSource(sliceSource(target.state))));
     }
     function restore(){
       preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
@@ -870,7 +868,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       credit=0;lastRender=performance.now();
       if(completionPending){
         // Restore the persistent baseline before the single committed turn.
-        const finalText=prefix+activityText+responseText+'\n\n';
+        const finalText=prefix+responseText+'\n\n';
         restore();
         isolatedSave=true;
         try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
@@ -883,17 +881,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(recorded||invalidated)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
-        original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length+activityText.length;
+        original=JSON.stringify(fromSource(sliceSource(target.state)));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
-        recorded=true;preview.begin(prefix+activityText);
-      },
-      activity(message:string){
-        const label=message.trim().replace(/\s+/g,' ');
-        if(invalidated||!label||label.length>160||label===lastActivity||activityText.length>=16000)return;
-        if(recorded&&(!preview||!currentDocumentMatches()))return;
-        const line=label+'\n';
-        if(recorded&&preview){preview.replace(responseFrom,responseFrom,line);responseFrom+=line.length;}
-        activityText+=line;lastActivity=label;
+        recorded=true;preview.begin(prefix);
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
@@ -916,7 +906,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;pendingActivity:string[];draining?:boolean}|undefined;
+  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
@@ -954,14 +944,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.type==='manual-start'){
         builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
-        const controller=new AbortController();manualBuilder={id:event.id,controller,pendingActivity:[]};chatAbort=controller;chatting=true;builderRunning=true;
+        const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
         controller.signal.addEventListener('abort',()=>unlinkBuilder(),{once:true});
         updateControls();renderAttachments();feedback('Waiting for the manually submitted ChatGPT turn…');return;
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
-        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);for(const label of manual.pendingActivity)manual.transcript.activity(label);manual.pendingActivity.length=0;manual.transcript.submit();}
-        else if(event.type==='manual-progress'){if(event.phase==='activity'){if(manual.transcript)manual.transcript.activity(event.message);else if(manual.pendingActivity.length<100)manual.pendingActivity.push(event.message);}else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
+        else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -990,7 +980,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)transcript.activity(message);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -1020,7 +1010,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const visible=messages.map(({role,content})=>({role,content}));
     const replaceFrom=position===undefined?at:messages[position]?.from;
     if(replaceFrom===undefined)return;
-    const original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));
+    const original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;
     const requestWorldForDisplay=read(),hideEditProtocol=!!connectedChat(requestWorldForDisplay,origin);
     let displayedLength=0,lastFlush=performance.now(),displayCredit=0;
@@ -1202,12 +1192,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  const initialDocument = source;
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:initialDocument.text, extensions:[
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
-    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => initialDocument.glyphs), glyphHistory,lexiconAnnotations(read),
+    EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
     ...documentEditing, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
@@ -1241,7 +1230,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
-      const current=savedDocument(editor.state);
+      const current=fromSource(sliceSource(editor.state));
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
         queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
@@ -1329,9 +1318,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       contextOwner=focus.owner;excludeContext=false;renderContextTools();paintContext();editor.focus();return;
     }else if(focus.kind==='context'){
       const expected=focus.source.expected;
-      if(!focus.source.included||!expected||JSON.stringify(savedDocument(editor.state))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
-      const range=focus.source.ranges?.[0];
-      from=range?range.from:0;to=range?range.to:editor.state.doc.length;
+      if(!focus.source.included||!expected||JSON.stringify(fromSource(sliceSource(editor.state)))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
+      from=focus.source.ranges?.[0]?.from??0;to=focus.source.ranges?.[0]?.to??editor.state.doc.length;
     }else{
       const item=workspace?.session.forSource(origin).find(value=>value.id===focus.item.id);
       const range=item&&!editor.state.field(glyphField).length?sourceReviewRange(item,editor.state.doc.toString()):undefined;
@@ -1345,8 +1333,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Restore an explicitly linked document after an Omnium page reload.
   // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
   try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
-  refreshAppearance();
-  if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
+  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};

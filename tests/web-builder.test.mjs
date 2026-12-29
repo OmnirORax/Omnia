@@ -4,7 +4,6 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
-import {createBuilderActivity} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -36,20 +35,6 @@ function fakeRuntime(){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
-test('outbound public activity is a separate progress event, never an answer delta',async()=>{
- const fake=fakeRuntime(),status=[],deltas=[];
- try{
-  const result=sendBuilder('test',new AbortController().signal,(message,activity,disclosure)=>status.push([message,activity,disclosure]),()=>{},text=>deltas.push(text));
-  fake.receive({type:'progress',phase:'identified',message:'Identified'});
-  fake.receive({type:'progress',phase:'activity',message:'Working'});
-  fake.receive({type:'progress',phase:'activity',message:'Running code',disclosure:true});
-  fake.receive({type:'delta',text:'Answer'});
-  fake.receive({type:'complete',text:'Answer'});
-  assert.equal(await result,'Answer');
-  assert.deepEqual(status,[['Identified',undefined,false],['Working',true,false],['Running code',true,true]]);
-  assert.deepEqual(deltas,['Answer']);
- }finally{delete globalThis.chrome;}
-});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
@@ -106,8 +91,8 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivities=false}){
- let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop,activityNode;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false}){
+ let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -198,7 +183,6 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
   if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
   root.children.push(turn);turn.parent=root;
-  if(publicActivities){activityNode=new FixtureNode('div',{role:'status','data-testid':'tool-status','aria-label':'Analyzing'});turn.children.unshift(activityNode);activityNode.parent=turn;root.children=root.children.filter(node=>node!==wrapper);root.children.push(wrapper);}
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const done=new Promise(resolve=>{
@@ -210,7 +194,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
-   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(activityNode&&clock>=100_500)activityNode.attrs['aria-label']='Searching the web';if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
   });
  });
  if(manualMode){
@@ -241,45 +225,6 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const result=await done;
  return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt};
 }
-test('explicit public status labels update without opening or reading disclosure contents',()=>{
- const start=pageSource.indexOf(' const publicToolStatusSelector='),end=pageSource.indexOf(' const chromeOnly=',start);
- const promptNode=new FixtureNode('div'),box=new FixtureTextarea(),status=new FixtureNode('div',{role:'status','data-testid':'tool-status','aria-label':'Computing result'});
- const old=new FixtureNode('div',{role:'status','data-testid':'tool-status','aria-label':'Previous tool'});
- const disclosure=new FixtureNode('button',{'aria-expanded':'false','aria-label':'Analysis'});
- disclosure.click=()=>assert.fail('Private disclosure should not be opened');
- const main=new FixtureNode('main',{},[old,promptNode,status,disclosure,box]);
- const [getStatus,getDisclosure]=runInNewContext(pageSource.slice(start,end)+'\n[publicActivityStatus,publicActivityDisclosure]',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
- assert.equal(getStatus(promptNode),'Computing result');
- assert.equal(getStatus(null),'','unidentified prompts must not capture old activity');
- assert.equal(getDisclosure(promptNode),true);
- delete disclosure.attrs['aria-expanded'];
- assert.equal(getDisclosure(promptNode),false);
- status.attrs['aria-label']='Checking result';
- assert.equal(getStatus(promptNode),'Checking result');
- delete status.attrs['aria-label'];
- assert.equal(getStatus(promptNode),'','no detected label must mean no activity');
- status.attrs['aria-label']='Searching the web';
- assert.equal(getStatus(promptNode),'Searching the web');
- delete status.attrs['aria-label'];
- disclosure.attrs['aria-expanded']='false';disclosure.innerText='Analyzing';
- assert.equal(getStatus(promptNode),'Analyzing','the actual visible control label is used');
- disclosure.innerText='Working';
- assert.equal(getStatus(promptNode),'Working','changed visible label is used');
-});
-test('correlated public activity changes are emitted separately from the answer',async()=>{
- const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient',manualMode:'enter',publicActivities:true});
- assert.equal(result.type,'complete',result.message);
- assert.deepEqual(reports.filter(r=>r.phase==='activity').map(r=>r.message),['Analyzing','Searching the web']);
- assert.ok(!result.text.includes('Searching the web'));
-});
-test('generation without a detected public activity label emits no fabricated status',async()=>{
- for(const turnLayout of ['transient','plainTransient']){
-  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode:'enter'});
-  assert.equal(result.type,'complete',result.message);
-  assert.deepEqual(reports.filter(r=>r.phase==='activity').map(r=>r.message),[]);
-  assert.ok(reports.filter(r=>r.phase==='delta').every(r=>!['Working','Waiting for reply'].includes(r.text)));
- }
-});
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:files,fileUpload:true});
@@ -602,14 +547,12 @@ test('document subscription forwards validated manual events and stops on unlink
   receive({type:'ready'});
   receive({type:'manual-start',id:'job'});
   receive({type:'manual-submitted',id:'job',prompt:'hello'});
-  receive({type:'manual-progress',id:'job',phase:'activity',message:'Working',disclosure:true});
   receive({type:'manual-delta',id:'job',text:'partial reply'});
   receive({type:'manual-complete',id:'job',text:'world'});
   receive({type:'manual-submitted',id:'job',prompt:''});
   close();receive({type:'manual-start',id:'later'});
-  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-progress','manual-delta','manual-complete']);
+  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-delta','manual-complete']);
   assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
-  assert.equal(events.find(e=>e.type==='manual-progress').disclosure,true);
  }finally{delete globalThis.chrome;}
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
@@ -659,8 +602,6 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages.filter(m=>m.type==='manual-delta').length,0);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
- handlers.report({...job,phase:'activity',message:'Working',disclosure:true},sender);
- assert.equal(messages.find(m=>m.phase==='activity')?.disclosure,true);
  handlers.report({...job,phase:'delta',text:'partial reply continued'},sender);
  handlers.report({...job,type:'complete',text:'world'},sender);
  handlers.report({...job,type:'complete',text:'duplicate'},sender);
@@ -733,24 +674,22 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
   constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
  }
  let renderClock=0;
- const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),savedDocument:()=>value,deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
+ const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
   inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
   createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
   dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
  const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
- const tx=create(editor,'question');tx.activity('Analyzing');tx.submit();
- assert.equal(value,'**You**\nquestion\n\n**Builder**\nAnalyzing\n');
- tx.update('Partial');tick();tick();tx.activity('Searching the web');tx.activity('Searching the web');
- assert.equal(value,'**You**\nquestion\n\n**Builder**\nAnalyzing\nSearching the web\nPa');
- assert.equal(persisted,'');assert.equal(saves.length,0);
+ const tx=create(editor,'question');tx.submit();
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
+ tx.update('Partial');tick();tick();assert.equal(persisted,'');assert.equal(saves.length,0);
  let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
  await Promise.resolve();assert.equal(finished,false);
  while(timers.size)tick();
  await completion;assert.equal(finished,true);
- assert.equal(value,'**You**\nquestion\n\n**Builder**\nAnalyzing\nSearching the web\nPerfect 🌟\n\n');
- assert.ok(changes.slice(1,-1).every(change=>!change.insert||change.insert==='Searching the web\n'||[...change.insert].length<=2));
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
+ assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
  assert.deepEqual(saves,[value]);assert.equal(streaming,false);
  const next=create(editor,'cancel me');next.submit();next.update('Incomplete');tick();next.cancel();
  assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));
@@ -842,60 +781,4 @@ test('Builder prompt recovers dropped files from DataTransfer items when files i
  const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
  handlers.get('drop')(event);
  assert.deepEqual(received,[[file]]);
-});
-
-
-test('Builder activity text has an adjacent independently working disclosure',()=>{
- class Element{
-  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.hidden=false;this.attrs={};this.listeners={};this.textContent='';this.className='';this.title='';this.type='';}
-  append(...children){this.children.push(...children);}
-  addEventListener(type,listener){this.listeners[type]=listener;}
-  setAttribute(name,value){this.attrs[name]=value;}
-  click(){this.listeners.click?.();}
- }
- const activity=createBuilderActivity({createElement:tag=>new Element(tag)});
- assert.equal(activity.element.hidden,true);
- activity.show('Working');
- const [line,content]=activity.element.children;
- const [label,toggle]=line.children;
- assert.equal(label.textContent,'Working');
- assert.equal(toggle.textContent,'›');
- assert.equal(content.hidden,true);
- toggle.click();
- assert.equal(content.hidden,false);
- assert.equal(content.textContent,'Working');
- assert.equal(toggle.attrs['aria-expanded'],'true');
- activity.show('Running tool');
- assert.equal(label.textContent,'Running tool');
- assert.equal(content.textContent,'Working\nRunning tool');
- toggle.click();
- assert.equal(content.hidden,true);
- activity.clear();
- assert.equal(activity.element.hidden,true);
- assert.equal(content.textContent,'');
- assert.equal(toggle.attrs['aria-expanded'],'false');
-});
-
-
-test('Builder activity disclosure can show a fixed test payload without AI events',()=>{
- class Element{
-  constructor(tag){this.children=[];this.hidden=false;this.attrs={};this.listeners={};this.textContent='';}
-  append(...children){this.children.push(...children);}
-  addEventListener(type,listener){this.listeners[type]=listener;}
-  setAttribute(name,value){this.attrs[name]=value;}
-  click(){this.listeners.click?.();}
- }
- const activity=createBuilderActivity({createElement:tag=>new Element(tag)});
- activity.show('Disclosure test','Fixed test payload');
- const [line,content]=activity.element.children;
- const [label,toggle]=line.children;
- assert.equal(activity.element.hidden,false);
- assert.equal(label.textContent,'Disclosure test');
- assert.equal(content.textContent,'Fixed test payload');
- assert.equal(content.hidden,true);
- toggle.click();
- assert.equal(content.hidden,false);
- assert.equal(content.textContent,'Fixed test payload');
- toggle.click();
- assert.equal(content.hidden,true);
 });
