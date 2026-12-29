@@ -757,7 +757,7 @@
   }
   if(message?.type==='omnium-send-finish'){
    const job=active;if(!job||job.id!==message.id)return;
-   void run(job,job.prompt,job.attachments);return;
+   respond({accepted:true});void run(job,job.prompt,job.attachments);return;
   }
   if(message?.type==='omnium-send'){
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000)return;
