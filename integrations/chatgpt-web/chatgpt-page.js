@@ -3,8 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync,disclosureTurn,streamingScope;
- const disclosureToggles=new Set();
+ let active,sync;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -291,7 +290,6 @@
  // receives the response toolbar/author markers used by readTurns(). Capture
  // only the first visible message body after the exact correlated user turn.
  function streamingAssistantTextAfter(userRecord){
-  streamingScope=null;
   if(!userRecord?.node?.isConnected)return '';
   // Do not wait for ChatGPT to add a turn wrapper, author marker or action
   // toolbar. The rendered message body itself is enough to observe streaming.
@@ -302,20 +300,17 @@
   const candidates=visibleMatches(document,contentSelector).filter(node=>
    afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
   for(const content of candidates){
-   const scope=content.closest(actionWrapperSelector)||content;
-   if(!streamingScope&&!scope.contains(userRecord.node))streamingScope=scope;
    const value=contentText(content).trim();
-   if(value){streamingScope=scope;return value;}
+   if(value)return value;
   }
   // Alternate layouts may expose the message body only inside a turn wrapper.
   const following=visibleMatches(document,actionWrapperSelector).filter(node=>
    afterUser(node)&&turnRole(node)!=='user');
   for(const node of following){
-   if(!streamingScope)streamingScope=node;
    const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
    if(!content||content.contains(userRecord.node))continue;
    const value=contentText(content).trim();
-   if(value){streamingScope=node;return value;}
+   if(value)return value;
   }
   return '';
  }
@@ -424,7 +419,7 @@
  // is anchored to the exact prompt row, independent of response actions.
  let plainStreamStatus='not-run',plainStreamNode=null;
  function plainStreamingText(promptLeaf,beforeCopies){
-  plainStreamNode=null;streamingScope=null;plainStreamStatus='no-unique-body';
+  plainStreamNode=null;plainStreamStatus='no-unique-body';
   const copies=visibleMatches(document,copySelector).filter(copy=>
    !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
    Boolean(promptLeaf.compareDocumentPosition(copy)&4));
@@ -445,9 +440,7 @@
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>128)return '';
     if(branch.nodeType===1){
-     if(!layoutVisible(branch))continue;
-     if(!streamingScope&&(branch.matches(disclosureSelector)||branch.querySelector(disclosureSelector)))streamingScope=branch;
-     if(branch.matches(chromeOnly))continue;
+     if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
      // Never capture the composer or anything beyond it.
      if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
      if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
@@ -472,124 +465,6 @@
   try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
   catch{return Promise.resolve();}
  };
- // Advertise only existing, visible disclosure buttons in the correlated reply.
- const disclosureSelector='button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls], button[data-state="open"], button[data-state="closed"], [role="button"][data-state="open"], [role="button"][data-state="closed"], summary';
- const disclosureLabel=button=>normalized(button.innerText)||normalized(button.getAttribute('aria-label'))||normalized(button.getAttribute('title'));
- const disclosureExpanded=button=>{
-  if(button.matches('summary'))return !!button.parentElement&&button.parentElement.getAttribute('open')!==null;
-  const expanded=button.getAttribute('aria-expanded'),state=button.getAttribute('data-state');
-  if(expanded!==null)return expanded==='true';
-  if(state==='open'||state==='closed')return state==='open';
-  const id=button.getAttribute('aria-controls');return Boolean(id&&visible(document.getElementById?.(id)));
- };
- const responseActionLabels=new Set(['copy','copy response','copy message','share','share message','good response','bad response','read aloud','regenerate','edit message','edit prompt','more','more actions','retry','stop generating']);
- const disclosureEligible=button=>{
-  const label=disclosureLabel(button).toLowerCase().replace(/\\s+/g,' ').trim();
-  const testId=(button.getAttribute('data-testid')||'').toLowerCase();
-  return visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!button.getAttribute('aria-haspopup')||button.getAttribute('aria-haspopup')==='false')&&!responseActionLabels.has(label)&&!/(copy|share|feedback|regenerate|read-aloud|message-actions|turn-actions)/.test(testId)&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid*="message-actions"],[data-testid*="turn-actions"],[aria-label*="Message actions"],[aria-label*="Response actions"]')&&Boolean(label)&&label.length<=180;
- };
- // Activities can precede the actual message body. Inspect the bounded sibling
- // interval after the correlated prompt, stopping at the answer or composer.
- function disclosureScopes(user,scope){
-  const scopes=new Set();
-  const after=node=>node?.isConnected&&!node.contains(user)&&Boolean(user.compareDocumentPosition(node)&4);
-  // The answer scope itself is the correlated assistant turn. Include it,
-  // then filter its toolbar actions in disclosureEligible below.
-  if(after(scope)&&layoutVisible(scope))scopes.add(scope);
-  // Only inspect the activity/status region between the submitted prompt
-  // and the answer. The answer's own toolbar contains Copy, Share and other
-  // real actions, not expandable activity controls.
-  let examined=0;
-  for(let node=user.closest(actionWrapperSelector)||user,depth=0;node?.parentElement&&depth<12;node=node.parentElement,depth++){
-   const parent=node.parentElement;
-   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
-   const siblings=[...parent.children];
-   for(const branch of siblings.slice(siblings.indexOf(node)+1)){
-    if(++examined>32)return scopes;
-    if(branch.matches(composerRegion)||visibleMatches(branch,editable).length||explicitRole(branch)==='user')return scopes;
-    if(!after(branch)||!layoutVisible(branch))continue;
-    if(scope&&(branch===scope||branch.contains(scope)))return scopes;
-    // Include the correlated assistant turn, but let disclosureEligible
-    // reject its ordinary response actions individually. This preserves
-    // genuine activity controls nested inside the answer turn.
-    scopes.add(branch);
-   }
-   if(parent.matches('main,[role="main"]'))break;
-  }
-  return scopes;
- }
- // Only associate text that the normal response capture ALREADY returned.
- // Never read a hidden panel or add its contents to the response stream.
- function disclosureBody(button,reply){
-  if(!disclosureExpanded(button)||!reply)return '';
-  const id=button.getAttribute('aria-controls');
-  let panel=id?document.getElementById?.(id):null;
-  if(!panel){
-   const parent=button.parentElement;
-   const siblings=parent?[...parent.children]:[];
-   const next=siblings[siblings.indexOf(button)+1];
-   if(next?.matches('[role="region"],[data-state="open"]')||(next&&button.id&&next.getAttribute('aria-labelledby')===button.id))panel=next;
-  }
-  if(!panel||!visible(panel)||panel.contains(button))return '';
-  const body=contentText(panel).trim(),at=reply.indexOf(body);
-  return body&&at>=0&&reply.indexOf(body,at+body.length)<0?body:'';
- }
- // Only fold an unambiguous insertion into already captured response text.
- // Never attribute a growing answer tail to an activity.
- function insertedDisclosureBody(before,after){
-  if(!before||after.length<=before.length)return '';
-  let start=0,end=0;
-  while(start<before.length&&before[start]===after[start])start++;
-  while(end<before.length-start&&before[before.length-1-end]===after[after.length-1-end])end++;
-  if(!start||!end||start+end!==before.length)return '';
-  const body=after.slice(start,after.length-end).trim();
-  const at=after.indexOf(body);
-  return body&&at>=0&&after.indexOf(body,at+body.length)<0?body:'';
- }
- function observeDisclosures(job,scope,user,reply){
-  // Optional UI metadata; failure cannot interrupt answer capture.
-  try{
-   if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),bodies:new Map(),states:new Map(),previousReply:'',diagnostic:'',signature:'[]'};
-   const turn=disclosureTurn;turn.path=conversation();turn.job=job;turn.scope=scope;turn.user=user;turn.reply=reply;
-   const nodes=new Map(),controls=[];
-   if(user?.isConnected){
-    const scopes=[...disclosureScopes(user,scope)];
-    const candidates=unique(scopes.flatMap(branch=>[...(branch.matches(disclosureSelector)?[branch]:[]),...branch.querySelectorAll(disclosureSelector)]));
-    // Report only visible control metadata, not content.
-    if(job.binding){
-     const buttons=unique(scopes.flatMap(branch=>[...(branch.matches('button,[role="button"],summary')?[branch]:[]),...branch.querySelectorAll('button,[role="button"],summary')])).filter(visible).slice(0,20);
-     const diagnostic=JSON.stringify(buttons.map(button=>({
-      tag:button.tagName,role:button.getAttribute('role'),expanded:button.getAttribute('aria-expanded'),controls:!!button.getAttribute('aria-controls'),
-      state:button.getAttribute('data-state'),testId:(button.getAttribute('data-testid')||'').replace(/[^a-z0-9_-]/gi,'').slice(0,80),
-      named:!!disclosureLabel(button),svg:!!button.querySelector('svg'),eligible:disclosureEligible(button)
-     })));
-     if(diagnostic!==turn.diagnostic){turn.diagnostic=diagnostic;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG disclosure scopes='+scopes.length+'; controls='+diagnostic});}
-    }
-    const opened=[];
-    for(const button of candidates){
-     if(!disclosureEligible(button))continue;
-     const id=[...turn.nodes].find(([,node])=>node===button)?.[0]||crypto.randomUUID();
-     const expanded=disclosureExpanded(button),body=disclosureBody(button,reply);
-     if(body)turn.bodies.set(id,body);
-     if(expanded&&turn.states.get(id)===false)opened.push(id);
-     nodes.set(id,button);controls.push({id,label:disclosureLabel(button),expanded});
-     if(controls.length===8)break;
-    }
-    if(opened.length===1&&!turn.bodies.has(opened[0])){
-     const body=insertedDisclosureBody(turn.previousReply,reply);
-     if(body)turn.bodies.set(opened[0],body);
-    }
-    for(const control of controls){
-     const body=turn.bodies.get(control.id);
-     if(body&&reply.includes(body))control.body=body;
-    }
-    for(const id of turn.bodies.keys())if(!nodes.has(id))turn.bodies.delete(id);
-   }
-   turn.nodes=nodes;turn.states=new Map(controls.map(control=>[control.id,control.expanded]));if(reply)turn.previousReply=reply;
-   const signature=JSON.stringify(controls);
-   if(signature!==turn.signature){turn.signature=signature;void report(job,'progress',{phase:'disclosures',controls});}
-  }catch{}
- }
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
   const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
  function attachmentCandidates(box,files){
@@ -757,7 +632,7 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
-   plainStreamNode=null;streamingScope=null;plainStreamStatus='not-run';
+   plainStreamNode=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
@@ -826,7 +701,6 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
-      observeDisclosures(job,answer?.node||streamingScope,ourUser.node,result);
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
@@ -850,7 +724,6 @@
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const snapshot=result||preview;
-     observeDisclosures(job,streamingScope||plainStreamNode||match.answer?.node,plainUser,snapshot);
      if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
@@ -916,40 +789,6 @@
  }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
-  if(message?.type==='omnium-disclosure-toggle'){
-   const turn=disclosureTurn,id=message.id;
-   const button=turn?.nodes.get(id);
-   if(!turn||turn.path!==conversation()||!button||!disclosureEligible(button)||(active&&active.id!==turn.id)||disclosureToggles.has(id)){respond({accepted:false});return;}
-   disclosureToggles.add(id);
-   const expected=!disclosureExpanded(button);
-   // A click is only an attempt. Do not tell Omnium it succeeded until the
-   // live ChatGPT control reports the requested state. React may replace the
-   // original node while applying the disclosure, so resolve it again by id.
-   button.click();
-   void (async()=>{
-    try{
-     const deadline=Date.now()+1800;
-     while(Date.now()<deadline){
-      if(disclosureTurn!==turn||turn.path!==conversation()||(active&&active.id!==turn.id))break;
-      // Refresh from the live response before acknowledging. This also
-      // captures the newly visible panel body, including after generation ends.
-      const scope=turn.scope,user=turn.user;
-      if(scope?.isConnected&&user?.isConnected){
-       const reply=contentText(scope).trim()||turn.reply||'';
-       observeDisclosures(turn.job,scope,user,reply);
-      }
-      const current=turn.nodes.get(id);
-      if(current?.isConnected&&disclosureEligible(current)&&turn.states.get(id)===expected){
-       respond({accepted:true,expanded:expected});return;
-      }
-      await pause(40);
-     }
-     respond({accepted:false});
-    }catch{respond({accepted:false});}
-    finally{disclosureToggles.delete(id);}
-   })();
-   return true;
-  }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}

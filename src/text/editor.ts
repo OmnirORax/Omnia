@@ -1,6 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent,type BuilderDisclosure} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -23,7 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { documentDisclosure,disclosurePlacements,setDocumentDisclosures } from './documentDisclosure.ts';
+import { documentDisclosure } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -38,7 +38,7 @@ import { readPaint } from '../core/appearance.ts';
 import { setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
 import { isImportedFont } from '../properties/importedFont.ts';
-import { panel, placeDocumentPanel, revealDocumentPanel, scheduleWindowPlacement} from '../ui/panel.ts';
+import { panel ,placeDocumentPanel} from '../ui/panel.ts';
 import { TEXT_CLIPBOARD } from './dom.ts';
 import { normalizeText, plainNodeText, validateNodeText, type NodeText, type TextPart } from './model.ts';
 import type { Origin, World } from '../core/model.ts';
@@ -67,10 +67,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     speedControl();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
-  scheduleWindowPlacement(()=>{
-    placeDocumentPanel(view.root);
-    if(!view.root.dataset.historyPlacement)revealDocumentPanel(view.root);
-  });
+  requestAnimationFrame(()=>placeDocumentPanel(view.root));
   const savedDocument = (state: EditorState) => fromSource(sliceSource(state));
   function save() {
     if (!editor||syncing||streaming) return;
@@ -118,6 +115,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
   releaseDraftDrop=localChat?bindFileDrop(view.root,files=>{void addAttachmentFiles(files);}):undefined;
+  const draftAccess=new Compartment();
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;
   let draftHint=true;
@@ -140,9 +138,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   speedSlider.title='Controls displayed text speed, not model inference';
   speedLabel.append('Output speed',speedSlider);
   let speed=100,speedPreview:number|undefined;
-  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speed=Math.max(5,Math.min(400,Math.round(Number(saved))));}catch{}
+  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speed=Math.max(5,Math.min(100,Math.round(Number(saved))));}catch{}
   const outputRate=()=>speedPreview??speed;
-  const speedControl=bindOperationValueControl(speedSlider,{label:'Output speed',min:5,max:400,step:1,integer:true,range:speedLabel,read:()=>speed,format:n=>Math.round(n)+' ch/s',feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:n=>{speedPreview=n;},commit:n=>{speed=n;speedPreview=undefined;try{localStorage.setItem('omnia.outputSpeed',String(n));}catch{}}});
+  const speedControl=bindOperationValueControl(speedSlider,{label:'Output speed',min:5,max:100,step:1,integer:true,range:speedLabel,read:()=>speed,format:n=>Math.round(n)+' ch/s',feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:n=>{speedPreview=n;},commit:n=>{speed=n;speedPreview=undefined;try{localStorage.setItem('omnia.outputSpeed',String(n));}catch{}}});
   function pacedChunk(text:string,offset:number,budget:number){if(!Number.isFinite(budget))return text.slice(offset);let end=offset;while(end<text.length&&budget-->=1)end+=text.codePointAt(end)!>0xffff?2:1;return text.slice(offset,end);}
   function outputBudget(elapsed:number){return Math.min(250,Math.max(0,elapsed))*outputRate()/1000;}
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
@@ -833,8 +831,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
     let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
-    let controls:BuilderDisclosure[]=[];
-    const publishDisclosures=()=>dispatchStreamPreview({effects:setDocumentDisclosures.of(controls.length?{from:responseFrom,placements:disclosurePlacements(receivedText,controls)}:null)});
     let settle:((ok:boolean)=>void)|undefined;
     let renderTimer:ReturnType<typeof setTimeout>|undefined,lastRender=performance.now(),credit=0;
     let preview:ReturnType<typeof createDocumentStreamPreview>|undefined;
@@ -848,7 +844,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
     }
     function stop(ok=false){
-      restore();if(!ok&&view.root.isConnected&&editor===target){controls=[];publishDisclosures();}invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
+      restore();invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
       if(renderTimer!==undefined)clearTimeout(renderTimer);
       if(view.root.isConnected&&!ok)refreshAppearance();
     }
@@ -878,7 +874,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const finalText=prefix+responseText+'\n\n';
         restore();
         isolatedSave=true;
-        try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete'),...(controls.length?{effects:setDocumentDisclosures.of({from:responseFrom,placements:disclosurePlacements(responseText,controls),committed:true})}:{})});}finally{isolatedSave=false;}
+        try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);
       }
@@ -890,16 +886,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
-        recorded=true;preview.begin(prefix);publishDisclosures();
+        recorded=true;preview.begin(prefix);
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
           if(!invalidated)feedback('Document unavailable or changed. Builder response remains in the paired ChatGPT tab.');
           stop();return false;
         }
-        receivedText=reply;if(controls.length)publishDisclosures();scheduleRender();return true;
+        receivedText=reply;scheduleRender();return true;
       },
-      disclosures(next:BuilderDisclosure[]){if(!recorded||invalidated||editor!==target)return;controls=next;publishDisclosures();},
       complete(reply:string){
         if(!this.update(reply))return Promise.resolve(false);
         completionPending=true;return new Promise<boolean>(resolve=>{settle=resolve;scheduleRender();});
@@ -960,7 +955,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
-        else if(event.type==='manual-disclosures'){manual.transcript?.disclosures(event.controls);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -989,7 +983,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles,controls=>transcript.disclosures(controls));
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -1010,8 +1004,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const target=editor;
     const files=override===undefined?attachments.slice():[];
     const images=files.flatMap(file=>file.image?[file.image]:[]),documents=files.flatMap(file=>file.data?[{name:file.name,data:file.data}]:[]);
-    const submittedDraft=draftText();
-    const prompt=override??[submittedDraft.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
+    const prompt=override??[draftText().trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
     if(!prompt){draftEditor?.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
@@ -1042,7 +1035,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';
     if(!preview){reasoningSummaryText.textContent='';reasoningSummaryPanel.hidden=true;reasoningSummaryPanel.open=false;}
-    chatting=true;updateControls();renderAttachments();feedback(preview?'Preparing local estimate…':'responding...');
+    chatting=true;updateControls();renderAttachments();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(true))});feedback(preview?'Preparing local estimate…':'responding...');
     try{
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
@@ -1108,7 +1101,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
         if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,proposals);if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
-        if(override===undefined&&draftText()===submittedDraft)clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
+        clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       if(result.limited)feedback('API output limit reached. Partial response saved.');
@@ -1123,14 +1116,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
             const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+(connectedChat(requestWorldForDisplay,origin)?visibleEditReply(received,false):received):'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
-              if(!failed&&override===undefined&&draftText()===submittedDraft){clearDraft();}
+              if(!failed){clearDraft();}
             }
           }
           feedback('ChatGPT generation stopped.');
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();}
+    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();draftEditor?.dispatch({effects:draftAccess.reconfigure(EditorState.readOnly.of(false))});if(view.root.isConnected)refreshAppearance();}
   }
   const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
@@ -1175,6 +1168,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
       ...documentEditing,glyphField,documentPalette,
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+      draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
+      EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({

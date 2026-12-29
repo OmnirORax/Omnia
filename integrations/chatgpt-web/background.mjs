@@ -257,17 +257,6 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(message?.type==='cancel')release(job,true);
  });
 });
-// A disclosure click is independent of generation and may arrive after completion.
-chrome.runtime.onMessageExternal.addListener((message,sender,respond)=>{
- if(message?.type!=='disclosure-toggle'||typeof message.id!=='string'||message.id.length>64)return;
- void (async()=>{
-  const pair=await pairing();
-  if(!pair.wantSource||!pair.wantTarget||!isPairedSource(sender,pair)||!Number.isInteger(pair.target)){respond({accepted:false});return;}
-  const reply=await chrome.tabs.sendMessage(pair.target,{type:'omnium-disclosure-toggle',id:message.id},{frameId:0});
-  respond({accepted:reply?.accepted===true});
- })().catch(()=>respond({accepted:false}));
- return true;
-});
 chrome.runtime.onMessage.addListener((message,sender)=>{
  if(message?.binding){
   const link=binding;
@@ -288,7 +277,6 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     if(manual.pendingText)notify(link.port,{type:'manual-delta',id:manual.id,text:manual.pendingText});
     manual.pendingText='';
    }
-   if(message.phase==='disclosures'){if(manual.identified)notify(link.port,{type:'manual-disclosures',id:manual.id,controls:message.controls});return;}
    if(message.phase==='delta'&&validPrompt(message.text)){
     manual.deltaCount++;
     if(manual.identified)notify(link.port,{type:'manual-delta',id:manual.id,text:message.text});
@@ -312,7 +300,6 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  }
  const job=active;
  if(!isPairedResult(sender,job,message))return;
- if(message.type==='progress'&&message.phase==='disclosures'){notify(job.port,{type:'disclosures',controls:message.controls});return;}
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}
  if(message.type==='progress'){notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;}
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
