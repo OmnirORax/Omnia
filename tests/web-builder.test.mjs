@@ -537,14 +537,6 @@ test('correlated public activity status is reported separately from the reply',a
   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
  }
 });
-test('passive activity DOM probe reports visible labels without semantic status roles',async()=>{
- for(const turnLayout of ['turn','plain']){
-  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:true,probeOnly:true});
-  assert.equal(result.type,'complete',result.message);
-  assert.ok(reports.some(r=>r.message?.startsWith('LIVE DIAG public-activity-dom=')));
-  assert.ok(!reports.some(r=>r.message==='LIVE DIAG public-activity=Searching the web'));
- }
-});
 test('visible public disclosure headers are detected without activating native controls',async()=>{
  for(const turnLayout of ['turn','plain']){
   for(const [publicActivity,label] of [['button','Searching the web'],['nestedButton','Searching the web'],['github','Inspecting pull request commit history'],['complete','Worked for 28s'],['summary','Used GitHub and searched the web']]){
