@@ -131,7 +131,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   const retained = expansionState(), variants = new Set<string>(), navigator = createWorldNavigator();
   const rectangle = document.createElement('div'); rectangle.className = 'marquee'; rectangle.hidden = true; host.append(rectangle);
   let spaceIndex:ReturnType<typeof createOccupancy>,pointerInside=false,ghostCameraStamp='';
-  let world: World, doc: Document, prepared: ReturnType<typeof prepareWorld>, grid: ReturnType<typeof lattice>;
+  let world: World, doc: Document, prepared: ReturnType<typeof prepareWorld>, grid: ReturnType<typeof lattice>, worldReady=false;
   let selectedKeys=new Set<string>(),rangePreview:Set<string>|undefined;
   const selectionMarked=(id:string)=>rangePreview?.has(id)??selectedKeys.has(id);
   let selected: readonly Origin[] = [], selectedEdges: readonly Edge[] = [], filter: ReadonlySet<string> | undefined;
@@ -317,12 +317,12 @@ export function createWorld(host: HTMLElement, input: Input) {
     return true;
   }
   function refreshWindowOcclusionAndPresent(){
-    if(!refreshWindowOcclusion())return false;
-    refreshNodeVisibility();connections();rebuildPicks();request();return true;
+    if(!worldReady||!refreshWindowOcclusion())return false;
+    refreshNodeVisibility();connections();presentation();return true;
   }
   const observedWindowRoots=new Map<HTMLElement,MutationObserver>();
   const windowBoundsObserver=new ResizeObserver(()=>refreshWindowOcclusionAndPresent());
-  const windowRegistryObserver=new MutationObserver(()=>{
+  function syncRegisteredWindows(){
     const current=new Set(document.querySelectorAll<HTMLElement>('[data-registered-window]'));
     for(const [root,observer] of observedWindowRoots)if(!current.has(root)){observer.disconnect();windowBoundsObserver.unobserve(root);observedWindowRoots.delete(root);}
     for(const root of current)if(!observedWindowRoots.has(root)){
@@ -331,12 +331,14 @@ export function createWorld(host: HTMLElement, input: Input) {
       observedWindowRoots.set(root,observer);windowBoundsObserver.observe(root);
     }
     refreshWindowOcclusionAndPresent();
-  });
+  }
+  const windowRegistryObserver=new MutationObserver(syncRegisteredWindows);
   windowRegistryObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-registered-window']});
+  syncRegisteredWindows();
   window.addEventListener('resize',refreshWindowOcclusionAndPresent);
   window.addEventListener('scroll',refreshWindowOcclusionAndPresent,true);
-  globalThis.visualViewport?.addEventListener('resize',refreshWindowOcclusionAndPresent);
-  globalThis.visualViewport?.addEventListener('scroll',refreshWindowOcclusionAndPresent);
+  window.visualViewport?.addEventListener('resize',refreshWindowOcclusionAndPresent);
+  window.visualViewport?.addEventListener('scroll',refreshWindowOcclusionAndPresent);
   refreshWindowOcclusion();
   let aiContextStates=new Map<string,ConnectedChatIndicators>();
   let aiBadgeTexts=new Map<string,string>();
@@ -539,7 +541,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     if (drive.active && (next !== mountedWorld || !selection.some(origin => key(origin) === drive.id))) cancelDrive();
     if (world !== next) {spaceIndex=createOccupancy(next.nodes.map(node=>[key(node.origin),point(node.position)] as const));cancelOmnic();const sources=createGlyphPresentation(next,true);if(sources!==glyphs)for(const visual of visuals.values())if(visual.object?.userData.omnic)visual.object.userData.glyphKey=undefined;glyphs=sources; prepared = prepareWorld(next); doc = geometry(next); grid = lattice(next); }
     if(selectionGroup&&(selectionGroup.ids.length!==selection.length||selection.some(id=>!selectionGroup!.ids.includes(key(id)))))selectionGroup=undefined;
-    pendingAppearance=undefined;world = next; selected = selection;selectedKeys=new Set(selection.map(key)); selectedEdges = edgeSelection; filter = visible;
+    pendingAppearance=undefined;world = next;worldReady=true; selected = selection;selectedKeys=new Set(selection.map(key)); selectedEdges = edgeSelection; filter = visible;
     const nextScale = next.settings?.latticeScale ?? 1;
     if (nextScale !== scale) { const shift = controls.target.clone().multiplyScalar(nextScale/scale-1); controls.target.add(shift); camera.position.add(shift); navigator.rescale(nextScale/scale); scale=nextScale; controls.minDistance=Math.min(.2,scale/4); camera.near=Math.max(1e-9,scale*.001); camera.updateProjectionMatrix(); controls.update(); }
     axisView.update(operationWorld(next),scale);
