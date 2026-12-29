@@ -62,6 +62,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 let builderSyncPort:BridgePort|undefined;
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',activityId});return true;}catch{return false;}}
 
+export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
 export type BuilderSyncEvent=
  | {type:'ready'}
  | {type:'pending'}
@@ -70,6 +71,7 @@ export type BuilderSyncEvent=
  | {type:'manual-submitted';id:string;prompt:string}
  | {type:'manual-activity';id:string;activityId:string;label:string;expanded:boolean;toggleable:boolean}
  | {type:'manual-activity-content';id:string;activityId:string;label:string;text:string}
+ | {type:'manual-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
  | {type:'manual-activity-clear';id:string}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
@@ -89,7 +91,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean};
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
@@ -101,6 +103,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});
+    else if(event.type==='manual-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'manual-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='manual-activity-content'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.text==='string'&&event.text.length<=20000)onEvent({type:'manual-activity-content',id,activityId:event.activityId,label:event.label,text:event.text});
     else if(event.type==='manual-activity-clear')onEvent({type:'manual-activity-clear',id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
