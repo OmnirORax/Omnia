@@ -559,30 +559,39 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  const {stripTypeScriptTypes}=await import('node:module');
  const source=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  const body=source.slice(source.indexOf('  function builderTranscript('),source.indexOf('  let manualBuilder:'));
- let value='',nextId=0;const changes=[],timers=new Map();
+ const {createDocumentStreamPreview}=await import('../src/text/documentStreamPreview.ts');
+ const {Transaction}=await import('@codemirror/state');
+ let value='',persisted='',nextId=0,streaming=false,syncing=false;const changes=[],timers=new Map(),saves=[];
  const makeDoc=text=>({length:text.length,eq(other){return other===this;}});
  const editor={state:{doc:makeDoc(value)},dispatch({changes:change}){
   changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
   this.state={doc:makeDoc(value)};
+  if(!streaming&&!syncing){persisted=value;saves.push(value);}
  }};
  class TestMessageChannel{
   constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
  }
  let renderClock=0;
  const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
-  inherited:()=>({text:value}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},
+  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,feedback:()=>{},refreshAppearance:()=>{},Transaction,isolatedSave:false,
+  createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
+  dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
  const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
  const tx=create(editor,'question');tx.submit();
  assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
- tx.update('Partial');tick();tick();
+ tx.update('Partial');tick();tick();assert.equal(persisted,'');assert.equal(saves.length,0);
  let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
  await Promise.resolve();assert.equal(finished,false);
  while(timers.size)tick();
  await completion;assert.equal(finished,true);
  assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
  assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
+ assert.deepEqual(saves,[value]);assert.equal(streaming,false);
+ const next=create(editor,'cancel me');next.submit();next.update('Incomplete');tick();next.cancel();
+ assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));
+ const changed=create(editor,'external edit');changed.submit();persisted='external document edit';assert.equal(changed.update('ignored'),false);assert.equal(streaming,false);assert.equal(saves.length,2);
 });
 
 

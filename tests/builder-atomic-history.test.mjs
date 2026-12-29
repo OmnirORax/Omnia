@@ -1,33 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EditorState,Transaction} from '@codemirror/state';
-import {history,undo,redo} from '@codemirror/commands';
+import {history,undo} from '@codemirror/commands';
+import {createActionHistory} from '../src/composer/runtime/ui/actionHistory.ts';
+import {createStore} from '../src/core/store.ts';
+import {addStructure} from '../src/core/model.ts';
+import {createDocumentStreamPreview} from '../src/text/documentStreamPreview.ts';
 
-test('streamed Builder text is transient, then becomes one undo/redo unit on completion',()=>{
- let state=EditorState.create({doc:'Existing text',extensions:[history()]});
- const apply=spec=>{state=state.update(spec).state;};
- const dispatch=tr=>{state=tr.state;};
- const at=state.doc.length;
- const prompt='\n\n**You**\nQuestion\n\n**Builder**\n';
- apply({changes:{from:at,insert:prompt}});
- const responseAt=state.doc.length;
- apply({changes:{from:responseAt,insert:'partial '},annotations:Transaction.addToHistory.of(false)});
- apply({changes:{from:state.doc.length,insert:'answer'},annotations:Transaction.addToHistory.of(false)});
- assert.equal(state.doc.toString(),'Existing text'+prompt+'partial answer');
+function setup(){
+ const journal=createActionHistory({mode:'recent',categories:['omnium']});
+ const store=createStore({getItem:()=>null,setItem(){}},journal);
+ let origin,other;store.change(world=>{origin=addStructure(world,[0,0,0],1).origin;other=addStructure(world,[4,0,0],2).origin;});
+ store.changeDocument(origin,{version:1,content:['Existing text']});
+ let streaming=false,syncing=false;
+ const target={state:EditorState.create({doc:'Existing text',extensions:[history(),EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr)]}),dispatch(spec){
+  const tr=this.state.update(spec);this.state=tr.state;
+  if(tr.docChanged&&!streaming&&!syncing)store.changeDocument(origin,{version:1,content:[this.state.doc.toString()]});
+ }};
+ const preview=createDocumentStreamPreview(target,active=>{streaming=active;},spec=>{syncing=true;try{target.dispatch(spec);}finally{syncing=false;}});
+ return {target,preview,journal,store,origin,other,persisted:()=>store.world.nodes[0].text.content.join(''),active:()=>streaming};
+}
 
- // Undo during generation must not erase or partially rewind the AI output.
- assert.equal(undo(state,dispatch),true);
- assert.equal(state.doc.toString(),'Existing textpartial answer');
- assert.equal(undo(state,dispatch),false);
+test('Builder preview inserts no universal or editor history, even while unrelated history remains usable',()=>{
+ const {target,preview,journal,store,other,persisted,active}=setup();
+ const initial=journal.candidates('undo').length,at=target.state.doc.length,prefix='\n\n**You**\nQuestion\n\n**Builder**\n';
+ preview.begin(prefix);const start=at+prefix.length;
+ preview.replace(start,start,'partial ');preview.replace(start+8,start+8,'answer');
+ assert.equal(target.state.doc.toString(),'Existing text'+prefix+'partial answer');
+ assert.equal(persisted(),'Existing text');assert.equal(journal.candidates('undo').length,initial);
+ assert.equal(undo(target),false);
+ target.dispatch({changes:{from:0,to:1}});assert.equal(target.state.doc.toString(),'Existing text'+prefix+'partial answer');
+ store.changeDocument(other,{version:1,content:['other document edit']});store.undo();
+ assert.equal(persisted(),'Existing text');assert.equal(target.state.doc.toString(),'Existing text'+prefix+'partial answer');
+ preview.replace(start,start+14,'Complete answer');
+ preview.restore(true);assert.equal(active(),false);assert.equal(target.state.doc.toString(),'Existing text');
+ const complete=prefix+'Complete answer\n\n';
+ target.dispatch({changes:{from:at,insert:complete},annotations:Transaction.userEvent.of('input.complete')});
+ assert.equal(persisted(),'Existing text'+complete);assert.equal(journal.candidates('undo').length,initial+1);
+ store.undo();assert.equal(persisted(),'Existing text');store.redo();assert.equal(persisted(),'Existing text'+complete);
+});
 
- // Completion removes transient deltas and commits the final answer once.
- const finalAt='Existing text'.length;
- apply({changes:{from:finalAt,to:state.doc.length},annotations:Transaction.addToHistory.of(false)});
- apply({changes:{from:finalAt,insert:'Complete answer\n\n'},annotations:Transaction.userEvent.of('input.complete')});
- assert.equal(state.doc.toString(),'Existing textComplete answer\n\n');
- assert.equal(undo(state,dispatch),true);
- assert.equal(state.doc.toString(),'Existing text');
- assert.equal(undo(state,dispatch),false);
- assert.equal(redo(state,dispatch),true);
- assert.equal(state.doc.toString(),'Existing textComplete answer\n\n');
+test('restoring an aborted preview leaves no partial answer or history entry',()=>{
+ const {target,preview,journal,persisted,active}=setup();
+ const initial=journal.candidates('undo').length,at=target.state.doc.length;
+ preview.begin('\nBuilder: ');preview.replace(at+10,at+10,'partial');preview.restore(true);
+ assert.equal(active(),false);assert.equal(target.state.doc.toString(),'Existing text');assert.equal(persisted(),'Existing text');assert.equal(journal.candidates('undo').length,initial);
 });
