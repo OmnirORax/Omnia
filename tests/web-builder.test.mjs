@@ -30,9 +30,9 @@ test('extension ID matches manifest; only paired exact loopback source and ChatG
  assert.equal(validAttachments([{name:'book.pdf',type:'application/pdf',size:512*1024*1024}]),true);
  assert.equal(validAttachments([{name:'large.csv',type:'text/csv',size:50*1024*1024+1}]),false);
 });
-function fakeRuntime(){
+function fakeRuntime(portName='omnium-builder-v1'){
  let receive,disconnect;const sent=[];let closed=0;
- globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
+ globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,portName);return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
@@ -714,7 +714,7 @@ test('plain-layout manual streaming emits a partial body before the response Cop
 });
 
 test('linked Builder activity disclosure sends a scoped toggle command to the paired tab',async()=>{
- const fake=fakeRuntime(),events=[];
+ const fake=fakeRuntime('omnium-builder-sync-v1'),events=[];
  try{const close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));fake.receive({type:'ready'});assert.equal(toggleBuilderActivity('activity-7'),true);assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',activityId:'activity-7'}]);close();assert.equal(toggleBuilderActivity('activity-7'),false);}finally{delete globalThis.chrome;}
 });
 
