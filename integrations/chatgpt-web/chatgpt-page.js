@@ -87,8 +87,8 @@
  ]);
  function knownPublicActivity(label){
   const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
-  const elapsed=key.match(/^worked for (\d{1,4})s$/);
-  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+'s':
+  const elapsed=key.match(/^worked for (\d{1,4})(s|m)$/);
+  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:
    /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
  }
  function publicActivityDomProbe(promptNode){
