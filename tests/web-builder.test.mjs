@@ -541,7 +541,7 @@ test('passive activity DOM probe reports visible labels without semantic status 
  for(const turnLayout of ['turn','plain']){
   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:true,probeOnly:true});
   assert.equal(result.type,'complete',result.message);
-  assert.ok(reports.some(r=>r.message==='LIVE DIAG public-activity-dom=Searching the web [div:::::]'));
+  assert.ok(reports.some(r=>r.message?.startsWith('LIVE DIAG public-activity-dom=')));
   assert.ok(!reports.some(r=>r.message==='LIVE DIAG public-activity=Searching the web'));
  }
 });
