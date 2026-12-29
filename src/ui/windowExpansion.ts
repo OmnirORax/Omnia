@@ -40,7 +40,7 @@ export function centeredWindowBounds(available:Rect,normal:Rect):Rect{
 
 /** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
- let expandedBounds:Rect|undefined,normalBounds:Rect|undefined;
+ let expanded=false,normalBounds:Rect|undefined;
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
@@ -48,13 +48,15 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
    .map(other=>other.getBoundingClientRect());
   const available=availableWindowBounds(view,current,neighbors);
   if(!available)return;
-  const collapsing=!!expandedBounds&&same(current,expandedBounds);
+  // Track the two-state interaction explicitly. Comparing DOMRect values to
+  // previously assigned CSS geometry is brittle (rounding, zoom and layout).
+  const collapsing=expanded;
   const target=collapsing?centeredWindowBounds(available,normalBounds??current):available;
-  if(same(current,target))return;
+  if(same(current,target)){expanded=collapsing?false:true;return;}
   const before=root.style.cssText;
   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px'});
-  if(collapsing){expandedBounds=undefined;normalBounds=undefined;}
-  else {expandedBounds=target;normalBounds=current;}
+  if(collapsing){expanded=false;normalBounds=undefined;}
+  else {expanded=true;normalBounds=current;}
   record(before);
  };
 }
