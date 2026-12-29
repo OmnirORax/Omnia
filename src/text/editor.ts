@@ -112,7 +112,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
-  releaseDraftDrop=bindFileDrop(draftHost,files=>{void addAttachmentFiles(files);});
+  releaseDraftDrop=localChat?bindFileDrop(view.root,files=>{void addAttachmentFiles(files);}):undefined;
   const draftAccess=new Compartment();
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;

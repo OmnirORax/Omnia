@@ -752,7 +752,7 @@ test('verbose prompt-identification telemetry is diagnostic-only, not user feedb
  assert.equal(isBuilderDiagnosticProgress('Builder failed.'),false);
 });
 
-test('Builder prompt accepts OS file drag-and-drop and cleans up its drop listeners',()=>{
+test('Builder document panel captures OS file drops before browser navigation and cleans up',()=>{
  const handlers=new Map(),target={
   addEventListener(type,listener){handlers.set(type,listener);},
   removeEventListener(type,listener){if(handlers.get(type)===listener)handlers.delete(type);}
