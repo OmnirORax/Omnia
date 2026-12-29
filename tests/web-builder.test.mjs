@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
@@ -631,4 +631,12 @@ test('formatted streaming snapshots and final completion retain Markdown',async(
  assert.equal(result.type,'complete',result.message);
  assert.equal(result.text,'**Partial answer, now complete.**');
  assert.ok(reports.some(report=>report.text==='**Partial answer**'),JSON.stringify(reports.map(r=>({type:r.type,text:r.text}))));
+});
+
+test('verbose prompt-identification telemetry is diagnostic-only, not user feedback',()=>{
+ const message='Prompt identified; waiting for reply (plainStream: no-unique-body, new Copy: 1, adjacent: 1, readable: 0, empty: 1, gap: 0, tail: 0, multiple: 0, scope: 0, editor: 0, layout: 0, between: 0, generating: yes)…';
+ assert.equal(isBuilderDiagnosticProgress(message),true);
+ assert.equal(isBuilderDiagnosticProgress('LIVE DIAG t=1000ms; generating=yes'),true);
+ assert.equal(isBuilderDiagnosticProgress('ChatGPT conversation linked.'),false);
+ assert.equal(isBuilderDiagnosticProgress('Builder failed.'),false);
 });

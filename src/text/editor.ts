@@ -1,5 +1,5 @@
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,type BuilderSyncEvent} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -708,8 +708,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderDiagnosticsHistory.textContent=builderDiagnosticSamples.join(String.fromCharCode(10));
   }
   function showBuilderDiagnostic(message:string){
-    if(!message.startsWith('LIVE DIAG '))return false;
-    const sample=message.slice('LIVE DIAG '.length)+'; appReceivedAt='+Math.round(performance.now())+'ms';
+    if(!isBuilderDiagnosticProgress(message))return false;
+    const sample=(message.startsWith('LIVE DIAG ')?message.slice('LIVE DIAG '.length):message)+'; appReceivedAt='+Math.round(performance.now())+'ms';
     recordBuilderDiagnostic(sample);
     return true;
   }
