@@ -83,8 +83,7 @@ export function createSpatialPaintDiscovery(){
  let queued=false,enabled=false;
  let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
  const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
- const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||
-  element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
+const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
  const changes=new Map<Element,PaintChange>();
  type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
  const contexts=new Map<Element,Context>();
@@ -159,7 +158,7 @@ export function createSpatialPaintDiscovery(){
     }
     if(element.shadowRoot)parts.push({kind:'symbol',source:'shadow root',reason:'Shadow-tree paint requires a separate discovery boundary.'});
     if(element.matches('select,textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=month],[type=week],[type=file],[type=button],[type=submit],[type=reset])'))
-     parts.push({kind:'text',source:'native field'});
+     parts.push({kind:'text',source:'native field',reason:'Browser-owned control value or placeholder has no DOM glyph coverage.'});
     if(element.matches('input[type=checkbox],input[type=radio],input[type=range],input[type=color]')&&style.appearance!=='none')
      parts.push({kind:'symbol',source:'native control',reason:'The browser owns this control’s internal geometry.'});
     if(!replacedElement)for(const node of element.childNodes)if(node instanceof Text&&node.data.trim())text.push(node);
