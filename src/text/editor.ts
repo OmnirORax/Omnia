@@ -1,6 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -784,6 +784,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   const diagnosticsHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
   function toggleBuilderProgress(){
+    const activity=manualBuilder?.activity;
+    if(activity?.toggleable){if(!toggleBuilderActivity(activity.activityId))feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');return;}
     if(chatPanel.hidden)showChat(true);
     if(diagnosticsHeading.getAttribute('aria-expanded')!=='true'){
       diagnosticsHeading.click();builderDiagnostics.open=true;
@@ -926,7 +928,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
+  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean;activity?:{activityId:string;label:string;expanded:boolean;toggleable:boolean}}|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
@@ -971,6 +973,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
+        else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
