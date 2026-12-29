@@ -85,7 +85,7 @@
   ['searching the web','Searching the web'],['browsing the web','Browsing the web'],
   ['running code','Running code'],['analyzing data','Analyzing data'],
   ['reading files','Reading files'],['creating image','Creating image'],['generating image','Generating image'],
-  ['working','Working'],['used github and searched the web','Used GitHub and searched the web']
+  ['working','Working'],['thinking','Thinking'],['analyzing','Analyzing'],['reasoning','Reasoning'],['used github and searched the web','Used GitHub and searched the web']
  ]);
  function knownPublicActivity(label){
   const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
