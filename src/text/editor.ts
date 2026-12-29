@@ -22,7 +22,7 @@ import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { closeHistory, defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
@@ -813,13 +813,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!receivedText.startsWith(responseText)){
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
-        ownDispatch=true;try{target.dispatch({changes:{from:responseFrom+common,to:responseTo}});}finally{ownDispatch=false;}
+        ownDispatch=true;try{target.dispatch({changes:{from:responseFrom+common,to:responseTo},annotations:Transaction.addToHistory.of(false)});}finally{ownDispatch=false;}
         responseText=responseText.slice(0,common);responseTo=responseFrom+common;
       }else if(responseText.length<receivedText.length){
         const letter=pacedChunk(receivedText,responseText.length,Math.floor(credit));
         if(!letter){scheduleRender();return;}
         if(Number.isFinite(credit))credit-=Array.from(letter).length;
-        ownDispatch=true;try{target.dispatch({changes:{from:responseTo,insert:letter}});}finally{ownDispatch=false;}
+        ownDispatch=true;try{target.dispatch({changes:{from:responseTo,insert:letter},annotations:Transaction.addToHistory.of(false)});}finally{ownDispatch=false;}
         responseText+=letter;responseTo+=letter.length;
       }
       if(failed){stop();feedback('Could not update the streaming Builder response. Check the paired ChatGPT tab.');return;}
@@ -827,8 +827,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(responseText.length<receivedText.length){scheduleRender();return;}
       credit=0;lastRender=performance.now();
       if(completionPending){
-        const at=responseTo,insert='\n\n';
-        ownDispatch=true;try{target.dispatch({changes:{from:at,insert}});}finally{ownDispatch=false;}
+        // Keep streamed deltas out of history. At completion, replace the
+        // transient text with one ordinary insertion so Undo removes the
+        // entire response in a single step, never a partial stream.
+        const at=responseFrom,finalText=responseText+'\n\n';
+        ownDispatch=true;
+        try{
+          if(responseTo>responseFrom)target.dispatch({changes:{from:responseFrom,to:responseTo},annotations:Transaction.addToHistory.of(false)});
+          target.dispatch(closeHistory(target.state.update({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true})));
+          target.dispatch(closeHistory(target.state.update({})));
+        }finally{ownDispatch=false;}
+        responseTo=at+finalText.length;responseText=finalText;
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);return;
       }
@@ -855,7 +864,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!this.update(reply))return Promise.resolve(false);
         completionPending=true;return new Promise<boolean>(resolve=>{settle=resolve;scheduleRender();});
       },
-      cancel(){stop();}
+      cancel(){
+        // An aborted/incomplete answer is not a completed undo unit.
+        if(recorded&&!invalidated&&responseTo>responseFrom&&currentDocumentMatches()){
+          ownDispatch=true;
+          try{target.dispatch({changes:{from:responseFrom,to:responseTo},annotations:Transaction.addToHistory.of(false)});}
+          finally{ownDispatch=false;}
+        }
+        stop();
+      }
     };
   }
   let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
