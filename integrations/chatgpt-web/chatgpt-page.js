@@ -83,21 +83,31 @@
   ['searching the web','Searching the web'],['browsing the web','Browsing the web'],
   ['running code','Running code'],['analyzing data','Analyzing data'],
   ['reading files','Reading files'],['creating image','Creating image'],['generating image','Generating image'],
-  ['working','Working']
+  ['working','Working'],['used github and searched the web','Used GitHub and searched the web']
  ]);
+ function knownPublicActivity(label){
+  const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
+  const elapsed=key.match(/^worked for (\d{1,4})s$/);
+  return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+'s':
+   /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
+ }
  function publicActivityStatus(promptNode){
   const root=promptNode?.closest('main,[role="main"]');
   if(!root||!visible(promptNode))return '';
-  const matches=new Set();
-  for(const node of [...root.querySelectorAll('[role="status"]')].slice(-24)){
+  const controlSelector='button,[role="button"]';
+  const excludedRegion='form,nav,aside,header,footer,[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only';
+  const headers=new Set(),statuses=new Set();
+  // Public activity headers can themselves be disclosure buttons. Recognize
+  // only bounded public labels, never invoke controls or inspect their panels.
+  for(const node of [...root.querySelectorAll('[role="status"],'+controlSelector)].slice(-48)){
    if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4)||
-      node.closest('form,nav,aside,header,footer,button,[role="button"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only')||
-      node.closest(contentSelector)||node.querySelector('button,[role="button"],[aria-expanded]'))continue;
-   const label=normalized(node.innerText).replace(/[.…]+$/,'').toLowerCase();
-   const known=publicStatusLabels.get(label);
-   if(known)matches.add(known);
+      node.closest(excludedRegion)||node.closest(contentSelector)||node.querySelector(controlSelector))continue;
+   const control=node.matches(controlSelector);
+   if(node.parentElement?.closest(controlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
+   const known=knownPublicActivity(node.innerText);
+   if(known)(control?headers:statuses).add(known);
   }
-  return matches.size===1?[...matches][0]:'';
+  return headers.size===1?[...headers][0]:headers.size===0&&statuses.size===1?[...statuses][0]:'';
  }
 
  function explicitRole(node){
