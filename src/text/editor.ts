@@ -151,6 +151,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Attach:['M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L15 3.5a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8'],
     Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0'],
     'Web search':['M11 3a8 8 0 1 0 0 16a8 8 0 0 0 0-16','M21 21l-4.35-4.35','M3 11h16','M11 3a14 14 0 0 1 0 16','M11 3a14 14 0 0 0 0 16'],
+    Generation:['M4 6h16','M4 12h16','M4 18h16','M8 3v6','M16 9v6','M10 15v6'],
+    Context:['M12 3v6','M5 15v-3h14v3','M12 9v3','M9 3h6v6H9z','M2 15h6v6H2z','M16 15h6v6h-6z'],
+    Tools:['M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-4 4-4-4z'],
+    Usage:['M4 20V4','M4 20h16','M8 16v-5','M13 16V7','M18 16V3'],
+    Diagnostics:['M2 12h5l3-8 4 16 3-8h5'],
     Builder:[builderIconPath],
     'Builder link':['M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2','M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2'],
     'Workspace tools':['M3 7h18v13H3z','M7 7V4h10v3','M8 12h8','M12 8v8'],
@@ -771,10 +776,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const categoryBodies=document.createElement('div');categoryBodies.className='document-chat-category-bodies';
   const categoryTabs:Array<{heading:HTMLButtonElement;body:HTMLDivElement;name:string}>=[];
   function category(name:string,...items:HTMLElement[]){
-    const heading=makeButton('▸ '+name),body=document.createElement('div');
-    heading.className='document-chat-category';heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
+    const heading=makeButton(name),body=document.createElement('div');
+    setIcon(heading,name==='Accounts'?'Account':name,name);heading.append(document.createTextNode(name));
+    heading.classList.add('document-chat-category');heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
     categoryTabs.push({heading,body,name});
-    heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.textContent=(active?'▾ ':'▸ ')+tab.name;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
+    heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
   controls.replaceChildren(billingLabel,model,effort,regenerate);

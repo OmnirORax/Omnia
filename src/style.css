@@ -360,3 +360,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-category[aria-expanded=true] { outline:2px solid currentColor; outline-offset:-2px; background:color-mix(in srgb,currentColor 24%,transparent) !important; }
 .document-chat-category-bodies > .document-chat-controls:not([hidden]) { border-top:1px solid currentColor; }
+
+.document-chat-category.document-chat-icon { display:inline-flex; align-items:center; justify-content:flex-start; gap:5px; width:auto; min-width:0; }
+.document-chat-category.document-chat-icon svg { flex:none; }
