@@ -694,8 +694,9 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
  const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
- const tx=create(editor,'question');tx.submit();
+ const disclosurePositions=[];const tx=create(editor,'question',position=>disclosurePositions.push(position));tx.submit();
  assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
+ assert.deepEqual(disclosurePositions,[value.length-1]);
  tx.update('Partial');tick();tick();assert.equal(persisted,'');assert.equal(saves.length,0);
  let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
  await Promise.resolve();assert.equal(finished,false);
@@ -704,8 +705,9 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
  assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
  assert.deepEqual(saves,[value]);assert.equal(streaming,false);
- const next=create(editor,'cancel me');next.submit();next.update('Incomplete');tick();next.cancel();
- assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));
+ assert.equal(disclosurePositions.at(-1),null);
+ const next=create(editor,'cancel me',position=>disclosurePositions.push(position));next.submit();next.update('Incomplete');tick();next.cancel();
+ assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));assert.equal(disclosurePositions.at(-1),null);
  const changed=create(editor,'external edit');changed.submit();persisted='external document edit';assert.equal(changed.update('ignored'),false);assert.equal(streaming,false);assert.equal(saves.length,2);
 });
 

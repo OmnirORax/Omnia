@@ -23,7 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { documentDisclosure } from './documentDisclosure.ts';
+import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -782,7 +782,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Context',contextButton,cacheModeSelect,linkedControls);
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
-  category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  const diagnosticsHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  function toggleBuilderProgress(){
+    if(chatPanel.hidden)showChat(true);
+    if(diagnosticsHeading.getAttribute('aria-expanded')!=='true'){
+      diagnosticsHeading.click();builderDiagnostics.open=true;
+    }else builderDiagnostics.open=!builderDiagnostics.open;
+  }
+  function setBuilderDisclosure(position:number|null){
+    if(editor&&view.root.isConnected)editor.dispatch({effects:builderDisclosurePosition.of(position),annotations:Transaction.addToHistory.of(false)});
+  }
   categories.addEventListener('keydown',event=>event.stopPropagation());
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
@@ -836,7 +845,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
   composer.addEventListener('keydown',event=>event.stopPropagation());
-  function builderTranscript(target:EditorView,prompt:string){
+  function builderTranscript(target:EditorView,prompt:string,disclosure:(position:number|null)=>void=()=>{}){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
     let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
     let settle:((ok:boolean)=>void)|undefined;
@@ -849,7 +858,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify(documentText));
     }
     function restore(){
-      preview?.restore(view.root.isConnected&&editor===target);preview=undefined;
+      if(preview){disclosure(null);preview.restore(view.root.isConnected&&editor===target);preview=undefined;}
     }
     function stop(ok=false){
       restore();invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
@@ -894,7 +903,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
-        recorded=true;preview.begin(prefix);
+        recorded=true;preview.begin(prefix);disclosure(responseFrom-1);
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
@@ -961,7 +970,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
-        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
+        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
@@ -979,7 +988,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const draft=draftText(),prompt=draft.trim();
     if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
-    const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'));
+    const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'),setBuilderDisclosure);
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
@@ -1212,7 +1221,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentDisclosure, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
