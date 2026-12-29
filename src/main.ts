@@ -114,9 +114,9 @@ import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 // Route browser-bound keys before any app shortcut capture handlers.
 installBrowserShortcutGuard();
 try{shortcuts.initialize({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(!universalHistory.branches.active&&!universalHistory.branches.transitioning)localStorage.setItem(key,value);}});}catch{/* Session-only bindings when storage is unavailable. */}
-/* Preserve a user's customized Open Omnium binding when its default moves F1 → F3. */
+/* Restore Open Omnium to F1, migrating any customized F3 binding back when F1 is unused. */
 {
- const previous=worldShortcutId('F1'),next=worldShortcutId('F3'),saved=shortcuts.getSnapshot();
+ const previous=worldShortcutId('F3'),next=worldShortcutId('F1'),saved=shortcuts.getSnapshot();
  if(saved.Omnium?.[previous]!==undefined&&saved.Omnium?.[next]===undefined){
   const migrated=structuredClone(saved);migrated.Omnium??={};migrated.Omnium[next]=migrated.Omnium[previous];delete migrated.Omnium[previous];shortcuts.restore(migrated);
  }
@@ -1246,7 +1246,7 @@ function worldShortcutActions(includeUnavailable=false){return [
   const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getCommittedSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
- {label:'Open Omnium',key:'F3',scope:'application',run:openWorkspace},
+ {label:'Open Omnium',key:'F1',scope:'application',run:openWorkspace},
  {label:'Expand active window',key:'F2',scope:'application',run:()=>activateWindowExpansion(activeWindowElement())},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
