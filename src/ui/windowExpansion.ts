@@ -38,6 +38,15 @@ export function centeredWindowBounds(available:Rect,normal:Rect):Rect{
  return {left:available.left+(available.width-width)/2,top:available.top+(available.height-height)/2,width,height};
 }
 
+/** Read the window's CSS-defined normal size without relying on the previous toggle's closure. */
+function naturalWindowBounds(root:HTMLElement):{bounds:Rect;maxWidth:string}{
+ const style=root.style,inline=style.cssText;
+ for(const property of ['left','top','right','bottom','width','height','min-width','min-height','max-width','max-height'])style.removeProperty(property);
+ const rect=root.getBoundingClientRect(),maxWidth=getComputedStyle(root).maxWidth;
+ style.cssText=inline;
+ return {bounds:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},maxWidth};
+}
+
 /** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,isDocument:()=>boolean){
  let expanded=false,normalBounds:Rect|undefined,normalMaxWidth:string|undefined;
@@ -48,20 +57,23 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
    .map(other=>other.getBoundingClientRect());
   const available=availableWindowBounds(view,current,neighbors);
   if(!available)return;
-  // Track the two-state interaction explicitly. Comparing DOMRect values to
-  // previously assigned CSS geometry is brittle (rounding, zoom and layout).
-  const collapsing=expanded;
-  const target=collapsing?centeredWindowBounds(available,normalBounds??current):available;
+  // Geometry is authoritative: closure state is lost on reload, but the
+  // expanded rectangle remains in the DOM. Recover the normal size from CSS
+  // when no pre-expansion geometry was captured in this page lifetime.
+  const collapsing=expanded||same(current,available);
+  const natural=collapsing&&!normalBounds?naturalWindowBounds(root):undefined;
+  const normal=normalBounds??natural?.bounds??current;
+  const target=collapsing?centeredWindowBounds(available,normal):available;
   if(same(current,target)){
    // Keep the remembered normal geometry and max-width state coherent even
    // when the requested transition happens to be geometrically a no-op.
-   if(collapsing){if(isDocument()&&normalMaxWidth!==undefined)root.style.maxWidth=normalMaxWidth;expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
+   if(collapsing){if(isDocument()&&normalMaxWidth!==undefined)root.style.maxWidth=normalMaxWidth;else if(isDocument()&&natural)root.style.maxWidth=natural.maxWidth;expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
    else {expanded=true;normalBounds??=current;if(isDocument())normalMaxWidth??=root.style.maxWidth;}
    return;
   }
   const before=root.style.cssText;
   if(collapsing){
-   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:normalMaxWidth??''}:{})});
+   Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px',...(isDocument()?{maxWidth:normalMaxWidth??natural?.maxWidth??''}:{})});
    expanded=false;normalBounds=undefined;normalMaxWidth=undefined;
   }else{
    if(isDocument())normalMaxWidth=root.style.maxWidth;
