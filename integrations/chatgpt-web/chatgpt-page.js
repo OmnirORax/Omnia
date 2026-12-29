@@ -463,8 +463,8 @@
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
   const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
  function attachmentInput(box,files){
-  const region=box.closest(composerRegion)||box.closest('form');
-  const local=region?[...region.querySelectorAll('input[type="file"]')]:[];
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  const local=[...region.querySelectorAll('input[type="file"]')];
   const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
   const compatible=all.filter(input=>!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
    const accept=(input.getAttribute('accept')||'').toLowerCase();if(!accept)return true;
@@ -472,6 +472,24 @@
    return accept.split(',').map(value=>value.trim()).some(value=>value===mime||value===ext||value.endsWith('/*')&&mime.startsWith(value.slice(0,-1)));
   }));
   return one(compatible);
+ }
+ async function locateAttachmentInput(box,files,job){
+  let input=attachmentInput(box,files);if(input)return input;
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  // ChatGPT can lazy-mount its file input when the composer's plus menu opens.
+  // Open the menu only; selecting its upload item would launch the OS picker.
+  const buttons=[...region.querySelectorAll('button')].filter(visible);
+  const plus=one(buttons.filter(button=>button.getAttribute('data-testid')==='composer-plus-btn'));
+  const labelled=buttons.filter(button=>/^(attach files|add files|add photos and files|add photos & files|upload files)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim()));
+  const trigger=plus||one(labelled);
+  if(trigger){
+   trigger.click();
+   for(let i=0;i<20&&active===job;i++){
+    await pause(100);
+    input=attachmentInput(composer()||box,files);if(input)return input;
+   }
+  }
+  return undefined;
  }
  function attachmentLabels(box){
   const region=box.closest(composerRegion)||box.closest('form')||document.body;
@@ -488,8 +506,8 @@
  }
  async function uploadAttachments(box,files,job){
   if(!files.length)return;
-  const input=attachmentInput(box,files);
-  if(!input)throw Error('Could not locate ChatGPT’s native file-upload control. No prompt was sent.');
+  const input=await locateAttachmentInput(box,files,job);
+  if(!input)throw Error('ChatGPT’s attachment menu did not expose a compatible native file input. No prompt was sent.');
   const existing=files.filter(file=>!attachmentNamesPresent(box,[file]));
   if(!existing.length)return;
   const initialChipCount=attachmentChipCount(box);

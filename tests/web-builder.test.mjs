@@ -5,6 +5,13 @@ import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
+const chatGPTPage=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+test('ChatGPT attachment uploader opens the lazy composer upload menu before resolving its native input',()=>{
+ assert.match(chatGPTPage,/function locateAttachmentInput\\(box,files,job\\)/);
+ assert.match(chatGPTPage,/composer-plus-btn/);
+ assert.match(chatGPTPage,/await locateAttachmentInput\\(box,files,job\\)/);
+ assert.doesNotMatch(chatGPTPage,/Could not locate ChatGPT’s native file-upload control/);
+});
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
  const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
