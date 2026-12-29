@@ -13,7 +13,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {isNativePaintLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,sceneSliderArgs,type SceneNumericRow} from './sceneSlider.ts';
-import {acTransparencyBinding,acSaturationBinding,acHueBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
+import {acBackgroundBrightnessBinding,acTransparencyBinding,acSaturationBinding,acHueBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
 import {glyphSmoothing,setGlyphSmoothing,subscribeGlyphSmoothing,previewGlyphSmoothing} from './documentWallpaper.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -594,7 +594,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
- const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
+ const backgroundRow=slider(...sceneSliderArgs(acBackgroundBrightnessBinding(()=>current().backgroundBrightness,{commit:update,preview},!origin)));
+ syncs.push(()=>{backgroundRow.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
  const saturationRow=registerMaterialRow('saturation',slider(...sceneSliderArgs(acSaturationBinding(()=>material().saturation,{commit:updateMaterial,preview:previewMaterial,mixed:()=>mixedMaterial('saturation')},!origin))));
  const brightnessRow=tuningSlider('brightness');
  const transparencyRow=tuningSlider('transparency');

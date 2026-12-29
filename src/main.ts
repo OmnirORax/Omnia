@@ -137,7 +137,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 installQuestPointer();
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
 // G is a held prefix; an unused press retains the screen picker.
-let gGlowKey:'h'|'i'|'o'|undefined;
+let gGlowKey:'d'|'h'|'i'|'o'|undefined;
 let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
 const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
@@ -168,7 +168,7 @@ window.addEventListener('keydown',event=>{
    return;
   }
  }
- if(gHeld&&['h','i','o'].includes(event.key.toLowerCase())&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setValueDragShortcutTarget();gGlowKey=event.key.toLowerCase() as 'h'|'i'|'o';const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,gS),point);}return;}
+ if(gHeld&&['d','h','i','o'].includes(event.key.toLowerCase())&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setValueDragShortcutTarget();gGlowKey=event.key.toLowerCase() as 'd'|'h'|'i'|'o';const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,gS),point);}return;}
  if(gHeld&&event.key.toLowerCase()==='s'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&!gS){gS=true;gSClicked=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,true),point);}return;}
  if(gHeld&&event.key.toLowerCase()==='t'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&store.presentationWorld===store.world){const keys=['ordinary:glyphGlow'] as const;attempt(()=>store.change(world=>{const enabled=!acTextureGlowEnabled(acReadGlow(world,undefined,keys));acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{textureGlowEnabled:enabled},true));showTransientCursorReadout(`Texture glow · ${enabled?'On':'Off'}`,cursorPosition());}));}return;}
  if(!matchesShortcut(event,binding)){if(gHeld)gUsed=true;return;}
@@ -330,7 +330,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { showSystemMessage(text); refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
 const gInputs=new Map<ACSliderField,{input:HTMLInputElement;sync:()=>void}>();
-const gSliderField=(saturation:boolean):ACSliderField=>gGlowKey==='h'?'hue':gGlowKey==='i'?'intensity':gGlowKey==='o'?'spread':saturation?'saturation':'transparency';
+const gSliderField=(saturation:boolean):ACSliderField=>gGlowKey==='d'?'backgroundBrightness':gGlowKey==='h'?'hue':gGlowKey==='i'?'intensity':gGlowKey==='o'?'spread':saturation?'saturation':'transparency';
 function positionGSlider(x:number,y:number,saturation=false,syncNow=true){
  const field=gSliderField(saturation);
  let projection=gInputs.get(field);
@@ -342,7 +342,7 @@ function positionGSlider(x:number,y:number,saturation=false,syncNow=true){
   const preview=binding.preview;
   const row=slider(...sceneSliderArgs({...binding,preview:n=>{
    preview?.(n);
-   if(n!==undefined)showTransientCursorReadout((field==='intensity'?'Text intensity · ':field==='spread'?'Text spread · ':field==='saturation'?'Text saturation · ':field==='hue'?'Text hue offset · ':'Window background transparency · ')+input.value,cursorPosition());
+   if(n!==undefined)showTransientCursorReadout((field==='backgroundBrightness'?'Background brightness · ':field==='intensity'?'Text intensity · ':field==='spread'?'Text spread · ':field==='saturation'?'Text saturation · ':field==='hue'?'Text hue offset · ':'Window background transparency · ')+input.value,cursorPosition());
   }}));
   row.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;overflow:hidden;';
   row.setAttribute('aria-hidden','true');row.setAttribute('data-spatial-exclude','');
