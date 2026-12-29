@@ -549,6 +549,15 @@ test('visible public disclosure headers are detected without activating native c
   }
  }
 });
+test('activity disclosure target reports native control metadata without activating it',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'button'});
+ assert.equal(result.type,'complete',result.message);
+ const diagnostic=reports.find(report=>report.message?.startsWith('LIVE DIAG activity-control '));
+ assert.ok(diagnostic,JSON.stringify(reports.map(report=>report.message)));
+ assert.match(diagnostic.message,/tag=button/);
+ assert.match(diagnostic.message,/aria-expanded=false/);
+ assert.match(diagnostic.message,/disclosureEvidence=yes/);
+});
 test('a prior activity header never becomes the current turn even when moved after the prompt',async()=>{
  for(const turnLayout of ['turn','plain']){
   for(const publicActivity of [false,'complete']){
