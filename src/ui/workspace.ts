@@ -37,10 +37,16 @@ export function workspacePanel(host: Host) {
     const partInputs = new Map<'settings' | 'scene' | 'appearance', HTMLInputElement>();
     const all = check('All', true, value => { choice = value ? structuredClone(available) : { nodes: [], settings: false, scene: false, appearance: false }; draw(); });
     const rows = document.createElement('div'); options.append(rows);
+    const content = document.createElement('details'), summary = document.createElement('summary'), nodeRows = document.createElement('div');
+    const contentInput = check('Node contents', true, value => { choice.nodes = value ? [...available.nodes] : []; draw(); });
+    contentInput.disabled = !available.nodes.length;
+    summary.append(contentInput.parentElement!);
+    content.append(summary, nodeRows); rows.append(content);
+    nodeRows.style.paddingInlineStart = '1em';
     world.nodes.forEach((node, index) => {
       const id = JSON.stringify(node.origin); if (!availableNodes.has(id)) return;
       const input = check(node.label || `Node ${index + 1}`, true, value => { choice.nodes = value ? [...choice.nodes, id] : choice.nodes.filter(key => key !== id); draw(); });
-      rows.append(input.parentElement!); nodeInputs.set(id, input);
+      nodeRows.append(input.parentElement!); nodeInputs.set(id, input);
     });
     for (const [part, label] of [['settings','World settings'],['scene','Scene settings'],['appearance','Appearance']] as const) if (available[part]) {
       const input = check(label, true, value => { choice[part] = value; draw(); }); rows.append(input.parentElement!); partInputs.set(part, input);
@@ -48,6 +54,8 @@ export function workspacePanel(host: Host) {
     function draw() {
       all.checked = choice.nodes.length === available.nodes.length && ['settings','scene','appearance'].every(part => choice[part as 'settings'] === available[part as 'settings']);
       all.indeterminate = hasChoice(choice) && !all.checked;
+      contentInput.checked = available.nodes.length > 0 && choice.nodes.length === available.nodes.length;
+      contentInput.indeterminate = choice.nodes.length > 0 && !contentInput.checked;
       const chosen = new Set(choice.nodes);
       nodeInputs.forEach((input, id) => { input.checked = chosen.has(id); });
       partInputs.forEach((input, part) => { input.checked = choice[part]; });
