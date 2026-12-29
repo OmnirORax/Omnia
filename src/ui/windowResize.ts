@@ -42,7 +42,7 @@ function visibleContour(box:Rect,view:Rect):Rect{
  return {left,top,width:Math.min(box.left+box.width,view.left+view.width)-left,height:Math.min(box.top+box.height,view.top+view.height)-top};
 }
 function pickup(root:HTMLElement,record:(before:string)=>void){
- const box=root.getBoundingClientRect(),style=getComputedStyle(root);
+ const box:Rect=root.getBoundingClientRect(),style=getComputedStyle(root);
  const size=(value:string,fallback:number)=>/^\d+(?:\.\d+)?px$/.test(value)?parseFloat(value):fallback;
  return {root,record,box,before:root.style.cssText,limits:{
   minWidth:size(style.minWidth,1), minHeight:size(style.minHeight,1),
