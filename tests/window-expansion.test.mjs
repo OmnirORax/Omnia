@@ -43,7 +43,7 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
  let current=expanded,records=[];
  Object.assign(globalThis,{
   document:{querySelectorAll:()=>[root,neighbor]},
-  getComputedStyle:element=>({visibility:'visible',maxWidth:element.style.maxWidth||'calc(100vw - 16px)'})
+  getComputedStyle:element=>({visibility:'visible',maxWidth:element?.style?.maxWidth||'calc(100vw - 16px)'})
  });
  try{
   // Simulate reload: the DOM still has maximized geometry, but all closure state is new.
