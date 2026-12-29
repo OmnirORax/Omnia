@@ -774,7 +774,7 @@
        reportedActivitySignature=signature;
        const attr=name=>node.getAttribute(name)||'';
        const nestedControls=node.querySelectorAll('button,[role="button"]').length;
-       const disclosureEvidence=['aria-expanded','aria-controls','data-state'].some(name=>node.hasAttribute(name));
+       const disclosureEvidence=['aria-expanded','aria-controls','data-state'].some(name=>node.getAttribute(name)!==null);
        const diagnostic='LIVE DIAG activity-control tag='+node.tagName.toLowerCase()+'; role='+attr('role')+'; aria-expanded='+(attr('aria-expanded')||'missing')+'; aria-controls='+(attr('aria-controls')||'missing')+'; data-state='+(attr('data-state')||'missing')+'; aria-label='+(attr('aria-label')||'missing')+'; testid='+(attr('data-testid')||'missing')+'; nestedControls='+nestedControls+'; disclosureEvidence='+(disclosureEvidence?'yes':'no');
        void report(job,'progress',{phase:'diagnostic',message:diagnostic});
        void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
