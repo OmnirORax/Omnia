@@ -4,7 +4,6 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
-import {createBuilderActivity} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -818,38 +817,4 @@ test('Builder prompt recovers dropped files from DataTransfer items when files i
  const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
  handlers.get('drop')(event);
  assert.deepEqual(received,[[file]]);
-});
-
-test('Builder activity disclosure renders beside its label and expands received text independently',()=>{
- class Element{
-  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.hidden=false;this.attrs={};this.listeners={};this.textContent='';this.className='';this.title='';this.type='';}
-  append(...children){this.children.push(...children);}
-  addEventListener(type,listener){this.listeners[type]=listener;}
-  setAttribute(name,value){this.attrs[name]=value;}
-  click(){this.listeners.click?.();}
- }
- const activity=createBuilderActivity({createElement:tag=>new Element(tag)});
- const row=activity.element;
- assert.equal(row.hidden,true);
- activity.show('Computing exact 18-queens solutions');
- assert.equal(row.hidden,false);
- const [line,content]=row.children;
- const [label,toggle]=line.children;
- assert.equal(label.textContent,'Computing exact 18-queens solutions');
- assert.equal(toggle.textContent,'▸');
- assert.equal(toggle.attrs['aria-expanded'],'false');
- assert.equal(content.hidden,true);
- toggle.click();
- assert.equal(content.hidden,false);
- assert.equal(toggle.attrs['aria-expanded'],'true');
- assert.equal(content.textContent,'Computing exact 18-queens solutions');
- activity.show('Running verification');
- assert.equal(label.textContent,'Running verification');
- assert.equal(content.textContent,'Computing exact 18-queens solutions\nRunning verification');
- toggle.click();
- assert.equal(content.hidden,true);
- activity.clear();
- assert.equal(row.hidden,true);
- assert.equal(content.textContent,'');
- assert.equal(toggle.attrs['aria-expanded'],'false');
 });

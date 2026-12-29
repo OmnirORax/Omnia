@@ -1,0 +1,838 @@
+// Operate only the visible public ChatGPT interface, never cookies or private endpoints.
+(()=>{
+ // Manifest injection and recovery injection share one listener per active
+ // extension context. A reload can invalidate the previous context.
+ if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
+ let active,sync;
+ const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
+ const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
+ const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
+ const sendSelector='button[data-testid="send-button"],button[data-testid="composer-send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button[aria-label="Send"],button[title="Send"],button[title="Send message"],button[data-testid="composer-submit-button"]:not([aria-label^="Stop"]):not([data-testid="stop-button"]),button#composer-submit-button:not([data-testid="stop-button"]):not([aria-label^="Stop"])';
+ const stopSelector='button[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"],button#composer-submit-button[aria-label^="Stop"]';
+ const visible=node=>Boolean(node?.isConnected&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&!node.closest('[inert],[aria-hidden="true"]'));
+ const usable=node=>visible(node)&&node.matches(editable)&&!node.disabled&&!node.readOnly&&node.getAttribute('aria-disabled')!=='true'&&!node.closest('[role="dialog"],[data-message-author-role],nav,aside,header,[role="navigation"],[role="search"]');
+ const unique=nodes=>[...new Set(nodes)];
+ const one=nodes=>nodes.length===1?nodes[0]:undefined;
+ const visibleMatches=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+ function composer(){
+  // Prefer known prompt identities (including a wrapper around the actual input).
+  const explicit=unique([...document.querySelectorAll(explicitComposer)].flatMap(node=>node.matches(editable)?[node]:[...node.querySelectorAll(editable)]).filter(usable));
+  if(explicit.length)return one(explicit);
+  // Empty composers can expose voice controls instead of Send. Identify the
+  // input independently; require a unique chat-region or semantically chat input.
+  const scoped=unique([...document.querySelectorAll(composerRegion)].flatMap(region=>
+   [...region.querySelectorAll(editable)].filter(node=>usable(node)&&!unrelatedInput(node))));
+  if(scoped.length)return one(scoped);
+  const candidates=[...document.querySelectorAll(editable)].filter(node=>usable(node)&&!unrelatedInput(node));
+  const named=candidates.filter(node=>/^(ask anything|message chatgpt|message|type a message|send a message|ask chatgpt|write a message|what can i help with)[.!?…]?$/i.test(inputLabel(node)));
+  if(named.length)return one(named);
+  // A single multiline editor in the conversation's main region is sufficient:
+  // pairing is explicit, but generic sidebar/search/document editors are excluded.
+  return candidates.length===1&&candidates[0].closest('main,[role="main"]')&&
+   (candidates[0].tagName==='TEXTAREA'||candidates[0].getAttribute('role')==='textbox'||document.querySelectorAll('[data-message-author-role]').length>0)?candidates[0]:undefined;
+ }
+ function inputLabel(node){return node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'';}
+ function unrelatedInput(node){return /search|filter|rename|title|canvas|document editor/i.test(inputLabel(node))||node.getAttribute('role')==='searchbox';}
+ function sendButton(box){
+  // The home composer can reuse its submit-control identity for voice until
+  // the framework has processed the draft. Never click a non-Send mode.
+  const isSend=node=>{
+   const label=(node.getAttribute('aria-label')||node.getAttribute('title')||'').trim();
+   return !label||/^(send|submit)( (prompt|message))?$/i.test(label);
+  };
+  const region=box.closest(composerRegion);
+  const local=region?visibleMatches(region,sendSelector).filter(isSend):[];
+  // A replacement composer / ambiguous toolbar is never clicked.
+  if(local.length)return one(local);
+  const global=visibleMatches(document,sendSelector).filter(isSend);
+  if(global.length)return composer()===box?one(global):undefined;
+  // A genuine submit button is acceptable only inside the same form, not
+  // an unidentified toolbar button or a voice/attachment control.
+  const form=box.closest('form');
+  return form?one(visibleMatches(form,'button[type="submit"],input[type="submit"]').filter(node=>{
+   const label=node.getAttribute('aria-label')||node.getAttribute('title')||'';
+   return !node.matches(stopSelector)&&(!label||/^(send|submit)( prompt| message)?$/i.test(label));
+  })):undefined;
+ }
+ const generating=()=>{
+  if(visibleMatches(document,stopSelector).length)return true;
+  // A generic Stop label is meaningful only on the active composer, not
+  // on arbitrary controls elsewhere in a conversation (e.g. audio playback).
+  const box=composer(),region=box?.closest(composerRegion);
+  return Boolean(region&&visibleMatches(region,'button').some(button=>
+   /^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim())
+  ));
+ };
+ const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
+ // A turn can expose its author on the message itself, on an outer turn
+ // container, or via a visible/accessibility heading. Keep one ordered record
+ // per turn and prefer the inner content rather than sidebar or action text.
+ const roleAttrs=['data-message-author-role','data-message-role','data-author-role','data-role','data-turn','data-turn-role','data-turn-type','data-message-type','data-author'];
+ const roleSelector=roleAttrs.flatMap(attr=>['user','assistant','human','model'].map(role=>'['+attr+'="'+role+'"]')).join(',');
+ const actionWrapperSelector='[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"],[data-turn-id],article,[role="article"]';
+ const wrapperSelector=actionWrapperSelector+', [data-testid="user-message"],[data-testid="assistant-message"],[data-testid="chat-message-user"],[data-testid="chat-message-assistant"],[data-testid="message-user"],[data-testid="message-assistant"],[data-testid="conversation-user-message"],[data-testid="conversation-assistant-message"],[data-message-id]';
+ const turnSelector=roleSelector+','+wrapperSelector;
+ const copySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"],button[aria-label="Copy"]';
+ const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
+ const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
+ const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
+ const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
+ function explicitRole(node){
+  for(const attr of roleAttrs){
+   const value=node.getAttribute(attr);
+   if(value==='user'||value==='human')return 'user';
+   if(value==='assistant'||value==='model')return 'assistant';
+  }
+  const testId=node.getAttribute('data-testid');
+  if(['user-message','chat-message-user','message-user','conversation-user-message'].includes(testId))return 'user';
+  if(['assistant-message','chat-message-assistant','message-assistant','conversation-assistant-message'].includes(testId))return 'assistant';
+ }
+ function turnRole(node){
+  const direct=explicitRole(node);if(direct)return direct;
+  const roles=unique([...node.querySelectorAll(turnSelector)].map(explicitRole).filter(Boolean));
+  if(roles.length===1)return roles[0];
+  if(roles.length>1)return;
+  const heading=node.querySelector('h5,h6,[role="heading"]');
+  const label=normalized(node.getAttribute('aria-label')||heading?.textContent||heading?.innerText);
+  if(/^(you said|you|user|your message):?$/i.test(label))return 'user';
+  if(/^(chatgpt said|chatgpt|assistant|assistant response):?$/i.test(label))return 'assistant';
+  if(node.querySelector('button[aria-label="Edit message"],button[data-testid="edit-message-button"]'))return 'user';
+  if(node.querySelector('button[aria-label="Copy response"],button[data-testid="copy-turn-action-button"],button[aria-label="Good response"],button[aria-label="Bad response"]'))return 'assistant';
+ }
+ function turnContent(node,role){
+  const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
+  const scope=inner||node;
+  return scope.querySelector(contentSelector)||scope;
+ }
+ function turnText(record,role){
+  let value=role==='assistant'?contentText(record.content):textOf(record.content);
+  return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
+ }
+ function readTurns(prompt){
+  const nodes=[...document.querySelectorAll(turnSelector)].filter(visible);
+  const records=[],selected=new Set();
+  for(const node of nodes){
+   let parent=node.parentElement;let nested=false;
+   while(parent){if(selected.has(parent)){nested=true;break;}parent=parent.parentElement;}
+   if(nested)continue;
+   let role=turnRole(node);
+   // Only an actual turn container with the complete matching prompt may
+   // stand in for a missing author marker. Snapshot these before submission too.
+   if(!role&&prompt&&node.matches(actionWrapperSelector)&&normalized(textOf(node.querySelector(contentSelector)||node))===normalized(prompt))role='user';
+   if(!role)continue;
+   // Nested role markers belong to their outer turn, if recognized.
+   const content=turnContent(node,role);
+   const id=content.getAttribute('data-message-id')||node.getAttribute('data-message-id')||node.getAttribute('data-turn-id')||node.getAttribute('data-testid')?.match(/^conversation-turn-.+/)?.[0];
+   // In real DOM nested nodes are represented by their established outer turn.
+   selected.add(node);records.push({node,content,role,id});
+  }
+  // Some layouts omit turn attributes entirely. A message-level Edit or
+  // response action paired with a single message body supplies an independent
+  // structural signal. Never fall back to a random last text block.
+  for(const [selector,role] of [[editActionSelector,'user'],[replyActionSelector,'assistant']]){
+   for(const action of visibleMatches(document,selector).slice(-12)){
+    let scope=action.parentElement;
+    for(let depth=0;scope&&depth<8;depth++,scope=scope.parentElement){
+     if(scope.matches('main,body,html,[role="main"],nav,aside')||scope.querySelector(editable))break;
+     if(records.some(r=>r.node.contains?.(scope)||scope.contains?.(r.node)))break;
+     const bodies=visibleMatches(scope,contentSelector).filter(body=>!body.contains?.(action));
+     if(bodies.length>1)break;
+     if(bodies.length!==1)continue;
+     const content=bodies[0];
+     records.push({node:scope,content,role,id:content.getAttribute('data-message-id')||scope.getAttribute('data-turn-id'),action});
+     break;
+    }
+   }
+  }
+  if(records.some(r=>r.action))records.sort((a,b)=>a.node===b.node?0:(a.node.compareDocumentPosition(b.node)&4)?-1:1);
+  return records;
+ }
+ function matchesPrompt(record,prompt,attachments=[]){
+  const expected=normalized(prompt),actual=normalized(turnText(record,'user'));
+  if(!expected){
+    if(!attachments.length)return false;
+    const names=attachments.every(file=>[record.node,...record.node.querySelectorAll('[title],[aria-label],[alt]')].some(node=>normalized([textOf(node),node.getAttribute('title'),node.getAttribute('aria-label'),node.getAttribute('alt')].filter(Boolean).join(' ')).includes(normalized(file.name))));
+    return names||(!actual&&attachments.every(file=>(file.type||file.data||'').match(/^(?:data:)?image\//i))&&visibleMatches(record.node,'img').length>=attachments.length);
+   }
+   if(actual===expected||attachments.length&&actual.includes(expected))return true;
+  // Some turn wrappers include a heading/edit toolbar, but a message-content
+  // descendant can still independently match the full rendered prompt.
+  return [...record.content.querySelectorAll('p,div,span')].some(node=>
+   visible(node)&&normalized(textOf(node))===expected);
+ }
+ function completedCopy(record){
+  const {node,content}=record;
+  const wrapper=record.action?node:node.closest(actionWrapperSelector)||node;
+  // Exact response-level actions are safe even when the response is nested.
+  const explicit='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
+  const exact=visibleMatches(wrapper,explicit);
+  if(exact.length||visibleMatches(wrapper,'button[aria-label="Good response"],button[aria-label="Bad response"],button[data-testid="good-response-turn-action-button"],button[data-testid="bad-response-turn-action-button"]').length)return true;
+  // A generic copy button inside the message may belong to a code block.
+  return visibleMatches(wrapper,'button[aria-label="Copy"]').some(button=>!button.closest('pre,code')&&(!content.contains?.(button)||button.closest('[data-testid="turn-actions"],[data-testid="response-actions"]')));
+ }
+ function turnDiagnostics(prompt,turns=readTurns(prompt)){
+  const users=turns.filter(r=>r.role==='user');
+  return 'user: '+users.length+', matching: '+users.filter(r=>matchesPrompt(r,prompt)).length+', assistant: '+turns.filter(r=>r.role==='assistant').length+', containers: '+visibleMatches(document,wrapperSelector).length+', copy: '+visibleMatches(document,copySelector).length+', edit: '+visibleMatches(document,editActionSelector).length;
+ }
+
+ // Fallback for an unmarked conversation: correlate the new exact prompt leaf
+ // and the prompt's own message action. Do not copy the page, use the
+ // clipboard, or guess from an arbitrary last text block.
+ const nonMessage='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],button,pre,code,'+editable;
+ function plainPromptLeaves(prompt){
+  const expected=normalized(prompt),root=document.body;
+  if(!root||!expected)return [];
+  const walker=document.createTreeWalker(root,4),matches=new Set();
+  for(let i=0,text;i<15000&&(text=walker.nextNode());i++){
+   const fragment=normalized(text.nodeValue);
+   if(!fragment||!expected.startsWith(fragment))continue;
+   for(let node=text.parentElement,depth=0;node&&node!==root&&depth<7;node=node.parentElement,depth++){
+    if(node.matches('main,[role="main"]')||node.closest(nonMessage))break;
+    if(matches.has(node))break;
+    if(visible(node)&&normalized(textOf(node))===expected){matches.add(node);break;}
+   }
+  }
+  return [...matches].filter(node=>![...matches].some(other=>other!==node&&node.contains(other)));
+ }
+
+ // Extract the visible message body without throwing away an entire content
+ // branch merely because it contains code-block Copy or other inline controls.
+ // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
+ // Public status labels only: never inspect disclosure contents or operate analysis controls.
+ const publicToolStatusSelector='[role="status"][data-testid="tool-status"],[role="status"][data-testid="tool-activity-status"]';
+ function publicActivityStatus(promptNode){
+  if(!promptNode?.isConnected)return '';
+  if(!generating())return 'Waiting for reply';
+  const box=composer();
+  const statuses=visibleMatches(document,publicToolStatusSelector).filter(node=>
+   Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
+   (!box||Boolean(node.compareDocumentPosition(box)&4)));
+  const label=statuses.at(-1)?.getAttribute('aria-label')?.trim();
+  return label&&label.length<=160?label:'Working';
+ }
+ const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable+','+publicToolStatusSelector;
+ const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
+ const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
+ // Serialize the selected response's semantic DOM, not the entire page.
+ // Block boundaries and inline whitespace are handled independently; code
+ // whitespace stays untouched. Plain layouts retain the existing fallback.
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex';
+ const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
+ const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
+ const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
+ const rawText=node=>node.nodeType===3?String(node.nodeValue??''):node.nodeType===1&&!excluded(node)?[...node.childNodes].map(rawText).join(''):'';
+ const tick='\x60';
+ function markdown(node){
+  if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
+  if(node.nodeType!==1||excluded(node))return '';
+  const tag=node.tagName.toUpperCase();
+  const children=()=>[...node.childNodes].map(markdown).join('');
+  const blocks=()=>{
+   const out=[];let inline='';
+   const flush=()=>{if(inline.trim())out.push(inline.trim());inline='';};
+   for(const child of node.childNodes){
+    if(child.nodeType===1&&blockTag.test(child.tagName.toUpperCase())){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
+    else inline+=markdown(child);
+   }
+   flush();return out.join('\n\n');
+  };
+  const wrap=marker=>{const value=children(),body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;};
+  if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
+  if(tag==='STRONG'||tag==='B')return wrap('**');
+  if(tag==='EM'||tag==='I')return wrap('*');
+  if(tag==='S'||tag==='DEL'||tag==='STRIKE')return wrap('~~');
+  if(tag==='BR')return '  \n';
+  if(tag==='HR')return '---';
+  if(tag==='A'){
+   const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
+   return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
+  }
+  if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');
+  if(node.matches('.katex')){
+   const tex=node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+   if(tex)return '$'+tex+'$';
+  }
+  if(tag==='PRE'||tag==='CODE'){
+   const code=tag==='PRE'?(node.querySelector('code')||node):node;
+   const body=rawText(code).replace(/\r\n/g,'\n');
+   const fence=tick.repeat(Math.max(tag==='PRE'?3:1,...(body.match(/`+/g)||[]).map(run=>run.length+1)));
+   if(tag==='CODE')return fence+(body.startsWith(tick)||body.endsWith(tick)?' '+body+' ':body)+fence;
+   const language=(code.getAttribute('class')||'').match(/(?:^|\s)language-([\w+-]+)/)?.[1]||'';
+   return fence+language+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
+  }
+  if(tag==='UL'||tag==='OL'){
+   const start=Number(node.getAttribute('start')||1);
+   return [...node.children].filter(child=>child.tagName==='LI'&&!excluded(child)).map((item,i)=>{
+    const marker=tag==='OL'?(start+i)+'. ':'- ';
+    const parts=[];let inline='';
+    const flush=()=>{if(inline.trim())parts.push(inline.trim());inline='';};
+    for(const child of item.childNodes){
+     if(child.nodeType===1&&['UL','OL','P','DIV','PRE','BLOCKQUOTE'].includes(child.tagName)){flush();const value=markdown(child);if(value.trim())parts.push(value.trim());}
+     else inline+=markdown(child);
+    }
+    flush();
+    const check=item.querySelector('input[type="checkbox"]');
+    const body=(check?(check.checked||check.getAttribute('checked')!==null?'[x] ':'[ ] '):'')+parts.join('\n');
+    return marker+body.replace(/\n/g,'\n'+' '.repeat(marker.length));
+   }).join('\n');
+  }
+  if(tag==='BLOCKQUOTE')return blocks().split('\n').map(line=>'> '+line).join('\n');
+  if(tag==='TABLE'){
+   const rows=[...node.querySelectorAll('tr')].filter(row=>!excluded(row)).map(row=>[...row.children].filter(cell=>['TH','TD'].includes(cell.tagName)).map(cell=>childrenForCell(cell)));
+   if(!rows.length)return '';
+   const width=Math.max(...rows.map(row=>row.length));
+   if(!width)return '';
+   const line=row=>'| '+Array.from({length:width},(_,i)=>row[i]||'').join(' | ')+' |';
+   return [line(rows[0]),line(Array(width).fill('---')),...rows.slice(1).map(line)].join('\n');
+  }
+  if(blockTag.test(tag))return blocks();
+  return children();
+ }
+ function childrenForCell(cell){return markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n+/g,' ');}
+ function contentText(node,formatted=true){
+  if(node.nodeType===3)return String(node.nodeValue??'');
+  if(!layoutVisible(node)||node.matches(chromeOnly))return '';
+  if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
+  // Fast path: normal rendered prose. Recursion is limited to the small
+  // selected response branch, and only needed to remove nested controls.
+  if(visible(node)&&!node.querySelector(chromeOnly))return textOf(node);
+  return [...node.childNodes].map(child=>contentText(child,formatted)).filter(t=>t.trim()).join('\n');
+ }
+ // During generation ChatGPT can render the assistant body before its turn
+ // receives the response toolbar/author markers used by readTurns(). Capture
+ // only the first visible message body after the exact correlated user turn.
+ function streamingAssistantTextAfter(userRecord){
+  if(!userRecord?.node?.isConnected)return '';
+  // Do not wait for ChatGPT to add a turn wrapper, author marker or action
+  // toolbar. The rendered message body itself is enough to observe streaming.
+  // Anchor it to the exact submitted user turn and inspect only later visible
+  // message-content nodes, in document order.
+  const afterUser=node=>node!==userRecord.node&&!userRecord.node.contains(node)&&!node.contains(userRecord.node)&&
+   Boolean(userRecord.node.compareDocumentPosition(node)&4);
+  const candidates=visibleMatches(document,contentSelector).filter(node=>
+   afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
+  for(const content of candidates){
+   const value=contentText(content).trim();
+   if(value)return value;
+  }
+  // Alternate layouts may expose the message body only inside a turn wrapper.
+  const following=visibleMatches(document,actionWrapperSelector).filter(node=>
+   afterUser(node)&&turnRole(node)!=='user');
+  for(const node of following){
+   const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
+   if(!content||content.contains(userRecord.node))continue;
+   const value=contentText(content).trim();
+   if(value)return value;
+  }
+  return '';
+ }
+
+ function precedingText(row,copy){
+  const parts=[];
+  for(let child=copy;child&&child!==row;child=child.parentElement){
+   const container=child.parentElement;if(!container)break;
+   // Direct text children matter as much as preceding element siblings.
+   const siblings=[...container.childNodes],earlier=siblings.slice(0,siblings.indexOf(child));
+   if(container.matches('[role="toolbar"]'))continue;
+   const text=earlier.map(child=>contentText(child)).filter(t=>t.trim()).join('\n\n');
+   if(text)parts.unshift(text);
+  }
+  return parts.join('\n\n').trim();
+ }
+
+ // Some layouts put the rendered response in a shared presentation branch
+ // with the prompt, then render the response's toolbar separately. Use the
+ // two newly observed empty action rows as boundaries, not a whole-page read.
+ function contentBetween(from,to){
+  if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
+  const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
+  const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
+  if(!common||common.matches('html,body,nav,aside,header,[role="dialog"]'))return;
+  const li=left.indexOf(common),ri=right.indexOf(common);
+  if(!li||!ri)return;
+  const after=node=>{const siblings=[...node.parentElement.childNodes];return siblings.slice(siblings.indexOf(node)+1);};
+  const before=node=>{const siblings=[...node.parentElement.childNodes];return siblings.slice(0,siblings.indexOf(node));};
+  const branches=[];
+  for(let i=0;i<li-1;i++)branches.push(...after(left[i]));
+  const middle=[...common.childNodes],a=middle.indexOf(left[li-1]),b=middle.indexOf(right[ri-1]);
+  if(a<0||b<=a)return;
+  branches.push(...middle.slice(a+1,b));
+  for(let i=ri-2;i>=0;i--)branches.push(...before(right[i]));
+  // Only a narrow, unambiguous text interval with no competing message
+  // actions or editable input is eligible. Never read an entire transcript.
+  if(branches.length>128)return;
+  const parts=[];
+  for(const branch of branches){
+   if(branch.nodeType===1){
+    if(!layoutVisible(branch))continue;
+    if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
+    if(branch.matches(chromeOnly))continue;
+   }
+   const text=contentText(branch).trim();
+   if(text)parts.push(text);
+  }
+  return parts;
+ }
+ function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
+ function adjacentReply(promptLeaf,beforeCopies){
+  const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
+  for(const copy of visibleMatches(document,copySelector).slice(-24)){
+   if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
+   newCopies++;
+   let row=promptLeaf,foundScope=false;
+   // Chat rendering can nest the exact prompt in many presentation wrappers.
+   // Stop at the document boundary, not at an arbitrary eight ancestors.
+   for(let depth=0;row?.parentElement&&depth<64;depth++,row=row.parentElement){
+    const parent=row.parentElement;
+    if(parent.matches('html,body,nav,aside,[role="dialog"]'))break;
+    if(!parent.contains(copy)||row.contains(copy))continue;
+    foundScope=true;
+    const siblings=[...parent.children],after=siblings.slice(siblings.indexOf(row)+1);
+    const reply=after.find(node=>node.contains(copy));
+    if(!reply||!layoutVisible(reply)){layoutBlocked++;break;}
+    // Hidden input templates are not a competing composer. A visible composer
+    // following the Copy action is also outside the response text boundary.
+    if(visibleMatches(reply,editable).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
+    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&contentText(node,false).trim());
+    const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!visibleMatches(node,editable).length&&contentText(node,false).trim());
+    // An intervening visible body is normally ambiguous. The sole exception
+    // is a single copy-free content sibling directly preceding an explicitly
+    // assistant-specific toolbar (e.g. response feedback or read-aloud).
+    const copies=(reply.matches(copySelector)?[reply]:visibleMatches(reply,copySelector)).filter(node=>!node.closest('pre,code'));
+    if(copies.length!==1||copies[0]!==copy){multipleBlocked++;break;}
+    if(tail.length){tailBlocked++;break;}
+    let result=precedingText(reply,copy);
+    if(gap.length){
+     const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
+     if(gap.length!==1||result||!specific||visibleMatches(gap[0],editable).length||visibleMatches(gap[0],copySelector).some(node=>!node.closest('pre,code'))){gapBlocked++;break;}
+     result=contentText(gap[0]).trim();
+    }
+    adjacentRows++;
+    if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
+    else {emptyRows++;emptyActions.push(copy);}
+    break;
+   }
+   if(!foundScope)scopeBlocked++;
+  }
+  // This fallback only activates in the observed two-empty-row case.
+  // The first Copy must follow the exact prompt with no other text between;
+  // the second must follow a single, distinct visible body.
+  if(!candidates.length&&newCopies===2&&emptyActions.length===2){
+   const [first,second]=emptyActions;
+   const before=contentBetween(promptLeaf,first),body=contentBetween(first,second);
+   between=body?.length??0;
+   if(before?.length===0&&body?.length===1&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body[0]});
+  }
+  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
+ }
+ // The response toolbar is not yet present while plain-layout text streams.
+ // Anchor the preview to the unique new prompt action, and inspect only its
+ // following sibling interval inside the conversation. Completion still
+ // is anchored to the exact prompt row, independent of response actions.
+ let plainStreamStatus='not-run',plainStreamNode=null;
+ function plainStreamingText(promptLeaf,beforeCopies){
+  plainStreamNode=null;plainStreamStatus='no-unique-body';
+  const copies=visibleMatches(document,copySelector).filter(copy=>
+   !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
+   Boolean(promptLeaf.compareDocumentPosition(copy)&4));
+  // Some ChatGPT layouts expose several new generic Copy controls while the
+  // assistant is still streaming. In that case, fall back to the first
+  // visible message-body node after the exact submitted prompt, never to a
+  // page-wide text scrape.
+  if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0){
+   const fallback=streamingAssistantTextAfter({node:promptLeaf});
+   if(fallback){plainStreamStatus='body-found-after-prompt; chars='+fallback.length;return replyBody(fallback);}
+   return '';
+  }
+  const parts=[];let examined=0;
+  for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
+   const parent=node.parentElement;
+   if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
+   const siblings=[...parent.childNodes];
+   for(const branch of siblings.slice(siblings.indexOf(node)+1)){
+    if(++examined>128)return '';
+    if(branch.nodeType===1){
+     if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
+     // Never capture the composer or anything beyond it.
+     if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
+     if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
+    }
+    const value=contentText(branch).trim();
+    if(value){parts.push(value);plainStreamNode=branch.nodeType===1?branch:branch.parentElement;}
+    if(parts.length>1)return '';
+   }
+   if(parent.matches('main,[role="main"]'))break;
+  }
+  const result=parts.length===1&&normalized(parts[0])!==normalized(textOf(promptLeaf))?replyBody(parts[0]):'';
+  if(result)plainStreamStatus='body-found; chars='+result.length;
+  return result;
+ }
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const conversation=()=>location.pathname;
+ const report=(job,type,data={})=>{
+  const binding=job.binding;
+  if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
+  // Extension reloads invalidate existing content-script contexts. The
+  // sendMessage call may then throw synchronously before returning a Promise.
+  try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
+  catch{return Promise.resolve();}
+ };
+ const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
+  const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
+ function attachmentCandidates(box,files){
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  const local=[...region.querySelectorAll('input[type="file"]')];
+  const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
+  const matches=all.filter(input=>input.isConnected&&!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
+   const accept=(input.getAttribute('accept')||'').toLowerCase().trim();
+   if(!accept)return true;
+   const mime=(file.type||file.data?.slice(5,file.data.indexOf(';'))||'').toLowerCase();
+   const ext='.'+(file.name.split('.').pop()||'').toLowerCase();
+   return accept.split(',').map(value=>value.trim()).some(value=>value===mime||value===ext||value.endsWith('/*')&&mime.startsWith(value.slice(0,-1)));
+  }));
+  const preferred=matches.filter(input=>local.includes(input));
+  return preferred.length?preferred:matches;
+ }
+ function attachmentInput(box,files){
+  const candidates=attachmentCandidates(box,files);
+  const general=candidates.filter(input=>input.multiple&&!(input.getAttribute('accept')||'').trim());
+  return one(general)||one(candidates);
+ }
+ function locateAttachmentInput(box,files){
+  const input=attachmentInput(box,files);
+  if(input)return input;
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  const summary={fileInputs:[...document.querySelectorAll('input[type="file"]')].slice(0,8).map(input=>({accept:input.getAttribute('accept')||'',multiple:input.multiple,disabled:input.disabled,connected:input.isConnected,insideComposer:region.contains(input)}))};
+  throw Error('Could not identify ChatGPT’s native file input. No prompt was sent. DOM diagnostics: '+JSON.stringify(summary));
+ }
+ function attachmentLabels(box){
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  // The text-first flow may mention a filename in the prompt itself. Never
+  // count editable draft text (or enclosing nodes that repeat it) as upload evidence.
+  const nodes=[...region.querySelectorAll('*')].filter(node=>!node.contains(box)&&!box.contains(node));
+  return nodes.map(node=>[node.innerText,node.textContent,node.getAttribute('aria-label'),node.getAttribute('title'),node.getAttribute('data-testid'),node.getAttribute('data-state')].filter(Boolean).join(' ')).join(' ');
+ }
+ function attachmentNamesPresent(box,files){
+  const labels=attachmentLabels(box);
+  return !/uploading|upload in progress|processing upload/i.test(labels)&&files.every(file=>normalized(labels).includes(normalized(file.name)));
+ }
+ function attachmentChipCount(box){
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  return region.querySelectorAll('button[aria-label*="Remove"],button[title*="Remove"]').length;
+ }
+ async function uploadAttachments(box,files,job){
+  if(!files.length)return;
+  const existing=files.filter(file=>!attachmentNamesPresent(box,[file]));
+  if(!existing.length)return current=>attachmentNamesPresent(current,files);
+  const input=locateAttachmentInput(box,existing);
+  const initialChipCount=attachmentChipCount(box);
+  let transfer;
+  try{transfer=new DataTransfer();}catch{throw Error('This browser does not expose the native file-transfer control needed for ChatGPT uploads.');}
+  for(const file of existing){
+   const type=file.type||/^data:([^;,]+)/.exec(file.data||'')?.[1];if(!type)throw Error('Attachment '+file.name+' has no file type.');
+   const chunks=file.parts||(()=>{const match=/^data:[^;,]+(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data||'');if(!match)throw Error('Attachment '+file.name+' did not finish transferring.');const encoded=match[1],out=[];for(let offset=0;offset<encoded.length;offset+=256*1024)out.push(encoded.slice(offset,offset+256*1024));return out;})();
+   const parts=chunks.map(chunk=>{const binary=atob(chunk),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;});
+   transfer.items.add(new File(parts,file.name,{type}));
+  }
+  try{input.files=transfer.files;}catch{throw Error('ChatGPT rejected the selected files. No prompt was sent.');}
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  void report(job,'progress',{message:'Uploading '+existing.length+' attachment'+(existing.length===1?'':'s')+' to ChatGPT…'});
+  const ready=current=>attachmentNamesPresent(current,files)||(!/uploading|upload in progress|processing upload/i.test(attachmentLabels(current))&&attachmentChipCount(current)>=initialChipCount+existing.length);
+  for(let i=0;i<240&&active===job;i++){
+   const current=composer();
+   if(current&&ready(current))return ready;
+   await pause(250);
+  }
+  throw Error('ChatGPT did not confirm that every attachment finished uploading. The prompt was not sent; check the paired tab.');
+ }
+ const draftText=box=>box instanceof HTMLTextAreaElement?box.value:textOf(box);
+ function putPrompt(box,prompt){
+  box.focus();
+  if(box instanceof HTMLTextAreaElement){
+   const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
+   setter?.call(box,prompt);
+   box.dispatchEvent(new Event('input',{bubbles:true}));
+  }else{
+   // Replace the entire editing host, not the current caret selection. This
+   // also deliberately clears stale text for attachment-only requests.
+   if(!document.execCommand('selectAll',false,null)||!document.execCommand('delete',false,null))throw Error('Could not replace the existing ChatGPT draft safely.');
+   if(prompt&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
+  }
+  if(box.isConnected&&draftText(box).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete replacement prompt. Nothing was submitted.');
+ }
+ // Establish the ordinary text draft before touching file input. With files
+ // present, Send can be enabled even when the editor's visible text has not
+ // reached ChatGPT's submit state. Never insert or repair text after upload.
+ async function readyDraft(job,prompt,box,{settleMs=0,filesReady}={}){
+  let stableAt,stableBox,stableButton;
+  const expected=normalized(prompt);
+  for(let i=0;i<60&&active===job;i++){
+   if(generating())throw Error('ChatGPT started generating before the prompt could be submitted. No second message was sent.');
+   const current=composer();
+   if(current){
+    const changed=current!==box;box=current;
+    const draft=normalized(draftText(box));
+    if(draft&&draft!==expected)throw Error('ChatGPT composer contains a different draft. Nothing was submitted.');
+    if(changed&&!filesReady&&expected&&!draft)putPrompt(box,prompt);
+    const button=sendButton(box);
+    if(normalized(draftText(box))===expected&&button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!filesReady||filesReady(box))){
+     if(stableBox!==box||stableButton!==button||stableAt===undefined){stableAt=Date.now();stableBox=box;stableButton=button;}
+     if(Date.now()-stableAt>=settleMs)return {box,button};
+    }else stableAt=undefined;
+   }else stableAt=undefined;
+   await pause(100);
+  }
+  if(active!==job)return;
+  throw Error(filesReady?'ChatGPT did not retain the complete text and attachments in a stable, sendable draft. Nothing was submitted; check the paired tab.':'Prompt inserted, but no unique enabled ChatGPT Send control was found for the complete text draft. Nothing was submitted; check the paired tab.');
+ }
+ async function run(job,prompt,attachments=[]){
+  try{
+   let box;
+   void report(job,'progress',{message:'Locating the ChatGPT message input…'});
+   for(let i=0;i<30&&active===job;i++){box=composer();if(box)break;await pause(250);}
+   if(active!==job)return;
+   if(!box){
+    const inputs=[...document.querySelectorAll(editable)].filter(usable).length;
+    const sends=visibleMatches(document,sendSelector).length;
+    throw Error('Builder could not uniquely locate the ChatGPT message input (visible editable fields: '+inputs+', send controls: '+sends+'). No prompt was sent. Check the paired tab.');
+   }
+   const isGenerating=generating();
+   if(isGenerating)throw Error('ChatGPT is still generating in the paired tab. Wait for its response to finish, then retry.');
+   const existingDraft=draftText(box);
+   const hasDraft=Boolean(existingDraft.trim());
+   const sameDraft=hasDraft&&normalized(existingDraft)===normalized(prompt);
+   const snapshot=beforeTurn(prompt);
+   if(sameDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
+   else if(hasDraft||prompt.trim()){
+    void report(job,'progress',{message:hasDraft?'Replacing the existing ChatGPT draft…':'Inserting the prompt…'});
+    putPrompt(box,prompt);
+   }
+   // A mixed request must first pass the same enabled-Send gate as a text-only
+   // turn, before file selection can independently enable that control.
+   let finished,filesReady;
+   if(prompt.trim()){
+    const textReady=await readyDraft(job,prompt,box,{settleMs:attachments.length?800:0});
+    if(!textReady||active!==job)return;
+    box=textReady.box;
+    finished=textReady;
+   }
+   if(attachments.length){
+    void report(job,'progress',{message:'Preparing native ChatGPT file uploads…'});
+    filesReady=await uploadAttachments(box,attachments,job);
+    if(active!==job)return;
+    // Recheck the text and all attachment evidence together. Do not repair a
+    // disappearing draft by inserting text into an already file-enabled input.
+    finished=await readyDraft(job,prompt,box,{settleMs:500,filesReady});
+   }
+   if(!finished||active!==job)return;
+   const {button}=finished;
+   box=finished.box;
+   if(composer()!==box||generating()||normalized(draftText(box))!==normalized(prompt)||sendButton(box)!==button||button.disabled||button.getAttribute('aria-disabled')==='true'||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
+   button.click();
+   void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
+   await waitForReply(job,prompt,snapshot,attachments);
+  }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+ }
+  function beforeTurn(prompt){
+  const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
+  const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
+  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
+ }
+ async function waitForReply(job,prompt,snapshot,attachments=[]){
+  let observer;
+  try{
+   const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
+   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,lastActivity='',ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   plainStreamNode=null;plainStreamStatus='not-run';
+   let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   const inResponseContent=node=>{
+    let element=node?.nodeType===1?node:node?.parentElement;
+    if(!element)return false;
+    if(element.matches?.(contentSelector)||element.closest?.(contentSelector))return true;
+    // React often mutates a text node's immediate parent while the semantic
+    // response body is a nearby ancestor/sibling. Count only mutations within
+    // a message/turn-shaped region, not arbitrary page chrome.
+    return Boolean(element.closest?.('[data-message-author-role="assistant"],[data-turn="assistant"],article[data-turn="assistant"],section[data-turn="assistant"],[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"]'));
+   };
+   if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
+    observer=new MutationObserver(records=>{
+     let streamBranchChanged=false;
+     for(const record of records){
+      pageMutations++;lastMutationAt=Date.now();
+      if(record.type==='characterData')characterMutations++;
+      if(record.type==='childList')childMutations++;
+      if(inResponseContent(record.target)||[...record.addedNodes].some(inResponseContent))responseMutations++;
+      const target=record.target?.nodeType===1?record.target:record.target?.parentElement;
+      if(plainStreamNode&&target&&(plainStreamNode===target||plainStreamNode.contains(target))){
+       plainStreamMutations++;plainStreamLastMutationAt=Date.now();streamBranchChanged=true;
+       if(record.type==='characterData')plainStreamTextMutations++;
+       if(record.type==='childList')plainStreamChildMutations++;
+      }
+      else if(plainUser)streamBranchChanged=true;
+     }
+     if(streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
+      const preview=plainStreamingText(plainUser,beforeCopies);
+      if(preview&&preview!==streamed&&preview.length<=200_000){
+       streamed=preview;plainStreamCaptureAt=Date.now();
+       void report(job,'progress',{phase:'delta',text:preview});
+      }
+     }
+    });
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+   }
+   while(active===job&&Date.now()-start<20*60_000){
+    if(job.binding){
+     // The first native prompt creates a conversation URL asynchronously;
+     // the page can observe it before the worker's tab update arrives.
+     if(sync?.id===job.binding&&sync.path==='/'&&/\/c\/[^/]+\/?$/.test(conversation()))sync.path=conversation();
+     if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
+    }
+    const now=Date.now();
+    const messages=readTurns(prompt);
+    const users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
+    if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
+     (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
+     ourUser=lastUser;
+     void report(job,'progress',{message:'ChatGPT turn identified; waiting for reply…',phase:'identified'});
+    }
+    if(!ourUser&&allowPlainFallback&&messages.length===0){
+     if(!plainUser||!visible(plainUser)){
+      const leaves=plainPromptLeaves(prompt);plainCount=leaves.length;
+      const fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
+      if(leaves.length>beforePlain.length&&fresh.length===1){
+       plainUser=fresh[0];plainEvidenceAt=now;
+       void report(job,'progress',{message:'Exact submitted prompt located; waiting for reply…',phase:'identified'});
+      }
+     }
+    }
+    const activity=publicActivityStatus(ourUser?.node||plainUser);
+    if(activity&&activity!==lastActivity){lastActivity=activity;void report(job,'progress',{message:activity,phase:'activity'});}
+    if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
+    if(ourUser){
+     const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
+     if(index>=0){
+      if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
+      const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
+      const busy=generating(),ready=!!answer&&completedCopy(answer);
+      const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
+      replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
+      if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
+      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+      // A quiet DOM and a missing Stop button are not completion evidence.
+      // Require ChatGPT's response-level actions first, then retain the full
+      // stability window to reject transient pauses before the toolbar appears.
+      if(result&&ready&&!busy){
+       if(result!==stable){stable=result;stableAt=now;}
+       else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
+      }else{stable='';stableAt=0;}
+     }else{stable='';stableAt=0;}
+    }else if(plainUser&&users.length===0){
+     const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
+     const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
+     const busy=generating();
+     // When ChatGPT's plain layout never yields a uniquely associated Copy
+     // action, the exact-prompt-anchored body may still be finalized after it
+     // stops generating, displays multiple new non-code response controls,
+     // and remains unchanged for the full stability window.
+     const result=replyBody(match.answer?.text||(!busy&&match.newCopies>=3&&preview&&preview===streamed?preview:''));
+     if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
+     if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+     const snapshot=result||preview;
+     if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
+     const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
+     replyStatus='Prompt identified; waiting for reply ('+detail+')…';
+     // Report changed counts immediately. If multiple new Copy controls have
+     // appeared and nothing is generating or readable, fail quickly once the
+     // structural evidence is stable; never automatically resend.
+     if(!result&&!busy&&match.newCopies>=2){
+      if(detail!==unreadableSignature){unreadableSignature=detail;unreadableAt=now;}
+     }else{unreadableSignature='';unreadableAt=0;}
+     if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
+     if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
+     // Require a stable, action-anchored final snapshot and revalidate the prompt.
+     if(result&&!busy){
+      if(result!==stable){stable=result;stableAt=now;}
+      else if(now-stableAt>=1500){
+       // Recheck the exact prompt before returning, guarding duplicate/replaced
+       // prompt leaves and unrelated adjacent controls.
+       const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
+       if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
+       active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;
+      }
+     }else{stable='';stableAt=0;}
+    }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
+    else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+', exact prompt: '+plainCount+'). Do not resend until you check the paired tab.');
+    if((ourUser||plainUser)&&(replyStatus!==lastReplyStatus||now-lastProgress>=5000)){lastReplyStatus=replyStatus;lastProgress=now;void report(job,'progress',{message:replyStatus,phase:'identified'});}
+    if(job.binding&&now-lastDiagnosticAt>=1000){
+     lastDiagnosticAt=now;
+     const candidates=visibleMatches(document,contentSelector);
+     const candidateChars=candidates.reduce((n,node)=>n+textOf(node).length,0);
+     const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?textOf(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
+     void report(job,'progress',{message:detail,phase:'diagnostic'});
+    }
+    await pause(500);
+   }
+   observer?.disconnect();
+   if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
+  }catch(error){observer?.disconnect();fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+ }
+ // Watch only explicit native submit gestures, never drafts or unrelated input.
+ // Native ChatGPT handles the actual send; confirmation still requires a new turn.
+ function captureManual(event){
+  if(!sync||active||!event.isTrusted||conversation()!==sync.path)return;
+  if(event.type==='keydown'&&(event.key!=='Enter'||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.repeat))return;
+  const box=composer();if(!box)return;
+  if(event.type==='keydown'&&!box.contains(event.target))return;
+  const button=sendButton(box);
+  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||generating())return;
+  if(event.type==='click'&&!button.contains(event.target))return;
+  const prompt=(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim();
+  if(!prompt||prompt.length>200_000)return;
+  const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt};
+  active=job;
+  void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
+  // Defer reading until the native event has been handled.
+  void pause(0).then(()=>{if(active===job)return waitForReply(job,prompt,snapshot);});
+ }
+ function stopSync(){
+  if(!sync)return;
+  if(active?.binding===sync.id)active=undefined;
+  sync=undefined;
+  document.removeEventListener('click',captureManual,true);
+  document.removeEventListener('keydown',captureManual,true);
+ }
+ const receive=(message,sender,respond)=>{
+  if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
+  if(message?.type==='omnium-sync-start'){
+   if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
+   stopSync();sync={id:message.id,path:message.path};
+   document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+   respond({accepted:true});return;
+  }
+  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
+  if(message?.type==='omnium-send-start'){
+   const attachments=message.attachments??[];
+   if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
+   const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;respond({accepted:true});return;
+  }
+  if(message?.type==='omnium-attachment-chunk'){
+   const job=active;if(!job||job.id!==message.id||!Number.isInteger(message.index)||!job.attachments?.[message.index]||typeof message.chunk!=='string'||!message.chunk.length||message.chunk.length>256*1024)return;
+   job.attachments[message.index].parts.push(message.chunk);return;
+  }
+  if(message?.type==='omnium-send-finish'){
+   const job=active;if(!job||job.id!==message.id)return;
+   respond({accepted:true});void run(job,job.prompt,job.attachments);return;
+  }
+  if(message?.type==='omnium-send'){
+   const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
+   const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
+  }
+ };
+ chrome.runtime.onMessage.addListener(receive);
+ globalThis.__omniumBuilderPageListener=receive;
+})();
+
