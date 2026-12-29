@@ -291,7 +291,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   if(message.type==='progress'&&message.phase==='activity-tree'){
    const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
-   if(typeof message.activityId==='string'&&manual.activityIds?.has(message.activityId)&&typeof message.label==='string'&&validTree(message.tree)){
+   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)manual.activityIds.add(value.id);for(const child of value.children||[])register(child);};
     register(message.tree);notify(link.port,{type:'manual-activity-tree',id:manual.id,activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
@@ -336,7 +336,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
   if(message.phase==='activity-tree'){
    const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
-   if(typeof message.activityId==='string'&&job.activityIds?.has(message.activityId)&&typeof message.label==='string'&&validTree(message.tree)){
+   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){job.activityIds??=new Set();job.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);
     notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
