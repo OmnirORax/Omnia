@@ -118,6 +118,10 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const root=document.documentElement.style;
   document.documentElement.toggleAttribute('data-visual-text',true);
   document.documentElement.toggleAttribute('data-visual-background',!!appearance?.background);
+  const nativeFieldFill=!!appearance?.text?.palette?.colors.length&&ruleAuto(appearance?.imageColors?.default,'text');
+  const nativeFieldGlow=!!appearance?.text?.palette?.colors.length&&ruleAutoGlow(appearance?.imageColors?.default,'glyphGlow');
+  document.documentElement.toggleAttribute('data-spatial-auto-native-text-fill',nativeFieldFill);
+  document.documentElement.toggleAttribute('data-spatial-auto-native-text-glow',nativeFieldGlow);
   (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
   setEmboldenStroke(root,text?.embolden);
