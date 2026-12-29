@@ -39,15 +39,20 @@ export function collapseWindowBounds(free:Rect,view:Rect,previous?:Rect):Rect{
 
 /** Repeated expansion re-evaluates the largest available region instead of collapsing. */
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
+ let expandedBounds:Rect|undefined;
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
    .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
    .map(other=>other.getBoundingClientRect());
   const next=availableWindowBounds(view,current,neighbors);
-  if(!next||same(current,next))return;
+  if(!next)return;
+  const collapsing=!!expandedBounds&&same(current,expandedBounds);
+  const target=collapsing?collapseWindowBounds(current,view):next;
+  if(same(current,target))return;
   const before=root.style.cssText;
-  Object.assign(root.style,{left:`${next.left}px`,top:`${next.top}px`,right:'auto',width:`${next.width}px`,height:`${next.height}px`,minWidth:'0px',minHeight:'0px'});
+  Object.assign(root.style,{left:`${target.left}px`,top:`${target.top}px`,right:'auto',width:`${target.width}px`,height:`${target.height}px`,minWidth:'0px',minHeight:'0px'});
+  expandedBounds=collapsing?undefined:next;
   record(before);
  };
 }
