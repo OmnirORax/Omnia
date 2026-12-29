@@ -188,7 +188,7 @@ installValueDrag(()=>import('./ui/operationMathDial.tsx'),event=>{
 // The slider receives its click tail first so it can clear its own suppression.
 for(const type of ['click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gConsumedButtons.has((event as MouseEvent).button))consumeG(event);},true);
 window.addEventListener('pointerup',event=>{if(gConsumedButtons.has(event.button))consumeG(event);},true);
-installUIArrowNavigation(capturingShortcut);
+installUIArrowNavigation(()=>capturingShortcut()||shortcutFocusOverrideActive());
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
