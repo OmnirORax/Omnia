@@ -579,7 +579,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
-  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
+  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
   const workspaceToolsButton=makeButton('Workspace tools off');workspaceToolsButton.title='Allow read-only search of workspace node labels and positions. Tool calls may add API usage.';workspaceToolsButton.hidden=true;
   let workspaceToolsEnabled=false;
@@ -668,7 +668,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     loading=true;updateControls();
     try{
       for(const file of files){
-        const imageFile=/^image\/(png|jpeg|webp|gif)$/.test(file.type),csvFile=/\.csv$/i.test(file.name),maxSize=imageFile?20*1024*1024:csvFile?50*1024*1024:512*1024*1024;
+        const imageFile=file.type.startsWith('image/'),csvFile=/\.csv$/i.test(file.name),maxSize=imageFile?20*1024*1024:csvFile?50*1024*1024:512*1024*1024;
         if(file.size>maxSize)throw Error(imageFile?'ChatGPT image limit: 20 MB per image.':csvFile?'ChatGPT spreadsheet limit: approximately 50 MB.':'ChatGPT document limit: 512 MB per file.');
         const name=file.name.replace(/[\r\n]/g,' ');
         if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
@@ -680,7 +680,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else if(/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
           const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
           attachments.push({name,data});
-        }else throw Error('Unsupported attachment type.');
+        }else{
+          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read file.'));reader.readAsDataURL(file);});
+          attachments.push({name,data});
+        }
       }
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
