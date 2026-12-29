@@ -754,9 +754,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   const categories=document.createElement('div');categories.className='document-chat-categories';
+  const categoryBodies=document.createElement('div');categoryBodies.className='document-chat-category-bodies';
   function category(name:string,...items:HTMLElement[]){
-    const section=document.createElement('details'),heading=document.createElement('summary'),body=document.createElement('div');
-    section.className='document-chat-category';heading.textContent=name;body.className='document-tools document-chat-controls';body.append(...items);section.append(heading,body);categories.append(section);return section;
+    const heading=makeButton('▸ '+name),body=document.createElement('div');
+    heading.className='document-chat-category';heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
+    heading.onclick=()=>{body.hidden=!body.hidden;heading.textContent=(body.hidden?'▸ ':'▾ ')+name;heading.setAttribute('aria-expanded',String(!body.hidden));};return heading;
   }
   accountPanel.hidden=false;
   controls.replaceChildren(billingLabel,model,effort,regenerate);
@@ -767,7 +769,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   category('Diagnostics',diagnosticPanel,builderDiagnostics);
   categories.addEventListener('keydown',event=>event.stopPropagation());
-  chatPanel.append(controls,categories,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
+  chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};

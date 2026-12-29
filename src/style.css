@@ -353,7 +353,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px; padding:2px 7px; }
 .document-chat-category { min-width:0; }
-.document-chat-category[open] { grid-column:1/-1; }
-.document-chat-category > summary { cursor:pointer; padding:3px 5px; }
-.document-chat-category > .document-chat-controls { padding:4px 0; }
-.document-chat-category .document-chat-controls[hidden] { display:none; }
+
+.document-chat-category { cursor:pointer; padding:3px 5px; text-align:left; }
+.document-chat-category-bodies > .document-chat-controls { padding:4px 7px; }
+.document-chat-category-bodies .document-chat-controls[hidden] { display:none; }
