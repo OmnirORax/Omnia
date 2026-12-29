@@ -10,7 +10,7 @@ export function resizeCorner(box:Rect,x:number,y:number,hit=20):Corner|undefined
  const vertical=Math.min(top,bottom)<=hit?(top<=bottom?'n':'s'):undefined;
  return horizontal&&vertical?`${vertical}${horizontal}` as Corner:undefined;
 }
-export function resizeEdge(box:Rect,x:number,y:number,hit=5):ResizeDirection|undefined{
+export function resizeEdge(box:Rect,x:number,y:number,hit=9):ResizeDirection|undefined{
  const corner=resizeCorner(box,x,y);if(corner)return corner;
  const left=x-box.left,top=y-box.top,right=box.width-left,bottom=box.height-top;
  const nearest=Math.min(left,top,right,bottom);

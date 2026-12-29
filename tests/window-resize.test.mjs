@@ -61,3 +61,8 @@ test('straight frame edges resize only their own axis',()=>{
  assert.deepEqual(resizeFromCorner(box,'s',30,20,limits),{left:100,top:80,width:340,height:220});
  assert.deepEqual(resizeFromCorner(box,'w',999,999,limits),{left:200,top:80,width:240,height:200});
 });
+
+test('straight resize hit strips extend nine pixels inward on every edge',()=>{
+ for(const [x,y,edge] of [[109,180,'w'],[431,180,'e'],[270,89,'n'],[270,271,'s']])assert.equal(resizeEdge(box,x,y),edge);
+ for(const [x,y] of [[110,180],[430,180],[270,90],[270,270]])assert.equal(resizeEdge(box,x,y),undefined);
+});
