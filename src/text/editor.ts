@@ -765,6 +765,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     refreshDraftPaint();renderLinked();
   }chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
+  const activityOutput=document.createElement('details');activityOutput.className='document-builder-activity';activityOutput.hidden=true;
+  const activitySummary=document.createElement('summary');activitySummary.textContent='ChatGPT activity details';
+  const activityText=document.createElement('pre');activityText.className='document-builder-activity-text';activityOutput.append(activitySummary,activityText);
   const categories=document.createElement('div');categories.className='document-chat-categories';
   const categoryBodies=document.createElement('div');categoryBodies.className='document-chat-category-bodies';
   const categoryTabs:Array<{heading:HTMLButtonElement;body:HTMLDivElement;name:string}>=[];
@@ -794,7 +797,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   categories.addEventListener('keydown',event=>event.stopPropagation());
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
-  chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  chatPanel.append(controls,categories,categoryBodies,reviews,activityOutput,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -973,6 +976,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
         else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
+        else if(event.type==='manual-activity-content'){
+          activitySummary.textContent='ChatGPT activity · '+event.label;activityText.textContent=event.text;activityOutput.hidden=false;activityOutput.open=true;
+          recordBuilderDiagnostic('APP activity contents received chars='+event.text.length+'; label='+event.label);
+        }
         else if(event.type==='manual-activity-clear'){manual.activity=undefined;manual.transcript?.setActivityDisclosure(false);recordBuilderDiagnostic('APP activity control cleared');}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){

@@ -283,6 +283,11 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    else notify(link.port,{type:'manual-progress',id:manual.id,message:'LIVE DIAG activity event rejected by bridge: activityId='+typeof message.activityId+'; label='+typeof message.label+'; expanded='+typeof message.expanded+'; toggleable='+typeof message.toggleable});
    return;
   }
+  if(message.type==='progress'&&message.phase==='activity-content'){
+   if(typeof message.activityId==='string'&&manual.activityIds?.has(message.activityId)&&typeof message.label==='string'&&typeof message.text==='string'&&message.text.length<=20000)
+    notify(link.port,{type:'manual-activity-content',id:manual.id,activityId:message.activityId,label:message.label,text:message.text});
+   return;
+  }
   if(message.type==='progress'&&message.phase==='activity-clear'){manual.activityIds?.clear();notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){

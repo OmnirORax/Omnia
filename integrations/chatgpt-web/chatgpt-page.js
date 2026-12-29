@@ -889,7 +889,19 @@
   if(message?.type==='omnium-activity-toggle'){
    const job=active,node=activityControlById.get(message.activityId);
    if(!sync||sync.id!==message.binding||!job||job.id!==message.jobId||job.binding!==sync.id||!node||!visible(node)||!node.matches(publicActivityControlSelector)||!knownPublicActivity(node.innerText||node.textContent)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
-   node.click();respond({accepted:true});return;
+   node.click();respond({accepted:true});
+   setTimeout(()=>{
+    if(!visible(node)||!node.isConnected)return;
+    const ownLabel=knownPublicActivity(node.innerText||node.textContent)||'';
+    let region=node.parentElement,contents='';
+    for(let depth=0;region&&depth<8;depth++,region=region.parentElement){
+     if(!visible(region)||region.closest('form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
+     const text=normalized(region.innerText||region.textContent);
+     if(text.length>ownLabel.length+2&&text.length<=20000&&text.startsWith(ownLabel)){contents=text.slice(ownLabel.length).trim();break;}
+    }
+    if(contents)void report(job,'progress',{phase:'activity-content',activityId:message.activityId,label:ownLabel,text:contents});
+   },180);
+   return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
