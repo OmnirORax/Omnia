@@ -3,7 +3,15 @@ type WindowRoot = Pick<HTMLElement, 'contains' | 'isConnected'>;
 export function createWindowDismissal() {
   let sequence = 0;
   const entries = new Map<WindowRoot, { close: () => unknown; order: number; priority: number; escape: boolean;confirm?:()=>unknown }>();
-  const top=()=>[...entries].filter(([root])=>root.isConnected).sort((a,b)=>b[1].priority-a[1].priority||b[1].order-a[1].order)[0];
+  // One shared target resolver for every window operation. The pointer's
+  // hovered window wins; recency is only the fallback when nothing is hovered.
+  const top=()=>{
+    const live=[...entries].filter(([root])=>root.isConnected);
+    const hovered=live.filter(([root])=>(root as HTMLElement).matches(':hover'));
+    const candidates=hovered.length?hovered:live;
+    const deepest=candidates.filter(([root])=>!candidates.some(([other])=>other!==root&&root.contains(other as Node)));
+    return deepest.sort((a,b)=>b[1].priority-a[1].priority||b[1].order-a[1].order)[0];
+  };
   return {
     register(root: WindowRoot, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown) {
       const entry = { close, order: ++sequence, priority, escape,confirm }; entries.set(root, entry);
@@ -17,11 +25,7 @@ export function createWindowDismissal() {
       return root;
     },
     topElement(){return top()?.[0] as HTMLElement|undefined;},
-    hoveredElement(){
-      const hovered=[...entries.keys()].filter(root=>root.isConnected&&(root as HTMLElement).matches(':hover'));
-      // Prefer the innermost hovered window when windows are nested.
-      return hovered.find(root=>!hovered.some(other=>other!==root&&root.contains(other as Node))) as HTMLElement|undefined;
-    },
+    hoveredElement(){return top()?.[0] as HTMLElement|undefined;},
     owns(target:Node){return !!top()?.[0].contains(target);},
     confirmWithin(root:WindowRoot){const active=top();if(!active?.[1].confirm||!root.contains(active[0] as Node))return false;active[1].confirm();return true;},
     canConfirm(){return !!top()?.[1].confirm;},
@@ -71,7 +75,7 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
   return ()=>{dispose();root.removeAttribute('data-registered-window');};
 }
 export const closeActiveWindow = () => windows.close();
-export const activeWindowElement=()=>windows.topElement();;
+export const activeWindowElement=()=>windows.topElement();
 export const hoveredWindowElement=()=>windows.hoveredElement();
 
 export const confirmActiveWindow=()=>windows.confirm();

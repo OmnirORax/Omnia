@@ -89,3 +89,21 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   assert.equal(document.activeElement,next,'a replacement dial stage receives keyboard ownership without another pointer click');send('keydown',document.activeElement);send('keyup',document.activeElement);assert.equal(calls,4);
  }finally{replacement?.();dispose?.();for(const [name,value]of Object.entries(saved))if(value===undefined)delete globalThis[name];else globalThis[name]=value;}
 });
+
+test('hovered window becomes the shared target for Escape, confirmation and ownership',()=>{
+ const windows=createWindowDismissal(),closed=[],confirmed=[];
+ const make=(name,parent)=>{const item=root(parent);item.matches=selector=>selector===':hover'&&item.hovered;item.hovered=false;return item;};
+ const older=make('older'),hovered=make('hovered');let oldConfirm=0,hoverConfirm=0;
+ windows.register(older,()=>closed.push('older'),0,true,()=>oldConfirm++);
+ windows.register(hovered,()=>closed.push('hovered'),0,true,()=>hoverConfirm++);
+ windows.activate(older);
+ hovered.hovered=true;
+ assert.equal(windows.topElement(),hovered);
+ assert.equal(windows.owns('not-owned'),false);
+ assert.equal(windows.canConfirm(),true);
+ assert.equal(windows.confirm(),true);assert.equal(hoverConfirm,1);assert.equal(oldConfirm,0);
+ windows.close();assert.deepEqual(closed,['hovered']);
+ hovered.isConnected=false;
+ assert.equal(windows.topElement(),older);
+ windows.close();assert.deepEqual(closed,['hovered','older']);
+});
