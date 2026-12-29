@@ -114,6 +114,13 @@ import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 // Route browser-bound keys before any app shortcut capture handlers.
 installBrowserShortcutGuard();
 try{shortcuts.initialize({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(!universalHistory.branches.active&&!universalHistory.branches.transitioning)localStorage.setItem(key,value);}});}catch{/* Session-only bindings when storage is unavailable. */}
+/* Preserve a user's customized Open Omnium binding when its default moves F1 → F3. */
+{
+ const previous=worldShortcutId('F1'),next=worldShortcutId('F3'),saved=shortcuts.getSnapshot();
+ if(saved.Omnium?.[previous]!==undefined&&saved.Omnium?.[next]===undefined){
+  const migrated=structuredClone(saved);migrated.Omnium??={};migrated.Omnium[next]=migrated.Omnium[previous];delete migrated.Omnium[previous];shortcuts.restore(migrated);
+ }
+}
 let writingBranchShortcuts=false,lastShortcutState=shortcuts.getSnapshot();
 universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:validateShortcutOverrides,saveMain:next=>{try{localStorage.setItem('omnium.shortcuts.1',JSON.stringify(next));}catch{/* Session-only bindings. */}},write:next=>{
  writingBranchShortcuts=true;try{shortcuts.restore(next);}finally{writingBranchShortcuts=false;}
