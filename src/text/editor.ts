@@ -1,3 +1,4 @@
+import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,isBuilderDiagnosticProgress,type BuilderSyncEvent} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -61,7 +62,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    speedControl();clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -115,15 +116,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
-  const speedLabel=document.createElement('label'),speedSlider=document.createElement('input'),speedValue=document.createElement('span');
+  const speedLabel=document.createElement('label'),speedSlider=document.createElement('input');
+  speedLabel.className='scene-slider scene-value-box';
   speedLabel.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap';
-  speedSlider.type='range';speedSlider.min='5';speedSlider.max='100';speedSlider.step='1';speedSlider.value='100';speedSlider.style.width='90px';
-  speedSlider.setAttribute('aria-label','Output speed');speedSlider.title='Controls displayed text speed, not model inference';
-  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speedSlider.value=saved;}catch{}
-  const outputRate=()=>Number(speedSlider.value);
-  function refreshSpeed(){speedValue.textContent=Math.round(outputRate())+' ch/s';speedSlider.setAttribute('aria-valuetext',speedValue.textContent);}
-  speedSlider.oninput=()=>{refreshSpeed();try{localStorage.setItem('omnia.outputSpeed',speedSlider.value);}catch{}};
-  speedLabel.append('Output speed',speedSlider,speedValue);refreshSpeed();
+  speedSlider.type='button';speedSlider.setAttribute('aria-label','Output speed');
+  speedSlider.title='Controls displayed text speed, not model inference';
+  speedLabel.append('Output speed',speedSlider);
+  let speed=100,speedPreview:number|undefined;
+  try{const saved=localStorage.getItem('omnia.outputSpeed');if(saved!==null&&Number.isFinite(Number(saved)))speed=Math.max(5,Math.min(100,Math.round(Number(saved))));}catch{}
+  const outputRate=()=>speedPreview??speed;
+  const speedControl=bindOperationValueControl(speedSlider,{label:'Output speed',min:5,max:100,step:1,integer:true,range:speedLabel,read:()=>speed,format:n=>Math.round(n)+' ch/s',feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:n=>{speedPreview=n;},commit:n=>{speed=n;speedPreview=undefined;try{localStorage.setItem('omnia.outputSpeed',String(n));}catch{}}});
   function pacedChunk(text:string,offset:number,budget:number){if(!Number.isFinite(budget))return text.slice(offset);let end=offset;while(end<text.length&&budget-->=1)end+=text.codePointAt(end)!>0xffff?2:1;return text.slice(offset,end);}
   function outputBudget(elapsed:number){return Math.min(250,Math.max(0,elapsed))*outputRate()/1000;}
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
