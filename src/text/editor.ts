@@ -23,7 +23,7 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, placeholder, scrollPastEnd } from '@codemirror/view';
+import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -114,9 +114,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const draftAccess=new Compartment();
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;
-  const draftText=()=>draftEditor?.state.doc.toString()??'';
+  let draftHint=true;
+  const draftText=()=>draftHint?'':draftEditor?.state.doc.toString()??'';
   function clearDraft(){
     if(!draftEditor?.state.doc.length)return;
+    draftHint=!draftEditor.hasFocus;
     draftEditor.setState(createDraftState());
     refreshDraftPaint();
     updateControls();
@@ -1133,15 +1135,22 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     ...remapDocumentBindings(editingBindings),
   ]));
   function createDraftState(){
-    return EditorState.create({extensions:[
+    return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
       ...documentEditing,glyphField,documentPalette,
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftAccess.of(EditorState.readOnly.of(draftEditor?.state.readOnly??false)),
       EditorState.transactionFilter.of(tr=>tr.docChanged&&tr.startState.readOnly?[]:tr),
-      placeholder('Prompt...'),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
+        focus:(_event,v)=>{
+          if(draftHint&&!v.state.readOnly){draftHint=false;v.dispatch({changes:{from:0,to:v.state.doc.length},annotations:Transaction.addToHistory.of(false)});}
+          return false;
+        },
+        blur:(_event,v)=>{
+          if(!draftHint&&!v.state.doc.length&&!v.state.readOnly){draftHint=true;v.dispatch({changes:{from:0,insert:'Prompt...'},annotations:Transaction.addToHistory.of(false)});}
+          return false;
+        },
         paste:event=>{
           const clipboard=event.clipboardData;
           if(!clipboard)return false;
