@@ -931,7 +931,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
-    const controller=manualBuilder.controller;manualBuilder.transcript?.cancel();manualBuilder=undefined;
+    const controller=manualBuilder.controller;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
