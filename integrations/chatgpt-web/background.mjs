@@ -1,4 +1,4 @@
-import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
+import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validAttachments,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
 let active,binding,pairStateRevision=0;
 // Keep explicit tab pairing across extension service-worker and extension reloads.
 const pairing=async()=>await chrome.storage.local.get(['source','target','wantSource','wantTarget']);
@@ -246,7 +246,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
  port.onMessage.addListener(async message=>{
   if(used)return;used=true;
-  if(message?.type!=='send'||!validPrompt(message.prompt)){notify(port,{type:'error',message:'Invalid or oversized Builder prompt.'});return;}
+  if(message?.type!=='send'||!validPrompt(message.prompt)||(message.attachments!==undefined&&!validAttachments(message.attachments))){notify(port,{type:'error',message:'Invalid or oversized Builder prompt or attachments.'});return;}
   if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port};active=job;
   try{
@@ -257,7 +257,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
    if(active!==job)return;
    job.target=pair.target;
    notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});
-   const reply=await sendToChatGPT(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt});
+   const reply=await sendToChatGPT(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt,...(message.attachments?.length?{attachments:message.attachments}:{})});
    if(active!==job)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');
   }catch(error){if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}}

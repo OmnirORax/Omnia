@@ -1,10 +1,13 @@
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
+export type BuilderAttachment={name:string;data:string};
+const validBuilderAttachments=(files:BuilderAttachment[])=>files.length<=4&&files.every(file=>typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&!file.name.includes('\\')&&!/[\u0000-\u001f]/.test(file.name)&&typeof file.data==='string'&&file.data.length<=4_200_000&&/^data:[\w.+-]+\/[\w.+-]+(?:;charset=[\w.-]+)?;base64,[A-Za-z0-9+/]*={0,2}$/.test(file.data))&&files.reduce((total,file)=>total+file.data.length,0)<=16_800_000;
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{}):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
  if(!prompt.trim()||prompt.length>200000)return Promise.reject(Error('Builder requires a nonempty prompt of at most 200,000 characters.'));
+ if(!validBuilderAttachments(attachments))return Promise.reject(Error('Builder attachments are invalid or exceed four files / 3 MB each.'));
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Omnium Builder Bridge extension in Chrome or Edge and reload Omnium.'));
  return new Promise((resolve,reject)=>{
@@ -34,7 +37,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
-   port.postMessage({type:'send',prompt});
+   port.postMessage({type:'send',prompt,...(attachments.length?{attachments}:{})});
   }catch{finish(Error('Could not connect to the Builder extension. Install it and pair both tabs.'));}
  });
 }

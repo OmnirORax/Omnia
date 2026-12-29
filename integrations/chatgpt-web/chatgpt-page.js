@@ -147,9 +147,9 @@
   if(records.some(r=>r.action))records.sort((a,b)=>a.node===b.node?0:(a.node.compareDocumentPosition(b.node)&4)?-1:1);
   return records;
  }
- function matchesPrompt(record,prompt){
-  const expected=normalized(prompt);
-  if(normalized(turnText(record,'user'))===expected)return true;
+ function matchesPrompt(record,prompt,attachments=[]){
+  const expected=normalized(prompt),actual=normalized(turnText(record,'user'));
+  if(actual===expected||attachments.length&&actual.includes(expected))return true;
   // Some turn wrappers include a heading/edit toolbar, but a message-content
   // descendant can still independently match the full rendered prompt.
   return [...record.content.querySelectorAll('p,div,span')].some(node=>
@@ -461,13 +461,65 @@
   catch{return Promise.resolve();}
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
+ const validBuilderAttachments=files=>Array.isArray(files)&&files.length<=4&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&!file.name.includes('\\')&&!/[\u0000-\u001f]/.test(file.name)&&typeof file.data==='string'&&file.data.length<=4_200_000&&/^data:[\w.+-]+\/[\w.+-]+(?:;charset=[\w.-]+)?;base64,[A-Za-z0-9+/]*={0,2}$/.test(file.data))&&files.reduce((total,file)=>total+file.data.length,0)<=16_800_000;
+ function attachmentInput(box,files){
+  const region=box.closest(composerRegion)||box.closest('form');
+  const local=region?[...region.querySelectorAll('input[type="file"]')]:[];
+  const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
+  const compatible=all.filter(input=>!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
+   const accept=(input.getAttribute('accept')||'').toLowerCase();if(!accept)return true;
+   const mime=file.data.slice(5,file.data.indexOf(';')).toLowerCase(),ext='.'+(file.name.split('.').pop()||'').toLowerCase();
+   return accept.split(',').map(value=>value.trim()).some(value=>value===mime||value===ext||value.endsWith('/*')&&mime.startsWith(value.slice(0,-1)));
+  }));
+  return one(compatible);
+ }
+ function attachmentLabels(box){
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  const nodes=[region,...region.querySelectorAll('*')];
+  return nodes.map(node=>[node.innerText,node.textContent,node.getAttribute('aria-label'),node.getAttribute('title'),node.getAttribute('data-testid'),node.getAttribute('data-state')].filter(Boolean).join(' ')).join(' ');
+ }
+ function attachmentNamesPresent(box,files){
+  const labels=attachmentLabels(box);
+  return !/uploading|upload in progress|processing upload/i.test(labels)&&files.every(file=>normalized(labels).includes(normalized(file.name)));
+ }
+ function attachmentChipCount(box){
+  const region=box.closest(composerRegion)||box.closest('form')||document.body;
+  return region.querySelectorAll('[data-testid*="attachment"],[data-testid*="file"],[aria-label*="Remove"],[title*="Remove"]').length;
+ }
+ async function uploadAttachments(box,files,job){
+  if(!files.length)return;
+  const input=attachmentInput(box,files);
+  if(!input)throw Error('Could not locate ChatGPT’s native file-upload control. No prompt was sent.');
+  const existing=files.filter(file=>!attachmentNamesPresent(box,[file]));
+  if(!existing.length)return;
+  const initialChipCount=attachmentChipCount(box);
+  let transfer;
+  try{transfer=new DataTransfer();}catch{throw Error('This browser does not expose the native file-transfer control needed for ChatGPT uploads.');}
+  for(const file of existing){
+   const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+\\/]*={0,2})$/.exec(file.data);
+   if(!match)throw Error('Attachment '+file.name+' has an invalid file payload.');
+   const binary=atob(match[2]),bytes=new Uint8Array(binary.length);
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+   transfer.items.add(new File([bytes],file.name,{type:match[1]}));
+  }
+  try{input.files=transfer.files;}catch{throw Error('ChatGPT rejected the selected files. No prompt was sent.');}
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  void report(job,'progress',{message:'Uploading '+existing.length+' attachment'+(existing.length===1?'':'s')+' to ChatGPT…'});
+  for(let i=0;i<240&&active===job;i++){
+   const current=composer()||box,labels=attachmentLabels(current);
+   if(attachmentNamesPresent(current,existing)||(!/uploading|upload in progress|processing upload/i.test(labels)&&attachmentChipCount(current)>=initialChipCount+existing.length))return;
+   await pause(250);
+  }
+  throw Error('ChatGPT did not confirm that every attachment finished uploading. The prompt was not sent; check the paired tab.');
+ }
  function putPrompt(box,prompt){
   box.focus();
   if(box instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;setter?.call(box,prompt);box.dispatchEvent(new Event('input',{bubbles:true}));}
   else if(!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
   if((box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete prompt. Nothing was submitted.');
  }
- async function run(job,prompt){
+ async function run(job,prompt,attachments=[]){
   try{
    let box;
    void report(job,'progress',{message:'Locating the ChatGPT message input…'});
@@ -485,7 +537,15 @@
    if(hasDraft&&normalized(existingDraft)!==normalized(prompt))throw Error('The ChatGPT composer contains a different unsent draft ('+existingDraft.length+' characters). It was preserved. Clear or send that draft, then retry.');
    const snapshot=beforeTurn(prompt);
    if(hasDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
-   else{void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
+   if(attachments.length){
+    void report(job,'progress',{message:'Preparing native ChatGPT file uploads…'});
+    await uploadAttachments(box,attachments,job);
+    if(active!==job)return;
+    box=composer();if(!box)throw Error('ChatGPT replaced its composer during file upload. No prompt was sent.');
+    const afterUpload=box instanceof HTMLTextAreaElement?box.value:textOf(box);
+    if(afterUpload.trim()&&normalized(afterUpload)!==normalized(prompt))throw Error('ChatGPT composer changed during file upload. The draft was preserved and nothing was sent.');
+   }
+   if(!(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()){void report(job,'progress',{message:'Inserting the prompt…'});putPrompt(box,prompt);}
    let button;for(let i=0;i<40&&active===job;i++){
     const current=composer();
     // A fresh home composer may be mounted again when its empty state
@@ -567,7 +627,7 @@
     const now=Date.now();
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
-     (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt)){
+     (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
      ourUser=lastUser;
      void report(job,'progress',{message:'ChatGPT turn identified; waiting for reply…',phase:'identified'});
     }
@@ -688,8 +748,9 @@
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type!=='omnium-send')return;
-  if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt is invalid.'});return;}
-  const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt);
+  const attachments=message.attachments??[];
+  if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachments are invalid.'});return;}
+  const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
  };
  chrome.runtime.onMessage.addListener(receive);
  globalThis.__omniumBuilderPageListener=receive;

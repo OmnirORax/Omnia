@@ -923,7 +923,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function buildWithWeb(){
     const draft=input.value,prompt=draft.trim();
     if(!editor||chatting||loading||!prompt||builderButton.hidden)return;
-    if(attachments.length){feedback('Builder currently sends text only. Remove attachments or use native ChatGPT.');return;}
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt);
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();renderAttachments();
@@ -931,7 +930,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     feedback('Connecting to paired ChatGPT Web using its selected model…');
     let completed=false;
     try{
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';},text=>{transcript.update(text);});
+      const builderFiles=await Promise.all(attachments.map(async file=>{
+        let data=file.image??file.data;
+        if(!data&&file.text!==undefined)data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not prepare '+file.name+' for Builder upload.'));reader.readAsDataURL(new Blob([file.text],{type:'text/plain;charset=utf-8'}));});
+        if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
+        return {name:file.name,data};
+      }));
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected)feedback(message);},()=>{transcript.submit();if(input.value===draft)input.value='';},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
