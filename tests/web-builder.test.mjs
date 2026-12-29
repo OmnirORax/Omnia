@@ -90,20 +90,20 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledPaste=false}){
- let committedPrompt='';let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false}){
+ let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
  const specialized=fourInputs?['image/*','image/*,video/*','image/*'].map((accept,i)=>{const node=new FixtureNode('input',{type:'file',accept});node.multiple=i!==0;node.files=[];node.onDispatch=()=>assert.fail('Specialized input selected');return node;}):[];
  if(fileInput){fileInput.multiple=true;fileInput.files=[];}
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,...specialized,...(fileInput?[fileInput]:[]),send]);
- if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change')for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}};
+ if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change'){uploadAt=clock;uploadDraft=committedPrompt;if(loseTextOnUpload){fields[0].innerText='';committedPrompt='';}for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}}};
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
- for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=event=>{if(controlledPaste&&event.type==='paste'){committedPrompt=event.clipboardData.getData('text/plain');field.innerText=committedPrompt;return false;}if(sendAfterInput)send.hidden=false;return true;};}
+ for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=event=>{if(controlledDraft&&event.type==='paste'){pendingPrompt=event.clipboardData.getData('text/plain');commitAt=clock+350;field.innerText=pendingPrompt;return false;}if(sendAfterInput)send.hidden=false;return true;};}
  send.click=()=>{
-  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledPaste?committedPrompt:input.value??input.innerText;
+  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledDraft?committedPrompt:input.value??input.innerText;
   let user,turn;
   if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
    const plain=turnLayout!=='transient';
@@ -188,9 +188,9 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,crypto:{randomUUID:()=> 'manual-job'},
-   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
+   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
-   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
   });
  });
  if(manualMode){
@@ -219,7 +219,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- return {result,sent,reports,focused,elapsed:clock-100_000,fileInput};
+ return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft};
 }
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
@@ -234,12 +234,21 @@ test('image-only request selects general file input among four and correlates th
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
  assert.equal(result.fileInput.files[0].name,'reference.png');
 });
-test('mixed requests reach the controlled editor as text with its uploaded image',async()=>{
+test('mixed requests commit text before uploading and submit only the settled complete draft',async()=>{
  const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
- const result=await pageFixture({fields:[input],prompt:'Describe the attached image.',attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,fourInputs:true,chunked:true,controlledPaste:true});
+ const result=await pageFixture({fields:[input],prompt:'Describe reference.png.',attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,fourInputs:true,chunked:true,controlledDraft:true});
  assert.equal(result.sent,1);
  assert.equal(result.result.type,'complete',result.result.message);
  assert.equal(result.fileInput.files[0].name,'reference.png');
+ assert.equal(result.uploadDraft,'Describe reference.png.');
+});
+test('mixed request is not sent when upload clears the established text',async()=>{
+ const result=await pageFixture({fields:[new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'})],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,controlledDraft:true,loseTextOnUpload:true});
+ assert.equal(result.sent,0);assert.match(result.result.message,/complete text and attachments/);
+});
+test('mixed request is not sent when attachment evidence disappears before Send',async()=>{
+ const result=await pageFixture({fields:[new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'})],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,controlledDraft:true,loseFilesAfterUpload:true});
+ assert.equal(result.sent,0);assert.match(result.result.message,/complete text and attachments/);
 });
 test('Builder forwards an image without manufacturing prompt text',async()=>{
  const fake=fakeRuntime();
