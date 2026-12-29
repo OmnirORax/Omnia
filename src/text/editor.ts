@@ -23,7 +23,7 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { disclosurePrefix, documentDisclosure } from './documentDisclosure.ts';
+import { disclosurePrefix, documentDisclosure, setDocumentDisclosureVisible } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -713,8 +713,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
-  function showBuilderActivity(message:string){feedback(message);}
-  function clearBuilderActivity(){}
+  function showBuilderActivity(message:string,disclosure=false){
+    feedback(message);
+    if(editor&&editor.state.field(documentDisclosure).visible!==disclosure)editor.dispatch({effects:setDocumentDisclosureVisible.of(disclosure),annotations:Transaction.addToHistory.of(false)});
+  }
+  function clearBuilderActivity(){if(editor?.state.field(documentDisclosure).visible)editor.dispatch({effects:setDocumentDisclosureVisible.of(false),annotations:Transaction.addToHistory.of(false)});}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
@@ -961,7 +964,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
-        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message);else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message,event.disclosure);else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -991,7 +994,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         return {name:file.name,data};
       }));
       clearBuilderActivity();
-      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,(message,activity,disclosure)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message,disclosure);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}

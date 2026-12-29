@@ -6,6 +6,7 @@ const sample = 'This is fixed sample content inside the document.';
 export const disclosurePrefix = label + '\n' + sample + '\n';
 
 const toggle = StateEffect.define<void>();
+export const setDocumentDisclosureVisible = StateEffect.define<boolean>();
 
 class DisclosureWidget extends WidgetType {
   constructor(readonly expanded: boolean) { super(); }
@@ -27,16 +28,21 @@ class DisclosureWidget extends WidgetType {
   }
 }
 
-function disclosure(expanded: boolean) {
+function disclosure(visible: boolean, expanded: boolean) {
+  if (!visible) return {visible, expanded: false, decorations: Decoration.set([Decoration.replace({}).range(0, disclosurePrefix.length)])};
   const arrow = Decoration.widget({widget: new DisclosureWidget(expanded), side: -1}).range(label.length);
   const hidden = Decoration.replace({}).range(label.length, disclosurePrefix.length - 1);
-  return {expanded, decorations: Decoration.set(expanded ? [arrow] : [arrow, hidden], true)};
+  return {visible, expanded, decorations: Decoration.set(expanded ? [arrow] : [arrow, hidden], true)};
 }
 
 export const documentDisclosure = StateField.define({
-  create: () => disclosure(false),
+  create: () => disclosure(false, false),
   update(value, transaction) {
-    return transaction.effects.some(effect => effect.is(toggle)) ? disclosure(!value.expanded) : value;
+    for (const effect of transaction.effects) {
+      if (effect.is(setDocumentDisclosureVisible) && effect.value !== value.visible) value = disclosure(effect.value, false);
+      else if (effect.is(toggle) && value.visible) value = disclosure(true, !value.expanded);
+    }
+    return value;
   },
   provide: field => EditorView.decorations.from(field, value => value.decorations),
 });

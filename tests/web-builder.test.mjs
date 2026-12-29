@@ -39,14 +39,14 @@ function fakeRuntime(){
 test('outbound public activity is a separate progress event, never an answer delta',async()=>{
  const fake=fakeRuntime(),status=[],deltas=[];
  try{
-  const result=sendBuilder('test',new AbortController().signal,(message,activity)=>status.push([message,activity]),()=>{},text=>deltas.push(text));
+  const result=sendBuilder('test',new AbortController().signal,(message,activity,disclosure)=>status.push([message,activity,disclosure]),()=>{},text=>deltas.push(text));
   fake.receive({type:'progress',phase:'identified',message:'Identified'});
   fake.receive({type:'progress',phase:'activity',message:'Working'});
-  fake.receive({type:'progress',phase:'activity',message:'Running code'});
+  fake.receive({type:'progress',phase:'activity',message:'Running code',disclosure:true});
   fake.receive({type:'delta',text:'Answer'});
   fake.receive({type:'complete',text:'Answer'});
   assert.equal(await result,'Answer');
-  assert.deepEqual(status,[['Identified',undefined],['Working',true],['Running code',true]]);
+  assert.deepEqual(status,[['Identified',undefined,false],['Working',true,false],['Running code',true,true]]);
   assert.deepEqual(deltas,['Answer']);
  }finally{delete globalThis.chrome;}
 });
@@ -247,8 +247,11 @@ test('explicit public status labels update without opening or reading disclosure
  const disclosure=new FixtureNode('button',{'aria-expanded':'false','aria-label':'Analysis'});
  disclosure.click=()=>assert.fail('Private disclosure should not be opened');
  const main=new FixtureNode('main',{},[old,promptNode,status,disclosure,box]);
- const getStatus=runInNewContext(pageSource.slice(start,end)+'\npublicActivityStatus',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
+ const [getStatus,getDisclosure]=runInNewContext(pageSource.slice(start,end)+'\n[publicActivityStatus,publicActivityDisclosure]',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
  assert.equal(getStatus(promptNode),'Computing result');
+ assert.equal(getDisclosure(promptNode),true);
+ delete disclosure.attrs['aria-expanded'];
+ assert.equal(getDisclosure(promptNode),false);
  status.attrs['aria-label']='Checking result';
  assert.equal(getStatus(promptNode),'Checking result');
  delete status.attrs['aria-label'];
@@ -584,12 +587,14 @@ test('document subscription forwards validated manual events and stops on unlink
   receive({type:'ready'});
   receive({type:'manual-start',id:'job'});
   receive({type:'manual-submitted',id:'job',prompt:'hello'});
+  receive({type:'manual-progress',id:'job',phase:'activity',message:'Working',disclosure:true});
   receive({type:'manual-delta',id:'job',text:'partial reply'});
   receive({type:'manual-complete',id:'job',text:'world'});
   receive({type:'manual-submitted',id:'job',prompt:''});
   close();receive({type:'manual-start',id:'later'});
-  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-delta','manual-complete']);
+  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-progress','manual-delta','manual-complete']);
   assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
+  assert.equal(events.find(e=>e.type==='manual-progress').disclosure,true);
  }finally{delete globalThis.chrome;}
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
@@ -639,6 +644,8 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages.filter(m=>m.type==='manual-delta').length,0);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,phase:'activity',message:'Working',disclosure:true},sender);
+ assert.equal(messages.find(m=>m.phase==='activity')?.disclosure,true);
  handlers.report({...job,phase:'delta',text:'partial reply continued'},sender);
  handlers.report({...job,type:'complete',text:'world'},sender);
  handlers.report({...job,type:'complete',text:'duplicate'},sender);

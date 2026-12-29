@@ -210,6 +210,15 @@
   const label=statuses.at(-1)?.getAttribute('aria-label')?.trim();
   return label&&label.length<=160?label:'Working';
  }
+ // Observe only the existence of the visible disclosure affordance; never read its contents or activate it.
+ const publicDisclosureSelector='button[aria-expanded][aria-label="Analysis"],button[aria-expanded][aria-label="Thinking"],button[aria-expanded][aria-label="Working"]';
+ function publicActivityDisclosure(promptNode){
+  if(!promptNode?.isConnected)return false;
+  const box=composer();
+  return visibleMatches(document,publicDisclosureSelector).some(node=>
+   Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
+   (!box||Boolean(node.compareDocumentPosition(box)&4)));
+ }
  const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable+','+publicToolStatusSelector;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
@@ -643,7 +652,7 @@
   let observer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
-   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,lastActivity='',ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,lastActivity='',lastDisclosure=false,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    let pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
@@ -706,8 +715,9 @@
       }
      }
     }
-    const activity=publicActivityStatus(ourUser?.node||plainUser);
-    if(activity&&activity!==lastActivity){lastActivity=activity;void report(job,'progress',{message:activity,phase:'activity'});}
+    const activityPrompt=ourUser?.node||plainUser;
+    const activity=publicActivityStatus(activityPrompt),disclosure=publicActivityDisclosure(activityPrompt);
+    if(activity&&(activity!==lastActivity||disclosure!==lastDisclosure)){lastActivity=activity;lastDisclosure=disclosure;void report(job,'progress',{message:activity,phase:'activity',disclosure});}
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
