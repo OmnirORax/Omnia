@@ -119,19 +119,19 @@
   return records.join(' | ')||'no-short-visible-text-nodes-in-document';
  }
  function publicActivityStatus(promptNode){
-  const root=promptNode?.closest('main,[role="main"]');
-  if(!root||!visible(promptNode))return '';
+  const root=document.body;
+  if(!root)return '';
   const controlSelector='button,[role="button"]';
-  const excludedRegion='form,nav,aside,header,footer,[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only';
+  const excludedRegion='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
   const headers=new Set(),statuses=new Set();
-  // Public activity headers can themselves be disclosure buttons. Recognize
-  // only bounded public labels, never invoke controls or inspect their panels.
-  for(const node of [...root.querySelectorAll('[role="status"],'+controlSelector)].slice(-48)){
+  // Activity controls may be rendered in a separate portal or outside the
+  // submitted prompt's current subtree. Match only the small public allowlist.
+  for(const node of [...root.querySelectorAll('[role="status"],'+controlSelector)].slice(-120)){
    const control=node.matches(controlSelector);
-   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4)||
-      node.closest(excludedRegion)||(!control&&node.closest(contentSelector))||node.querySelector(controlSelector))continue;
+   if(!visible(node)||node.closest(excludedRegion)||node.querySelector(controlSelector))continue;
+   if(!control&&node.closest(contentSelector))continue;
    if(node.parentElement?.closest(controlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
-   const known=knownPublicActivity(node.innerText);
+   const known=knownPublicActivity(node.innerText??node.textContent);
    if(known)(control?headers:statuses).add(known);
   }
   return headers.size===1?[...headers][0]:headers.size===0&&statuses.size===1?[...statuses][0]:'';
