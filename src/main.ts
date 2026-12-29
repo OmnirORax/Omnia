@@ -630,7 +630,6 @@ function refresh(reason?:'document') {
   if(reason==='document'&&!comparing&&!leaving)view?.documentChanged(world);else view?.update(world, selectedOrigins().filter(exists), shown, selection.targets.filter((target): target is Edge => !isNode(target)&&exists(target)));
   if((entering||leaving)&&comparisonCamera)view?.restoreComparisonCamera(comparisonCamera);
   if(leaving)comparisonCamera=undefined;
-  element('empty').hidden = world.nodes.length > 0;
   if (view){statusText.data=store.message||message;reloadModuleButton.hidden=!reloadForModule;}
 }
 store.subscribe(refresh);
@@ -1308,8 +1307,8 @@ installHistoryBindings({undo:steps=>travelHistory('undo',steps),redo:steps=>trav
  const grouping=universalHistory.toggleGrouping();
  feedback(grouping?'Undo recording paused. Edits will count as one undo step.':'Undo recording resumed.');
 }});
-shortcuts.subscribe(()=>{for(const control of document.querySelectorAll<HTMLElement>('[data-world-shortcut]'))shortcutCaption(control,control.dataset.shortcutLabel!,control.dataset.worldShortcut);refreshContextActions();element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';for(const control of document.querySelectorAll<HTMLButtonElement>('[data-immersive-mode]'))control.textContent=immersiveLabel();});
-element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';
+shortcuts.subscribe(()=>{for(const control of document.querySelectorAll<HTMLElement>('[data-world-shortcut]'))shortcutCaption(control,control.dataset.shortcutLabel!,control.dataset.worldShortcut);refreshContextActions();for(const control of document.querySelectorAll<HTMLButtonElement>('[data-immersive-mode]'))control.textContent=immersiveLabel();});
+
 refresh();
 
 // The catalog reads the renderer reference; reserve new defaults only after refresh.
