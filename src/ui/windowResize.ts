@@ -1,3 +1,5 @@
+import {windowViewport} from './windowViewport.ts';
+
 /** Frame resize uses one pickup rectangle for each participating window. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
 type Corner='nw'|'ne'|'sw'|'se';
@@ -26,6 +28,18 @@ export function resizeFromCorner(box:Rect,corner:ResizeDirection,dx:number,dy:nu
 }
 const resizable = new Map<HTMLElement,(before:string)=>void>();
 const opposite = {e:'w',w:'e',n:'s',s:'n'} as const;
+function fitToViewport(box:Rect,view:Rect):Rect{
+ const width=Math.min(box.width,view.width),height=Math.min(box.height,view.height);
+ return {
+  left:Math.max(view.left,Math.min(box.left,view.left+view.width-width)),
+  top:Math.max(view.top,Math.min(box.top,view.top+view.height-height)),
+  width,height,
+ };
+}
+function visibleContour(box:Rect,view:Rect):Rect{
+ const left=Math.max(box.left,view.left),top=Math.max(box.top,view.top);
+ return {left,top,width:Math.min(box.left+box.width,view.left+view.width)-left,height:Math.min(box.top+box.height,view.top+view.height)-top};
+}
 function pickup(root:HTMLElement,record:(before:string)=>void){
  const box=root.getBoundingClientRect(),style=getComputedStyle(root);
  const size=(value:string,fallback:number)=>/^\d+(?:\.\d+)?px$/.test(value)?parseFloat(value):fallback;
@@ -63,7 +77,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   else root.removeAttribute('data-spatial-resize-cursor');
  };
  const hit=(event:PointerEvent)=>{
-  const corner=resizeEdge(root.getBoundingClientRect(),event.clientX,event.clientY);
+  const contour=visibleContour(root.getBoundingClientRect(),windowViewport());
+  const corner=resizeEdge(contour,event.clientX,event.clientY);
   if(!corner)return;
   // The lower frame corners retain their reserved resize area even over
   // scrolled content. Title-bar controls take precedence at upper corners.
@@ -74,7 +89,20 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
   const primary=pickup(root,record);
-  const neighbor=corner in opposite?seamNeighbor(root,primary.box,corner as keyof typeof opposite,event.clientX,event.clientY):undefined;
+  const view=windowViewport(), fitted=fitToViewport(primary.box,view);
+  const jumped=fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height;
+  const neighbor=!jumped&&corner in opposite?seamNeighbor(root,primary.box,corner as keyof typeof opposite,event.clientX,event.clientY):undefined;
+  if(jumped){
+   primary.box=fitted;
+   applyResize(root,fitted);
+  }
+  if(!neighbor){
+   const box=primary.box, x=box.left+box.width/2, y=box.top+box.height/2;
+   primary.limits.maxWidth=Math.min(primary.limits.maxWidth,2*Math.min(x-view.left,view.left+view.width-x));
+   primary.limits.maxHeight=Math.min(primary.limits.maxHeight,2*Math.min(y-view.top,view.top+view.height-y));
+   primary.limits.minWidth=Math.min(primary.limits.minWidth,primary.limits.maxWidth);
+   primary.limits.minHeight=Math.min(primary.limits.minHeight,primary.limits.maxHeight);
+  }
   active={released:false,pressedAt:performance.now(),pointer:event.pointerId,corner,primary,neighbor,x:event.clientX,y:event.clientY};
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
