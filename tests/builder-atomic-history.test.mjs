@@ -12,7 +12,7 @@ function setup(){
  const store=createStore({getItem:()=>null,setItem(){}},journal);
  let origin,other;store.change(world=>{origin=addStructure(world,[0,0,0],1).origin;other=addStructure(world,[4,0,0],2).origin;});
  store.changeDocument(origin,{version:1,content:['Existing text']});
- let streaming=false,syncing=false,releaseHistoryTravel:(()=>void)|undefined;
+ let streaming=false,syncing=false,releaseHistoryTravel;
  const target={state:EditorState.create({doc:'Existing text',extensions:[history(),EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr)]}),dispatch(spec){
   const tr=this.state.update(spec);this.state=tr.state;
   if(tr.docChanged&&!streaming&&!syncing)store.changeDocument(origin,{version:1,content:[this.state.doc.toString()]});

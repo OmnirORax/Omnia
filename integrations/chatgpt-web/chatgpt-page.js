@@ -534,7 +534,13 @@
  function putPrompt(box,prompt){
   box.focus();
   if(box instanceof HTMLTextAreaElement){const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;setter?.call(box,prompt);box.dispatchEvent(new Event('input',{bubbles:true}));}
-  else if(!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
+  else{
+   if(!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
+   // Some React-backed rich-text composers update their visible DOM before
+   // their controlled editor state. Explicitly notify the native input path
+   // after insertion, then verify the exact text before enabling Send.
+   box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
+  }
   if((box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete prompt. Nothing was submitted.');
  }
  async function run(job,prompt,attachments=[]){
