@@ -782,7 +782,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Context',contextButton,cacheModeSelect,linkedControls);
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
-  const diagnosticsHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  category('Diagnostics',diagnosticPanel,builderDiagnostics);
   function toggleBuilderProgress(){
     const activity=manualBuilder?.activity;
     if(!activity?.toggleable)return;
