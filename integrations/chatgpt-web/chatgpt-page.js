@@ -461,7 +461,7 @@
   catch{return Promise.resolve();}
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
-  const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>{if(!file||typeof file.name!=='string'||!file.name||file.name.length>255||file.name.includes('/')||typeof file.data!=='string')return false;const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data);if(!match)return false;const encoded=match[2],size=encoded.length*3/4-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0);return size<=(match[1].startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024);});
+  const validBuilderAttachments=files=>Array.isArray(files)&&files.every(file=>file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=255&&!file.name.includes('/')&&typeof file.type==='string'&&file.type.includes('/')&&Number.isSafeInteger(file.size)&&file.size>=0&&file.size<=(file.type.startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024));
  function attachmentInput(box,files){
   const region=box.closest(composerRegion)||box.closest('form');
   const local=region?[...region.querySelectorAll('input[type="file"]')]:[];
@@ -496,11 +496,9 @@
   let transfer;
   try{transfer=new DataTransfer();}catch{throw Error('This browser does not expose the native file-transfer control needed for ChatGPT uploads.');}
   for(const file of existing){
-   const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+\\/]*={0,2})$/.exec(file.data);
-   if(!match)throw Error('Attachment '+file.name+' has an invalid file payload.');
-   const binary=atob(match[2]),bytes=new Uint8Array(binary.length);
-   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   transfer.items.add(new File([bytes],file.name,{type:match[1]}));
+   const parts=file.parts?.map(chunk=>{const binary=atob(chunk),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;});
+   if(!parts?.length)throw Error('Attachment '+file.name+' did not finish transferring.');
+   transfer.items.add(new File(parts,file.name,{type:file.type}));
   }
   try{input.files=transfer.files;}catch{throw Error('ChatGPT rejected the selected files. No prompt was sent.');}
   input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -747,10 +745,23 @@
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
-  if(message?.type!=='omnium-send')return;
-  const attachments=message.attachments??[];
-  if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachments are invalid.'});return;}
-  const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
+  if(message?.type==='omnium-send-start'){
+   const attachments=message.attachments??[];
+   if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
+   const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;respond({accepted:true});return;
+  }
+  if(message?.type==='omnium-attachment-chunk'){
+   const job=active;if(!job||job.id!==message.id||!Number.isInteger(message.index)||!job.attachments?.[message.index]||typeof message.chunk!=='string'||!message.chunk.length||message.chunk.length>256*1024)return;
+   job.attachments[message.index].parts.push(message.chunk);return;
+  }
+  if(message?.type==='omnium-send-finish'){
+   const job=active;if(!job||job.id!==message.id)return;
+   void run(job,job.prompt,job.attachments);return;
+  }
+  if(message?.type==='omnium-send'){
+   const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000)return;
+   const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
+  }
  };
  chrome.runtime.onMessage.addListener(receive);
  globalThis.__omniumBuilderPageListener=receive;

@@ -244,23 +244,17 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  if(port.name!==PORT_NAME||!isOmnium(port.sender?.url)){port.disconnect();return;}
  let used=false,job;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
- port.onMessage.addListener(async message=>{
-  if(used)return;used=true;
-  if(message?.type!=='send'||!validPrompt(message.prompt)||(message.attachments!==undefined&&!validAttachments(message.attachments))){notify(port,{type:'error',message:'Invalid or oversized Builder prompt or attachments.'});return;}
-  if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
-  job={id:crypto.randomUUID(),source:port.sender.tab?.id,port};active=job;
-  try{
-   const pair=await pairing();
-   if(active!==job)return;
-   if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');
-   await readyChatGPTTab(pair.target);
-   if(active!==job)return;
-   job.target=pair.target;
-   notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});
-   const reply=await sendToChatGPT(job.target,{type:'omnium-send',id:job.id,prompt:message.prompt,...(message.attachments?.length?{attachments:message.attachments}:{})});
-   if(active!==job)return;
-   if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');
-  }catch(error){if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}}
+ port.onMessage.addListener(message=>{
+  if(!used){used=true;
+   if(message?.type!=='send'||!validPrompt(message.prompt)||(message.attachments!==undefined&&!validAttachments(message.attachments))){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
+   if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
+   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt};active=job;
+   job.ready=(async()=>{const pair=await pairing();if(active!==job)throw Error('Builder task cancelled.');if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');await readyChatGPTTab(pair.target);if(active!==job)throw Error('Builder task cancelled.');job.target=pair.target;notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});const reply=await sendToChatGPT(job.target,{type:'omnium-send-start',id:job.id,prompt:job.prompt,attachments:message.attachments||[]});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');})().catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
+  }
+  if(!job||active!==job)return;
+  if(message?.type==='attachment-chunk'&&Number.isInteger(message.index)&&typeof message.chunk==='string'&&message.chunk.length>0&&message.chunk.length<=256*1024){job.transfer=job.transfer.then(async()=>{await job.ready;if(active!==job)return;await sendToChatGPT(job.target,{type:'omnium-attachment-chunk',id:job.id,index:message.index,chunk:message.chunk});}).catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
+  if(message?.type==='attachment-finish'){job.transfer=job.transfer.then(async()=>{await job.ready;if(active!==job)return;const reply=await sendToChatGPT(job.target,{type:'omnium-send-finish',id:job.id});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT rejected the attachments.');}).catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
+  if(message?.type==='cancel')release(job,true);
  });
 });
 chrome.runtime.onMessage.addListener((message,sender)=>{

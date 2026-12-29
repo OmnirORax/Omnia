@@ -2,17 +2,20 @@ export function isBuilderDiagnosticProgress(message:string):boolean{return messa
 
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
-const validBuilderAttachments=(files:BuilderAttachment[])=>files.every(file=>{
- if(typeof file.name!=='string'||!file.name||file.name.length>255||file.name.includes('/')||typeof file.data!=='string')return false;
- const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data);if(!match)return false;
+const CHUNK_SIZE=256*1024;
+const parseAttachment=(file:BuilderAttachment)=>{
+ const match=/^data:([^;,]+)(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data);
+ if(!match||!file.name||file.name.length>255||file.name.includes('/'))return;
  const encoded=match[2],size=encoded.length*3/4-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0);
- return size<=(match[1].startsWith('image/')?20*1024*1024:/\\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024);
-});
+ const limit=match[1].startsWith('image/')?20*1024*1024:/\.csv$/i.test(file.name)?50*1024*1024:512*1024*1024;
+ return size<=limit?{name:file.name,type:match[1],size,encoded}:undefined;
+};
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
 export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
  if(!prompt.trim()||prompt.length>200000)return Promise.reject(Error('Builder requires a nonempty prompt of at most 200,000 characters.'));
- if(!validBuilderAttachments(attachments))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
+ const parsed=attachments.map(parseAttachment);
+ if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Omnium Builder Bridge extension in Chrome or Edge and reload Omnium.'));
  return new Promise((resolve,reject)=>{
@@ -42,7 +45,12 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
-   port.postMessage({type:'send',prompt,...(attachments.length?{attachments}:{})});
+   port.postMessage({type:'send',prompt,attachments:parsed.map(({name,type,size})=>({name,type,size}))});
+    for(let index=0;index<parsed.length;index++){
+     const encoded=parsed[index]!.encoded;
+     for(let offset=0;offset<encoded.length;offset+=CHUNK_SIZE){if(done)return;port.postMessage({type:'attachment-chunk',index,chunk:encoded.slice(offset,offset+CHUNK_SIZE)});}
+    }
+    port.postMessage({type:'attachment-finish'});
   }catch{finish(Error('Could not connect to the Builder extension. Install it and pair both tabs.'));}
  });
 }
