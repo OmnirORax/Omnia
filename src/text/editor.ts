@@ -23,8 +23,6 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { disclosurePrefix, documentDisclosure } from './documentDisclosure.ts';
-import { documentActivity, setDocumentActivity } from './documentActivity.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -45,7 +43,7 @@ import { normalizeText, plainNodeText, validateNodeText, type NodeText, type Tex
 import type { Origin, World } from '../core/model.ts';
 import { inherited } from '../core/lattice.ts';
 import { locate,addStructure } from '../core/model.ts';
-import { concatSource, literal, fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, sourceRefreshSpec, toSource, type Edit } from './source.ts';
+import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, sourceRefreshSpec, toSource, type Edit } from './source.ts';
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
@@ -70,9 +68,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
-  const withDisclosure = (source: ReturnType<typeof toSource>) => concatSource(literal(disclosurePrefix), source);
-  const savedDocument = (state: EditorState) => fromSource(sliceSource(state, disclosurePrefix.length));
-  const editorRange = <T extends ContextRange>(range: T) => ({...range, from: range.from + disclosurePrefix.length, to: range.to + disclosurePrefix.length});
+  const savedDocument = (state: EditorState) => fromSource(sliceSource(state));
   function save() {
     if (!editor||syncing||streaming) return;
     try {
@@ -424,7 +420,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!editor)return;
     let ranges:ContextRange[]=[];
     if(contextOwner&&workspace)try{ranges=contextSelection(read(),contextOwner,origin)??[];}catch(error){feedback(error instanceof Error?error.message:String(error));}
-    editor.dispatch({effects:setContextMarks.of(ranges.map(editorRange)),annotations:Transaction.addToHistory.of(false)});
+    editor.dispatch({effects:setContextMarks.of(ranges),annotations:Transaction.addToHistory.of(false)});
   }
   function renderContextTools(){
     contextTools.hidden=!contextOwner||!workspace;
@@ -444,7 +440,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function captureContext(){
     if(!contextOwner||!workspace||!editor)return;
-    const owner=contextOwner,selected=editor.state.selection.ranges.filter(r=>!r.empty&&r.to>disclosurePrefix.length).map(r=>({from:Math.max(0,r.from-disclosurePrefix.length),to:r.to-disclosurePrefix.length}));
+    const owner=contextOwner,selected=editor.state.selection.ranges.filter(r=>!r.empty).map(r=>({from:r.from,to:r.to}));
     if(!selected.length)return;
     if(editor.state.field(glyphField).length){feedback('Passage selection currently requires a document without glyphs.');return;}
     try{
@@ -456,7 +452,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           ...(r.from<cut.from?[{from:r.from,to:cut.from}]:[]),...(r.to>cut.to?[{from:cut.to,to:r.to}]:[])]);
       }else ranges=[...ranges,...selected];
       workspace.change(world=>setContextSelection(world,owner,origin,ranges));
-      editor.dispatch({selection:{anchor:selected.at(-1)!.to+disclosurePrefix.length},annotations:Transaction.addToHistory.of(false)});paintContext();
+      editor.dispatch({selection:{anchor:selected.at(-1)!.to},annotations:Transaction.addToHistory.of(false)});paintContext();
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
   host.addEventListener('pointerup',()=>queueMicrotask(captureContext));
@@ -570,8 +566,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let marked=false;
   function sourceReviewRange(item:ReviewItem,sourceText:string){
     if(!locate(read(),item.owner)||!connectedChat(read(),item.owner)?.sources.some(s=>s.enabled&&JSON.stringify(s.node.origin)===item.proposal.node))return undefined;
-    const range=proposalRange(item.proposal,sourceText.slice(disclosurePrefix.length));if(!range)return undefined;
-    try{const ranges=contextSelection(read(),item.owner,origin);return !ranges||ranges.some(r=>range.from>=r.from&&range.to<=r.to)?editorRange(range):undefined;}catch{return undefined;}
+    const range=proposalRange(item.proposal,sourceText);if(!range)return undefined;
+    try{const ranges=contextSelection(read(),item.owner,origin);return !ranges||ranges.some(r=>range.from>=r.from&&range.to<=r.to)?range:undefined;}catch{return undefined;}
   }
   function renderSourceReviews(){
     if(!editor)return;
@@ -714,12 +710,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
-  function showBuilderActivity(message:string,_disclosure=false){
-    feedback(message);
-    if(editor)editor.dispatch({effects:setDocumentActivity.of(message),annotations:Transaction.addToHistory.of(false)});
-  }
-  function clearBuilderActivity(){if(editor?.state.field(documentActivity).message!==null)editor.dispatch({effects:setDocumentActivity.of(null),annotations:Transaction.addToHistory.of(false)});}
-
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -840,7 +830,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   composer.addEventListener('keydown',event=>event.stopPropagation());
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false;
-    let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0;
+    let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0,activityText='',lastActivity='';
     let settle:((ok:boolean)=>void)|undefined;
     let renderTimer:ReturnType<typeof setTimeout>|undefined,lastRender=performance.now(),credit=0;
     let preview:ReturnType<typeof createDocumentStreamPreview>|undefined;
@@ -880,7 +870,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       credit=0;lastRender=performance.now();
       if(completionPending){
         // Restore the persistent baseline before the single committed turn.
-        const finalText=prefix+responseText+'\n\n';
+        const finalText=prefix+activityText+responseText+'\n\n';
         restore();
         isolatedSave=true;
         try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
@@ -893,9 +883,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(recorded||invalidated)return;
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
-        original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
+        original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length+activityText.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
-        recorded=true;preview.begin(prefix);
+        recorded=true;preview.begin(prefix+activityText);
+      },
+      activity(message:string){
+        const label=message.trim().replace(/\s+/g,' ');
+        if(invalidated||!label||label.length>160||label===lastActivity||activityText.length>=16000)return;
+        if(recorded&&(!preview||!currentDocumentMatches()))return;
+        const line=label+'\n';
+        if(recorded&&preview){preview.replace(responseFrom,responseFrom,line);responseFrom+=line.length;}
+        activityText+=line;lastActivity=label;
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
@@ -918,10 +916,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
+  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;pendingActivity:string[];draining?:boolean}|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
-    clearBuilderActivity();
     if(!manualBuilder)return;
     const controller=manualBuilder.controller;manualBuilder.transcript?.cancel();manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
@@ -952,20 +949,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
-      if(event.type==='error'){clearBuilderActivity();unlinkBuilder(false,true);feedback(event.message);return;}
+      if(event.type==='error'){unlinkBuilder(false,true);feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
-        clearBuilderActivity();
         builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
-        const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
+        const controller=new AbortController();manualBuilder={id:event.id,controller,pendingActivity:[]};chatAbort=controller;chatting=true;builderRunning=true;
         controller.signal.addEventListener('abort',()=>unlinkBuilder(),{once:true});
         updateControls();renderAttachments();feedback('Waiting for the manually submitted ChatGPT turn…');return;
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
-        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
-        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message,event.disclosure);else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);for(const label of manual.pendingActivity)manual.transcript.activity(label);manual.pendingActivity.length=0;manual.transcript.submit();}
+        else if(event.type==='manual-progress'){if(event.phase==='activity'){if(manual.transcript)manual.transcript.activity(event.message);else if(manual.pendingActivity.length<100)manual.pendingActivity.push(event.message);}else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -973,9 +969,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         else if(event.type==='manual-complete'){
           if(!manual.transcript){markBuilderDiagnosticState('failed · missing transcript');finishManual();return;}
           manual.draining=true;
-          void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;markBuilderDiagnosticState(ok?'completed':'failed · document changed');clearBuilderActivity();finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});
+          void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;markBuilderDiagnosticState(ok?'completed':'failed · document changed');finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});
         }
-        else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);clearBuilderActivity();feedback(event.message);finishManual();}
+        else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
   }
   async function buildWithWeb(){
@@ -994,12 +990,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      clearBuilderActivity();
-      const reply=await sendBuilder(prompt,controller.signal,(message,activity,disclosure)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message,disclosure);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)transcript.activity(message);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{clearBuilderActivity();transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+    finally{transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}
@@ -1207,14 +1202,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  const initialDocument = withDisclosure(source);
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:initialDocument.text, selection:{anchor:disclosurePrefix.length}, extensions:[
+  const initialDocument = source;
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:initialDocument.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => initialDocument.glyphs), glyphHistory,lexiconAnnotations(read),
-    EditorState.changeFilter.of(tr => !tr.docChanged || tr.newDoc.sliceString(0, disclosurePrefix.length) === disclosurePrefix),
-    ...documentEditing, documentDisclosure, documentActivity, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
@@ -1249,7 +1243,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(latest)view.setTitle(latest.label||'Document');
       const current=savedDocument(editor.state);
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
-        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,withDisclosure(next)),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
+        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
     }
 
@@ -1337,7 +1331,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const expected=focus.source.expected;
       if(!focus.source.included||!expected||JSON.stringify(savedDocument(editor.state))!==JSON.stringify(expected)){feedback('Source changed since the last request. Send again to refresh context.');return;}
       const range=focus.source.ranges?.[0];
-      from=range?editorRange(range).from:disclosurePrefix.length;to=range?editorRange(range).to:editor.state.doc.length;
+      from=range?range.from:0;to=range?range.to:editor.state.doc.length;
     }else{
       const item=workspace?.session.forSource(origin).find(value=>value.id===focus.item.id);
       const range=item&&!editor.state.field(glyphField).length?sourceReviewRange(item,editor.state.doc.toString()):undefined;

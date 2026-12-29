@@ -200,27 +200,32 @@
  // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
  // Public status labels only: never inspect disclosure contents or operate analysis controls.
  const publicToolStatusSelector='[role="status"][data-testid="tool-status"],[role="status"][data-testid="tool-activity-status"]';
- function publicActivityStatus(promptNode){
-  if(!generating())return '';
+ // Only public activity labels and visible controls, never disclosure bodies.
+ const publicDisclosureSelector='button[aria-expanded]';
+ const publicActivityLabel=/^(?:analysis|analyzing|thinking|working|searching(?: the web)?|browsing(?: the web)?|running code|using (?:a )?tool|reading (?:files?|documents?)|creating (?:an? )?image)(?:[.…]+)?$/i;
+ function publicActivityNodes(promptNode,selector){
+  if(!promptNode?.isConnected)return [];
   const box=composer();
-  // Activity belongs to this already-submitted, paired turn. Prompt-node
-  // correlation improves status-label selection but must not gate visibility:
-  // ChatGPT can begin reasoning before its message wrapper is identifiable.
-  const statuses=visibleMatches(document,publicToolStatusSelector).filter(node=>
-   (!promptNode||Boolean(promptNode.compareDocumentPosition(node)&4))&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
-   (!box||Boolean(node.compareDocumentPosition(box)&4)));
-  const status=statuses.at(-1);
-  const label=status?.getAttribute('aria-label')?.trim()||textOf(status);
-  return label&&label.length<=160?label:'Analyzing';
- }
- // Observe only the existence of the visible disclosure affordance; never read its contents or activate it.
- const publicDisclosureSelector='button[aria-expanded][aria-label="Analysis"],button[aria-expanded][aria-label="Thinking"],button[aria-expanded][aria-label="Working"]';
- function publicActivityDisclosure(promptNode){
-  if(!promptNode?.isConnected)return false;
-  const box=composer();
-  return visibleMatches(document,publicDisclosureSelector).some(node=>
+  return visibleMatches(document,selector).filter(node=>
    Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
    (!box||Boolean(node.compareDocumentPosition(box)&4)));
+ }
+ function publicControlLabel(node){
+  const visibleLabel=String(node.innerText||'').trim();
+  const accessibleLabel=node.getAttribute('aria-label')?.trim()||'';
+  return publicActivityLabel.test(visibleLabel)?visibleLabel:publicActivityLabel.test(accessibleLabel)?accessibleLabel:'';
+ }
+ function publicActivityStatus(promptNode){
+  if(!generating())return '';
+  const statuses=publicActivityNodes(promptNode,publicToolStatusSelector);
+  const label=statuses.at(-1)?.getAttribute('aria-label')?.trim()||'';
+  if(label&&label.length<=160)return label;
+  // The control's visible label may differ from its accessible name. Read
+  // only the control, not the associated content, and accept known labels.
+  return publicActivityNodes(promptNode,publicDisclosureSelector).map(publicControlLabel).findLast(Boolean)||'';
+ }
+ function publicActivityDisclosure(promptNode){
+  return publicActivityNodes(promptNode,publicDisclosureSelector).some(node=>Boolean(publicControlLabel(node)));
  }
  const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable+','+publicToolStatusSelector;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
@@ -720,7 +725,8 @@
     }
     const activityPrompt=ourUser?.node||plainUser;
     const activity=publicActivityStatus(activityPrompt),disclosure=publicActivityDisclosure(activityPrompt);
-    if(activity&&(activity!==lastActivity||disclosure!==lastDisclosure)){lastActivity=activity;lastDisclosure=disclosure;void report(job,'progress',{message:activity,phase:'activity',disclosure});}
+    if(activity&&(activity!==lastActivity||disclosure!==lastDisclosure))void report(job,'progress',{message:activity,phase:'activity',disclosure});
+    lastActivity=activity;lastDisclosure=disclosure;
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
