@@ -1095,9 +1095,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       { key:'Mod-Shift-4',run:wrap('~~') }, { key:'Mod-5',run:wrap('`') }, { key:'Alt-Mod-1',run:codeBlock },
       { key:'Mod-3',run:capitalizeSentence }, { key:'Mod-4',run:uppercaseSelection }, { key:'Alt-ArrowRight',run:regex },
       { key:'Mod-PageUp',run:font(1) }, { key:'Mod-PageDown',run:font(-1) },
-      ...markdownKeymap, ...guardBuilderHistoryKeymap(historyKeymap,()=>builderGenerationActive), ...searchKeymap, indentWithTab, ...defaultKeymap,
+      ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
-  const effectiveBindings=documentHistoryBindings(bindings,travelGlobalHistory);
+  const effectiveBindings=guardBuilderHistoryKeymap(documentHistoryBindings(bindings,travelGlobalHistory),()=>builderGenerationActive);
   const shortcutMap=new Compartment();
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
