@@ -4,6 +4,7 @@
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
  let active,sync,disclosureTurn,streamingScope;
+ const disclosureToggles=new Set();
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -905,9 +906,34 @@
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-disclosure-toggle'){
-   const turn=disclosureTurn,button=turn?.nodes.get(message.id);
-   if(!turn||turn.path!==conversation()||!button||!disclosureEligible(button)||(active&&active.id!==turn.id)){respond({accepted:false});return;}
-   button.click();respond({accepted:true});return;
+   const turn=disclosureTurn,id=message.id;
+   const button=turn?.nodes.get(id);
+   if(!turn||turn.path!==conversation()||!button||!disclosureEligible(button)||(active&&active.id!==turn.id)||disclosureToggles.has(id)){respond({accepted:false});return;}
+   disclosureToggles.add(id);
+   const expected=!disclosureExpanded(button);
+   // A click is only an attempt. Do not tell Omnium it succeeded until the
+   // live ChatGPT control reports the requested state. React may replace the
+   // original node while applying the disclosure, so resolve it again by id.
+   button.click();
+   void (async()=>{
+    try{
+     const deadline=Date.now()+1800;
+     while(Date.now()<deadline){
+      if(disclosureTurn!==turn||turn.path!==conversation()||(active&&active.id!==turn.id))break;
+      const current=turn.nodes.get(id);
+      if(current?.isConnected&&disclosureEligible(current)&&disclosureExpanded(current)===expected){
+       respond({accepted:true,expanded:expected});return;
+      }
+      if(button.isConnected&&disclosureExpanded(button)===expected){
+       respond({accepted:true,expanded:expected});return;
+      }
+      await pause(40);
+     }
+     respond({accepted:false});
+    }catch{respond({accepted:false});}
+    finally{disclosureToggles.delete(id);}
+   })();
+   return true;
   }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
   if(message?.type==='omnium-sync-start'){

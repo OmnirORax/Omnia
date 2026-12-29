@@ -241,7 +241,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- const toggle=id=>{let reply;listener({type:'omnium-disclosure-toggle',id},{id:'bridge'},value=>{reply=value;});return reply?.accepted;};
+ const toggle=id=>new Promise(resolve=>{listener({type:'omnium-disclosure-toggle',id},{id:'bridge'},value=>resolve(value?.accepted===true));});
  return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,toggle,disclosureClicks:()=>disclosureClicks};
 }
 test('visible reply disclosure is advertised independently and toggles only the original control',async()=>{
@@ -251,9 +251,9 @@ test('visible reply disclosure is advertised independently and toggles only the 
   assert.equal(fixture.result.text,'Done');
   const controls=fixture.reports.find(report=>report.phase==='disclosures')?.controls;
   assert.equal(controls?.length,1);assert.equal(controls[0].label,'Checking sources');
-  assert.equal(fixture.disclosureClicks(),0);assert.equal(fixture.toggle('unknown'),false);
-  assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),1);
-  assert.equal(fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),2);
+  assert.equal(fixture.disclosureClicks(),0);assert.equal(await fixture.toggle('unknown'),false);
+  assert.equal(await fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),1);
+  assert.equal(await fixture.toggle(controls[0].id),true);assert.equal(fixture.disclosureClicks(),2);
  }
 });
 test('collapsed activity preceding the answer is available before any answer delta',async()=>{
