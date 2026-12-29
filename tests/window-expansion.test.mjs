@@ -38,7 +38,7 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
   set(target,key,value){if(key==='cssText'){for(const name of Object.keys(props))delete props[name];Object.assign(props,JSON.parse(value));return true;}props[key]=String(value);return true;}
  });
  const normal=box(350,0,246,700),expanded=box(308,0,684,700);
- const root={style,isConnected:true,contains:()=>false,getBoundingClientRect(){return props.width?expanded:normal;}};
+ const root={style,isConnected:true,contains:()=>false,getBoundingClientRect(){return props.width?box(parseFloat(props.left),parseFloat(props.top),parseFloat(props.width),parseFloat(props.height)):normal;}};
  const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  let current=expanded,records=[];
  Object.assign(globalThis,{
