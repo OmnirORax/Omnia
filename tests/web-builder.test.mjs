@@ -20,11 +20,13 @@ test('extension ID matches manifest; only paired exact loopback source and ChatG
  assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:6}},job,{id:'old',type:'complete'}),false);
  assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:6}},job,{id:'one',type:'complete'}),true);
  assert.equal(validPrompt(' '),false);assert.equal(validPrompt('a'.repeat(200001)),false);
- const image={name:'reference.png',data:'data:image/png;base64,AQID'};
+ const image={name:'reference.png',type:'image/png',size:20*1024*1024};
  assert.equal(validAttachments([image]),true);assert.equal(validAttachments([]),true);
  assert.equal(validAttachments([{...image,name:'../secret.png'}]),false);
- assert.equal(validAttachments([{...image,data:'not-a-data-url'}]),false);
+ assert.equal(validAttachments([{...image,size:20*1024*1024+1}]),false);
  assert.equal(validAttachments(Array(12).fill(image)),true);
+ assert.equal(validAttachments([{name:'book.pdf',type:'application/pdf',size:512*1024*1024}]),true);
+ assert.equal(validAttachments([{name:'large.csv',type:'text/csv',size:50*1024*1024+1}]),false);
 });
 function fakeRuntime(){
  let receive,disconnect;const sent=[];let closed=0;
@@ -39,7 +41,8 @@ test('Builder forwards native file payloads with the prompt',async()=>{
  const fake=fakeRuntime(),attachments=[{name:'diagram.png',data:'data:image/png;base64,AQID'},{name:'notes.txt',data:'data:text/plain;charset=utf-8;base64,aGVsbG8='}];
  try{
   const response=sendBuilder('inspect these',new AbortController().signal,()=>{},()=>{},()=>{},attachments);
-  assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect these',attachments}]);
+  assert.deepEqual(fake.sent[0],{type:'send',prompt:'inspect these',attachments:[{name:'diagram.png',type:'image/png',size:3},{name:'notes.txt',type:'text/plain',size:5}]});
+  assert.deepEqual(fake.sent.slice(1).map(message=>message.type),['attachment-chunk','attachment-chunk','attachment-finish']);
   fake.receive({type:'complete',text:'Reviewed both files'});assert.equal(await response,'Reviewed both files');
  }finally{delete globalThis.chrome;}
 });

@@ -468,7 +468,7 @@
   const all=unique([...local,...document.querySelectorAll('input[type="file"]')]);
   const compatible=all.filter(input=>!input.disabled&&(files.length===1||input.multiple)&&files.every(file=>{
    const accept=(input.getAttribute('accept')||'').toLowerCase();if(!accept)return true;
-   const mime=file.data.slice(5,file.data.indexOf(';')).toLowerCase(),ext='.'+(file.name.split('.').pop()||'').toLowerCase();
+   const mime=(file.type||file.data?.slice(5,file.data.indexOf(';'))||'').toLowerCase(),ext='.'+(file.name.split('.').pop()||'').toLowerCase();
    return accept.split(',').map(value=>value.trim()).some(value=>value===mime||value===ext||value.endsWith('/*')&&mime.startsWith(value.slice(0,-1)));
   }));
   return one(compatible);
@@ -496,9 +496,10 @@
   let transfer;
   try{transfer=new DataTransfer();}catch{throw Error('This browser does not expose the native file-transfer control needed for ChatGPT uploads.');}
   for(const file of existing){
-   const parts=file.parts?.map(chunk=>{const binary=atob(chunk),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;});
-   if(!parts?.length)throw Error('Attachment '+file.name+' did not finish transferring.');
-   transfer.items.add(new File(parts,file.name,{type:file.type}));
+   const type=file.type||/^data:([^;,]+)/.exec(file.data||'')?.[1];if(!type)throw Error('Attachment '+file.name+' has no file type.');
+   const chunks=file.parts||(()=>{const match=/^data:[^;,]+(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.data||'');if(!match)throw Error('Attachment '+file.name+' did not finish transferring.');const encoded=match[1],out=[];for(let offset=0;offset<encoded.length;offset+=256*1024)out.push(encoded.slice(offset,offset+256*1024));return out;})();
+   const parts=chunks.map(chunk=>{const binary=atob(chunk),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;});
+   transfer.items.add(new File(parts,file.name,{type}));
   }
   try{input.files=transfer.files;}catch{throw Error('ChatGPT rejected the selected files. No prompt was sent.');}
   input.dispatchEvent(new Event('input',{bubbles:true}));
