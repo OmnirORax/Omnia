@@ -37,9 +37,14 @@ export function subsetWorld(world: World, choice: TransferChoice): World {
     for (const child of children.get(pending[at]) ?? []) include(child);
   }
   const nodes = world.nodes.filter(node => included.has(key(node.origin)));
+  // Frames belong to the transferred graph, not the destination settings.
+  // Partial exports retain only complete arrangements (and never unrelated frames).
+  const complete = included.size === world.nodes.length;
+  const axes = world.axes?.filter(frame => complete || (frame.members.length > 0 && [...frame.members, ...frame.ends].every(origin => included.has(key(origin)))));
+  const activeAxis = axes?.some(frame => frame.id === world.activeAxis) ? world.activeAxis : undefined;
   const assets = new Set(nodes.map(node => node.visual?.assetId).filter(Boolean));
   const inside = (value: Binding) => { const resolved = prepared.resolve(value); return resolved.length > 0 && resolved.every(node => included.has(key(node.origin))); };
-  return structuredClone(checkedWorld({ ...emptyWorld(), version:world.version,atlases:choice.settings?world.atlases:undefined,activeAtlas:choice.settings?world.activeAtlas:undefined, nodes, assets: world.assets?.filter(asset => assets.has(asset.id)), relationships: world.relationships?.filter(relation => inside(relation.from) && inside(relation.to)),
+  return structuredClone(checkedWorld({ ...emptyWorld(), version:world.version,axes,activeAxis,atlases:choice.settings?world.atlases:undefined,activeAtlas:choice.settings?world.activeAtlas:undefined, nodes, assets: world.assets?.filter(asset => assets.has(asset.id)), relationships: world.relationships?.filter(relation => inside(relation.from) && inside(relation.to)),
     settings: choice.settings ? world.settings : undefined, scene: choice.scene ? world.scene : undefined, appearance: choice.appearance ? world.appearance : undefined }));
 }
 export function createPartsFile(world: World, choice: TransferChoice): PartsFile {
@@ -74,7 +79,7 @@ export function inspectPartsFile(text:string):{file:PartsFile;excluded:ExcludedT
   if(raw.parts!==undefined){checkChoice(source,raw.parts);if(typeof raw.parts.complete!=='boolean')throw Error('Invalid complete-workspace marker.');}
   const available=availableChoice(raw);
   const fields={
-    nodes:['nodes','assets','relationships'],
+    nodes:['nodes','assets','relationships','axes','activeAxis'],
     settings:['settings','atlases','activeAtlas'],
     scene:['scene'],
     appearance:['appearance'],
@@ -118,6 +123,10 @@ export function preparePartsImport(current: World, file: PartsFile, choice: Tran
   if (replace) {
     if (file.parts?.complete === false || choice.nodes.length !== available.nodes.length) throw Error('Only complete selected content can replace the workspace.');
     next.nodes = incoming.nodes; next.assets = incoming.assets; next.relationships = incoming.relationships;
+    // Never leave references to the graph that was just replaced. Older files
+    // without axis data explicitly restore a graph without frames.
+    if(incoming.axes === undefined) delete next.axes; else next.axes = incoming.axes;
+    if(incoming.activeAxis === undefined) delete next.activeAxis; else next.activeAxis = incoming.activeAxis;
     if(choice.settings){next.atlases=incoming.atlases;next.activeAtlas=incoming.activeAtlas;}
   } else if (incoming.nodes.length) {
     // Keep a batch rigid and independent; preserve all internal references.
