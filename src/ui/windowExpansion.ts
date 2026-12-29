@@ -55,7 +55,7 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   if(same(current,target)){
    // Keep the remembered normal geometry and max-width state coherent even
    // when the requested transition happens to be geometrically a no-op.
-   if(collapsing){expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
+   if(collapsing){if(isDocument()&&normalMaxWidth!==undefined)root.style.maxWidth=normalMaxWidth;expanded=false;normalBounds=undefined;normalMaxWidth=undefined;}
    else {expanded=true;normalBounds??=current;if(isDocument())normalMaxWidth??=root.style.maxWidth;}
    return;
   }
