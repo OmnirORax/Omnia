@@ -825,6 +825,12 @@
        if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
       }
       const activityRegion=findActivityRegion(activity.node,status);
+      if(activityRegion&&!activity.control){
+       const controls=[...activityRegion.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,20).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',expanded:node.getAttribute('aria-expanded')||'',controls:node.getAttribute('aria-controls')||'',state:node.getAttribute('data-state')||'',tabindex:node.getAttribute('tabindex')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
+       const direct=[...activityRegion.children].slice(0,12).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
+       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct});
+       if(snapshot!==reportedActivityTreeSignature){reportedActivityTreeSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
+      }
       if(activityRegion){
        if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
        const treeRoot=job.activityRoot;
