@@ -1,4 +1,4 @@
-import {makeRoomForPanel,registerFloatingPlacement} from '../../../ui/panel.ts';
+import {makeRoomForPanel,registerFloatingPlacement,scheduleWindowPlacement} from '../../../ui/panel.ts';
 import {registerWindow} from '../../../ui/windowDismissal.ts';
 import {horizontalWindowEdge,otherWindowBounds} from '../../../ui/windowExpansion.ts';
 import {residentRenderSlice} from './renderSubscriptions';
@@ -42,6 +42,7 @@ export function FloatingWindow({
   onInteract,
   shape = 'rectangle',
   makeRoomOnOpen = false,
+  openingActionId,
 }: {
   id: string;
   title: string;
@@ -71,6 +72,7 @@ export function FloatingWindow({
   onInteract?: () => void;
   shape?:'rectangle'|'circle';
   makeRoomOnOpen?:boolean;
+  openingActionId?:string;
 }) {
   const ui = useUITracked(ui=>residentRenderSlice(ui,`window:${id}`));
   const { ref, bounds, element } = useFrameBounds();
@@ -141,14 +143,14 @@ export function FloatingWindow({
         }}};
       });
     });
-    if (makeRoomOnOpen && !placementDone.current) requestAnimationFrame(() => {
+    if (makeRoomOnOpen && !placementDone.current) scheduleWindowPlacement(() => {
       if (!frame.isConnected || placementDone.current) return;
       placementDone.current = true;
       const rect = frame.getBoundingClientRect();
       makeRoomForPanel(frame, {left:rect.left, top:rect.top, width:rect.width, height:rect.height});
-    });
+    }, openingActionId);
     return stop;
-  }, [element, owner, saved.closed, saved.collapsed, id, shape, makeRoomOnOpen, ui.update]);
+  }, [element, owner, saved.closed, saved.collapsed, id, shape, makeRoomOnOpen, openingActionId, ui.update]);
   useLayoutEffect(() => { if (!contextController && !saved.closed && !state.collapsed) activateFrameContext(ui, key); }, [id, openingKey,contextController]);
   // Mounting a caller-controlled window is an explicit open request. Repair
   // stale closed flags from tab/fallback closes through the same model path.

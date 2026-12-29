@@ -9,6 +9,11 @@ import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
 
+// Placement needs the mounted DOM, but its history belongs to the opening action.
+export function scheduleWindowPlacement(place:()=>void,actionId=universalHistory.currentActionId){
+  requestAnimationFrame(()=>universalHistory.transaction(place,actionId));
+}
+
 type PlacementBounds=ReturnType<typeof windowViewport>;
 const floatingPlacements=new Map<HTMLElement,(bounds:PlacementBounds)=>void>();
 export function registerFloatingPlacement(root:HTMLElement,apply:(bounds:PlacementBounds)=>void){
@@ -76,7 +81,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   const register=()=>registerWindow(root,dispose,0,true,undefined,moveHorizontal);
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
-  requestAnimationFrame(() => {
+  scheduleWindowPlacement(() => {
     if (!root.isConnected || root.dataset.historyPlacement || root.classList.contains('node-document-panel')) return;
     const box = root.getBoundingClientRect();
     const v=windowViewport();

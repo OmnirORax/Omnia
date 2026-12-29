@@ -38,7 +38,7 @@ import { readPaint } from '../core/appearance.ts';
 import { setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
 import { isImportedFont } from '../properties/importedFont.ts';
-import { panel ,placeDocumentPanel} from '../ui/panel.ts';
+import { panel, placeDocumentPanel, scheduleWindowPlacement} from '../ui/panel.ts';
 import { TEXT_CLIPBOARD } from './dom.ts';
 import { normalizeText, plainNodeText, validateNodeText, type NodeText, type TextPart } from './model.ts';
 import type { Origin, World } from '../core/model.ts';
@@ -67,7 +67,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     speedControl();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
-  requestAnimationFrame(()=>placeDocumentPanel(view.root));
+  scheduleWindowPlacement(()=>placeDocumentPanel(view.root));
   const savedDocument = (state: EditorState) => fromSource(sliceSource(state));
   function save() {
     if (!editor||syncing||streaming) return;

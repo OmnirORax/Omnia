@@ -1,3 +1,4 @@
+import {universalHistory} from '../core/universalHistory.ts';
 import {windowViewport} from './windowViewport.ts';
 
 /** Frame resize uses one pickup rectangle for each participating window. */
@@ -129,10 +130,14 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  function finish(cancel:boolean){
   if(!active)return;
   const {primary,neighbor}=active;active=undefined;cursor();
-  for(const entry of neighbor?[primary,neighbor]:[primary]){
-   if(cancel)entry.root.style.cssText=entry.before;
-   else if(entry.root.isConnected&&entry.root.style.cssText!==entry.before)entry.record(entry.before);
+  const participants=neighbor?[primary,neighbor]:[primary];
+  if(cancel){
+   for(const entry of participants)entry.root.style.cssText=entry.before;
+   return;
   }
+  universalHistory.transaction(()=>{
+   for(const entry of participants)if(entry.root.isConnected&&entry.root.style.cssText!==entry.before)entry.record(entry.before);
+  });
  }
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},{capture:true,signal});
