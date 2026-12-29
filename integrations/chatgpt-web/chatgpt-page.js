@@ -539,7 +539,7 @@
   // Optional UI metadata; failure cannot interrupt answer capture.
   try{
    if(disclosureTurn?.id!==job.id)disclosureTurn={id:job.id,path:conversation(),nodes:new Map(),bodies:new Map(),states:new Map(),previousReply:'',diagnostic:'',signature:'[]'};
-   const turn=disclosureTurn;turn.path=conversation();
+   const turn=disclosureTurn;turn.path=conversation();turn.job=job;turn.scope=scope;turn.user=user;turn.reply=reply;
    const nodes=new Map(),controls=[];
    if(user?.isConnected){
     const scopes=[...disclosureScopes(user,scope)];
@@ -920,11 +920,15 @@
      const deadline=Date.now()+1800;
      while(Date.now()<deadline){
       if(disclosureTurn!==turn||turn.path!==conversation()||(active&&active.id!==turn.id))break;
-      const current=turn.nodes.get(id);
-      if(current?.isConnected&&disclosureEligible(current)&&disclosureExpanded(current)===expected){
-       respond({accepted:true,expanded:expected});return;
+      // Refresh from the live response before acknowledging. This also
+      // captures the newly visible panel body, including after generation ends.
+      const scope=turn.scope,user=turn.user;
+      if(scope?.isConnected&&user?.isConnected){
+       const reply=contentText(scope).trim()||turn.reply||'';
+       observeDisclosures(turn.job,scope,user,reply);
       }
-      if(button.isConnected&&disclosureExpanded(button)===expected){
+      const current=turn.nodes.get(id);
+      if(current?.isConnected&&disclosureEligible(current)&&turn.states.get(id)===expected){
        respond({accepted:true,expanded:expected});return;
       }
       await pause(40);
