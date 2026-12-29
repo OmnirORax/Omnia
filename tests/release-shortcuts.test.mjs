@@ -31,8 +31,8 @@ test('F1 focus override routes arrows and uncatalogued plain keys through the sa
  class Element extends Node{closest(){return null;}}
  class KeyboardEvent{isTrusted=false;constructor(type,init){this.type=type;Object.assign(this,init);}preventDefault(){}stopImmediatePropagation(){}}
  const emit=(type,event)=>{for(const listener of listeners.get(type)??[])listener(event);};
- const root=new Element(),input=new Element(),documentElement={toggleAttribute(){}};
- Object.assign(globalThis,{Node,Element,KeyboardEvent,window:{addEventListener(type,listener){listeners.set(type,[...(listeners.get(type)??[]),listener]);}},document:{activeElement:input,documentElement,hidden:false,addEventListener(){}}});
+ const root=new Element(),input=new Element();root.toggleAttribute=()=>{};
+ Object.assign(globalThis,{Node,Element,KeyboardEvent,window:{addEventListener(type,listener){listeners.set(type,[...(listeners.get(type)??[]),listener]);}},document:{activeElement:input,documentElement:root,hidden:false,addEventListener(){}}});
  const physical=type=>({isTrusted:true,...key(type,{code:type}),target:input,preventDefault(){},stopImmediatePropagation(){}});
  try{
   toggleShortcutFocusOverride();
