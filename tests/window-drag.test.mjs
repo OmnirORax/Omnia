@@ -7,7 +7,7 @@ test('shared window drag moves from blank title space, clamps and restores on ca
  const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element {closest(){return null;}}
  const listeners=new Map();const fire=(type,event={})=>{for(const fn of [...(listeners.get(type)??[])])fn({button:0,preventDefault(){},stopImmediatePropagation(){},...event});};
- Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600});
+ Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600,performance:fakePerformance});
  try{
   const root={isConnected:true,style:{cssText:'original',left:'',top:'',right:'auto'},getBoundingClientRect:()=>({left:100,top:80})},heading={style:{},setPointerCapture:id=>{assert.equal(id,1);}};let committed;
   windowDrag(root,heading,before=>{committed=before;});
@@ -18,8 +18,9 @@ test('shared window drag moves from blank title space, clamps and restores on ca
 });
 
 test('Escape closes through the window owner instead of cancelling reposition; a second left click places it',()=>{
- const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight,performance:globalThis.performance};
  class Element{closest(){return null;}}
+ const fakePerformance={now:()=>100};
  const listeners=new Map();const fire=(type,event={})=>{const emitted={button:0,key:'Escape',code:'Escape',preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...event};for(const fn of [...(listeners.get(type)??[])])fn(emitted);return emitted;};
  Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600});
  try{
