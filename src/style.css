@@ -294,7 +294,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 @media(prefers-reduced-motion:reduce){[data-math-active],.mathematical-mini-value[aria-pressed=true]{animation:none;outline:1px solid currentColor}}
 
 /* Caps Lock temporarily clears floating windows and routes hit testing to the world. */
-:root[data-window-pointer-bypass] .floating-window { visibility:hidden !important; }
+:root[data-window-pointer-bypass] [data-registered-window] { opacity:0 !important; }
+:root[data-window-pointer-bypass] [data-registered-window],
+:root[data-window-pointer-bypass] [data-registered-window] * { visibility:hidden !important; }
 :root[data-window-pointer-bypass] [data-registered-window],
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
 
