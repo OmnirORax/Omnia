@@ -102,7 +102,20 @@ export function FloatingWindow({
     };
   }, [id]);
   const [z, raise] = useWindowLayer();
-  useLayoutEffect(()=>{if(!element||saved.closed)return;return registerWindow(element,()=>ui.frameActions.get(key)?.onClose?.(),0,dismissOnEscape);},[element,key,saved.closed,dismissOnEscape]);
+  useLayoutEffect(()=>{
+    if(!element||saved.closed)return;
+    return registerWindow(element,()=>ui.frameActions.get(key)?.onClose?.(),0,dismissOnEscape,undefined,edge=>{
+      const frame=element.closest<HTMLElement>('.floating-window');
+      if(!frame||owner||stacked||dockFill)return;
+      const rect=frame.getBoundingClientRect(),x=edge==='left'?available.x:available.x+available.width-rect.width;
+      if(Math.abs(x-rect.left)<1)return;
+      ui.update(layout=>{
+        const current=layout.windows[id]??initial;
+        const next=fitWindow({...current,x},window.innerWidth,window.innerHeight);
+        return {...layout,windows:{...layout.windows,[id]:next}};
+      });
+    });
+  },[element,key,saved.closed,dismissOnEscape,owner,stacked,dockFill,available.x,available.width,ui.update]);
   useLayoutEffect(() => { if (!contextController && !saved.closed && !state.collapsed) activateFrameContext(ui, key); }, [id, openingKey,contextController]);
   // Mounting a caller-controlled window is an explicit open request. Repair
   // stale closed flags from tab/fallback closes through the same model path.
