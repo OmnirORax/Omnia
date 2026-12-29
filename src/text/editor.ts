@@ -67,9 +67,10 @@ const builderDisclosureFixture=ViewPlugin.fromClass(class{
    for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
     const line=doc.line(n);
     if(line.text!=='Disclosure test')continue;
+    const expanded=this.expanded;
     ranges.push(Decoration.widget({widget:new class extends WidgetType{
      toDOM(){
-      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent=thisExpanded?'⌄':'›';button.title='Expand/collapse sample text';button.setAttribute('aria-expanded',String(thisExpanded));
+      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent=expanded?'⌄':'›';button.title='Expand/collapse sample text';button.setAttribute('aria-expanded',String(expanded));
       button.addEventListener('mousedown',event=>event.preventDefault());
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();view.dispatch({effects:builderDisclosureToggle.of()});});
       return button;
