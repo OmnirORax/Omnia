@@ -779,6 +779,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     event.stopPropagation();
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!event.ctrlKey&&!event.metaKey){event.preventDefault();if(builderLinked)void buildWithWeb();else void sendChat();}
   });
+  let builderGenerationActive=false;
   function builderTranscript(target:EditorView,prompt:string){
     let recorded=false,expectedDoc:typeof target.state.doc|undefined,expectedSource='',responseFrom=0,responseTo=0,responseText='',receivedText='',renderScheduled=false,completionPending=false,invalidated=false;
     let settle:((ok:boolean)=>void)|undefined;
@@ -790,7 +791,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       expectedDoc=update.state.doc;
       expectedSource=JSON.stringify(fromSource(sliceSource(update.state)));
     };
-    function stop(ok=false){invalidated=!ok;completionPending=false;if(builderTranscriptRebase===rebase)builderTranscriptRebase=undefined;settle?.(ok);settle=undefined;if(renderTimer!==undefined)clearTimeout(renderTimer);}
+    function stop(ok=false){invalidated=!ok;completionPending=false;builderGenerationActive=false;if(builderTranscriptRebase===rebase)builderTranscriptRebase=undefined;settle?.(ok);settle=undefined;if(renderTimer!==undefined)clearTimeout(renderTimer);}
     function currentDocumentMatches(){
       const world=read(),node=locate(world,origin);
       return view.root.isConnected&&editor===target&&!!node&&!deltaLocked()&&!failed&&
@@ -849,7 +850,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
         if(failed)throw Error('Prompt submitted in ChatGPT, but the document could not be saved. Check the paired tab before retrying.');
         responseFrom=target.state.doc.length;responseTo=responseFrom;
-        recorded=true;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));builderTranscriptRebase=rebase;
+        recorded=true;builderGenerationActive=true;expectedDoc=target.state.doc;expectedSource=JSON.stringify(fromSource(sliceSource(target.state)));builderTranscriptRebase=rebase;
       },
       update(reply:string){
         if(!recorded||invalidated||!expectedDoc||!currentDocumentMatches()){
@@ -1094,7 +1095,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       { key:'Mod-Shift-4',run:wrap('~~') }, { key:'Mod-5',run:wrap('`') }, { key:'Alt-Mod-1',run:codeBlock },
       { key:'Mod-3',run:capitalizeSentence }, { key:'Mod-4',run:uppercaseSelection }, { key:'Alt-ArrowRight',run:regex },
       { key:'Mod-PageUp',run:font(1) }, { key:'Mod-PageDown',run:font(-1) },
-      ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
+      ...markdownKeymap, ...guardBuilderHistoryKeymap(historyKeymap,()=>builderGenerationActive), ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
   const effectiveBindings=documentHistoryBindings(bindings,travelGlobalHistory);
   const shortcutMap=new Compartment();
