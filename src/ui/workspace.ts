@@ -36,21 +36,20 @@ export function workspacePanel(host: Host) {
     const availableNodes = new Set(available.nodes), nodeInputs = new Map<string, HTMLInputElement>();
     const partInputs = new Map<'settings' | 'scene' | 'appearance', HTMLInputElement>();
     const all = check('All', true, value => { choice = value ? structuredClone(available) : { nodes: [], settings: false, scene: false, appearance: false }; draw(); });
+    const allRow = document.createElement('div'); allRow.className = 'transfer-all';
+    all.parentElement!.before(allRow); allRow.append(all.parentElement!);
     const rows = document.createElement('div'); options.append(rows);
     const content = document.createElement('details'), summary = document.createElement('summary'), nodeRows = document.createElement('div');
     const contentInput = check('Node contents', true, value => { choice.nodes = value ? [...available.nodes] : []; draw(); });
     contentInput.disabled = !available.nodes.length;
-    // Keep selection and disclosure independent, with the arrow after the label.
+    // The disclosure marker precedes the compact checkbox label.
     summary.style.display = 'flex';
     summary.style.alignItems = 'center';
-    summary.style.gap = '.4em';
+    summary.style.gap = '4px';
     const arrow = document.createElement('span');
     arrow.textContent = '▸'; arrow.setAttribute('aria-hidden', 'true');
     content.ontoggle = () => { arrow.textContent = content.open ? '▾' : '▸'; };
-    const contentLabel = contentInput.parentElement!;
-    contentLabel.style.flex = '1';
-    contentLabel.style.minWidth = '0';
-    summary.append(contentLabel, arrow);
+    summary.append(arrow, contentInput.parentElement!);
     content.append(summary, nodeRows); rows.append(content);
     nodeRows.style.paddingInlineStart = '1em';
     world.nodes.forEach((node, index) => {
@@ -74,7 +73,7 @@ export function workspacePanel(host: Host) {
     for(const part of excluded){const disabled=check(part.label+' (incompatible)',false,()=>{});disabled.disabled=true;disabled.parentElement!.title=part.reason;}
     all.disabled=!hasChoice(available);
     if (!source && host.selected) {
-      const selected = document.createElement('button'); selected.textContent = 'Current selection'; selected.onclick = () => { choice = { nodes: host.selected!().filter(id => available.nodes.includes(id)), settings: false, scene: false, appearance: false }; draw(); }; options.append(selected);
+      const selected = document.createElement('button'); selected.textContent = 'cur'; selected.setAttribute('aria-label','Current selection'); selected.onclick = () => { choice = { nodes: host.selected!().filter(id => available.nodes.includes(id)), settings: false, scene: false, appearance: false }; draw(); }; allRow.append(selected);
     }
     if (source && source.parts?.complete !== false) check('Replace content', replace, value => { replace = value; });
   }

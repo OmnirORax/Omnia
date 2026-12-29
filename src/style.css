@@ -137,7 +137,8 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
 
 .transfer-parts { margin: 0; padding: 4px; min-width: 0; }
 .transfer-parts > div { max-height: 40svh; overflow: auto; }
-.transfer-parts label { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.transfer-parts label { display: flex; align-items: center; justify-content: flex-start; gap: 4px; min-height: 24px; }
+.transfer-parts > .transfer-all { display: flex; align-items: center; gap: 8px; overflow: visible; }
 .transfer-parts input[type="checkbox"] { width: auto; margin: 0; }
 .omnic-composer{width:min(760px,95vw);height:min(580px,85vh)}
 .omnic-composer>.panel-body,.omnic-composer>.content{height:calc(100% - 30px)}
