@@ -55,35 +55,31 @@ const builderDisclosureToggle=StateEffect.define<void>();
 const builderDisclosureFixture=ViewPlugin.fromClass(class{
  decorations:DecorationSet;
  expanded=false;
- constructor(readonly view:EditorView){this.decorations=this.build(view);}
+ constructor(readonly view:EditorView){this.decorations=this.build();}
  update(update:import('@codemirror/view').ViewUpdate){
   if(update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.expanded=!this.expanded;
-  if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.decorations=this.build(update.view);
+  if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(effect=>builderDisclosureToggle.is(effect))))this.decorations=this.build();
  }
- build(view:EditorView){
-  const ranges:import('@codemirror/state').Range<Decoration>[]=[];
-  const doc=view.state.doc;
-  for(const visible of view.visibleRanges){
-   for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
-    const line=doc.line(n);
-    if(line.text!=='Disclosure test')continue;
-    const expanded=this.expanded;
-    ranges.push(Decoration.widget({widget:new class extends WidgetType{
-     toDOM(){
-      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent=expanded?'⌄':'›';button.title='Expand/collapse sample text';button.setAttribute('aria-expanded',String(expanded));
-      button.addEventListener('mousedown',event=>event.preventDefault());
-      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();view.dispatch({effects:builderDisclosureToggle.of()});});
-      return button;
-     }
-     ignoreEvent(){return true;}
-    }(this.expanded),side:1}).range(line.to));
-    if(!this.expanded&&n<doc.lines){
-     const detail=doc.line(n+1);
-     if(detail.text==='This is fixed sample content inside the document.')ranges.push(Decoration.replace({}).range(detail.from,detail.to));
-    }
+ build(){
+  const expanded=this.expanded;
+  const widget=Decoration.widget({side:-1,widget:new class extends WidgetType{
+   eq(other:WidgetType){return other instanceof this.constructor&&expanded===(other as any).expanded;}
+   constructor(readonly expanded:boolean){super();}
+   toDOM(){
+    const button=document.createElement('button');
+    button.type='button';button.className='document-inline-disclosure-toggle';
+    button.textContent=this.expanded?'⌄':'›';
+    button.title='Toggle inline disclosure test';
+    button.setAttribute('aria-label','Toggle inline disclosure test');
+    button.setAttribute('aria-expanded',String(this.expanded));
+    button.style.cssText='display:inline-block!important;visibility:visible!important;opacity:1!important;position:relative!important;z-index:5!important;min-width:20px!important;width:20px!important;height:20px!important;padding:0!important;margin:0 4px 0 0!important;color:inherit!important;background:transparent!important;border:1px solid currentColor!important;line-height:16px!important;vertical-align:middle!important;pointer-events:auto!important;';
+    button.addEventListener('mousedown',event=>event.preventDefault());
+    button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();view.dispatch({effects:builderDisclosureToggle.of()});});
+    return button;
    }
-  }
-  return Decoration.set(ranges,true);
+   ignoreEvent(){return true;}
+  }(expanded)});
+  return Decoration.set([widget.range(0)],true);
  }
 },{decorations:value=>value.decorations});
 
