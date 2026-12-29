@@ -810,7 +810,8 @@
      if(status!==reportedPublicActivity){
       reportedPublicActivity=status;
       const samples=[...document.querySelectorAll('button,[role="button"],[role="status"]')].filter(visible).slice(-100).map(node=>normalized(node.innerText||node.textContent)).filter(text=>/work|search|website|visit|browse/i.test(text)).slice(-8);
-      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')+'; activityCandidates='+publicActivityCandidates().length+'; activityText='+JSON.stringify(samples)});
+      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});
+      if(samples.length)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-samples candidates='+publicActivityCandidates().length+'; text='+JSON.stringify(samples)});
      }
      if(activity?.control){
       const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true';
