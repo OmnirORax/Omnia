@@ -3,10 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync,currentActivityControl,activityTargetSequence=0;
- const activityTargetIds=new WeakMap();
- let activityManualExpanded=new WeakMap();
- function activityTargetKey(node){if(!node)return '';let key=activityTargetIds.get(node);if(!key){key=String(++activityTargetSequence);activityTargetIds.set(node,key);}return key;}
+ let active,sync;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -201,7 +198,19 @@
  // Extract the visible message body without throwing away an entire content
  // branch merely because it contains code-block Copy or other inline controls.
  // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
- const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable;
+ // Public status labels only: never inspect disclosure contents or operate analysis controls.
+ const publicToolStatusSelector='[role="status"][data-testid="tool-status"],[role="status"][data-testid="tool-activity-status"]';
+ function publicActivityStatus(promptNode){
+  if(!promptNode?.isConnected)return '';
+  if(!generating())return 'Waiting for reply';
+  const box=composer();
+  const statuses=visibleMatches(document,publicToolStatusSelector).filter(node=>
+   Boolean(promptNode.compareDocumentPosition(node)&4)&&!node.closest('pre,code,nav,aside,header,footer,[role="dialog"],form')&&
+   (!box||Boolean(node.compareDocumentPosition(box)&4)));
+  const label=statuses.at(-1)?.getAttribute('aria-label')?.trim();
+  return label&&label.length<=160?label:'Working';
+ }
+ const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable+','+publicToolStatusSelector;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
  // Serialize the selected response's semantic DOM, not the entire page.
@@ -625,65 +634,6 @@
    await waitForReply(job,prompt,snapshot,attachments);
   }catch(error){fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
- function activityExpanded(node){
-  const aria=node.getAttribute('aria-expanded');
-  if(aria==='true')return true;
-  if(aria==='false')return false;
-  const state=node.getAttribute('data-state');
-  if(state==='open')return true;
-  if(state==='closed')return false;
-  const controls=(node.getAttribute('aria-controls')||'').split(/\s+/).filter(Boolean);
-  if(controls.length){
-   const panels=controls.map(id=>document.getElementById(id)).filter(Boolean);
-   if(panels.length)return panels.every(panel=>!visible(panel));
-  }
-  const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
-  if(/^(?:hide|collapse|close)\b/i.test(label))return true;
-  if(/^(?:show|expand|open|view)\b/i.test(label))return false;
-  return activityManualExpanded.get(node);
- }
- function toolActivity(turns){
-  currentActivityControl=undefined;
-  const assistant=turns?.filter(turn=>turn.role==='assistant').at(-1)?.node;
-  if(!assistant)return {message:'',expandable:false,expanded:false,key:''};
-  const controls=[...assistant.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state="open"],[data-state="closed"]')].filter(node=>visible(node)&&typeof node.click==='function');
-  const analysisPattern=/^(?:thought for\s+\d|thinking(?:\b|$)|analy[sz]ing(?:\b|$)|reasoning(?:\b|$)|working(?:\b|$)|show (?:thinking|reasoning|analysis)|view (?:reasoning|analysis)|analysis(?:\b|$)|expand (?:thinking|reasoning|analysis)|show more (?:thinking|reasoning|analysis))/i;
-  const analysis=controls.filter(node=>{
-   const label=normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
-   const testId=node.getAttribute('data-testid')||'';
-   const state=activityExpanded(node);
-   return state!==undefined||analysisPattern.test(label)||/analysis|reasoning|thinking/i.test(testId);
-  });
-  const preferred=analysis.filter(node=>analysisPattern.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node))));
-  const target=(preferred.length?preferred:analysis).at(-1);
-  if(target){
-   currentActivityControl=target;
-   const label=normalized(target.getAttribute('aria-label')||target.getAttribute('title')||textOf(target))||'Thinking';
-   return {message:label,expandable:true,expanded:activityExpanded(target)??false,key:activityTargetKey(target)};
-  }
-  const selectors='[data-testid*="tool" i],[data-testid*="search" i],[data-testid*="browser" i],[data-testid*="execution" i],[data-testid*="code" i],[aria-label*="tool" i]';
-  const candidates=[...assistant.querySelectorAll(selectors)].filter(visible);
-  const patterns=[
-   [/searching the web|web search|searched the web/i,'Searching the web'],
-   [/browsing|opening website|reading website|visiting .*website/i,'Browsing the web'],
-   [/running code|running python|executing code|code interpreter/i,'Running code'],
-   [/reading .*file|opening .*file|processing .*file/i,'Working with files'],
-   [/generating image|creating image/i,'Generating an image'],
-   [/calling .*tool|using .*tool/i,'Using a tool']
-  ];
-  for(const node of candidates.reverse()){
-   const text=normalized(node.getAttribute('aria-label')||textOf(node)).slice(0,240);
-   if(!text)continue;
-   for(const [pattern,label] of patterns)if(pattern.test(text)){
-    const parentControl=node.matches('button,[role="button"],[aria-expanded],[aria-controls]')?node:node.closest('button,[role="button"],[aria-expanded],[aria-controls]');
-    const childControl=node.querySelector('button[aria-expanded],button[aria-controls],[role="button"][aria-expanded],[role="button"][aria-controls],button[aria-label],[role="button"][aria-label]');
-    const control=parentControl||childControl;
-    if(control&&visible(control)&&typeof control.click==='function')currentActivityControl=control;
-    return {message:label+': '+text,expandable:Boolean(currentActivityControl),expanded:currentActivityControl?(activityExpanded(currentActivityControl)??false):false,key:activityTargetKey(currentActivityControl||node)};
-   }
-  }
-  return {message:'',expandable:false,expanded:false,key:''};
- }
   function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
@@ -740,15 +690,6 @@
     }
     const now=Date.now();
     const messages=readTurns(prompt);
-    const activity=toolActivity(messages);
-    const activitySignature=activity.message+'|'+activity.expandable+'|'+activity.expanded+'|'+activity.key;
-    if(activity.message&&activitySignature!==lastActivity){
-     lastActivity=activitySignature;
-     void report(job,'progress',{message:'ChatGPT is '+activity.message.toLowerCase()+'…',phase:'activity',activityExpandable:activity.expandable,activityExpanded:activity.expanded});
-    }else if(!activity.message&&lastActivity){
-     lastActivity='';
-     void report(job,'progress',{message:'ChatGPT is processing the response…',phase:'activity',activityExpandable:false,activityExpanded:false});
-    }
     const users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
@@ -765,6 +706,8 @@
       }
      }
     }
+    const activity=publicActivityStatus(ourUser?.node||plainUser);
+    if(activity&&activity!==lastActivity){lastActivity=activity;void report(job,'progress',{message:activity,phase:'activity'});}
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
      const index=messages.findIndex(r=>r.role==='user'&&(r.node===ourUser.node||(ourUser.id&&r.id===ourUser.id)));
@@ -866,14 +809,6 @@
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
    stopSync();sync={id:message.id,path:message.path};
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
-   respond({accepted:true});return;
-  }
-  if(message?.type==='omnium-toggle-activity'){
-   if(!sync||sync.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'The linked ChatGPT conversation is no longer active.'});return;}
-   const target=currentActivityControl;
-   if(!target||!visible(target)||activityExpanded(target)===undefined){respond({accepted:false,error:'No expandable analysis or activity control is currently identified in the active ChatGPT response.'});return;}
-   activityManualExpanded.set(target,!(activityExpanded(target)??false));
-   target.click();
    respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}

@@ -709,26 +709,26 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
   const builderActivityRow=document.createElement('div');builderActivityRow.className='document-builder-activity';builderActivityRow.hidden=true;
-  const builderActivityText=document.createElement('span');builderActivityText.className='document-builder-activity-text';
-  const builderActivityExpand=document.createElement('button');builderActivityExpand.type='button';builderActivityExpand.textContent='Expand';builderActivityExpand.title='Expand the current activity in the paired ChatGPT tab';builderActivityExpand.hidden=true;builderActivityExpand.disabled=true;
-  builderActivityExpand.addEventListener('click',()=>{if(toggleBuilderActivity){builderActivityExpand.disabled=true;toggleBuilderActivity();}});
-  builderActivityRow.append(builderActivityExpand,builderActivityText);
-  composer.before(builderActivityRow);
-  let builderActivityExpandable=false,builderActivityExpanded=false;
-  function showBuilderActivity(message:string,state?:{expandable:boolean;expanded:boolean}){
-    builderActivityText.textContent=message;builderActivityRow.hidden=false;
-    if(state){builderActivityExpandable=state.expandable;builderActivityExpanded=state.expanded;}
-    builderActivityExpand.hidden=!builderActivityExpandable;
-    builderActivityExpand.textContent=builderActivityExpanded?'Collapse':'Expand';
-    builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;
+  const builderActivityDisclosure=document.createElement('details');
+  const builderActivityText=document.createElement('summary');builderActivityText.className='document-builder-activity-text';builderActivityText.title='Show previous public progress updates';
+  const builderActivityHistory=document.createElement('div');builderActivityHistory.style.whiteSpace='pre-wrap';
+  builderActivityDisclosure.append(builderActivityText,builderActivityHistory);
+  builderActivityRow.append(builderActivityDisclosure);
+  host.after(builderActivityRow);
+  const builderActivityUpdates:string[]=[];
+  function showBuilderActivity(message:string){
+    if(builderActivityUpdates.at(-1)===message)return;
+    builderActivityUpdates.push(message);if(builderActivityUpdates.length>50)builderActivityUpdates.shift();
+    builderActivityText.textContent=message;
+    builderActivityHistory.textContent=builderActivityUpdates.slice(0,-1).join('\n');
+    builderActivityRow.hidden=false;
   }
-  function clearBuilderActivity(){builderActivityRow.hidden=true;builderActivityText.textContent='';builderActivityExpand.hidden=true;builderActivityExpand.disabled=true;builderActivityExpandable=false;builderActivityExpanded=false;}
+  function clearBuilderActivity(){builderActivityRow.hidden=true;builderActivityUpdates.length=0;builderActivityText.textContent='';builderActivityHistory.textContent='';builderActivityDisclosure.open=false;}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
-  let toggleBuilderActivity:(()=>void)|undefined;
   const builderDiagnosticsCopy=document.createElement('button');builderDiagnosticsCopy.type='button';builderDiagnosticsCopy.textContent='Copy diagnostics';builderDiagnosticsCopy.title='Copy the complete available Builder diagnostic trace';
   builderDiagnosticsCopy.addEventListener('click',async()=>{
     const text=[builderDiagnosticsSummary.textContent||'',...builderDiagnosticSamples].join(String.fromCharCode(10));
@@ -926,6 +926,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean}|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
+    clearBuilderActivity();
     if(!manualBuilder)return;
     const controller=manualBuilder.controller;manualBuilder.transcript?.cancel();manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
@@ -955,11 +956,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;toggleBuilderActivity=event.toggleActivity;builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
-      if(event.type==='error'){toggleBuilderActivity=undefined;builderActivityExpand.disabled=true;clearBuilderActivity();unlinkBuilder(false,true);feedback(event.message);return;}
-       if(event.type==='activity-toggle-result'){builderActivityExpand.disabled=!toggleBuilderActivity||!builderActivityExpandable;feedback(event.message);return;}
+      if(event.type==='ready'){builderLinked=true;updateControls();if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
+      if(event.type==='error'){clearBuilderActivity();unlinkBuilder(false,true);feedback(event.message);return;}
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
+        clearBuilderActivity();
         builderDiagnosticSamples=[];builderDiagnostics.hidden=chatPanel.hidden;builderDiagnosticsSummary.textContent='Builder diagnostics · starting';builderDiagnosticsLatest.textContent='Waiting for the first live observation…';builderDiagnosticsHistory.textContent='';
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
         const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
@@ -969,7 +970,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt);manual.transcript.submit();}
-        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message,{expandable:event.activityExpandable===true,expanded:event.activityExpanded===true});if(!showBuilderDiagnostic(event.message))feedback(event.message);}
+        else if(event.type==='manual-progress'){if(event.phase==='activity')showBuilderActivity(event.message);else if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
@@ -999,11 +1000,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         return {name:file.name,data};
       }));
       clearBuilderActivity();
-      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message,activity);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,(message,activity)=>{if(!view.root.isConnected)return;if(activity)showBuilderActivity(message);else feedback(message);},()=>{transcript.submit();if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{transcript.update(text);},builderFiles);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+    finally{clearBuilderActivity();transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}

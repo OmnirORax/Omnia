@@ -35,20 +35,19 @@ function fakeRuntime(){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,'omnium-builder-v1');return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
-test('Omnium activity expansion command is routed through the live linked conversation',()=>{
- const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
- const bridge=readFileSync(new URL('../src/text/webBuilder.ts',import.meta.url),'utf8');
- const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- assert.match(page,/omnium-toggle-activity/);assert.match(page,/conversation\(\)!==sync\.path/);assert.match(page,/analysisPattern/);assert.match(page,/working/);assert.match(page,/currentActivityControl/);assert.match(background,/toggle-activity/);assert.match(bridge,/type:'toggle-activity'/);assert.match(editor,/Expand activity in ChatGPT/);
-});
-test('tool activity progress is relayed to the paired Omnium document',()=>{
- const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- const background=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
- assert.match(source,/function toolActivity\(turns\)/);assert.match(source,/candidates\.reverse\(\)/);assert.match(source,/aria-controls/);assert.match(source,/activityTargetKey/);assert.match(source,/activityManualExpanded\.set\(target/);
- assert.match(source,/phase:'activity'/);
- assert.match(source,/data-testid.*tool/i);assert.match(source,/activityExpanded/);assert.match(background,/activityExpandable/);assert.match(bridge,/activityExpandable/);
- assert.match(background,/\['submitted','identified','activity'\]\.includes\(message\.phase\)/);
+test('outbound public activity is a separate progress event, never an answer delta',async()=>{
+ const fake=fakeRuntime(),status=[],deltas=[];
+ try{
+  const result=sendBuilder('test',new AbortController().signal,(message,activity)=>status.push([message,activity]),()=>{},text=>deltas.push(text));
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  fake.receive({type:'progress',phase:'activity',message:'Working'});
+  fake.receive({type:'progress',phase:'activity',message:'Running code'});
+  fake.receive({type:'delta',text:'Answer'});
+  fake.receive({type:'complete',text:'Answer'});
+  assert.equal(await result,'Answer');
+  assert.deepEqual(status,[['Identified',undefined],['Working',true],['Running code',true]]);
+  assert.deepEqual(deltas,['Answer']);
+ }finally{delete globalThis.chrome;}
 });
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
@@ -240,6 +239,28 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const result=await done;
  return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt};
 }
+test('explicit public status labels update without opening or reading disclosure contents',()=>{
+ const start=pageSource.indexOf(' const publicToolStatusSelector='),end=pageSource.indexOf(' const chromeOnly=',start);
+ const promptNode=new FixtureNode('div'),box=new FixtureTextarea(),status=new FixtureNode('div',{role:'status','data-testid':'tool-status','aria-label':'Computing result'});
+ const old=new FixtureNode('div',{role:'status','data-testid':'tool-status','aria-label':'Previous tool'});
+ const disclosure=new FixtureNode('button',{'aria-expanded':'false','aria-label':'Analysis'});
+ disclosure.click=()=>assert.fail('Private disclosure should not be opened');
+ const main=new FixtureNode('main',{},[old,promptNode,status,disclosure,box]);
+ const getStatus=runInNewContext(pageSource.slice(start,end)+'\npublicActivityStatus',{document:main,visibleMatches:(root,selector)=>root.querySelectorAll(selector),generating:()=>true,composer:()=>box});
+ assert.equal(getStatus(promptNode),'Computing result');
+ status.attrs['aria-label']='Checking result';
+ assert.equal(getStatus(promptNode),'Checking result');
+ delete status.attrs['aria-label'];
+ assert.equal(getStatus(promptNode),'Working');
+});
+test('public working status is relayed for marked and unmarked streaming turns',async()=>{
+ for(const turnLayout of ['transient','plainTransient']){
+  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode:'enter'});
+  assert.equal(result.type,'complete',result.message);
+  assert.deepEqual(reports.filter(r=>r.phase==='activity').map(r=>r.message),['Working','Waiting for reply']);
+  assert.ok(reports.filter(r=>r.phase==='delta').every(r=>!['Working','Waiting for reply'].includes(r.text)));
+ }
+});
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:files,fileUpload:true});
