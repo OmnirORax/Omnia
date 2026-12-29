@@ -11,7 +11,7 @@ export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Re
  let best:Rect|undefined,distance=Infinity,area=0;
  const offer=(left:number,top:number,width:number,height:number)=>{
   if(width<24||height<24)return; // Keep the expansion button accessible.
-  const d=Math.hypot(Math.max(left-x,0,x-left-width),Math.max(top-y,0,y-top-height)),a=width*height;
+  const d=Math.hypot(left+width/2-x,top+height/2-y),a=width*height;
   // Prefer the most usable space; use proximity only to break equal-area ties.
   if(a>area||a===area&&d<distance){best={left,top,width,height};distance=d;area=a;}
  };
@@ -41,7 +41,7 @@ export function collapseWindowBounds(free:Rect,view:Rect,previous?:Rect):Rect{
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void,_isDocument:()=>boolean){
  return ()=>{
   const view=viewport(),current=root.getBoundingClientRect();
-  const neighbors=Array.from(document.querySelectorAll<HTMLElement>('.panel[data-registered-window],.floating-window[data-registered-window]'))
+  const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
    .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
    .map(other=>other.getBoundingClientRect());
   const next=availableWindowBounds(view,current,neighbors);
