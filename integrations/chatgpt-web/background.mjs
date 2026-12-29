@@ -262,8 +262,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(message?.type==='attachment-finish'){job.transfer=job.transfer.then(async()=>{await job.ready;if(active!==job)return;const reply=await sendToChatGPT(job.target,{type:'omnium-send-finish',id:job.id});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT rejected the attachments.');}).catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
   if(message?.type==='activity-toggle'){
    if(!job||active!==job||typeof message.activityId!=='string'||!job.activityIds?.has(message.activityId)){notify(port,{type:'progress',message:'That ChatGPT activity control is no longer current.'});return;}
-   try{const reply=await sendToChatGPT(job.target,{type:'omnium-activity-toggle',jobId:job.id,activityId:message.activityId});if(reply?.accepted!==true)notify(port,{type:'progress',message:reply?.error||'ChatGPT did not accept the activity toggle.'});}
-   catch(error){notify(port,{type:'progress',message:error?.message||'Could not reach the ChatGPT activity control.'});}
+   Promise.resolve().then(()=>sendToChatGPT(job.target,{type:'omnium-activity-toggle',jobId:job.id,activityId:message.activityId})).then(reply=>{if(reply?.accepted!==true)notify(port,{type:'progress',message:reply?.error||'ChatGPT did not accept the activity toggle.'});}).catch(error=>notify(port,{type:'progress',message:error?.message||'Could not reach the ChatGPT activity control.'}));
    return;
   }
   if(message?.type==='cancel')release(job,true);
