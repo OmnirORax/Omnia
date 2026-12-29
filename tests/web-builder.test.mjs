@@ -91,7 +91,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false}){
  let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -180,6 +180,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
+  if(publicActivity){
+   const status=(text,attrs={})=>{const node=new FixtureNode('div',{role:'status',...attrs});node.innerText=text;return node;};
+   const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
+   for(const node of [publicStatus,unknown,hidden,toolbar]){root.children.push(node);node.parent=root;}
+   turn.children.push(button);button.parent=turn;button.click=()=>assert.fail('Unrelated action must not be activated');
+  }
   if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
   if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
   root.children.push(turn);turn.parent=root;
@@ -515,6 +521,14 @@ test('drafts, untrusted gestures, unlinked or other conversations are not mirror
  for(const options of [{manualMode:'draft'},{manualMode:'shift'},{manualMode:'unlinked'},{manualMode:'untrusted'},{manualMode:'click',wrongPath:true}]){
   const result=await pageFixture({fields:[new FixtureTextarea()],...options});
   assert.equal(result.reports.length,0);
+ }
+});
+test('correlated public activity status is reported separately from the reply',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:true});
+  assert.equal(result.type,'complete',result.message);
+  assert.equal(result.text,'Done');assert.equal(sent,1);
+  assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
  }
 });
 test('page lifecycle diagnostics arrive for marked and plain outbound runs and native runs',async()=>{

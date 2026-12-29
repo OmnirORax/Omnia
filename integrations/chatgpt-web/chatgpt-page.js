@@ -77,6 +77,29 @@
  const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
  const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
  const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
+ // Report only a small vocabulary of public, rendered service statuses.
+ // Never inspect expandable panels, hidden text, or invoke native controls.
+ const publicStatusLabels=new Map([
+  ['searching the web','Searching the web'],['browsing the web','Browsing the web'],
+  ['running code','Running code'],['analyzing data','Analyzing data'],
+  ['reading files','Reading files'],['creating image','Creating image'],['generating image','Generating image'],
+  ['working','Working']
+ ]);
+ function publicActivityStatus(promptNode){
+  const root=promptNode?.closest('main,[role="main"]');
+  if(!root||!visible(promptNode))return '';
+  const matches=new Set();
+  for(const node of [...root.querySelectorAll('[role="status"]')].slice(-24)){
+   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4)||
+      node.closest('form,nav,aside,header,footer,button,[role="button"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only')||
+      node.closest(contentSelector)||node.querySelector('button,[role="button"],[aria-expanded]'))continue;
+   const label=normalized(node.innerText).replace(/[.…]+$/,'').toLowerCase();
+   const known=publicStatusLabels.get(label);
+   if(known)matches.add(known);
+  }
+  return matches.size===1?[...matches][0]:'';
+ }
+
  function explicitRole(node){
   for(const attr of roleAttrs){
    const value=node.getAttribute(attr);
@@ -198,7 +221,7 @@
  // Extract the visible message body without throwing away an entire content
  // branch merely because it contains code-block Copy or other inline controls.
  // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
- const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],button,[role="button"],'+editable;
+ const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],[role="status"],button,[role="button"],'+editable;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
  // Serialize the selected response's semantic DOM, not the entire page.
@@ -634,7 +657,7 @@
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -698,6 +721,14 @@
     if(matchKind!==reportedMatch){
      reportedMatch=matchKind;
      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=turn-match; match='+matchKind});
+    }
+    if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
+     lastPublicActivityAt=now;
+     const status=publicActivityStatus(ourUser?.node||plainUser);
+     if(status!==reportedPublicActivity){
+      reportedPublicActivity=status;
+      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});
+     }
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
