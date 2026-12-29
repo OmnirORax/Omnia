@@ -80,7 +80,7 @@ import {createDraftSync} from './cloud/sync.ts';
 import {createLocalDraftActions} from '../scripts/local-draft-actions.ts';
 import {createHostedDraftClient,draftMarkers} from './cloud/hostedDraft.ts';
 import {createDraftClient} from './cloud/client.ts';
-import {panel} from './ui/panel.ts';
+import {panel,revealDocumentPanel} from './ui/panel.ts';
 import {readPaint,writePaint,resolveNodeSettings,worldTextPaint,type VisualTarget} from './core/appearance.ts';
 import {visualProperties,type Paint,type PaintField} from './properties/visual.ts';
 import vfxFunction from './scene/vfx.function.ts';
@@ -1064,13 +1064,13 @@ let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string,linkedFocus?:LinkedFocus) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
+  if (existing?.root.isConnected) { close();restoreCollateralExpansion();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;if(linkedFocus)pending.linkedFocus=linkedFocus;return;}
   const opening={query,linkedFocus};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
   void loadEditor(()=>import('./text/editor.ts')).then(({ editDocument }) => {
     if (epoch !== documentEpoch || !locate(store.world, origin)||restore&&!viewHistory.wants(restore)) return;
-    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, (text,isolated) => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,isolated?undefined:`document:${id}`);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},session:connectedChatSession,canReview:node=>documents.get(node)?.canApplyAiEdit()??true,open:(source,focus)=>openDocument(source,undefined,undefined,focus),highlight:origins=>{selection.hover(undefined);selection.set(origins.filter(origin=>!!locate(store.presentationWorld,origin)));refresh();},add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);if(opening.linkedFocus)document.revealLinked(opening.linkedFocus);}},actionId);
+    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, (text,isolated) => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,isolated?undefined:`document:${id}`);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},session:connectedChatSession,canReview:node=>documents.get(node)?.canApplyAiEdit()??true,open:(source,focus)=>openDocument(source,undefined,undefined,focus),highlight:origins=>{selection.hover(undefined);selection.set(origins.filter(origin=>!!locate(store.presentationWorld,origin)));refresh();},add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){if(!restore)restoreCollateralExpansion();viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);if(opening.linkedFocus)document.revealLinked(opening.linkedFocus);}},actionId);
   }).catch(error => {viewHistory.failed(restore,error);feedback(error instanceof Error ? error.message : String(error));}).finally(() => openingDocuments.delete(id));
 }
 

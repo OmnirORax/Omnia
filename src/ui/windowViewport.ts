@@ -5,6 +5,24 @@ export function windowViewport(){
 }
 
 type Viewport=ReturnType<typeof windowViewport>;
+export function fitWindowToViewport(box:Viewport,view:Viewport):Viewport{
+ const width=Math.min(box.width,view.width),height=Math.min(box.height,view.height);
+ return {
+  left:Math.max(view.left,Math.min(box.left,view.left+view.width-width)),
+  top:Math.max(view.top,Math.min(box.top,view.top+view.height-height)),
+  width,height,
+ };
+}
+
+/** Keep the document's frame reachable without freezing its responsive axes. */
+export function keepDocumentInViewport(root:HTMLElement,view=windowViewport()){
+ const rect=root.getBoundingClientRect(),fit=fitWindowToViewport(rect,view);
+ if(fit.left!==rect.left)Object.assign(root.style,{left:`${fit.left}px`,right:'auto'});
+ if(fit.top!==rect.top)Object.assign(root.style,{top:`${fit.top}px`,bottom:'auto'});
+ if(fit.width!==rect.width)Object.assign(root.style,{width:`${fit.width}px`,minWidth:'0px'});
+ if(fit.height!==rect.height)Object.assign(root.style,{height:`${fit.height}px`,minHeight:'0px'});
+}
+
 type Geometry={left:string;top:string;width:string;height:string};
 
 /** Scale explicitly positioned windows with the viewport, retaining CSS lengths. */
@@ -31,13 +49,15 @@ export function trackWindowViewport(root:HTMLElement){
    // CSS-sized floating panels also need a starting size. Document
    // panels already have responsive stylesheet dimensions.
    const style=root.style;
-   const computed=(!style.width||!style.height)&&!root.classList.contains('node-document-panel')?getComputedStyle(root):undefined;
+   const documentPanel=root.classList.contains('node-document-panel');
+   const computed=(!style.width||!style.height)&&!documentPanel?getComputedStyle(root):undefined;
    const geometry=resizeWindowGeometry({
     left:style.left,top:style.top,
     width:style.width||computed?.width||'',
     height:style.height||computed?.height||'',
    },previous,next);
    for(const key of ['left','top','width','height'] as const)if((key==='width'||key==='left'?next.width!==previous.width:next.height!==previous.height)&&root.style[key]!==geometry[key])root.style[key]=geometry[key];
+   if(documentPanel&&next.width>0&&next.height>0)keepDocumentInViewport(root,next);
   }
   previous=next;
  };

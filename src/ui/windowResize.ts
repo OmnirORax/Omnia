@@ -1,5 +1,5 @@
 import {universalHistory} from '../core/universalHistory.ts';
-import {windowViewport} from './windowViewport.ts';
+import {fitWindowToViewport,windowViewport} from './windowViewport.ts';
 
 /** Frame resize uses one pickup rectangle for each participating window. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
@@ -29,14 +29,6 @@ export function resizeFromCorner(box:Rect,corner:ResizeDirection,dx:number,dy:nu
 }
 const resizable = new Map<HTMLElement,(before:string)=>void>();
 const opposite = {e:'w',w:'e',n:'s',s:'n'} as const;
-function fitToViewport(box:Rect,view:Rect):Rect{
- const width=Math.min(box.width,view.width),height=Math.min(box.height,view.height);
- return {
-  left:Math.max(view.left,Math.min(box.left,view.left+view.width-width)),
-  top:Math.max(view.top,Math.min(box.top,view.top+view.height-height)),
-  width,height,
- };
-}
 function visibleContour(box:Rect,view:Rect):Rect{
  const left=Math.max(box.left,view.left),top=Math.max(box.top,view.top);
  return {left,top,width:Math.min(box.left+box.width,view.left+view.width)-left,height:Math.min(box.top+box.height,view.top+view.height)-top};
@@ -90,7 +82,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
   const primary=pickup(root,record);
-  const view=windowViewport(), fitted=fitToViewport(primary.box,view);
+  const view=windowViewport(), fitted=fitWindowToViewport(primary.box,view);
   const jumped=fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height;
   const neighbor=!jumped&&corner in opposite?seamNeighbor(root,primary.box,corner as keyof typeof opposite,event.clientX,event.clientY):undefined;
   if(jumped){

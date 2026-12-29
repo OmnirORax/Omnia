@@ -1,5 +1,5 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
-import {windowViewport,trackWindowViewport} from './windowViewport.ts';
+import {keepDocumentInViewport,windowViewport,trackWindowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
@@ -40,6 +40,18 @@ export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds){
   return false;
 }
 
+let frontDocument:HTMLElement|undefined;
+export function revealDocumentPanel(root:HTMLElement){
+  if(!root.isConnected)return;
+  document.documentElement.removeAttribute('data-window-pointer-bypass');
+  // A registered document can be behind a sibling or outside the current viewport.
+  if(frontDocument!==root){
+    frontDocument?.removeAttribute('data-front-document');
+    frontDocument=root;
+    root.setAttribute('data-front-document','');
+  }
+  keepDocumentInViewport(root);
+}
 export function placeDocumentPanel(root:HTMLElement){
   if(!root.isConnected||root.dataset.historyPlacement)return;
   const v=windowViewport();
@@ -77,7 +89,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
     if(Math.abs(target.left-rect.left)<1)return;
     root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
   };
-  const dispose = () => { if (onClose?.() === false) return;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
+  const dispose = () => { if (onClose?.() === false) return;if(frontDocument===root)frontDocument=undefined;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
   const register=()=>registerWindow(root,dispose,0,true,undefined,moveHorizontal);
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
