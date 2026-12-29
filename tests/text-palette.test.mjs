@@ -28,7 +28,12 @@ test('AC pixel correction smoothness is an enrolled workspace setting',async()=>
  assert.equal(validPaletteSettings(value),true);
  assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:1.1}),false);
  assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:-.1}),false);
+ assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:NaN}),false);
  assert.equal(motifSourceSettings(value).pixelCorrectionSmoothness,.73);
  assert.equal(imageV2Palette(value).pixelCorrectionSmoothness,.73);
  assert.equal(validImageV2Settings(value),true);
+ const serialized=JSON.parse(JSON.stringify(value));
+ assert.equal(validImageV2Settings(serialized),true);
+ assert.equal(validImageV2Settings({...value,pixelCorrectionSmoothness:1.1}),false);
+ assert.equal(validImageV2Settings({...value,pixelCorrectionSmoothness:-.1}),false);
 });
