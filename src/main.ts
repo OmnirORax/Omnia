@@ -24,10 +24,10 @@ import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcu
 import {activeWindowElement} from './ui/windowDismissal.ts';
 import {activateWindowExpansion} from './ui/windowExpansion.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
-import {shortcutFocusOverrideActive,toggleShortcutFocusOverride} from './ui/shortcutFocusOverride.ts';
-// F1 toggles global Omnium shortcut routing without moving DOM focus.
+import {shortcutFocusOverrideActive,toggleShortcutFocusOverride,isShortcutFocusToggle} from './ui/shortcutFocusOverride.ts';
+// PageDown toggles global Omnium shortcut routing without moving DOM focus.
 window.addEventListener('keydown',event=>{
- if((event.code!=='F1'&&event.key!=='F1')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||capturingShortcut())return;
+ if(!isShortcutFocusToggle(event)||capturingShortcut())return;
  toggleShortcutFocusOverride();event.preventDefault();event.stopImmediatePropagation();
 },true);
 // F2 directly invokes the active window's own expansion control. Keep this
