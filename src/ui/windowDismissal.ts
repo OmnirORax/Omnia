@@ -76,6 +76,8 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
     },true);
     window.addEventListener('keydown',confirmation.keydown,true);window.addEventListener('keyup',confirmation.keyup,true);window.addEventListener('blur',confirmation.cancel);
   }
+  // Opening any registered window exits temporary Caps Lock window hiding.
+  document.documentElement.removeAttribute('data-window-pointer-bypass');
   root.setAttribute('data-registered-window','');
   const dispose=windows.register(root, close, priority, escape,confirm,moveHorizontal);
   // Replacing a focused stage must give Enter to the new confirmation owner.

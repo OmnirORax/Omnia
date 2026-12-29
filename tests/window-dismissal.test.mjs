@@ -72,14 +72,21 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   hasAttribute(name){return this.attributes.has(name);}
   setAttribute(name){this.attributes.add(name);}
   removeAttribute(name){this.attributes.delete(name);}
+  toggleAttribute(name){if(this.attributes.has(name)){this.attributes.delete(name);return false;}this.attributes.add(name);return true;}
   focus(){globalThis.document.activeElement=this;send('focusin',this);}
  }
  const send=(type,target,extra={})=>{const event={type,target,key:'Enter',ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
  const opening=new Element('input'),dial=new Element(),dot=new Element('button',dial),field=new Element('input',dial),box=new Element('input',dial,'button');
- Object.assign(globalThis,{Node:Element,Element,document:{activeElement:opening},window:{addEventListener(type,fn){handlers.set(type,[...(handlers.get(type)??[]),fn]);}}});
+ Object.assign(globalThis,{Node:Element,Element,document:{activeElement:opening,documentElement:new Element()},window:{addEventListener(type,fn){handlers.set(type,[...(handlers.get(type)??[]),fn]);}}});
  let dispose,replacement;
  try{
+  document.documentElement.setAttribute('data-window-pointer-bypass');
   dispose=registerWindow(dial,()=>{},1,true,()=>calls++);
+  assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
+  const closeNew=registerWindow(new Element(),()=>{});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);closeNew();
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);
   send('pointerdown',dot);assert.equal(document.activeElement,dial,'a prevented dot press must not leave Enter in its opening input');send('keydown',document.activeElement);send('keyup',document.activeElement);assert.equal(calls,1);
   document.activeElement=field;send('pointerdown',dot);assert.equal(document.activeElement,dial,'choosing a dot also leaves a typed field inside the dial');send('keydown',dial);send('keyup',dial);assert.equal(calls,2);
   send('pointerdown',field);document.activeElement=field;send('focusin',field);send('keydown',field);send('keyup',field);assert.equal(calls,2,'text entry keeps native Enter');
