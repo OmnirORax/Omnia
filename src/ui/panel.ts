@@ -3,7 +3,7 @@ import {windowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion,horizontalWindowEdge} from './windowExpansion.ts';
+import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -40,7 +40,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
   const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry);stopGeometry=()=>{stopDrag();stopResize();stopGeometry=undefined;};};
   const moveHorizontal=(edge:'left'|'right')=>{
-    const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge);
+    const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge,otherWindowBounds(root));
     if(Math.abs(target.left-rect.left)<1)return;
     root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
   };
