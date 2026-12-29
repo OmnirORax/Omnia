@@ -41,7 +41,7 @@ test('F1 focus override routes arrows and uncatalogued plain keys through the sa
   for(const name of ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','a']){
    emit('keydown',physical(name));emit('keyup',physical(name));
   }
-  assert.deepEqual(seen.map(([type,key])=>[type,key]),['ArrowLeft','ArrowLeft','ArrowRight','ArrowRight','ArrowUp','ArrowUp','ArrowDown','ArrowDown','a','a']);
+  assert.deepEqual(seen.map(([,key])=>key),['ArrowLeft','ArrowLeft','ArrowRight','ArrowRight','ArrowUp','ArrowUp','ArrowDown','ArrowDown','a','a']);
   assert.ok(seen.every(([, ,target])=>target===root||target===globalThis.document.documentElement),'replayed app events must not target the focused editor');
  }finally{
   toggleShortcutFocusOverride();releaseShortcuts.cancel();Object.assign(globalThis,saved);
