@@ -293,7 +293,8 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 [data-math-active],.mathematical-mini-value[aria-pressed=true]{animation:math-active 1.1s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){[data-math-active],.mathematical-mini-value[aria-pressed=true]{animation:none;outline:1px solid currentColor}}
 
-/* Caps Lock toggle routes hit testing through floating windows. */
+/* Caps Lock temporarily clears floating windows and routes hit testing to the world. */
+:root[data-window-pointer-bypass] .floating-window { visibility:hidden !important; }
 :root[data-window-pointer-bypass] [data-registered-window],
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
 
