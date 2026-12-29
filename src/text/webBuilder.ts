@@ -87,7 +87,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string};
+    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean};
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){onEvent({type:'pending'});return;}
     if(event.type==='ready'){
