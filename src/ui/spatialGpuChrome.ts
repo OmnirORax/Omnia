@@ -96,6 +96,14 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   for(const layer of entry.acLayers?.values()??[])layer.output.hidden=!active.some(box=>isContour(box.channel));
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
+ function fallbackSurfaces(entries:Entry[],selected:ReadonlyMap<Entry,LocalBox[]>,reason:string){
+  failureReason=reason;
+  for(const entry of entries){
+   // Contours have already rendered on their own canvases.
+   presentPaint(entry,selected.get(entry)!.filter(box=>isContour(box.channel)));
+   entry.outputKey=entry.surfaceKey=undefined;
+  }
+ }
  function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
 
  function update(entry:Entry){entry.dirty=true;reposition(entry);}
@@ -377,8 +385,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     layout=packWindowPaint(sizes,Math.min(4096,renderer.capabilities.maxTextureSize));
    }
    if(!layout||layout.width*layout.height>4_194_304){
-    failureReason='The box presentation atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
+    fallbackSurfaces(active,combined,'The box presentation atlas exceeded its size budget.');
     return;
    }
    width=layout.width;height=layout.height;
@@ -396,8 +403,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[backgroundMaterial,effectivePaintTuning(palette,'button').material]);
    batch.setField(field?.base[1],field?.base[2],field?.base[0],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
-    failureReason='The box coverage atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
+    fallbackSurfaces(active,combined,'The box coverage atlas exceeded its size budget.');
     return;
    }
    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
