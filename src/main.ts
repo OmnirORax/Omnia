@@ -60,7 +60,7 @@ import {installQuestPointer} from './ui/questPointer.ts';
 import {installValueDrag,setValueDragShortcutTarget} from './ui/valueDrag.ts';
 import {sceneSlider,sceneSliderArgs} from './scene/sceneSlider.ts';
 import {globalACShortcutBinding,type ACSliderField} from './scene/acSliderBindings.ts';
-import {closeActiveWindow,activeWindowElement} from './ui/windowDismissal.ts';
+import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
 import {COMPARISON_SHORTCUTS,installComparisonControls,reserveComparisonShortcuts} from './ui/stateComparisonControls.ts';
