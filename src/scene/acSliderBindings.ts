@@ -2,14 +2,14 @@ import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import type {World} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
-import {AC_GLOW_MAX_SPREAD,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
-import {AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,type IntensityMode,acBackgroundTransparency,acReadMaterial,acReadGlow,acEditMaterialWorld,acEditGlowWorld,acApplyAppearance,acEditedPaintVisible} from './acIntensity.ts';
+import {AC_GLOW_MAX_SPREAD,AC_RAW_HUE_STRENGTH,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
+import {AC_TEXT_HUE_SLIDER_ID,AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,type IntensityMode,acBackgroundTransparency,acReadMaterial,acReadGlow,acEditMaterialWorld,acEditGlowWorld,acApplyAppearance,acEditedPaintVisible} from './acIntensity.ts';
 import type {GlowEdit} from './imageV2Settings.ts';
 import type {PaintLeafKey} from './autoColorChannels.ts';
 import type {SceneSliderBinding} from './sceneSlider.ts';
 
 export type ACSpreadTarget='emission'|'texture'|'both';
-export type ACSliderField='transparency'|'saturation'|'intensity'|'spread';
+export type ACSliderField='transparency'|'saturation'|'hue'|'intensity'|'spread';
 export const createACSliderModes=()=>({intensity:'proportional' as IntensityMode,spread:'emission' as ACSpreadTarget});
 // Global AC mode selection belongs to the field, not to the lifetime of a panel.
 export const globalACSliderModes:{intensity:IntensityMode;spread:ACSpreadTarget}={...WEBSITE_DEFAULTS.editor.acSliderModes};
@@ -29,6 +29,9 @@ export function acTransparencyBinding(value:()=>number,host:NumericHost<{transpa
 }
 export function acSaturationBinding(value:()=>number,host:NumericHost<{saturation:number}>,global:boolean){
  return percentBinding('Saturation %',200,value,n=>({saturation:n/100}),host,global?AC_TEXT_SATURATION_SLIDER_ID:undefined);
+}
+export function acHueBinding(glow:()=>ACGlowSettings,host:DeltaHost<GlowEdit>,global:boolean){
+ return percentBinding('Text hue %',100,()=>glow().rawHueStrength??AC_RAW_HUE_STRENGTH.initial,n=>({rawHueStrength:n/100,sourceMode:'hue'}),host,global?AC_TEXT_HUE_SLIDER_ID:undefined);
 }
 export function acIntensityBinding(mode:()=>IntensityMode,glow:()=>ACGlowSettings,host:DeltaHost<GlowEdit>&{profiles?:()=>ACGlowSettings[]},global:boolean){
  const domain=()=>intensityDomain(mode()),delta=(n:number)=>domain().delta(n);
@@ -83,6 +86,7 @@ export function globalACShortcutBinding(field:ACSliderField,host:ShortcutHost):S
  },true);
  const glow=()=>acReadGlow(host.read(),undefined,glyph);
  const edit=editHost(glyph,(world,delta:GlowEdit)=>acEditGlowWorld(world,undefined,glyph,delta,true));
+ if(field==='hue')return acHueBinding(glow,edit,true);
  if(field==='intensity')return acIntensityBinding(()=>modes.intensity,glow,edit,true).binding;
  return acSpreadBinding(()=>modes.spread,glow,()=>acSpreadValues(glow(),modes.spread),edit,true).binding;
 }
