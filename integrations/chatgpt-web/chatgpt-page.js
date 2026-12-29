@@ -91,48 +91,39 @@
   return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:
    /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
  }
- function publicActivityDomProbe(promptNode){
+ const publicActivityControlSelector='button,[role="button"]';
+ function publicActivityCandidates(){
   const root=document.body;
-  if(!root)return 'no-document-root';
-  const records=[];
-  for(const node of root.querySelectorAll('*')){
-   if(records.length>=30)break;
-   if(!visible(node)||node===promptNode||node.contains(promptNode)||promptNode.contains(node)||
-      node.closest('nav,form,[role="navigation"],[role="toolbar"],[role="menu"],[role="dialog"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
-   const direct=[...node.childNodes].filter(child=>child.nodeType===3).map(child=>normalized(child.textContent??child.nodeValue)).filter(Boolean).join(' ');
-   const leafText=(node.children?.length??0)===0?(node.innerText??node.textContent??''):'';
-   const text=normalized(direct||leafText).slice(0,90);
-   if(text.length<2||text.length>90)continue;
-   let current=node,chain=[];
-   for(let depth=0;current&&depth<4;depth++,current=current.parentElement){
-    const tag=String(current.tagName||'').toLowerCase();
-    const role=current.getAttribute('role')||'';
-    const label=current.getAttribute('aria-label')||'';
-    const testid=current.getAttribute('data-testid')||'';
-    const expanded=current.getAttribute('aria-expanded');
-    const tabindex=current.getAttribute('tabindex');
-    const cls=String(current.getAttribute('class')||'').split(/\\s+/).slice(0,2).join('.');
-    chain.push([tag,role,label,testid,expanded??'',tabindex??'',cls].join(':'));
-   }
-   records.push(JSON.stringify(text)+' ['+chain.join(' < ')+']');
-  }
-  return records.join(' | ')||'no-short-visible-text-nodes-in-document';
- }
- function publicActivityStatus(promptNode){
-  const root=document.body;
-  if(!root)return '';
-  const controlSelector='button,[role="button"]';
+  if(!root)return [];
   const excludedRegion='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-  const headers=new Set(),statuses=new Set();
-  // Activity controls may be rendered in a separate portal or outside the
-  // submitted prompt's current subtree. Match only the small public allowlist.
-  for(const node of [...root.querySelectorAll('[role="status"],'+controlSelector)].slice(-120)){
-   const control=node.matches(controlSelector);
-   if(!visible(node)||node.closest(excludedRegion)||node.querySelector(controlSelector))continue;
+  const candidates=[];
+  // Observe only visible, allowlisted public status headers. No panel contents,
+  // arbitrary page text, or remote control activation.
+  for(const node of [...root.querySelectorAll('[role="status"],'+publicActivityControlSelector)].slice(-120)){
+   const control=node.matches(publicActivityControlSelector);
+   if(!visible(node)||node.closest(excludedRegion)||node.querySelector(publicActivityControlSelector))continue;
+   if(control&&node.getAttribute('aria-expanded')===null)continue;
    if(!control&&node.closest(contentSelector))continue;
-   if(node.parentElement?.closest(controlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
-   const known=knownPublicActivity(node.innerText??node.textContent);
-   if(known)(control?headers:statuses).add(known);
+   if(node.parentElement?.closest(publicActivityControlSelector)||(!control&&node.querySelector('[aria-expanded]')))continue;
+   const label=knownPublicActivity(node.innerText);
+   if(label)candidates.push({node,label,control});
+  }
+  return candidates;
+ }
+ function publicActivityStatus(promptNode,beforeActivity){
+  if(!visible(promptNode))return '';
+  const headers=new Set(),statuses=new Set();
+  const priorLabels=new Set(beforeActivity.values());
+  const conversationRoot=promptNode.closest('main,[role="main"]');
+  for(const {node,label,control} of publicActivityCandidates()){
+   if(node.contains(promptNode)||promptNode.contains(node)||beforeActivity.has(node))continue;
+   // Within the conversation, require a position after the current prompt.
+   // For detached/portal headers, reject previously seen labels as well as
+   // identities: a remounted old header is not evidence for this turn.
+   if(conversationRoot?.contains(node)){
+    if(!(promptNode.compareDocumentPosition(node)&4))continue;
+   }else if(priorLabels.has(label))continue;
+   (control?headers:statuses).add(label);
   }
   return headers.size===1?[...headers][0]:headers.size===0&&statuses.size===1?[...statuses][0]:'';
  }
@@ -685,16 +676,16 @@
  function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
-  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),allowPlainFallback:before.length===0};
+  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),beforeActivity:new Map(publicActivityCandidates().map(({node,label})=>[node,label])),allowPlainFallback:before.length===0};
  }
  async function waitForReply(job,prompt,snapshot,attachments=[]){
   let observer;
   try{
-   const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,allowPlainFallback}=snapshot;
+   const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivityProbe,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -761,12 +752,7 @@
     }
     if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
      lastPublicActivityAt=now;
-     const activityPrompt=ourUser?.node||plainUser;
-     const status=publicActivityStatus(activityPrompt);
-     if(!status&&reportedActivityProbe===undefined){
-      reportedActivityProbe=publicActivityDomProbe(activityPrompt);
-      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity-dom='+reportedActivityProbe});
-     }
+     const status=publicActivityStatus(ourUser?.node||plainUser,beforeActivity);
      if(status!==reportedPublicActivity){
       reportedPublicActivity=status;
       void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});

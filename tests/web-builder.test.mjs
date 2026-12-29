@@ -91,7 +91,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false}){
  let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -180,6 +180,8 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
   root.children.push(user);user.parent=root;
+  if(movePriorActivity){for(const node of prior){root.children=root.children.filter(child=>child!==node);root.children.push(node);}}
+
   if(publicActivity){
    const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
    const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
@@ -546,6 +548,31 @@ test('visible public disclosure headers are detected without activating native c
    assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity='+label]);
   }
  }
+});
+test('a prior activity header never becomes the current turn even when moved after the prompt',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  for(const publicActivity of [false,'complete']){
+   const stale=new FixtureNode('button',{'aria-expanded':'false'});stale.innerText='Worked for 31s';
+   stale.click=()=>assert.fail('Prior activity must not be activated');
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,prior:[stale],movePriorActivity:true,publicActivity});
+   assert.equal(result.type,'complete',result.message);
+   assert.equal(result.text,'Done');
+   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity='+(publicActivity?'Worked for 28s':'none')]);
+   assert.ok(!reports.some(r=>r.message?.includes('public-activity-dom=')));
+  }
+ }
+});
+test('new turn may independently show the same public label as a prior turn',async()=>{
+ const stale=new FixtureNode('button',{'aria-expanded':'false'});stale.innerText='Searching the web';
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',prior:[stale],publicActivity:'button'});
+ assert.equal(result.type,'complete',result.message);
+ assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
+});
+test('unclassified visible page text is not emitted as activity diagnostics',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:true,probeOnly:true});
+ assert.equal(result.type,'complete',result.message);
+ assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=none']);
+ assert.ok(!reports.some(r=>r.message?.includes('public-activity-dom=')||r.message?.includes('Unrelated text')));
 });
 test('page lifecycle diagnostics arrive for marked and plain outbound runs and native runs',async()=>{
  for(const turnLayout of ['turn','plain']){
