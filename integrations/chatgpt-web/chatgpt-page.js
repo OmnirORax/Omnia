@@ -830,7 +830,12 @@
      if(activityRegion){
       const controls=[...activityRegion.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,24).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',expanded:node.getAttribute('aria-expanded')||'',controls:node.getAttribute('aria-controls')||'',state:node.getAttribute('data-state')||'',tabindex:node.getAttribute('tabindex')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
       const direct=[...activityRegion.children].slice(0,12).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
-      const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct});
+      const ancestors=[];let ancestor=activity.node;
+      for(let depth=0;ancestor&&depth<9;depth++,ancestor=ancestor.parentElement){
+       const text=normalized(ancestor.innerText||ancestor.textContent);
+       ancestors.push({depth,tag:ancestor.tagName.toLowerCase(),role:ancestor.getAttribute('role')||'',label:text.slice(0,260),textLength:text.length,childCount:ancestor.children.length,controls:[...ancestor.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,8).map(control=>({tag:control.tagName.toLowerCase(),role:control.getAttribute('role')||'',label:normalized(control.innerText||control.textContent).slice(0,140),expanded:control.getAttribute('aria-expanded')||'',state:control.getAttribute('data-state')||''})),className:String(ancestor.className||'').slice(0,180)});
+      }
+      const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct,ancestors});
       if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
       if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
       const treeRoot=job.activityRoot;
