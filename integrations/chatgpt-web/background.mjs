@@ -254,12 +254,18 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(!used){used=true;
    if(message?.type!=='send'||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
-   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt};active=job;
+   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt,activityIds:new Set()};active=job;
    job.ready=(async()=>{const pair=await pairing();if(active!==job)throw Error('Builder task cancelled.');if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');await readyChatGPTTab(pair.target);if(active!==job)throw Error('Builder task cancelled.');job.target=pair.target;notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});const reply=await sendToChatGPT(job.target,{type:'omnium-send-start',id:job.id,prompt:job.prompt,attachments:message.attachments||[]});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');})().catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
   }
   if(!job||active!==job)return;
   if(message?.type==='attachment-chunk'&&Number.isInteger(message.index)&&typeof message.chunk==='string'&&message.chunk.length>0&&message.chunk.length<=256*1024){job.transfer=job.transfer.then(async()=>{await job.ready;if(active!==job)return;await sendToChatGPT(job.target,{type:'omnium-attachment-chunk',id:job.id,index:message.index,chunk:message.chunk});notify(port,{type:'chunk-ack'});}).catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
   if(message?.type==='attachment-finish'){job.transfer=job.transfer.then(async()=>{await job.ready;if(active!==job)return;const reply=await sendToChatGPT(job.target,{type:'omnium-send-finish',id:job.id});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT rejected the attachments.');}).catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
+  if(message?.type==='activity-toggle'){
+   if(!job||active!==job||typeof message.activityId!=='string'||!job.activityIds?.has(message.activityId)){notify(port,{type:'progress',message:'That ChatGPT activity control is no longer current.'});return;}
+   try{const reply=await sendToChatGPT(job.target,{type:'omnium-activity-toggle',jobId:job.id,activityId:message.activityId});if(reply?.accepted!==true)notify(port,{type:'progress',message:reply?.error||'ChatGPT did not accept the activity toggle.'});}
+   catch(error){notify(port,{type:'progress',message:error?.message||'Could not reach the ChatGPT activity control.'});}
+   return;
+  }
   if(message?.type==='cancel')release(job,true);
  });
 });
@@ -326,7 +332,18 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  const job=active;
  if(!isPairedResult(sender,job,message))return;
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}
- if(message.type==='progress'){notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;}
+ if(message.type==='progress'){
+  if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
+  if(message.phase==='activity-tree'){
+   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
+   if(typeof message.activityId==='string'&&job.activityIds?.has(message.activityId)&&typeof message.label==='string'&&validTree(message.tree)){
+    const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);
+    notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});
+   }return;
+  }
+  if(message.phase==='activity-clear'){job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
+  notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
+ }
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);

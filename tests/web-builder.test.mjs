@@ -727,6 +727,21 @@ test('linked Builder activity disclosure sends a scoped toggle command to the pa
  try{const close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));fake.receive({type:'ready'});assert.equal(toggleBuilderActivity('activity-7'),true);assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',activityId:'activity-7'}]);close();assert.equal(toggleBuilderActivity('activity-7'),false);}finally{delete globalThis.chrome;}
 });
 
+test('outbound Builder forwards activity trees and routes disclosure toggles over its task port',async()=>{
+ const fake=fakeRuntime(),events=[];
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,()=>{},()=>{},()=>{},[],event=>events.push(event));
+  fake.receive({type:'activity',activityId:'activity-8',label:'Searching the web',expanded:false,toggleable:true});
+  fake.receive({type:'activity-tree',activityId:'activity-8',label:'Searching the web',tree:{kind:'control',id:'activity-8',label:'Searching the web',expanded:false,children:[{kind:'text',label:'Reading result'}]}});
+  assert.equal(toggleBuilderTaskActivity('activity-8'),true);
+  assert.deepEqual(fake.sent.at(-1),{type:'activity-toggle',activityId:'activity-8'});
+  fake.receive({type:'activity-clear'});
+  fake.receive({type:'complete',text:'Done'});
+  assert.equal(await result,'Done');
+  assert.deepEqual(events.map(event=>event.type),['activity','activity-tree','activity-clear']);
+ }finally{delete globalThis.chrome;}
+});
+
 test('outbound Builder forwards cumulative deltas only after submission',async()=>{
  const fake=fakeRuntime(),deltas=[];
  try{

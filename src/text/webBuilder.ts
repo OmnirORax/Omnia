@@ -12,7 +12,10 @@ const parseAttachment=(file:BuilderAttachment)=>{
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[]):Promise<string>{
+export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
+let builderTaskPort:BridgePort|undefined;
+export function toggleBuilderTaskActivity(activityId:string):boolean{if(!builderTaskPort||!activityId)return false;try{builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}catch{return false;}}
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{}):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -22,19 +25,22 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
  return new Promise((resolve,reject)=>{
   let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false,chunkAck:(()=>void)|undefined;
   const acknowledgeSubmission=()=>{if(!submitted){submitted=true;onSubmitted();}};
-  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;chunkAck?.();chunkAck=undefined;clearTimeout(timer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
+  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;if(builderTaskPort===port)builderTaskPort=undefined;chunkAck?.();chunkAck=undefined;clearTimeout(timer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
   const abort=()=>finish(Error('Stopped waiting. The ChatGPT task may still be running; check the paired tab before retrying.'));
   const timer=setTimeout(()=>finish(Error('Builder timed out. Check the paired ChatGPT tab before retrying.')),21*60_000);
   if(signal.aborted){abort();return;}
   signal.addEventListener('abort',abort,{once:true});
   globalThis.addEventListener?.('pagehide',abort,{once:true});
   try{
-   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-v1'});
+   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-v1'});builderTaskPort=port;
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder bridge disconnected. Check installation and the paired ChatGPT tab before retrying.'));});
    port.onMessage.addListener(value=>{
     if(done)return;
-    const message=value as {type?:string;text?:string;message?:string;phase?:string};
+    const message=value as {type?:string;text?:string;message?:string;phase?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
     if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
+    if(message?.type==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){onActivity({type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:message.toggleable===true});return;}
+    if(message?.type==='activity-tree'&&typeof message.activityId==='string'&&typeof message.label==='string'&&message.tree&&typeof message.tree==='object'){onActivity({type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});return;}
+    if(message?.type==='activity-clear'){onActivity({type:'activity-clear'});return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
      if(!isBuilderDiagnosticProgress(message.message))lastStatus=message.message;
      if(message.phase==='submitted'||message.phase==='identified'){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}}

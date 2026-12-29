@@ -1,6 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type BuilderActivityEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -794,11 +794,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  let builderActivity:({type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean;source:'manual'|'outbound'})|undefined;
   function toggleBuilderProgress(){
-    const activity=manualBuilder?.activity;
+    const activity=builderActivity;
     if(!activity?.toggleable)return;
-    recordBuilderDiagnostic('APP activity toggle requested label='+activity.label+'; expanded='+activity.expanded);
-    if(!toggleBuilderActivity(activity.activityId))feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');
+    recordBuilderDiagnostic('APP activity toggle requested label='+activity.label+'; expanded='+activity.expanded+'; source='+activity.source);
+    const sent=activity.source==='manual'?toggleBuilderActivity(activity.activityId):toggleBuilderTaskActivity(activity.activityId);
+    if(!sent)feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');
   }
   function setBuilderDisclosure(position:number|null){
     if(editor&&view.root.isConnected)editor.dispatch({effects:builderDisclosurePosition.of(position),annotations:Transaction.addToHistory.of(false)});
@@ -942,7 +944,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
-    const controller=manualBuilder.controller;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();manualBuilder=undefined;
+    const controller=manualBuilder.controller;if(builderActivity?.source==='manual')builderActivity=undefined;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
@@ -983,7 +985,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
         if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);manual.transcript.submit();manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
-        else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
+        else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};builderActivity={...manual.activity,type:'activity',source:'manual'};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
         else if(event.type==='manual-activity-tree'){
           const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;recordBuilderDiagnostic('APP native activity tree received; label='+event.label);
         }
@@ -991,7 +993,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           activitySummary.textContent='ChatGPT activity · '+event.label;activityText.textContent=event.text;activityOutput.hidden=false;activityOutput.open=true;
           recordBuilderDiagnostic('APP activity contents received chars='+event.text.length+'; label='+event.label);
         }
-        else if(event.type==='manual-activity-clear'){manual.activity=undefined;manual.transcript?.setActivityDisclosure(false);recordBuilderDiagnostic('APP activity control cleared');}
+        else if(event.type==='manual-activity-clear'){manual.activity=undefined;if(builderActivity?.source==='manual')builderActivity=undefined;manual.transcript?.setActivityDisclosure(false);recordBuilderDiagnostic('APP activity control cleared');}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
@@ -1025,13 +1027,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles);
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
+         if(!view.root.isConnected)return;
+         if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
+         else if(event.type==='activity-tree'){const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}
+         else if(event.type==='activity-clear'){builderActivity=undefined;transcript.setActivityDisclosure(false);recordBuilderDiagnostic('APP activity control cleared; source=omnium');}
+       });
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
     }catch(error){if(view.root.isConnected){markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(error instanceof Error?error.message:String(error));}}
-    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+    finally{clearInterval(heartbeat);if(builderActivity?.source==='outbound')builderActivity=undefined;if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}

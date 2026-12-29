@@ -970,7 +970,9 @@
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
    const job=active,node=activityControlById.get(message.activityId);
-   if(!sync||sync.id!==message.binding||!job||job.id!==message.jobId||job.binding!==sync.id||!node||!visible(node)||!node.matches(publicActivityControlSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
+   const outbound=Boolean(job&&job===active&&!job.binding&&job.id===message.jobId);
+   if((!manual&&!outbound)||!node||!visible(node)||!node.matches(publicActivityControlSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    node.click();respond({accepted:true});
    setTimeout(()=>{
     if(!visible(node)||!node.isConnected)return;
