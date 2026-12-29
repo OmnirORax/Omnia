@@ -92,6 +92,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined,releaseDraftDrop:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,isolatedSave=false,failed = false, editor: EditorView | undefined, draftEditor: EditorView | undefined;
+  let disclosureFixtureActive=false;
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
@@ -105,7 +106,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
   function save() {
-    if (!editor||syncing||streaming) return;
+    if (!editor||syncing||streaming||disclosureFixtureActive) return;
     try {
       const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
@@ -1235,8 +1236,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  const disclosureFixtureText='Disclosure test\nThis is fixed sample content inside the document.\n';
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:disclosureFixtureText+source.text, extensions:[
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
@@ -1271,7 +1271,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function refreshAppearance(){
     const nextManaged=isConnectedDelta(read(),origin);
     if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false);}}
-    if(editor&&!failed&&!syncing&&!streaming){
+    if(editor&&!failed&&!syncing&&!streaming&&!disclosureFixtureActive){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
       const current=fromSource(sliceSource(editor.state));
@@ -1377,7 +1377,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Restore an explicitly linked document after an Omnium page reload.
   // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
   try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
-  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
+  refreshAppearance();
+  // Temporary, in-memory fixture for validating the inline disclosure in a real node editor.
+  // It is deliberately excluded from saves and external document refreshes.
+  disclosureFixtureActive=true;
+  editor.dispatch({changes:{from:0,insert:'Disclosure test\\nThis is fixed sample content inside the document.\\n'},annotations:Transaction.addToHistory.of(false)});
+  if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
