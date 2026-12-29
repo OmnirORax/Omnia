@@ -121,6 +121,10 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    if(icons.has(element as HTMLElement)&&root.hasAttribute('data-spatial-native-field'))return {status:'automatic',reason:'Native CSS mask samples the shared field.'};
    return {status:'unsupported',reason:symbolReason.get(element)??'The symbol color field is unavailable.'};
   }
+  if(part.source==='native field'){
+   if(!ruleAuto(currentRule,'text')&&!autoGlow())return {status:'manual',reason:'Automatic text fill and glow are both off.'};
+   return {status:'automatic',reason:'Native control text uses the shared AC text color and glow while preserving browser editing behavior.'};
+  }
   if(part.source!=='DOM glyphs'&&part.source!=='text-shadow')return;
   const glow=part.source==='text-shadow';
   if(!(glow?autoGlow():autoText())||manualText.has(element))return {status:'manual',reason:'This text paint channel is off or explicitly overridden.'};
