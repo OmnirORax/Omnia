@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-let active,binding;
+let active,binding,pairStateRevision=0;
 // Keep explicit tab pairing across extension service-worker and extension reloads.
 const pairing=async()=>await chrome.storage.local.get(['source','target','wantSource','wantTarget']);
 const setTabState=async(tabId,state,detail)=>{
@@ -14,8 +14,9 @@ const setTabState=async(tabId,state,detail)=>{
 };
 const clearTabState=tabId=>setTabState(tabId,'inactive','Inactive. Click to pair this tab.');
 
-async function refreshPairState(state,detail){
- const pair=await pairing();
+async function refreshPairState(state,detail,expected){
+ const revision=++pairStateRevision,pair=await pairing();
+ if(revision!==pairStateRevision||expected&&['source','target','wantSource','wantTarget'].some(key=>expected[key]!==pair[key]))return;
  await Promise.all(['source','target'].map(kind=>{
   const wanted=pair[kind==='source'?'wantSource':'wantTarget'];
   return wanted?setTabState(pair[kind],state,detail):clearTabState(pair[kind]);
@@ -35,17 +36,47 @@ async function readyChatGPTTab(tabId,timeout=15000){
  }
  throw Error('ChatGPT tab is not ready yet. Wait for the conversation to finish loading, then link again.');
 }
-async function sendToChatGPT(tabId,message,timeout=8000){
- const until=Date.now()+timeout;let lastError;
- while(Date.now()<until){
-  const tab=await chrome.tabs.get(tabId);
-  if(tab.status==='complete'){
-   try{return await chrome.tabs.sendMessage(tabId,message);}
-   catch(error){lastError=error;}
+const bridgeProbes=new Map(),lastRecovery=new Map();
+async function probePage(tabId){
+ const reply=await chrome.tabs.sendMessage(tabId,{type:'omnium-page-ready'},{frameId:0});
+ if(reply?.bridge!==true)throw Error('ChatGPT page bridge did not acknowledge readiness. Reload the paired ChatGPT tab.');
+ return reply;
+}
+async function ensurePageBridge(tabId){
+ if(bridgeProbes.has(tabId))return bridgeProbes.get(tabId);
+ const check=(async()=>{
+  const pair=await pairing(),tab=await chrome.tabs.get(tabId);
+  if(!pair.wantSource||!pair.wantTarget||pair.target!==tabId||!conversationPath(tab.url)||tab.status!=='complete')throw Error('The paired ChatGPT tab is not ready.');
+  try{return await probePage(tabId);}
+  catch(error){
+   // Reloading an unpacked MV3 extension can leave an already-open page
+   // without a receiver. Recover only this explicitly paired main frame,
+   // under the existing ChatGPT host permission. Never retry a user prompt.
+   if(!/receiving end does not exist|could not establish connection/i.test(error?.message||''))throw error;
+   if(Date.now()-(lastRecovery.get(tabId)??-Infinity)<5000)throw error;
+   lastRecovery.set(tabId,Date.now());
+   const current=await pairing(),target=await chrome.tabs.get(tabId);
+   if(!current.wantSource||!current.wantTarget||current.target!==tabId||!conversationPath(target.url)||target.status!=='complete')throw Error('ChatGPT pairing changed before page recovery.');
+   await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:['chatgpt-page.js']});
+   return probePage(tabId);
   }
-  await delay(250);
+ })();
+ bridgeProbes.set(tabId,check);
+ try{return await check;}finally{if(bridgeProbes.get(tabId)===check)bridgeProbes.delete(tabId);}
+}
+async function sendToChatGPT(tabId,message){
+ try{
+  await ensurePageBridge(tabId);
+  const pair=await pairing(),tab=await chrome.tabs.get(tabId);
+  if(!pair.wantSource||!pair.wantTarget||pair.target!==tabId||tab.status!=='complete'||!conversationPath(tab.url))throw Error('ChatGPT pairing changed before delivery.');
+  if(message.path&&conversationPath(tab.url)!==message.path)throw Error('ChatGPT conversation changed before linking.');
+  return await chrome.tabs.sendMessage(tabId,message,{frameId:0});
+ }catch(error){
+  const detail='ChatGPT page bridge is not ready: '+(error?.message||'content script unavailable');
+  if(binding?.target===tabId)stopBinding(binding,detail);
+  else void refreshPairState('pending',detail);
+  throw Error(detail);
  }
- throw Error('ChatGPT page bridge is not ready: '+(lastError?.message||'content script unavailable')+'. Wait for the tab to finish loading, then link again.');
 }
 const notify=(port,message)=>{try{port.postMessage(message);return true;}catch{return false;}};
 function release(job,cancel=false){
@@ -57,7 +88,7 @@ function stopBinding(link,message,updateBadge=true){
  if(binding!==link)return;
  binding=undefined;
  if(message)notify(link.port,{type:'error',message});
- if(updateBadge)void syncDesiredPairing();
+ if(updateBadge){if(message)void refreshPairState('pending',message);else void syncDesiredPairing();}
  if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
  try{link.port.disconnect();}catch{}
 }
@@ -67,7 +98,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
   if(change.url){const nextPath=conversationPath(change.url);if(link.path==='/'&&nextPath&&nextPath!=='/'){link.path=nextPath;void chrome.tabs.sendMessage(id,{type:'omnium-sync-navigate',id:link.id,path:nextPath}).catch(()=>{});}else if(nextPath!==link.path){stopBinding(link,'ChatGPT conversation changed. Link the intended conversation again.');return;}}
   if(change.status==='loading'){
    void refreshPairState('pending','A paired tab is loading. Waiting for it to finish.');
-   link.suspended=true;
+   link.suspended=true;link.ready=false;lastRecovery.delete(id);
    notify(link.port,{type:'pending'});
    if(link.job){
     notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
@@ -83,7 +114,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
     const reply=await sendToChatGPT(id,{type:'omnium-sync-start',id:link.id,path:link.path});
     if(binding!==link)return;
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT page did not restore the document link.');
-    await refreshPairState('connected','Document connection live.');
+    link.ready=true;await refreshPairState('connected','Document connection live.');
     notify(link.port,{type:'ready'});
    }catch(error){if(binding===link)stopBinding(link,'Could not restore the ChatGPT document link after reload: '+(error?.message||'unknown error'));}
   }
@@ -100,13 +131,19 @@ function connectSync(port){
  port.onMessage.addListener(async message=>{
   // A heartbeat is valid for the lifetime of the bound port. It must not be
   // consumed by the one-shot bind guard.
-  if(message?.type==='keepalive')return;
+  if(message?.type==='keepalive'){
+   if(link&&binding===link&&link.ready&&!link.suspended){
+    try{const reply=await probePage(link.target);if(binding===link&&!link.suspended&&reply.binding!==link.id)throw Error('The document link is no longer active in ChatGPT. Reconnecting…');}
+    catch(error){if(binding===link&&!link.suspended)stopBinding(link,error?.message||'ChatGPT page disconnected. Reconnecting…');}
+   }
+   return;
+  }
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
   try{
    const pair=await pairing();
    if(closed)return;
-   if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Builder extension toolbar button.');
+   if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Builder extension toolbar button.');
    const {tab,path}=await readyChatGPTTab(pair.target);
    if(closed)return;
    if(binding)throw Error('Another document is linked to Builder. Unlink it first.');
@@ -114,7 +151,7 @@ function connectSync(port){
    const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path});
    if(binding!==link)return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
-   await refreshPairState('connected','Document connection live.');
+   link.ready=true;await refreshPairState('connected','Document connection live.');
    notify(port,{type:'ready'});
   }catch(error){
    if(link&&binding===link)stopBinding(link,error.message);
@@ -123,6 +160,7 @@ function connectSync(port){
  });
 }
 async function syncDesiredPairing(){
+ const revision=++pairStateRevision;
  let pair=await pairing();
  // Persistent intent survives a tab closing: automatically adopt a replacement
  // tab of the same supported app instead of requiring another toolbar click.
@@ -146,10 +184,18 @@ async function syncDesiredPairing(){
   }catch{return {kind,wanted:true,ready:false,missing:true};}
  }));
  const bothWanted=Boolean(pair.wantSource&&pair.wantTarget);
- const bothReady=bothWanted&&tabs.every(x=>x.ready);
- if(!bothWanted)await refreshPairState('pending','Pair intent is saved. Turn on the other tab to complete pairing.');
- else if(!bothReady)await refreshPairState('pending','Pairing requested. Automatically waiting for both tabs to be ready.');
- else await refreshPairState('connected','Both tabs paired. Click to disconnect this tab.');
+ const bothLoaded=bothWanted&&tabs.every(x=>x.ready);
+ let bothReady=false,detail='Pairing requested. Waiting for both tabs to be ready.';
+ if(bothLoaded){
+  try{await ensurePageBridge(pair.target);bothReady=true;}
+  catch(error){detail='Waiting for ChatGPT page bridge: '+(error?.message||'unavailable');}
+ }
+ // Async status checks cannot color a different pair after a tab switch.
+ const latest=await pairing();
+ if(revision!==pairStateRevision||latest.source!==pair.source||latest.target!==pair.target||latest.wantSource!==pair.wantSource||latest.wantTarget!==pair.wantTarget)return;
+ if(!bothWanted)await refreshPairState('pending','Pair intent is saved. Turn on the other tab to complete pairing.',pair);
+ else if(!bothReady)await refreshPairState('pending',detail,pair);
+ else await refreshPairState('connected',binding?.ready?'Document connection live.':'Both tabs responsive. Link the document to confirm synchronization.',pair);
  return {ok:true,tabs,bothWanted,bothReady,live:Boolean(binding)};
 }
 async function pairTab(tab){
@@ -185,6 +231,7 @@ chrome.action.onClicked.addListener(tab=>{
 chrome.runtime.onInstalled.addListener(()=>{void syncDesiredPairing();});
 chrome.runtime.onStartup.addListener(()=>{void syncDesiredPairing();});
 chrome.tabs.onRemoved.addListener(async id=>{
+ lastRecovery.delete(id);
  if(binding&&(binding.target===id||binding.source===id))stopBinding(binding,'A linked tab closed.',false);
  const pair=await pairing();
  if(pair.source===id){await chrome.storage.local.remove('source');await clearTabState(id);}
@@ -205,7 +252,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   try{
    const pair=await pairing();
    if(active!==job)return;
-   if(!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');
+   if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');
    await readyChatGPTTab(pair.target);
    if(active!==job)return;
    job.target=pair.target;

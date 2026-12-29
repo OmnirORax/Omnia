@@ -1,5 +1,8 @@
 // Operate only the visible public ChatGPT interface, never cookies or private endpoints.
 (()=>{
+ // Manifest injection and recovery injection share one listener per active
+ // extension context. A reload can invalidate the previous context.
+ if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
  let active,sync;
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
@@ -595,8 +598,9 @@
   document.removeEventListener('click',captureManual,true);
   document.removeEventListener('keydown',captureManual,true);
  }
- chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+ const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
    stopSync();sync={id:message.id,path:message.path};
@@ -609,6 +613,8 @@
   if(message?.type!=='omnium-send')return;
   if(active||typeof message.prompt!=='string'||!message.prompt.trim()||message.prompt.length>200_000){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt is invalid.'});return;}
   const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt);
- });
+ };
+ chrome.runtime.onMessage.addListener(receive);
+ globalThis.__omniumBuilderPageListener=receive;
 })();
 

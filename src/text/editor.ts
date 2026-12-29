@@ -208,15 +208,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderButton.disabled=!builderRunning&&(busy||!input.value.trim());
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
-    setIcon(builderSyncButton,'Builder link',builderLinked?'Unlink ChatGPT conversation':builderLinkWanted?'Cancel pending ChatGPT connection':'Link ChatGPT conversation to this document');
-    builderSyncButton.setAttribute('aria-pressed',String(builderLinked));
+    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
+    builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
     const linkIcon=builderSyncButton.querySelector('svg');
     if(linkIcon&&builderLinkWanted&&!linkIcon.querySelector('circle')){
-      const status=document.createElementNS(linkIcon.namespaceURI,'circle');
-      status.setAttribute('cx','19');status.setAttribute('cy','5');status.setAttribute('r','3');
-      status.style.stroke='#22c55e';status.style.strokeWidth='2';
+      const status=document.createElementNS('http://www.w3.org/2000/svg','circle');
+      status.setAttribute('cx','12');status.setAttribute('cy','12');status.setAttribute('r','8');
+      status.style.stroke='#22c55e';status.style.strokeWidth='2.5';
       status.style.fill=builderLinked?'#22c55e':'none';
-      linkIcon.append(status);
+      linkIcon.replaceChildren(status);
     }
     estimateButton.disabled=busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
     const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;

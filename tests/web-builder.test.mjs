@@ -437,20 +437,39 @@ test('document subscription forwards validated manual events and stops on unlink
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
  const handlers={},messages=[],tabMessages=[],badges=new Map();
+ let receiver=false,injectionFails=true,injections=0,clock=100_000,activePageBinding;
  const pair={source:1,target:2,wantSource:true,wantTarget:true};
  const sourceTab={id:1,url:'http://127.0.0.1:5174',status:'complete'};
  const targetTab={id:2,url:'https://chatgpt.com/',status:'complete'};
  const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
- runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,crypto:{randomUUID:()=> 'link'},chrome:{
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date:{now:()=>clock},crypto:{randomUUID:()=> 'link'},chrome:{
   action:{onClicked:channel('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
-  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{tabMessages.push({id,message});return {accepted:true};}},
+  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
+   if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
+   tabMessages.push({id,message});
+   if(message.type==='omnium-page-ready')return {bridge:true,binding:activePageBinding};
+   if(message.type==='omnium-sync-start')activePageBinding=message.id;
+   if(message.type==='omnium-sync-stop')activePageBinding=undefined;
+   return {accepted:true};
+  }},
+  scripting:{executeScript:async({target,files})=>{assert.equal(target.tabId,2);assert.equal(target.frameIds[0],0);assert.equal(files[0],'chatgpt-page.js');injections++;if(injectionFails)throw Error('Script unavailable');receiver=true;}},
   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
  }});
+ // Loaded tabs with no live receiver must remain hollow. Retry recovery
+ // only after cooldown, without requiring the user to reload either page.
+ await handlers.action(sourceTab); // disable its intent
+ await handlers.action(sourceTab); // enable and attempt recovery
+ assert.equal(badges.get(1),'○');assert.equal(badges.get(2),'○');assert.equal(injections,1);
+ clock+=5000;injectionFails=false;
+ await handlers.updated(2,{status:'complete'});
+ assert.equal(badges.get(1),'●');assert.equal(badges.get(2),'●');assert.equal(injections,2);
  const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
  handlers.connect(port);await handlers.bind({type:'keepalive'});await handlers.bind({type:'bind'});
  assert.equal(messages[0].type,'ready');
+ await handlers.bind({type:'keepalive'});
+ assert.equal(messages.at(-1).type,'ready');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
  handlers.report({...job,phase:'manual-start'},{...sender,url:'https://chatgpt.com/'});
  targetTab.url=sender.url;
@@ -474,9 +493,9 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  await handlers.updated(2,{status:'loading'});
  assert.equal(messages.at(-1).type,'pending');
  await handlers.updated(2,{status:'complete'});
- assert.equal(tabMessages.at(-1).message.type,'omnium-sync-start');
+ assert.equal(tabMessages.filter(m=>m.message.type==='omnium-sync-start').length,2);
  assert.equal(messages.filter(m=>m.type==='ready').length,2);
- handlers.updated(2,{url:'https://chatgpt.com/c/other'});
+ await handlers.updated(2,{url:'https://chatgpt.com/c/other'});
  assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
  handlers.report({...job,phase:'manual-start'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
@@ -486,6 +505,15 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  await handlers.action(targetTab);
  assert.equal(badges.get(2),'●');
  assert.equal(badges.get(1),'●');
+ const nextPort={...port,onMessage:channel('nextBind'),onDisconnect:channel('nextDisconnect'),disconnect:()=>handlers.nextDisconnect()};
+ handlers.connect(nextPort);await handlers.nextBind({type:'bind'});
+ assert.equal(messages.at(-1).type,'ready');
+ receiver=false;
+ await handlers.nextBind({type:'keepalive'});
+ assert.equal(messages.at(-1).type,'error');
+ await new Promise(setImmediate);
+ assert.equal(badges.get(1),'○');
+ assert.equal(badges.get(2),'○');
 });
 
 test('plain-layout manual streaming emits a partial body before the response Copy action exists',async()=>{
@@ -554,4 +582,15 @@ test('fresh composer waits for Send instead of clicking the voice-mode submit co
  const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
  const {sent,result}=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button'},fresh:true,voiceSwap:true});
  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+});
+
+test('page readiness is acknowledged once even when the script is injected twice',()=>{
+ const listeners=[];
+ const ctx={location:{pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{
+  addListener(fn){listeners.push(fn);},hasListener(fn){return listeners.includes(fn);}
+ }}}};
+ runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
+ assert.equal(listeners.length,1);
+ let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
+ assert.equal(reply.bridge,true);assert.equal(reply.path,'/');
 });

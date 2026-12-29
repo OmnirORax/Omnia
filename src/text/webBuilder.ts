@@ -38,7 +38,8 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 }
 
 export type BuilderSyncEvent=
- | {type:'ready'|'pending'}
+ | {type:'ready'}
+ | {type:'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string}
@@ -75,7 +76,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
-   deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),10_000);
+   deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),25_000);
    port.postMessage({type:'bind'});
   }catch{fail('Could not link the Builder extension.');}
  });
