@@ -90,9 +90,9 @@
  function knownPublicActivity(label){
   const key=normalized(label).replace(/[.…]+$/,'').toLowerCase();
   const elapsed=key.match(/^worked for (\d{1,4})(s|m)(?:$|\s)/);
-  const websiteCount=key.match(/^(?:searched|visited|opened) (\d{1,4}) websites?(?:$|\s)/);
+  const websiteCount=key.match(/^(?:searched|visited|opened|searching) (\d{1,4}) websites?(?:$|\s)/);
   const exact=publicStatusLabels.get(key);
-  return exact||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?'Searched '+websiteCount[1]+' websites':
+  return exact||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?(key.startsWith('searching ')?'Searching ':'Searched ')+websiteCount[1]+' websites':
    /^inspecting pull request \d{1,9} commit history(?:$|\s)/.test(key)?'Inspecting pull request commit history':'');
  }
  const publicActivityControlSelector='button,[role="button"]';
@@ -826,8 +826,8 @@
       }
       const activityRegion=findActivityRegion(activity.node,status);
       if(activityRegion){
-       if(!job.activityRoot){job.activityRoot=activityRegion;job.activityLabel=status;}
-       const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
+       if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
+       const treeRoot=job.activityRoot;
        const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
        if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
         reportedActivityTreeSignature=signature;
