@@ -1,6 +1,10 @@
 import {StateEffect, StateField} from '@codemirror/state';
 import {Decoration, EditorView, WidgetType} from '@codemirror/view';
 
+const label = 'Disclosure test';
+const sample = 'This is fixed sample content inside the document.';
+export const disclosurePrefix = label + '\n' + sample + '\n';
+
 const toggle = StateEffect.define<void>();
 
 class DisclosureWidget extends WidgetType {
@@ -9,10 +13,7 @@ class DisclosureWidget extends WidgetType {
   eq(other: DisclosureWidget) { return this.expanded === other.expanded; }
 
   toDOM(view: EditorView) {
-    const root = document.createElement('div');
-    const row = root.appendChild(document.createElement('div'));
-    row.append('Disclosure test');
-    const button = row.appendChild(document.createElement('button'));
+    const button = document.createElement('button');
     button.type = 'button';
     button.textContent = this.expanded ? '⌄' : '›';
     button.setAttribute('aria-label', 'Toggle disclosure test');
@@ -22,22 +23,14 @@ class DisclosureWidget extends WidgetType {
       view.dispatch({effects: toggle.of()});
       view.dom.querySelector<HTMLButtonElement>('[aria-label="Toggle disclosure test"]')?.focus();
     });
-    if (this.expanded) {
-      root.appendChild(document.createElement('div')).textContent = 'This is fixed sample content inside the document.';
-    }
-    return root;
+    return button;
   }
 }
 
 function disclosure(expanded: boolean) {
-  return {
-    expanded,
-    decorations: Decoration.set(Decoration.widget({
-      widget: new DisclosureWidget(expanded),
-      block: true,
-      side: -1,
-    }).range(0)),
-  };
+  const arrow = Decoration.widget({widget: new DisclosureWidget(expanded), side: -1}).range(label.length);
+  const hidden = Decoration.replace({}).range(label.length, disclosurePrefix.length - 1);
+  return {expanded, decorations: Decoration.set(expanded ? [arrow] : [arrow, hidden], true)};
 }
 
 export const documentDisclosure = StateField.define({
