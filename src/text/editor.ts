@@ -25,7 +25,7 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorView, Decoration, WidgetType, ViewPlugin, drawSelection, keymap, scrollPastEnd, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -50,6 +50,34 @@ import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
+
+
+const builderDisclosureFixture=ViewPlugin.fromClass(class{
+ decorations:DecorationSet;
+ constructor(view:EditorView){this.decorations=this.build(view);}
+ update(update:import('@codemirror/view').ViewUpdate){if(update.docChanged||update.viewportChanged)this.decorations=this.build(update.view);}
+ build(view:EditorView){
+  const ranges:import('@codemirror/state').Range<Decoration>[]=[];
+  for(const visible of view.visibleRanges){
+   const doc=view.state.doc;
+   for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
+    const line=doc.line(n);
+    if(line.text!=='Disclosure test')continue;
+    ranges.push(Decoration.widget({widget:new class extends WidgetType{
+     toDOM(){
+      const wrap=document.createElement('span');wrap.className='document-inline-disclosure';
+      const button=document.createElement('button');button.type='button';button.className='document-inline-disclosure-toggle';button.textContent='›';button.title='Expand sample text';button.setAttribute('aria-expanded','false');
+      const detail=document.createElement('span');detail.className='document-inline-disclosure-detail';detail.hidden=true;detail.textContent='This is fixed sample content inside the document. The disclosure works without AI activity.';
+      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();detail.hidden=!detail.hidden;button.textContent=detail.hidden?'›':'⌄';button.setAttribute('aria-expanded',String(!detail.hidden));});
+      wrap.append(button,detail);return wrap;
+     }
+     ignoreEvent(){return true;}
+    }(),side:1}).range(line.to));
+   }
+  }
+  return Decoration.set(ranges,true);
+ }
+});
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
@@ -709,12 +737,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
 
   composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
-  const builderActivity=createBuilderActivity(document);
-  host.after(builderActivity.element);
-  function showBuilderActivity(message:string){builderActivity.show(message);}
-  function clearBuilderActivity(){builderActivity.clear();}
-  // Fixed fixture: renders independently of any AI/bridge events.
-  builderActivity.show('Disclosure test','This is fixed sample content. The arrow should expand and collapse this text independently of ChatGPT activity.');
+  function showBuilderActivity(message:string){feedback(message);}
+  function clearBuilderActivity(){}
 
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
@@ -1203,12 +1227,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       EditorView.updateListener.of(update=>{if(update.docChanged)updateControls();}),
     ]});
   }
-  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
+  const disclosureFixtureText=(source.text?'\n\n':'')+'Disclosure test';
+  editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text+disclosureFixtureText, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, builderDisclosureFixture, scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
