@@ -22,8 +22,9 @@ export function blockBrowserShortcut(event:KeyboardEvent,mac=typeof navigator!==
  );
  // Function keys belong to the browser/OS (reload, help, DevTools, etc.).
  // Do not suppress them merely because the Omnium page has focus.
+ const functionKey=/^f(?:[1-9]|1[0-9]|2[0-4])$/.test(key)&&key!=='f11';
  const altBrowser=event.altKey&&['arrowleft','arrowright','home','f4','f','e','d',' '].includes(key);
- if((mod&&!editing)||altBrowser)event.preventDefault();
+ if((mod&&!editing)||functionKey||altBrowser)event.preventDefault();
 }
 export function installBrowserShortcutGuard(root:Window=window){
  const guarded=new WeakSet<EventTarget>();
