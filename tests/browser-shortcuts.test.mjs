@@ -41,3 +41,15 @@ test('Windows-key combinations and Alt+Tab remain available while Mac browser sh
  }
  const mac=new Event('keydown',{cancelable:true});Object.assign(mac,{key:'q',metaKey:true});blockBrowserShortcut(mac,true);assert.equal(mac.defaultPrevented,true);
 });
+
+
+test('native browser keys are not blocked while Chrome chrome owns focus',()=>{
+ const root=new EventTarget();let pageFocused=false;
+ Object.defineProperty(root,'document',{value:{hasFocus:()=>pageFocused}});
+ const focus=new EventTarget();
+ installBrowserShortcutGuard(root);
+ const dispatch=()=>{const event=new Event('keydown',{cancelable:true});Object.assign(event,{key:'F12'});Object.defineProperty(event,'isTrusted',{value:true});Object.defineProperty(event,'composedPath',{value:()=>[focus,root]});root.dispatchEvent(event);focus.dispatchEvent(event);return event;};
+ assert.equal(dispatch().defaultPrevented,false,'Chrome UI focus must pass native F-keys through');
+ pageFocused=true;
+ assert.equal(dispatch().defaultPrevented,true,'Omnium document focus must block native F-keys');
+});
