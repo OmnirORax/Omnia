@@ -24,6 +24,12 @@ import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcu
 import {activeWindowElement} from './ui/windowDismissal.ts';
 import {activateWindowExpansion} from './ui/windowExpansion.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
+import {shortcutFocusOverrideActive,toggleShortcutFocusOverride} from './ui/shortcutFocusOverride.ts';
+// F1 toggles global Omnium shortcut routing without moving DOM focus.
+window.addEventListener('keydown',event=>{
+ if((event.code!=='F1'&&event.key!=='F1')||event.repeat||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||capturingShortcut())return;
+ toggleShortcutFocusOverride();event.preventDefault();event.stopImmediatePropagation();
+},true);
 // F2 directly invokes the active window's own expansion control. Keep this
 // ahead of the general world shortcut dispatcher so function-key handling
 // cannot be swallowed by its context/typing guards.
@@ -189,8 +195,8 @@ installReleaseShortcuts(event=>{
  if(/^(Control|Shift|Alt|Meta|AltGraph)$/.test(event.key)||event.isComposing)return false;
  if(matchesShortcut(event,worldBinding('Ctrl+S')))return true;
  if(event.target instanceof Element&&event.target.closest('button,a[href]')&&(event.key==='Enter'||event.key===' '))return false;
- const element=event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[role=combobox],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
- if(element?.closest('input,textarea,select,[role=combobox]')||typing&&!editor)return matchesShortcut(event,worldBinding('Esc'));
+ const override=shortcutFocusOverrideActive(),element=override?undefined:event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[role=combobox],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+ if(!override&&(element?.closest('input,textarea,select,[role=combobox]')||typing&&!editor))return matchesShortcut(event,worldBinding('Esc'));
  if(editor&&(event.ctrlKey||event.metaKey)&&!event.altKey&&/^[cxv]$/i.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(Arrow|Home|End|Page)/.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key!=='Escape'&&!/^F\d+$/.test(event.key)&&!Object.values(shortcuts.getSnapshot().Document??{}).some(binding=>!!binding&&binding===shortcutEvent(event,'Document')))return false;
@@ -1233,7 +1239,7 @@ function worldShortcutActions(includeUnavailable=false){return [
   const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getCommittedSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
- {label:'Open Omnium',key:'F1',scope:'application',run:openWorkspace},
+ {label:'Open Omnium',key:'F3',scope:'application',run:openWorkspace},
  {label:'Expand active window',key:'F2',scope:'application',run:()=>activateWindowExpansion(activeWindowElement())},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
@@ -1268,11 +1274,12 @@ registerContextActions({label:'Omnium',owns:element=>!!element.closest('#world,h
  {label:'Cancel',key:'Esc',run:()=>view?.cancel()},{label:'Toggle actions',key:'.'}
 ];}});
 document.addEventListener('keydown', event => {
-  const editing = event.target instanceof Element && (!!event.target.closest('[data-input-owner]') || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement);
-  if (event.target instanceof Element && event.target.closest('[data-input-owner]')) return;
-  if (editing || event.target instanceof HTMLElement && event.target.isContentEditable) return;
+  const override=shortcutFocusOverrideActive();
+  const editing = !override&&event.target instanceof Element && (!!event.target.closest('[data-input-owner]') || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement);
+  if (!override&&event.target instanceof Element && event.target.closest('[data-input-owner]')) return;
+  if (editing || !override&&event.target instanceof HTMLElement && event.target.isContentEditable) return;
   if(selection.requesting&&selection.values.some(target=>!isNode(target))&&(matchesShortcut(event,worldBinding('Delete'))||matchesShortcut(event,worldBinding('L')))){event.preventDefault();selection.cancel();attempt(()=>matchesShortcut(event,worldBinding('Delete'))?remove():editLabel());return;}
-  if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!matchesShortcut(event,worldBinding('5'))&&view?.userPositionKey(event.key)){event.preventDefault();return;}
+  if(!override&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!matchesShortcut(event,worldBinding('5'))&&view?.userPositionKey(event.key)){event.preventDefault();return;}
   if(!event.defaultPrevented&&!event.repeat&&!selection.requesting){
     const action=worldShortcutActions(true).find(action=>action.id!==SCREEN_COLOR_PICKER_ID&&action.key&&matchesShortcut(event,action.key));
     if(action){event.preventDefault();action.run();return;}
