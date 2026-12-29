@@ -91,6 +91,29 @@
   return publicStatusLabels.get(key)||(elapsed?'Worked for '+elapsed[1]+'s':
    /^inspecting pull request \d{1,9} commit history$/.test(key)?'Inspecting pull request commit history':'');
  }
+ function publicActivityDomProbe(promptNode){
+  const root=promptNode?.closest('main,[role="main"]');
+  if(!root||!visible(promptNode))return 'no-root';
+  const labels=new Set(),records=[];
+  for(const node of root.querySelectorAll('*')){
+   if(!visible(node)||node.contains(promptNode)||promptNode.contains(node)||!(promptNode.compareDocumentPosition(node)&4))continue;
+   const known=knownPublicActivity(node.innerText);
+   if(!known||labels.has(known))continue;
+   labels.add(known);
+   let current=node,chain=[];
+   for(let depth=0;current&&depth<5;depth++,current=current.parentElement){
+    const tag=String(current.tagName||'').toLowerCase();
+    const role=current.getAttribute('role')||'';
+    const testid=current.getAttribute('data-testid')||'';
+    const expanded=current.getAttribute('aria-expanded');
+    const tabindex=current.getAttribute('tabindex');
+    const cls=String(current.getAttribute('class')||'').split(/\\s+/).slice(0,3).join('.');
+    chain.push([tag,role,testid,expanded??'',tabindex??'',cls].join(':'));
+   }
+   records.push(known+' ['+chain.join(' < ')+']');
+  }
+  return records.slice(-8).join(' | ')||'no-allowlisted-label-nodes';
+ }
  function publicActivityStatus(promptNode){
   const root=promptNode?.closest('main,[role="main"]');
   if(!root||!visible(promptNode))return '';
@@ -667,7 +690,7 @@
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
-   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivityProbe,pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -734,7 +757,12 @@
     }
     if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
      lastPublicActivityAt=now;
-     const status=publicActivityStatus(ourUser?.node||plainUser);
+     const activityPrompt=ourUser?.node||plainUser;
+     const status=publicActivityStatus(activityPrompt);
+     if(!status&&reportedActivityProbe===undefined){
+      reportedActivityProbe=publicActivityDomProbe(activityPrompt);
+      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity-dom='+reportedActivityProbe});
+     }
      if(status!==reportedPublicActivity){
       reportedPublicActivity=status;
       void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG public-activity='+(status||'none')});
