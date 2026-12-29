@@ -482,7 +482,12 @@
   if(state==='open'||state==='closed')return state==='open';
   const id=button.getAttribute('aria-controls');return Boolean(id&&visible(document.getElementById?.(id)));
  };
- const disclosureEligible=button=>visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!button.getAttribute('aria-haspopup')||button.getAttribute('aria-haspopup')==='false')&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form')&&Boolean(disclosureLabel(button))&&disclosureLabel(button).length<=180;
+ const responseActionLabels=new Set(['copy','copy response','copy message','share','share message','good response','bad response','read aloud','regenerate','edit message','edit prompt','more','more actions','retry','stop generating']);
+ const disclosureEligible=button=>{
+  const label=disclosureLabel(button).toLowerCase().replace(/\\s+/g,' ').trim();
+  const testId=(button.getAttribute('data-testid')||'').toLowerCase();
+  return visible(button)&&button.matches(disclosureSelector)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!button.getAttribute('aria-haspopup')||button.getAttribute('aria-haspopup')==='false')&&!responseActionLabels.has(label)&&!/(copy|share|feedback|regenerate|read-aloud|message-actions|turn-actions)/.test(testId)&&!button.closest('pre,code,nav,aside,header,footer,[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid*="message-actions"],[data-testid*="turn-actions"],[aria-label*="Message actions"],[aria-label*="Response actions"]')&&Boolean(label)&&label.length<=180;
+ };
  // Activities can precede the actual message body. Inspect the bounded sibling
  // interval after the correlated prompt, stopping at the answer or composer.
  function disclosureScopes(user,scope){
@@ -501,10 +506,9 @@
     if(branch.matches(composerRegion)||visibleMatches(branch,editable).length||explicitRole(branch)==='user')return scopes;
     if(!after(branch)||!layoutVisible(branch))continue;
     if(scope&&(branch===scope||branch.contains(scope)))return scopes;
-    // Stop before entering the assistant answer/action toolbar. If the
-    // answer wrapper is included, Copy/Share controls can masquerade as
-    // disclosures merely because they expose aria-expanded or data-state.
-    if((explicitRole(branch)==='assistant'||branch.matches(actionWrapperSelector))&&(!after(scope)||!(branch.compareDocumentPosition(scope)&4)))return scopes;
+    // Include the correlated assistant turn, but let disclosureEligible
+    // reject its ordinary response actions individually. This preserves
+    // genuine activity controls nested inside the answer turn.
     scopes.add(branch);
    }
    if(parent.matches('main,[role="main"]'))break;
