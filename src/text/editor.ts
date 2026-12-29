@@ -15,7 +15,7 @@ import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
 import {documentFoldBindings} from './folding.ts';
 import {compactDocumentPaste} from './clipboard.ts';
-import {travelGlobalHistory} from '../core/universalHistory';
+import {travelGlobalHistory,universalHistory} from '../core/universalHistory';
 import {registerContextActions} from '../ui/contextActions';
 import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
@@ -56,7 +56,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
-  let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
+  let streaming=false,releaseHistoryTravel:(()=>void)|undefined,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
+  function setStreaming(active:boolean){streaming=active;if(active){releaseHistoryTravel??=universalHistory.suspendTravel();}else{releaseHistoryTravel?.();releaseHistoryTravel=undefined;}}
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
@@ -835,7 +836,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!currentDocumentMatches())throw Error('Prompt submitted in ChatGPT, but the document is no longer available for recording. Check the paired tab before retrying.');
         at=target.state.doc.length;prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**Builder**\n';
         original=JSON.stringify(fromSource(sliceSource(target.state)));responseFrom=at+prefix.length;
-        preview=createDocumentStreamPreview(target,active=>{streaming=active;},dispatchStreamPreview);
+        preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview);
         recorded=true;preview.begin(prefix);
       },
       update(reply:string){
@@ -968,13 +969,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     function flush(){
       timer=undefined;if(!view.root.isConnected||controller.signal.aborted)return;
-      if(!shown){streaming=true;shown=true;transient(prefix);}
+      if(!shown){setStreaming(true);shown=true;transient(prefix);}
       if(pending){const visible=hideEditProtocol?visibleEditReply(received,false):received;const now=performance.now();displayCredit=Number.isFinite(outputRate())?Math.min(1000,(Number.isFinite(displayCredit)?displayCredit:0)+outputBudget(now-lastFlush)):Infinity;lastFlush=now;const delta=pacedChunk(visible,displayedLength,Math.floor(displayCredit));displayedLength+=delta.length;if(Number.isFinite(displayCredit))displayCredit-=Array.from(delta).length;if(displayedLength<visible.length){timer=setTimeout(flush,16);}else{pending='';displayCredit=0;}if(delta){dispatchStreamPreview({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}}
     }
     function restore(){
       if(timer!==undefined)clearTimeout(timer);
       if(shown&&view.root.isConnected){dispatchStreamPreview({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}
-      streaming=false;shown=false;
+      setStreaming(false);shown=false;
     }
     let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined,requestCitations:{url:string;title:string}[]=[];
     if(!preview)lastCacheUsage='Cache reuse: pending';
@@ -1004,7 +1005,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!view.root.isConnected)return;
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
-        streaming=true;received+=delta;pending+=delta;if(timer===undefined){lastFlush=performance.now();timer=setTimeout(flush,Number.isFinite(outputRate())?16:0);}
+        setStreaming(true);received+=delta;pending+=delta;if(timer===undefined){lastFlush=performance.now();timer=setTimeout(flush,Number.isFinite(outputRate())?16:0);}
       },controller.signal,requestAccount,requestModel,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
         usageReceived=true;
         lastCacheUsage=usage.cached===undefined?'Last request cache reuse: unavailable':'Last request cache reuse: '+usage.cached+' / '+(usage.input??'unknown')+' tokens'+(usage.input?' ('+Math.round(usage.cached/usage.input*100)+'%)':'');
