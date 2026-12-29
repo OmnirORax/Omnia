@@ -179,17 +179,31 @@ export function FloatingWindow({
     return true;
   };
   useEffect(() => {
-    const resize = () =>
-      ui.update((layout) => ({
-        ...layout,
-        windows: {
-          ...layout.windows,
-          [id]: fitWindow(layout.windows[id] ?? initial, window.innerWidth, window.innerHeight),
-        },
-      }));
+    let previousWidth = innerWidth, previousHeight = innerHeight;
+    const resize = () => {
+      const width = innerWidth, height = innerHeight;
+      if (!width || !height || (width === previousWidth && height === previousHeight)) return;
+      const scaleX = width / previousWidth, scaleY = height / previousHeight;
+      previousWidth = width;
+      previousHeight = height;
+      ui.update(layout => {
+        if (ownerOf(layout, key)) return layout;
+        const current = layout.windows[id] ?? initial;
+        if (current.closed || current.collapsed || current.viewport) return layout;
+        const scaleSize = shape === 'circle' ? Math.sqrt(scaleX * scaleY) : undefined;
+        const next = fitWindow({
+          ...current,
+          x: current.x * scaleX,
+          y: current.y * scaleY,
+          width: current.width * (scaleSize ?? scaleX),
+          height: current.height * (scaleSize ?? scaleY),
+        }, width, height);
+        return {...layout, windows: {...layout.windows, [id]: next}};
+      });
+    };
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, [id, ui.update]);
+  }, [id, key, shape, ui.update]);
   if (saved.closed || owner && !host) return null;
   return createPortal(
     <>

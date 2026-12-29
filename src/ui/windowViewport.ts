@@ -28,11 +28,24 @@ export function trackWindowViewport(root:HTMLElement){
   const next=windowViewport();
   if(next.width===previous.width&&next.height===previous.height&&next.left===previous.left&&next.top===previous.top)return;
   if(root.isConnected){
-   const geometry=resizeWindowGeometry(root.style,previous,next);
-   for(const key of ['left','top','width','height'] as const)if(root.style[key]!==geometry[key])root.style[key]=geometry[key];
+   // CSS-sized floating panels also need a starting size. Document
+   // panels already have responsive stylesheet dimensions.
+   const style=root.style;
+   const computed=(!style.width||!style.height)&&!root.classList.contains('node-document-panel')?getComputedStyle(root):undefined;
+   const geometry=resizeWindowGeometry({
+    left:style.left,top:style.top,
+    width:style.width||computed?.width||'',
+    height:style.height||computed?.height||'',
+   },previous,next);
+   for(const key of ['left','top','width','height'] as const)if((key==='width'||key==='left'?next.width!==previous.width:next.height!==previous.height)&&root.style[key]!==geometry[key])root.style[key]=geometry[key];
   }
   previous=next;
  };
+ const viewport=globalThis.visualViewport;
  window.addEventListener('resize',resize);
- return()=>window.removeEventListener('resize',resize);
+ viewport?.addEventListener?.('resize',resize);
+ return()=>{
+  window.removeEventListener('resize',resize);
+  viewport?.removeEventListener?.('resize',resize);
+ };
 }
