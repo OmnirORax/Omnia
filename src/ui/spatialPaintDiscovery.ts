@@ -83,9 +83,8 @@ export function createSpatialPaintDiscovery(){
  let queued=false,enabled=false;
  let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
  const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
- const aiPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='ai';
  const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||
-  element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element)&&!aiPaintOwner(element);
+  element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
  const changes=new Map<Element,PaintChange>();
  type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
  const contexts=new Map<Element,Context>();
@@ -97,7 +96,7 @@ export function createSpatialPaintDiscovery(){
   const own=element instanceof HTMLElement?fixedPaintOwner(element,style):undefined;
   const result={owner:own??inherited.owner,excluded:inherited.excluded||owned(element),
    blocked:inherited.blocked||style.display==='none'||style.contentVisibility==='hidden'||style.opacity==='0'||
-    spatialOutput(element)||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element)&&!aiPaintOwner(element)||element instanceof SVGElement||
+    spatialOutput(element)||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element)||element instanceof SVGElement||
     element.matches('img,video,canvas,iframe,object,embed')};
   contexts.set(element,result);return result;
  }
@@ -138,7 +137,7 @@ export function createSpatialPaintDiscovery(){
    const excluded=inherited.excluded||owned(element);
    const visible=style.visibility==='visible';
    const parts=visible?decoration(style):[];
-   if(visible&&element.hasAttribute('data-ui-paint-owner')&&!aiPaintOwner(element))
+   if(visible&&element.hasAttribute('data-ui-paint-owner'))
     parts.push({kind:'fill',source:'owned paint subtree',excluded:true,reason:'A separate appearance renderer owns the subtree.'});
    const text:Text[]=[];
    const mask=style.maskImage!=='none';
@@ -227,9 +226,6 @@ export function createSpatialPaintDiscovery(){
    const symbols=(parent:Element)=>{
     for(const child of parent.children){
      if(child instanceof SVGSVGElement){tree(child,visit);continue;}
-     // AI panels are explicitly delegated back to universal discovery. Unlike
-     // other owned subtrees, recurse through them rather than skipping them.
-     if(aiPaintOwner(child)){tree(child,visit);continue;}
      if(child.hasAttribute('data-ui-paint-owner')||child.hasAttribute('data-spatial-exclude')||
        child.matches('img,video,canvas,iframe,object,embed'))continue;
      symbols(child);
@@ -238,7 +234,7 @@ export function createSpatialPaintDiscovery(){
    symbols(branch);
    return;
   }
-  if(branch.hasAttribute('data-ui-paint-owner')&&!aiPaintOwner(branch)||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
+  if(branch.hasAttribute('data-ui-paint-owner')||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
   for(const child of branch.children)tree(child,visit);
  }
  function flush(){
@@ -291,7 +287,7 @@ export function createSpatialPaintDiscovery(){
    if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
    if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
    const owner=target.closest('[data-ui-paint-owner]');
-   if(owner&&(owner!==target&&!aiPaintOwner(owner)||record.type!=='attributes'&&!aiPaintOwner(owner)))continue;
+   if(owner&&(owner!==target||record.type!=='attributes'))continue;
    if(document.head.contains(target)){invalidateStyles();continue;}
    if(target instanceof SVGElement&&target.ownerSVGElement){
     invalidateElement(outerSvg(target)!);
@@ -321,8 +317,7 @@ export function createSpatialPaintDiscovery(){
    }
    if(attribute==='data-ui-paint-owner'){
     // A changed ownership boundary can reveal or withdraw a whole previously owned subtree.
-    if(aiPaintOwner(target))structural.add(target);
-    else if(target.hasAttribute(attribute))for(const child of target.children)removed.add(child);
+    if(target.hasAttribute(attribute))for(const child of target.children)removed.add(child);
     else for(const child of target.children)structural.add(child);
    }
    invalidateStyles(target);
@@ -334,8 +329,7 @@ export function createSpatialPaintDiscovery(){
   const related=event instanceof MouseEvent?event.relatedTarget:null;
   const crossing=event.type==='pointerover'||event.type==='pointerout';
   for(const target of [event.target,related])if(target instanceof Element){
-   const owner=target.closest('[data-ui-paint-owner]');
-   if(owner&&!aiPaintOwner(owner)||target.closest('[data-spatial-exclude]'))continue;
+   if(target.closest('[data-ui-paint-owner]')||target.closest('[data-spatial-exclude]'))continue;
    if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
     const svg=outerSvg(target);
     // Hover can change between controls even when the pointer never leaves the SVG.
