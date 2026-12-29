@@ -1,4 +1,5 @@
 import {registerWindow} from '../../../ui/windowDismissal.ts';
+import {horizontalWindowEdge,otherWindowBounds} from '../../../ui/windowExpansion.ts';
 import {residentRenderSlice} from './renderSubscriptions';
 import { activateFrameContext } from "./ActiveContext";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -107,7 +108,7 @@ export function FloatingWindow({
     return registerWindow(element,()=>ui.frameActions.get(key)?.onClose?.(),0,dismissOnEscape,undefined,edge=>{
       const frame=element.closest<HTMLElement>('.floating-window');
       if(!frame||owner||stacked||dockFill)return;
-      const rect=frame.getBoundingClientRect(),x=edge==='left'?available.x:available.x+available.width-rect.width;
+      const rect=frame.getBoundingClientRect(),target=horizontalWindowEdge({left:available.x,top:available.y,width:available.width,height:available.height},rect,edge,otherWindowBounds(frame)),x=target.left;
       if(Math.abs(x-rect.left)<1)return;
       ui.update(layout=>{
         const current=layout.windows[id]??initial;
