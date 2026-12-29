@@ -1196,6 +1196,7 @@ function worldShortcutActions(includeUnavailable=false){return [
   const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getCommittedSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
+ {label:'Open Omnium',key:'F1',scope:'application',run:openWorkspace},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
  {label:'Scene · UI',key:'U',run:()=>openScene('image')},
