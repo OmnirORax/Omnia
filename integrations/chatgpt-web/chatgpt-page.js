@@ -102,14 +102,13 @@
  function isActivityDisclosure(node){
   if(!node?.matches?.('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return false;
   if(node.matches('summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return true;
-  if(knownPublicActivity(node.innerText||node.textContent))return true;
-  // ChatGPT's completed tool transcript uses a separate expandable group
-  // (e.g. "Searched the web, used Github, and used Supabase") inside the
-  // activity region. Its header has no ARIA disclosure attributes and is not
-  // one of the transient public activity labels. Recognize controls only
-  // inside this dedicated tool-group wrapper so the serializer can associate
-  // their sibling panels and preserve the complete nested tool history.
-  return Boolean(node.matches('button,[role="button"]')&&node.closest('.chatgpt-dil-tool-group'));
+  const label=normalized(node.innerText||node.textContent);
+  if(knownPublicActivity(label))return true;
+  // The completed tool-history header is a plain button without ARIA
+  // disclosure metadata or a stable wrapper class. Match its observed
+  // semantic label instead of relying on a class that the page never adds.
+  return Boolean(node.matches('button,[role="button"]')&&
+   /^searched the web(?:,| and ) used\b/i.test(label));
  }
  function publicActivityCandidates(){
   
@@ -232,7 +231,13 @@
     if(!node||depth>16||count>=480||consumedPanels.has(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
     if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
-    const element=node,control=isActivityDisclosure(element),anchor=element.matches('a[href]');
+    const element=node;
+    // The activity root can be captured before ChatGPT inserts its final
+    // assistant heading. On completion the response becomes a sibling of the
+    // activity transcript; never serialize that answer as part of activity.
+    if(element!==root&&[...element.querySelectorAll('h4,h5,h6,[role="heading"]')].some(heading=>
+     /^(chatgpt said|assistant response):?$/i.test(normalized(heading.textContent||heading.innerText))))return null;
+    const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;

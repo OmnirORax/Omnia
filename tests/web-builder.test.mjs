@@ -63,10 +63,10 @@ test('outbound activity expansion uses the persistent document link after respon
   assert.equal(task.sent.some(message=>message.type==='activity-toggle'),false);
  }finally{release?.();delete globalThis.chrome;}
 });
-test('ChatGPT tool-group headers are recognized as nested activity disclosures',()=>{
+test('completed tool-group headers are recognized without ARIA or injected wrapper classes',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- assert.ok(page.includes("node.closest('.chatgpt-dil-tool-group')"));
- assert.ok(page.includes('their sibling panels and preserve the complete nested tool history'));
+ assert.ok(page.includes('/^searched the web(?:,| and ) used\\b/i.test(label)'));
+ assert.ok(page.includes('never serialize that answer as part of activity'));
 });
 test('completed elapsed-time summary retains the last detailed live activity tree',()=>{
  const previous={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:true,children:[{kind:'link',label:'agentry.news',host:'agentry.news'},{kind:'link',label:'aibriefing.dev',host:'aibriefing.dev'}]};
