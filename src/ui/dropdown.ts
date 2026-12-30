@@ -33,9 +33,9 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement) {
   const id = `omnium-dropdown-${++nextMenu}`;
-  const trigger = document.createElement('button');
+  const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
   root.classList.add('omnium-dropdown');
   root.dataset.inputOwner = '';
@@ -43,16 +43,14 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
   root.dataset.uiNativeTag = 'select';
   select.hidden = true;
   trigger.type = 'button';
-  trigger.className = 'omnium-dropdown-trigger';
-  trigger.setAttribute('role', 'combobox');
+  if(!externalTrigger){trigger.className = 'omnium-dropdown-trigger';trigger.setAttribute('role', 'combobox');}
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
   value.className = 'omnium-dropdown-value';
   arrow.className = 'omnium-dropdown-arrow';
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '▾';
-  trigger.append(value, arrow);
-  root.prepend(trigger);
+  if(!externalTrigger){trigger.append(value, arrow);root.prepend(trigger);}
 
   let menu: HTMLSpanElement | undefined;
   let rows: Row[] = [];
@@ -86,8 +84,8 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     const option = select.selectedOptions[0];
     setText(value, option?.label ?? '');
     value.title = option?.label ?? '';
-    if (trigger.disabled !== select.disabled) trigger.disabled = select.disabled;
-    for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby', 'title'] as const) {
+    if (!externalTrigger&&trigger.disabled !== select.disabled) trigger.disabled = select.disabled;
+    if(!externalTrigger)for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby', 'title'] as const) {
       const current = select.getAttribute(name);
       if (current === trigger.getAttribute(name)) continue;
       if (current === null) trigger.removeAttribute(name);
@@ -290,12 +288,13 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     event.stopPropagation();
   }
 
-  trigger.addEventListener('click', () => {
+  if(!externalTrigger)trigger.addEventListener('click', () => {
     trigger.focus({preventScroll: true});
     if (menu) close();
     else open();
   });
-  trigger.addEventListener('keydown', keydown);
+  const handleKeydown=(event:KeyboardEvent)=>{if(!externalTrigger||menu)keydown(event);};
+  trigger.addEventListener('keydown', handleKeydown);
   select.addEventListener('change', sync);
   const observer = new MutationObserver(records => {
     if (records.every(record => record.attributeName && record.target instanceof Element &&
@@ -323,11 +322,12 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     });
   }
   sync();
-  return {sync, dispose() {
+  return {sync,open,close,dispose() {
     close();
     observer.disconnect();
     select.removeEventListener('change', sync);
     bindings.delete(select);
-    trigger.remove();
+    trigger.removeEventListener('keydown',handleKeydown);
+    if(!externalTrigger)trigger.remove();
   }};
 }

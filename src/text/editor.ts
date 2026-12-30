@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,listBuilderTabs,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {responseWidgetChanges,responseWidgetIds} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
@@ -71,7 +71,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    setStreaming(false);speedControl();builderPowerControl();builderDropdown.dispose();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
+    setStreaming(false);speedControl();builderPowerControl();builderDropdown.dispose();builderTabDropdown.dispose();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   scheduleWindowPlacement(()=>{
@@ -140,6 +140,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const send=document.createElement('button');send.type='button';
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
+  const builderTabRoot=document.createElement('span'),builderTabSelect=document.createElement('select');builderTabRoot.append(builderSyncButton,builderTabSelect);
+  const builderTabDropdown=bindDropdown(builderTabRoot,builderTabSelect,builderSyncButton);
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const builderAvailable=!builderButton.hidden;
   let aiMode:'builder'|'actor'='actor';
@@ -256,7 +258,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
-    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
+    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
     const linkIcon=builderSyncButton.querySelector('svg');
     if(linkIcon&&builderLinked&&builderConnectionLabel){
@@ -751,7 +753,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     await addAttachmentFiles(files);
   };
 
-  composer.append(attach,picker,draftHost,send,builderButton,builderSyncButton);
+  composer.append(attach,picker,draftHost,send,builderButton,builderTabRoot);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -901,7 +903,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   category('Diagnostics',diagnosticPanel,builderDiagnostics);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,builderDiagnostics,builderSyncButton]};
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,builderDiagnostics,builderTabRoot]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
@@ -933,7 +935,27 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   updateControls();
   send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
-  builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
+  builderSyncButton.onclick=()=>{builderTabDropdown.close();if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
+  let tabMenuRequest=0;
+  builderSyncButton.oncontextmenu=async event=>{
+    event.preventDefault();event.stopPropagation();
+    if(chatting||builderRunning){feedback('Wait for the current Builder response before switching tabs.');return;}
+    const request=++tabMenuRequest;
+    builderTabDropdown.close();
+    try{
+      const tabs=await listBuilderTabs(builderDocumentId);
+      if(request!==tabMenuRequest||!view.root.isConnected||!isBuilder()||chatting||builderRunning)return;
+      const options=tabs.map(tab=>{const option=new Option(tab.label+' · '+tab.title+(tab.busy?' (linked or busy)':''),String(tab.id));option.disabled=tab.busy;return option;});
+      const placeholder=new Option(tabs.length?'Choose ChatGPT tab':'No ready ChatGPT tabs','');placeholder.disabled=true;
+      builderTabSelect.replaceChildren(placeholder,...options);builderTabSelect.value=String(tabs.find(tab=>tab.current)?.id??'');builderTabDropdown.sync();
+      builderSyncButton.focus({preventScroll:true});builderTabDropdown.open();
+    }catch(error){if(request===tabMenuRequest)feedback(error instanceof Error?error.message:String(error));}
+  };
+  builderTabSelect.onchange=()=>{
+    if(chatting||builderRunning||!builderTabSelect.value)return;
+    const targetId=Number(builderTabSelect.value);if(!Number.isSafeInteger(targetId))return;
+    unlinkBuilder(false);linkBuilder(true,targetId);
+  };
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
   workspaceToolsButton.onclick=()=>{if(!chatting){workspaceToolsEnabled=!workspaceToolsEnabled;updateControls();}};
@@ -1101,20 +1123,23 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(editor.state.doc!==widgetDocCache){widgetDocCache=editor.state.doc;widgetIdsCache=responseWidgetIds(widgetDocCache.toString());}
     return widgetIdsCache;
   }
-  function linkBuilder(announce=true){
+  function linkBuilder(announce=true,targetId?:number){
     builderLinkWanted=true;
     try{sessionStorage.setItem(builderLinkKey,'1');}catch{}
     updateControls();
     if(stopBuilderSync||!editor||managedDelta||builderButton.hidden)return;
     clearTimeout(builderLinkRetry);
+    let connectedOnce=false;
     stopBuilderSync=subscribeBuilder(event=>{
+      if(event.type==='ready')connectedOnce=true;
       handleBuilderEvent(event,announce);
       if(event.type==='error'&&builderLinkWanted){
+        if(targetId!==undefined&&!connectedOnce){unlinkBuilder(false);return;}
         builderLinked=false;updateControls();
         stopBuilderSync=undefined;
         builderLinkRetry=setTimeout(()=>{if(builderLinkWanted&&view.root.isConnected)linkBuilder(false);},1200);
       }
-    },linkedWidgetIds,builderDocumentId,announce);
+    },linkedWidgetIds,builderDocumentId,announce,targetId);
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='picker-result'){

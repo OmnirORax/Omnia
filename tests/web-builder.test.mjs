@@ -1030,10 +1030,10 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  handlers.report({...job,phase:'manual-start'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
  await handlers.action(targetTab);
- assert.equal(badges.get(2),'');
+ assert.equal(badges.get(2),'1');
  assert.equal(badges.get(1),'○');
  await handlers.action(targetTab);
- assert.equal(badges.get(2),'●');
+ assert.equal(badges.get(2),'1');
  assert.equal(badges.get(1),'●');
  const nextPort={...port,onMessage:channel('nextBind'),onDisconnect:channel('nextDisconnect'),disconnect:()=>handlers.nextDisconnect()};
  handlers.connect(nextPort);await handlers.nextBind({type:'bind'});
@@ -1043,7 +1043,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages.at(-1).type,'error');
  await new Promise(setImmediate);
  assert.equal(badges.get(1),'○');
- assert.equal(badges.get(2),'○');
+ assert.equal(badges.get(2),'1');
 });
 
 test('plain-layout manual streaming emits a partial body before the response Copy action exists',async()=>{
@@ -1380,13 +1380,16 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
  const a=port(SYNC_PORT_NAME);await a.onMessage.fire({type:'bind',documentId:'node-a',chooseCurrent:true});
- await handlers.action.fire(tabs.get(3));
- const b=port(SYNC_PORT_NAME);await b.onMessage.fire({type:'bind',documentId:'node-b',chooseCurrent:true});
+ const listing=port(SYNC_PORT_NAME);await listing.onMessage.fire({type:'list-tabs',documentId:'node-b'});
+ const choices=listing.messages.at(-1).tabs;
+ assert.equal(choices.length,2);assert.equal(choices.find(tab=>tab.id===2).busy,true);assert.equal(choices.find(tab=>tab.id===3).busy,false);
+ assert.equal(badges.get(3),choices.find(tab=>tab.id===3).label);
+ const b=port(SYNC_PORT_NAME);await b.onMessage.fire({type:'bind',documentId:'node-b',targetId:3});
  assert.equal(a.messages.at(-1).type,'ready');assert.equal(b.messages.at(-1).type,'ready');
  const aLabel=a.messages.at(-1).connectionLabel,bLabel=b.messages.at(-1).connectionLabel;
  assert.ok(aLabel&&bLabel&&aLabel!==bLabel);
@@ -1395,7 +1398,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  await handlers.updated.fire(2,{title:'Renamed first chat'});
  assert.equal(a.messages.at(-1).type,'link-info');assert.equal(a.messages.at(-1).conversationTitle,'Renamed first chat');
  assert.equal(a.messages.at(-1).connectionLabel,aLabel);assert.equal(b.messages.at(-1).type,'ready');
- const duplicate=port(SYNC_PORT_NAME);await duplicate.onMessage.fire({type:'bind',documentId:'node-c',chooseCurrent:true});
+ const duplicate=port(SYNC_PORT_NAME);await duplicate.onMessage.fire({type:'bind',documentId:'node-c',targetId:3});
  assert.equal(duplicate.messages.at(-1).type,'error');
  const taskA=port(PORT_NAME),taskB=port(PORT_NAME);
  await taskA.onMessage.fire({type:'send',prompt:'question A',documentId:'node-a'});

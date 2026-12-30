@@ -13,6 +13,28 @@ const parseAttachment=(file:BuilderAttachment)=>{
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
+export type BuilderTab={id:number;label:string;title:string;current:boolean;busy:boolean};
+export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
+ const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
+ if(!runtime?.connect)return Promise.reject(Error('Install the Builder extension and reload Omnium.'));
+ return new Promise((resolve,reject)=>{
+  let port:BridgePort|undefined,done=false;
+  const finish=(error?:Error,tabs:BuilderTab[]=[])=>{if(done)return;done=true;clearTimeout(timer);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(tabs);};
+  const timer=setTimeout(()=>finish(Error('Builder tab list timed out.')),8000);
+  try{
+   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});
+   port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder connection unavailable.'));});
+   port.onMessage.addListener(raw=>{
+    const reply=raw as {type?:string;message?:string;tabs?:unknown};
+    if(reply?.type!=='tabs-result')return;
+    if(reply.message){finish(Error(reply.message));return;}
+    const tabs=Array.isArray(reply.tabs)?reply.tabs.filter((tab):tab is BuilderTab=>Boolean(tab&&Number.isSafeInteger(tab.id)&&typeof tab.label==='string'&&/^\d{1,4}$/.test(tab.label)&&typeof tab.title==='string'&&typeof tab.current==='boolean'&&typeof tab.busy==='boolean')):[];
+    finish(undefined,tabs);
+   });
+   port.postMessage({type:'list-tabs',documentId});
+  }catch{finish(Error('Could not list ChatGPT tabs.'));}
+ });
+}
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 const taskPorts=new Map<string,BridgePort>(),syncPorts=new Map<string,BridgePort>();
 export function toggleBuilderTaskActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId),builderTaskPort=taskPorts.get(documentId);if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}
@@ -137,7 +159,7 @@ export type BuilderSyncEvent=
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
 /** One live document link, independent of outbound Builder requests. */
-export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false):()=>void{
+export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false,targetId?:number):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
  let widgetPoll:ReturnType<typeof setInterval>|undefined,refresh:{id:string;epoch:number;sentAt:number}|undefined,ready=false;
@@ -190,7 +212,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
    deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),25_000);
-   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent}:{})});
+   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{})}:{})});
   }catch{fail('Could not link the Builder extension.');}
  });
  return close;
