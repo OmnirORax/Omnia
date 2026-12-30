@@ -114,6 +114,7 @@ const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
  get parentElement(){return this.parent??null;}
+ get textContent(){return this.innerText+this.children.map(child=>child.textContent).join('');}
  get childNodes(){return [...(this.innerText?[{nodeType:3,nodeValue:this.innerText,parentElement:this}]:[]),...this.children];}
  get nodeType(){return 1;}
  compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
@@ -243,6 +244,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
      el('button','Open citations',{'aria-label':'Open citations'}),
      el('a','Unsafe',{href:'javascript:alert(1)'})
     ]),el('span',' Next sentence.')]),
+    el('p','Inline ',{},[el('span','',{class:'katex'},[
+     el('span','',{class:'katex-mathml'},[el('math','',{},[el('annotation','x_1',{encoding:'application/x-tex'})])]),
+     el('span','duplicated visual',{class:'katex-html','aria-hidden':'true'})
+    ]),el('span',' afterwards.')]),
+    el('span','',{class:'katex-display'},[el('span','',{class:'katex'},[
+     el('math','',{display:'block'},[el('annotation','\\frac{a}{b}',{encoding:'application/x-tex'})])
+    ])]),
+    el('p','After formula.'),
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
   }
@@ -1134,7 +1143,7 @@ test('page readiness is acknowledged once even when the script is injected twice
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
  const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
- const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)','The claim. [Source \\[A\\]](<https://example.com/fact_(a)> "omnium-citation:The \\"source\\"") Next sentence.'].join('\n\n');
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)','The claim. [Source \\[A\\]](<https://example.com/fact_(a)> "omnium-citation:The \\"source\\"") Next sentence.','Inline $x_1$ afterwards.','$$\\frac{a}{b}$$','After formula.'].join('\n\n');
  for(const turnLayout of ['turn','plain']){
   for(const manualMode of [undefined,'enter']){
    const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});

@@ -34,6 +34,7 @@
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
     "@supabase/supabase-js": "2.118.0",
+    "katex": "0.16.22",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-rnd": "10.5.3",

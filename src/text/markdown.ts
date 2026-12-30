@@ -1,3 +1,4 @@
+import {mathAt} from './mathSyntax.ts';
 import type {NodeText,TextPart} from './model.ts';
 import {documentPaintRuns} from './paintRuns.ts';
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
@@ -53,7 +54,7 @@ function parseTable(lines:string[],offsets:number[],source:string,index:number):
 }
 /** Source remains ordinary mixed-document text. Glyph positions are tokens, never
  * interpolated into Markdown syntax or parsed as arbitrary HTML. */
-export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string,baseOffset=0):string{
+export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string,baseOffset=0,mathPreview=false):string{
  let source='';const objects=new Map<number,Exclude<TextPart,string>>();
  for(const part of value.content){if(typeof part==='string')source+=part;else{objects.set(source.length,part);source+='\ufffc';}}
  const paintText=(text:string)=>{let html='';documentPaintRuns(text,(part,emoji)=>{html+='<span class="'+(emoji?'cm-native-emoji':'cm-image-palette')+'">'+escape(part)+'</span>';});return html;};
@@ -65,6 +66,13 @@ export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>
   for(let i=start;i<end;){
    if(remaining--<=0)return html+literal(plain,end);
    if(objects.has(i)){i++;continue;}
+   if(mathPreview&&(source[i]==='$'||source[i]==='\\')){
+    const math=mathAt(source,i,end);
+    if(math){
+     html+=literal(plain,i)+'<span class="document-math'+(math.display?' document-math-display':'')+'" data-document-math="'+escape(math.source)+'">'+escape(math.source)+'</span>';
+     i=math.end;plain=i;continue;
+    }
+   }
    if(source[i]==='\\'&&i+1<end&&/[\\`*_~|]/.test(source[i+1])){html+=literal(plain,i)+wrap('span','\\','',literal(i+1,i+2));i+=2;plain=i;continue;}
    const marker=source.startsWith('***',i)?'***':source.startsWith('___',i)?'___':source.startsWith('**',i)?'**':source.startsWith('__',i)?'__':source.startsWith('~~',i)?'~~':source[i]==='*'?'*':source[i]==='_'?'_':source[i]==='`'?/^`+/.exec(source.slice(i,end))![0]:undefined;
    if(!marker||source[i+marker.length]?.match(/\s/)){i++;continue;}
