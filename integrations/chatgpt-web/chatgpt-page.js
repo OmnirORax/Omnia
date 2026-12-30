@@ -6,6 +6,7 @@
  let active,sync;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
+ const activityControlLabelsById=new Map();
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -117,7 +118,7 @@
    if(nodeLabel!==label&&!normalized(node.innerText||node.textContent).toLowerCase().startsWith(normalized(label).toLowerCase()))continue;
    seen.add(node);
    let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}
-   activityControlById.set(id,node);candidates.push({node,label,control:true,id});
+   activityControlById.set(id,node);activityControlLabelsById.set(id,normalized(node.innerText||node.textContent).slice(0,500));candidates.push({node,label,control:true,id});
   }
   // Some layouts expose the status itself as a non-button role=status. Keep
   // reporting it for diagnostics, but never make it remotely clickable.
@@ -187,7 +188,7 @@
     const element=node,control=element.matches(publicActivityControlSelector),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
-     let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);count++;
+     let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);count++;
      const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
      const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
      return {kind:'control',id,label,expanded,children};
@@ -969,23 +970,35 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
-   const job=active,node=activityControlById.get(message.activityId);
+   const job=active;let node=activityControlById.get(message.activityId);
+   // React can replace the nested disclosure button between tree capture and
+   // the user's click. Resolve its current counterpart inside this activity.
+   if((!node||!node.isConnected)&&job?.activityRoot?.isConnected){
+    const label=activityControlLabelsById.get(message.activityId);
+    if(label)node=[...job.activityRoot.querySelectorAll(publicActivityControlSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+   }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
    const outbound=Boolean(job&&job===active&&!job.binding&&job.id===message.jobId);
    if((!manual&&!outbound)||!node||!visible(node)||!node.matches(publicActivityControlSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
+   void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle clicked='+JSON.stringify(clickedLabel)+'; connected='+node.isConnected});
    setTimeout(()=>{
-    if(!visible(node)||!node.isConnected)return;
-    const ownLabel=normalized(node.innerText||node.textContent).slice(0,500);
-    const activityLabel=knownPublicActivity(node.innerText||node.textContent)||ownLabel;
-    // Re-resolve the containing activity region after every native click.
-    // "6 more" is a sibling disclosure, so its parent text does not start
-    // with the button label; the old prefix-based walk retained a stale root.
-    const activityRegion=findActivityRegion(node,activityLabel);
+    // Clicking a React disclosure can replace the button itself. Re-find the
+    // same control in the still-connected activity root instead of abandoning
+    // the post-click snapshot when the original node was detached.
+    let currentNode=node;
+    if(!currentNode?.isConnected||!visible(currentNode)){
+     const label=activityControlLabelsById.get(message.activityId);
+     if(label&&job.activityRoot?.isConnected)currentNode=[...job.activityRoot.querySelectorAll(publicActivityControlSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+    }
+    const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
+    const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
+    const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
     if(activityRegion){job.activityRoot=activityRegion;job.activityLabel=activityLabel;}
     const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
-    if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree)void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}
-   },180);
+    if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
+   },250);
    return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
