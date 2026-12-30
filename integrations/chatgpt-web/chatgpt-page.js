@@ -8,6 +8,8 @@
  const activityControlById=new Map();
  const activityControlLabelsById=new Map();
  const activityControlRootsById=new Map();
+ const fileActionNodes=new Map();
+ const fileActionIds=new WeakMap();
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -667,12 +669,25 @@
    if((!url||url.protocol==='blob:'||url.protocol==='data:')&&fileId)
     url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
   }catch{return '';}
-  if(!url||(url.protocol!=='https:'&&url.protocol!=='sandbox:'))return '';
+  let action=false;
+  if(!url&&!fileId&&node.matches('[role="link"]')){
+   const actionName=rowText.match(/[A-Za-z0-9_.-]+\\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\\b/i)?.[0]||'';
+   const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
+   if(/^download(?:\\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&/\\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName)){
+    let id=fileActionIds.get(node);
+    if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
+    fileActionNodes.set(id,node);
+    while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
+    url=new URL('omnium-file-action:'+encodeURIComponent(id));action=true;
+   }
+  }
+  if(!url||(url.protocol!=='https:'&&url.protocol!=='sandbox:'&&!(action&&url.protocol==='omnium-file-action:')))return '';
   if(url.protocol==='sandbox:'&&(url.search||url.hash||!url.pathname.startsWith('/mnt/data/')))return '';
+  if(action&&decodeURIComponent(url.pathname)!==fileActionIds.get(node))return '';
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
-   propValue(['fileName','file_name','filename','name'])||node.getAttribute('title')||node.getAttribute('aria-label')||cardText.split(/\r?\n/).map(normalized).find(value=>/\.[a-z0-9]{1,12}$/i.test(value))||'';
+   propValue(['fileName','file_name','filename','name'])||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
   const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   let decodedPath=fromPath;
   try{decodedPath=decodeURIComponent(fromPath);}catch{}
@@ -688,7 +703,7 @@
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
   const id=fileId||url.origin+url.pathname;
   const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
-  const metadata={id,name,kind,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
+  const metadata={id:action?fileActionIds.get(node):id,name,kind,...(action?{action:true}:{}),...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
   const label=mdEscape(name).replace(/[\[\]]/g,ch=>'\\'+ch);
   return '['+label+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
@@ -1591,6 +1606,11 @@
     if(matches.length===1){matches[0].click();respond({accepted:true});return;}
    }
    respond({accepted:false,error:'Could not uniquely locate Read aloud on the latest ChatGPT response.'});return;
+  }
+  if(message?.type==='omnium-file-action'){
+   const id=message.fileId,node=typeof id==='string'?fileActionNodes.get(id):undefined;
+   if(!node||!node.isConnected||!visible(node)||!node.matches('[role="link"]')){respond({accepted:false,error:'The original ChatGPT download control is no longer available. Re-run the response to refresh it.'});return;}
+   node.click();respond({accepted:true});return;
   }
   if(message?.type==='omnium-activity-toggle'){
    const job=active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined;let node=activityControlById.get(message.activityId);

@@ -70,6 +70,7 @@ export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:stri
 export function startBuilderVoice(end=false):boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'start-voice',end});return true;}catch{return false;}}
 export function readBuilderAloud():boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud'});return true;}catch{return false;}}
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
+export function activateBuilderFile(fileId:string):boolean{if(!builderSyncPort||!fileId||fileId.length>100)return false;try{builderSyncPort.postMessage({type:'file-action',fileId});return true;}catch{return false;}}
 
 export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
 export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,next:ActivityTreeNode):ActivityTreeNode{

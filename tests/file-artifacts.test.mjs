@@ -10,6 +10,12 @@ test('file artifact metadata round-trips identity, filename, MIME type and size'
  assert.deepEqual(parseFileArtifactTitle(encode(value)),value);
 });
 
+test('file artifact metadata preserves a native ChatGPT action without inventing a URL',()=>{
+ const value={id:'action-123',name:'report.pdf',kind:'file',action:true};
+ assert.deepEqual(parseFileArtifactTitle(encode(value)),value);
+ assert.equal(parseFileArtifactTitle(encode({...value,action:'yes'})),undefined);
+});
+
 test('file artifact metadata permits unknown MIME and unknown size without inventing values',()=>{
  assert.deepEqual(parseFileArtifactTitle(encode({id:'file-1',name:'output.bin',kind:'artifact'})),{id:'file-1',name:'output.bin',kind:'artifact'});
 });
@@ -34,7 +40,7 @@ test('Builder serializes only durable HTTPS download links as file artifacts',()
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes("node.hasAttribute('download')"));
  assert.ok(page.includes("url.protocol!=='https:'"));
- assert.ok(page.includes("if(!url||url.protocol!=='https:')return ''"));
+ assert.ok(page.includes("!(action&&url.protocol==='omnium-file-action:')"));
  assert.ok(page.includes("'omnium-file:'+encodeURIComponent(JSON.stringify(metadata))"));
  assert.ok(page.includes("if(tag==='A'){\\n   const file=fileArtifactMarkdown(node);"));
  assert.ok(page.includes("Blob/data URLs are scoped to the source tab"));
@@ -45,6 +51,8 @@ test('document presentation restores file metadata and keeps native download nav
  assert.ok(presentation.includes("parseFileArtifactTitle(title)"));
  assert.ok(presentation.includes("'data-document-file':'true'"));
  assert.ok(presentation.includes("'data-artifact-kind':file.kind"));
+ assert.ok(presentation.includes("if(anchor.dataset.fileAction==='true')"));
+ assert.ok(presentation.includes("activateBuilderFile(anchor.dataset.fileId||'')"));
  assert.ok(presentation.includes("if(anchor.dataset.documentFile==='true')return false"));
  assert.ok(presentation.includes("document-file-artifact"));
 });
@@ -61,6 +69,8 @@ test('Builder checks file metadata on attachment controls before filtering ordin
 test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor URL',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes("new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin)"));
+ assert.ok(page.includes("new URL('omnium-file-action:'+encodeURIComponent(id))"));
+ assert.ok(page.includes("type==='omnium-file-action'"));
  assert.ok(page.includes("data-file-id],[data-file-name]"));
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });

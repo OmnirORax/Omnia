@@ -1,5 +1,6 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseFileArtifactTitle} from './fileArtifacts.ts';
+import {activateBuilderFile} from './webBuilder.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
@@ -37,10 +38,11 @@ function documentLink(doc:Text,node:SyntaxNode){
   const parsed=new URL(destination);
   const sandboxFile=Boolean(file)&&parsed.protocol==='sandbox:'&&parsed.pathname.startsWith('/mnt/data/')&&!parsed.search&&!parsed.hash&&
    !parsed.pathname.split('/').some(part=>part==='.'||part==='..');
-  if(!['http:','https:','mailto:'].includes(parsed.protocol)&&!sandboxFile)return;
+  const fileAction=Boolean(file?.action)&&parsed.protocol==='omnium-file-action:'&&decodeURIComponent(parsed.pathname)===file?.id&&!parsed.search&&!parsed.hash;
+  if(!['http:','https:','mailto:'].includes(parsed.protocol)&&!sandboxFile&&!fileAction)return;
   href=parsed.href;
  }catch{return;}
- return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.kind?{'data-artifact-kind':file.kind}:{}),...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
+ return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.action?{'data-file-action':'true'}:{}),...(file.kind?{'data-artifact-kind':file.kind}:{}),...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
   title:citation?title.slice('omnium-citation:'.length):file?file.name:title}};
 }
 
@@ -58,6 +60,11 @@ const documentLinkEvents=EditorView.domEventHandlers({
  click(event){
   const anchor=documentLinkElement(event.target);
   if(!anchor)return false;
+  if(anchor.dataset.fileAction==='true'){
+   event.preventDefault();
+   if(!event.altKey&&!event.shiftKey)activateBuilderFile(anchor.dataset.fileId||'');
+   return true;
+  }
   if(anchor.dataset.documentFile==='true')return false;
   event.preventDefault();
   if(!event.altKey&&!event.shiftKey)window.open(anchor.href,'_blank','noopener,noreferrer');

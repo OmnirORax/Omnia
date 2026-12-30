@@ -140,6 +140,16 @@ function connectSync(port){
   if(message?.type==='read-aloud'){
    try{if(!link||binding!==link||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud'});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
   }
+  if(message?.type==='file-action'){
+   const fileId=message.fileId;
+   try{
+    if(!link||binding!==link||!link.ready||link.suspended||typeof fileId!=='string'||fileId.length>100)throw Error('Link the document to ChatGPT again before downloading this file.');
+    const reply=await sendToChatGPT(link.target,{type:'omnium-file-action',fileId});
+    if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT did not accept the file download action.');
+    notify(port,{type:'file-action-result',fileId,accepted:true});
+   }catch(error){notify(port,{type:'file-action-result',fileId,accepted:false,message:error?.message||'Could not activate the ChatGPT download.'});}
+   return;
+  }
   if(message?.type==='activity-toggle'){
    const task=message.source==='outbound'?link?.outboundActivityJob:link?.job;
    if(!link||binding!==link||!link.ready||link.suspended||!task||typeof message.activityId!=='string'||!task.activityIds?.has(message.activityId)){notify(port,{type:'manual-progress',id:task?.id||link?.job?.id||'',message:'That ChatGPT activity control is no longer current.'});return;}
