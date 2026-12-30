@@ -913,6 +913,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         restore();
         isolatedSave=true;
         try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
+        if(!failed)disclosure(responseFrom-1);
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);
       }
@@ -948,11 +949,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean;activity?:{activityId:string;label:string;expanded:boolean;toggleable:boolean}}|undefined;
+  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;draining?:boolean;completed?:boolean;activity?:{activityId:string;label:string;expanded:boolean;toggleable:boolean}}|undefined;
+  let retainedManualActivityId:string|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function finishManual(){
     if(!manualBuilder)return;
-    const controller=manualBuilder.controller;if(builderActivity?.source==='manual')builderActivity=undefined;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();manualBuilder=undefined;
+    const controller=manualBuilder.controller;if(!manualBuilder.completed){if(builderActivity?.source==='manual')builderActivity=undefined;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();}manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
@@ -992,11 +994,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       if(manualBuilder?.draining){pendingManualEvents.push(event);return;}
       if(event.type==='manual-start'){
+        retainedManualActivityId=undefined;builderActivity=undefined;
         beginBuilderDiagnostic('web');
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
         const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
         controller.signal.addEventListener('abort',()=>unlinkBuilder(),{once:true});
         updateControls();renderAttachments();feedback('Waiting for the manually submitted ChatGPT turn…');return;
+      }
+      if((!manualBuilder||manualBuilder.id!==event.id)&&event.id===retainedManualActivityId){
+        if(event.type==='manual-activity-tree'){const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree,'manual'));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;recordBuilderDiagnostic('APP retained activity tree refreshed; label='+event.label+'; treeChars='+JSON.stringify(event.tree).length);return;}
+        if(event.type==='manual-activity-content'){activitySummary.textContent='ChatGPT activity · '+event.label;activityText.textContent=event.text;activityOutput.hidden=false;activityOutput.open=true;recordBuilderDiagnostic('APP retained activity contents received chars='+event.text.length+'; label='+event.label);return;}
+        if(event.type==='manual-activity'){builderActivity={type:'activity',activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable,source:'manual'};recordBuilderDiagnostic('APP retained activity control updated label='+event.label+'; expanded='+event.expanded);return;}
+        if(event.type==='manual-activity-clear'){recordBuilderDiagnostic('APP retained activity status disappeared; disclosure retained');return;}
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
@@ -1009,14 +1018,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           activitySummary.textContent='ChatGPT activity · '+event.label;activityText.textContent=event.text;activityOutput.hidden=false;activityOutput.open=true;
           recordBuilderDiagnostic('APP activity contents received chars='+event.text.length+'; label='+event.label);
         }
-        else if(event.type==='manual-activity-clear'){manual.activity=undefined;if(builderActivity?.source==='manual')builderActivity=undefined;manual.transcript?.setActivityDisclosure(false);recordBuilderDiagnostic('APP activity control cleared');}
+        else if(event.type==='manual-activity-clear'){recordBuilderDiagnostic('APP activity status disappeared; retaining last activity disclosure and tree');}
         else if(event.type==='manual-progress'){if(!showBuilderDiagnostic(event.message))feedback(event.message);}
         else if(event.type==='manual-delta'){
           const updated=manual.transcript ? manual.transcript.update(event.text) : false;
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
         }
         else if(event.type==='manual-complete'){
-          manual.transcript?.setActivityDisclosure(false);manual.activity=undefined;
+          retainedManualActivityId=manual.id;manual.completed=true;
           if(!manual.transcript){markBuilderDiagnosticState('failed · missing transcript');finishManual();return;}
           manual.draining=true;
           void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;markBuilderDiagnosticState(ok?'completed':'failed · document changed');finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});

@@ -278,7 +278,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
+   if(!active&&(!link.job||link.job.completed)){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
@@ -301,7 +301,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     notify(link.port,{type:'manual-activity-content',id:manual.id,activityId:message.activityId,label:message.label,text:message.text});
    return;
   }
-  if(message.type==='progress'&&message.phase==='activity-clear'){manual.activityIds?.clear();notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
+  if(message.type==='progress'&&message.phase==='activity-clear'){notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
@@ -324,9 +324,8 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    }
    return;
   }
-  link.job=undefined;
-  if(message.type==='complete'&&manual.identified&&validPrompt(message.text))notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});
-  else notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});
+  if(message.type==='complete'&&manual.identified&&validPrompt(message.text)){manual.completed=true;notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});}
+  else{link.job=undefined;notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});}
   return;
  }
  const retainedOutbound=binding?.outboundActivityJob;

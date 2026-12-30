@@ -179,13 +179,14 @@
   }
  }
  function serializeActivityTree(root){
-
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
+   const disclosureSelector='button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
+   const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
    function walk(node,depth){
-    if(!node||depth>12||count>=240)return null;
-    if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,500)};}
-    if(node.nodeType!==1||!visible(node)||node.matches(excluded))return null;
-    const element=node,control=element.matches(publicActivityControlSelector),anchor=element.matches('a[href]');
+    if(!node||depth>16||count>=480)return null;
+    if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
+    if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
+    const element=node,control=element.matches(disclosureSelector),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);count++;
@@ -193,9 +194,13 @@
      const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
      return {kind:'control',id,label,expanded,children};
     }
-    if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,500);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\\./,'');}catch{}return {kind:'link',label,host};}}
-    const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);if(!children.length)return null;if(children.length===1)return children[0];count++;return {kind:'group',children};
-   }return walk(root,0);
+    if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
+    const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
+    if(!children.length){const value=normalized(element.innerText||element.textContent);if(value){count++;return {kind:'text',label:value.slice(0,2000)};}return null;}
+    if(children.length===1)return children[0];
+    count++;return {kind:'group',label:'',children};
+   }
+   return walk(root,0);
   }
   function explicitRole(node){
   for(const attr of roleAttrs){
@@ -755,6 +760,18 @@
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
    let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityRegionSignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
+   let activitySnapshotTimer;
+   const renderedActivityRoot=root=>Boolean(root?.isConnected&&root.getClientRects().length&&getComputedStyle(root).display!=='none'&&getComputedStyle(root).visibility!=='hidden');
+   const publishActivityTree=()=>{
+    const root=job.activityRoot;if(!renderedActivityRoot(root))return;
+    const tree=serializeActivityTree(root);if(!tree)return;
+    const signature=JSON.stringify(tree);
+    if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
+     reportedActivityTreeSignature=signature;
+     void report(job,'progress',{phase:'activity-tree',activityId:job.activityId||'activity-status',label:job.activityLabel||'ChatGPT activity',tree});
+    }
+   };
+   const scheduleActivityTree=()=>{clearTimeout(activitySnapshotTimer);activitySnapshotTimer=setTimeout(publishActivityTree,120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -764,7 +781,7 @@
     // a message/turn-shaped region, not arbitrary page chrome.
     return Boolean(element.closest?.('[data-message-author-role="assistant"],[data-turn="assistant"],article[data-turn="assistant"],section[data-turn="assistant"],[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"]'));
    };
-   if(job.binding&&typeof MutationObserver!=='undefined'&&document.body){
+   if(typeof MutationObserver!=='undefined'&&document.body){
     observer=new MutationObserver(records=>{
      let streamBranchChanged=false;
      for(const record of records){
@@ -780,7 +797,9 @@
       }
       else if(plainUser)streamBranchChanged=true;
      }
-     if(streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
+     const activityRoot=job.activityRoot;
+     if(activityRoot&&records.some(record=>{const target=record.target?.nodeType===1?record.target:record.target?.parentElement;return target&&(activityRoot===target||activityRoot.contains(target)||target.contains?.(activityRoot)||[...record.addedNodes].some(node=>node===activityRoot||activityRoot.contains(node)||node.contains?.(activityRoot)));}))scheduleActivityTree();
+     if(!job.completed&&streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
       const preview=plainStreamingText(plainUser,beforeCopies);
       if(preview&&preview!==streamed&&preview.length<=200_000){
        streamed=preview;plainStreamCaptureAt=Date.now();
@@ -788,7 +807,7 @@
       }
      }
     });
-    observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true});job.observer=observer;
    }
    while(active===job&&Date.now()-start<20*60_000){
     if(job.binding){
@@ -853,6 +872,7 @@
       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct,ancestors});
       if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
       if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
+      job.activityId=activity.id||'activity-status';job.activityLabel=job.activityLabel||status;
       const treeRoot=job.activityRoot;
       const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
       if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
@@ -881,7 +901,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){active=undefined;job.completed=true;activityJob=job;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -932,7 +952,7 @@
    }
    observer?.disconnect();
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
-  }catch(error){observer?.disconnect();fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+  }catch(error){observer?.disconnect();clearTimeout(activitySnapshotTimer);if(activityJob===job)activityJob=undefined;fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
  }
  // Watch only explicit native submit gestures, never drafts or unrelated input.
  // Native ChatGPT handles the actual send; confirmation still requires a new turn.
@@ -946,8 +966,8 @@
   if(event.type==='click'&&!button.contains(event.target))return;
   const prompt=(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim();
   if(!prompt||prompt.length>200_000)return;
-  const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt};
-  active=job;
+  activityJob?.observer?.disconnect();const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt};
+  active=job;activityJob=job;
   void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
   // Defer reading until the native event has been handled.
   void pause(0).then(()=>{if(active===job)return waitForReply(job,prompt,snapshot);});
@@ -955,6 +975,7 @@
  function stopSync(){
   if(!sync)return;
   if(active?.binding===sync.id)active=undefined;
+  if(activityJob?.binding===sync.id){activityJob.observer?.disconnect();activityJob=undefined;}
   sync=undefined;
   document.removeEventListener('click',captureManual,true);
   document.removeEventListener('keydown',captureManual,true);
@@ -970,7 +991,7 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
-   const job=message.binding?active:(active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined);let node=activityControlById.get(message.activityId);
+   const job=active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined;let node=activityControlById.get(message.activityId);
    // React can replace the nested disclosure button between tree capture and
    // the user's click. Resolve its current counterpart inside this activity.
    if((!node||!node.isConnected)&&job?.activityRoot?.isConnected){
@@ -1004,6 +1025,7 @@
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id)activityJob=undefined;return;}
   if(message?.type==='omnium-send-start'){
+   activityJob?.observer?.disconnect();activityJob=undefined;
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
@@ -1017,6 +1039,7 @@
    respond({accepted:true});void run(job,job.prompt,job.attachments);return;
   }
   if(message?.type==='omnium-send'){
+   activityJob?.observer?.disconnect();activityJob=undefined;
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
    const job={id:message.id};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
