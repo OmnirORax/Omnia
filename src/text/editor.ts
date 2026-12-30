@@ -142,6 +142,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderAvailable=!builderButton.hidden;
   let aiMode:'builder'|'actor'='actor';
   try{if(builderAvailable&&(sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))==='builder'||(!sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))&&sessionStorage.getItem('omnium.builder-link.1:'+JSON.stringify(origin))==='1')))aiMode='builder';}catch{}
+  const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
   const modeButton=makeButton('Actor');
   const isBuilder=()=>aiMode==='builder';
   const speedLabel=document.createElement('label'),speedSlider=document.createElement('input');
@@ -158,7 +159,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function outputBudget(elapsed:number){return Math.min(250,Math.max(0,elapsed))*outputRate()/1000;}
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','Native Actor model');model.title='Native Actor model (not Builder)';effort.setAttribute('aria-label','Native Actor thinking effort');effort.title='Native Actor thinking effort (not Builder)';
-  const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
+
   const icons:Record<string,string[]>={
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
