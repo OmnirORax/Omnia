@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -35,6 +35,34 @@ function fakeRuntime(portName='omnium-builder-v1'){
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,portName);return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
  return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
 }
+test('outbound activity expansion uses the persistent document link after response completion',async()=>{
+ const ports=new Map();
+ globalThis.chrome={runtime:{connect(id,options){
+  assert.equal(id,BUILDER_EXTENSION_ID);
+  const state={sent:[],receive:undefined,disconnect:undefined,closed:0};
+  ports.set(options.name,state);
+  return {onMessage:{addListener(cb){state.receive=cb;}},onDisconnect:{addListener(cb){state.disconnect=cb;}},postMessage(message){state.sent.push(message);if(message.type==='attachment-chunk')queueMicrotask(()=>state.receive?.({type:'chunk-ack'}));},disconnect(){state.closed++;state.disconnect?.();}};
+ }}};
+ let release;
+ try{
+  const events=[];
+  release=subscribeBuilder(event=>events.push(event));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const sync=ports.get('omnium-builder-sync-v1');
+  assert.ok(sync);assert.deepEqual(sync.sent,[{type:'bind'}]);
+  sync.receive({type:'ready'});
+  const response=sendBuilder('search websites',new AbortController().signal,()=>{});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const task=ports.get('omnium-builder-v1');
+  assert.ok(task);
+  task.receive({type:'complete',text:'Finished answer'});
+  assert.equal(await response,'Finished answer');
+  assert.equal(task.closed,1,'response transport closes normally');
+  assert.equal(toggleBuilderTaskActivity('activity-website-5'),true);
+  assert.deepEqual(sync.sent.at(-1),{type:'activity-toggle',source:'outbound',activityId:'activity-website-5'});
+  assert.equal(task.sent.some(message=>message.type==='activity-toggle'),false);
+ }finally{release?.();delete globalThis.chrome;}
+});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
