@@ -1018,6 +1018,7 @@
     const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
     const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
     if(activityRegion){job.activityRoot=activityRegion;job.activityLabel=activityLabel;}
+    job.activityId=message.activityId;job.activityLabel=activityLabel;
     const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
     if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
    },250);
