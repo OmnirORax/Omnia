@@ -161,27 +161,25 @@
  function findActivityRegion(node,label){
   const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
   const assistantBoundary='h4,h5,h6,[role="heading"]';
-  let region=node;
-  for(let depth=0;region&&depth<10;depth++,region=region.parentElement){
+  // Pick the smallest wrapper that contains this disclosure and its sibling
+  // activity panel. Counting arbitrary message action buttons made this climb
+  // to the whole turn, mixing activity, prompt and answer into one raw block.
+  for(let region=node?.parentElement,depth=0;region&&depth<9;region=region.parentElement,depth++){
    if(!visible(region)||region.closest(excluded))continue;
-   // Never climb through the assistant response boundary. Activity controls
-   // and the normal answer are siblings inside the outer message container.
-   const heading=[...region.querySelectorAll(assistantBoundary)].find(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText)));
-   if(heading)continue;
+   if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
    const text=normalized(region.innerText||region.textContent);
    if(text.length>50000)continue;
-   // Include the control itself. querySelectorAll alone missed it, forcing
-   // the old search to climb into the whole message and capture the answer.
-   const controls=[...(region.matches('button,[role="button"]')?[region]:[]),...region.querySelectorAll('button,[role="button"]')].filter(visible);
-   if(controls.length>=2)return region;
+   const branch=[...region.children].find(child=>child===node||child.contains(node));
+   if(!branch)continue;
+   const siblings=[...region.children].filter(child=>child!==branch&&visible(child)&&!child.matches(excluded));
+   if(siblings.some(child=>normalized(child.innerText||child.textContent).length>0))return region;
   }
-  // A single-control activity still gets a tight local root, never the
-  // surrounding assistant turn or response body.
-  region=node;
+  // Some activity controls have no sibling panel until expanded. Keep the
+  // narrowest small wrapper rather than falling back to the assistant turn.
+  let region=node;
   for(let depth=0;region&&depth<4;depth++,region=region.parentElement){
    if(!visible(region)||region.closest(excluded))continue;
-   const heading=[...region.querySelectorAll(assistantBoundary)].find(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText)));
-   if(heading)continue;
+   if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
    const text=normalized(region.innerText||region.textContent);
    if(text.length>label.length+2&&text.length<=50000)return region;
   }
