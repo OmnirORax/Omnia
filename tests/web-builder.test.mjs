@@ -1473,3 +1473,28 @@ test('dropdown adapter routes option discovery and selection over the document w
   fake.receive({type:'widget-action-result',requestId:sent.requestId,accepted:true,states:[{...state,value:'Fire'}]});assert.equal((await choice)[0].value,'Fire');
  }finally{close?.();delete globalThis.chrome;}
 });
+
+test('response editor owns the document connection and widget actions route only to that document',async()=>{
+ const editorSource=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const presentationSource=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ const mainEditor=editorSource.slice(editorSource.indexOf('editor = new EditorView({ parent:host'));
+ assert.match(mainEditor,/documentBuilderContext\.of\(\{documentId:builderDocumentId/);
+ assert.match(presentationSource,/view\.state\.facet\(documentBuilderContext\)/);
+ assert.doesNotMatch(presentationSource,/dataset\.builderDocumentId/);
+ const ports=[];
+ globalThis.chrome={runtime:{connect(){
+  const state={sent:[],receive:undefined,disconnect:undefined};ports.push(state);
+  return {onMessage:{addListener(cb){state.receive=cb;}},onDisconnect:{addListener(cb){state.disconnect=cb;}},postMessage(message){state.sent.push(message);},disconnect(){state.disconnect?.();}};
+ }}};
+ let closeA,closeB;
+ try{
+  closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
+  await Promise.resolve();
+  ports.forEach(port=>port.receive({type:'ready'}));
+  const result=selectBuilderWidget('widget-session-2',true,'doc-b');
+  assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
+  ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
+  assert.equal((await result)[0].checked,true);
+  await assert.rejects(selectBuilderWidget('widget-session-2',true,''),/Link the original/);
+ }finally{closeA?.();closeB?.();delete globalThis.chrome;}
+});

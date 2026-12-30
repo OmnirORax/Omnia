@@ -5,7 +5,7 @@ import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilde
 import {bindDropdown} from '../ui/dropdown.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {StateEffect,StateField,Transaction} from '@codemirror/state';
+import {Facet,StateEffect,StateField,Transaction} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type {SyntaxNode} from '@lezer/common';
@@ -16,6 +16,20 @@ import { markdownHTML } from './markdown.ts';
 import type { TextPart } from './model.ts';
 import type { World,Structure } from '../core/model.ts';
 
+// Bind the actual response editor to its Builder document, independently of
+// the prompt editor and of presentation DOM attributes.
+type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void};
+export const documentBuilderContext=Facet.define<DocumentBuilderContext,DocumentBuilderContext|undefined>({combine:values=>values[0]});
+function builderDocumentId(view:EditorView):string{
+ const context=view.state.facet(documentBuilderContext);
+ if(!context?.documentId)throw Error('Missing Builder document connection identity.');
+ return context.documentId;
+}
+function reportWidgetError(view:EditorView,id:string,action:string,error:unknown):string{
+ const message=error instanceof Error?error.message:String(error);
+ view.state.facet(documentBuilderContext)?.onError(id,action,message);
+ return message;
+}
 export const refreshDocumentGlyphs=StateEffect.define<void>();
 const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
@@ -67,7 +81,7 @@ const documentLinkEvents=EditorView.domEventHandlers({
   if(!anchor)return false;
   if(anchor.dataset.fileAction==='true'){
    event.preventDefault();
-   if(!event.altKey&&!event.shiftKey)activateBuilderFile(anchor.dataset.fileId||'',view.dom.dataset.builderDocumentId||'');
+   if(!event.altKey&&!event.shiftKey){const context=view.state.facet(documentBuilderContext);if(context)activateBuilderFile(anchor.dataset.fileId||'',context.documentId);}
    return true;
   }
   if(anchor.dataset.documentFile==='true')return false;
@@ -103,16 +117,15 @@ class DocumentResponseWidget extends WidgetType {
    trigger.style.cssText='display:inline-flex;align-items:center;color:inherit;font:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left';
    status.setAttribute('aria-live','polite');span.append(trigger,select,status);
    const dropdown=bindDropdown(span,select,trigger);this.dropdowns.set(span,dropdown.dispose);
-   const documentId=view.dom.dataset.builderDocumentId||'';
    let busy=false;
-   const report=(error:unknown)=>{status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);};
+   const report=(action:string,error:unknown)=>{status.textContent=' · failed';span.title=reportWidgetError(view,w.id,action,error);};
    trigger.addEventListener('mousedown',event=>event.stopPropagation());
    trigger.addEventListener('click',async event=>{
     event.preventDefault();event.stopPropagation();if(busy)return;
     if(trigger.getAttribute('aria-expanded')==='true'){dropdown.close();return;}
     busy=true;status.textContent=' · …';
     try{
-     const states=await openBuilderWidgetOptions(w.id,documentId),state=states.find(item=>item.id===w.id);
+     const states=await openBuilderWidgetOptions(w.id,builderDocumentId(view)),state=states.find(item=>item.id===w.id);
      if(state?.kind!=='dropdown'||!state.optionsKnown||!state.options.length)throw Error('ChatGPT did not expose dropdown options.');
      if(!span.isConnected)return;
      const options=state.options.map((option,i)=>{const item=new Option(option.label,String(i));item.disabled=option.disabled;item.selected=option.selected;return item;});
@@ -122,15 +135,15 @@ class DocumentResponseWidget extends WidgetType {
       const option=state.options[Number(select.value)];if(!option||option.disabled||busy)return;
       busy=true;status.textContent=' · …';
       try{
-       const states=await chooseBuilderWidgetOption(w.id,option.value,documentId),confirmed=states.find(item=>item.id===w.id);
+       const states=await chooseBuilderWidgetOption(w.id,option.value,builderDocumentId(view)),confirmed=states.find(item=>item.id===w.id);
        if(confirmed?.kind!=='dropdown')throw Error('ChatGPT did not confirm the dropdown selection.');
        trigger.textContent=w.label+' · '+responseWidgetValue(confirmed)+' ▾';status.textContent='';
        if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
-      }catch(error){select.selectedIndex=selected;dropdown.sync();report(error);}
+      }catch(error){select.selectedIndex=selected;dropdown.sync();report('choose-option',error);}
       finally{busy=false;}
      };
      dropdown.sync();status.textContent='';trigger.focus({preventScroll:true});dropdown.open();
-    }catch(error){report(error);}
+    }catch(error){report('open-options',error);}
     finally{busy=false;}
    });
    return span;
@@ -156,12 +169,12 @@ class DocumentResponseWidget extends WidgetType {
    range.addEventListener('change',async()=>{
     if(range.disabled)return;const requested=Number(range.value);range.disabled=true;status.textContent=' · …';
     try{
-     const states=await setBuilderWidgetValue(w.id,requested,view.dom.dataset.builderDocumentId||'');
+     const states=await setBuilderWidgetValue(w.id,requested,builderDocumentId(view));
      const confirmed=states.find(state=>state.id===w.id);if(!confirmed||confirmed.kind!=='slider')throw Error('ChatGPT did not return this slider.');
      range.value=String(confirmed.value);value.textContent=responseWidgetValue(confirmed);
      if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
      status.textContent='';span.title='Change this slider in the linked ChatGPT reply';
-    }catch(error){range.value=String(w.value);value.textContent=responseWidgetValue(w);status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);}
+    }catch(error){range.value=String(w.value);value.textContent=responseWidgetValue(w);status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'set-value',error);}
     finally{range.disabled=false;}
    });
   }else if(content instanceof HTMLButtonElement&&w.kind==='choice'){
@@ -172,13 +185,13 @@ class DocumentResponseWidget extends WidgetType {
     event.preventDefault();event.stopPropagation();if(content.disabled)return;
     content.disabled=true;status.textContent=' · …';
     try{
-     const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true,view.dom.dataset.builderDocumentId||'');
+     const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true,builderDocumentId(view));
      if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this choice.');
      if(!view.dom.isConnected)return;
      const changes=responseWidgetChanges(view.state.doc.toString(),states);
      if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});
      status.textContent='';span.title='Change this choice in the linked ChatGPT reply';
-    }catch(error){status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);content.setAttribute('aria-label',w.label+'; '+span.title);}
+    }catch(error){status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'select',error);content.setAttribute('aria-label',w.label+'; '+span.title);}
     finally{content.disabled=false;}
    });
   }else span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
@@ -335,7 +348,7 @@ export function documentPresentation(read: () => World) {
       if(!anchor||!this.view.dom.contains(anchor))return;
       event.preventDefault();
       event.stopPropagation();
-      if(anchor.dataset.fileAction==='true')activateBuilderFile(anchor.dataset.fileId||'',this.view.dom.dataset.builderDocumentId||'');
+      if(anchor.dataset.fileAction==='true'){const context=this.view.state.facet(documentBuilderContext);if(context)activateBuilderFile(anchor.dataset.fileId||'',context.documentId);}
       else if(anchor.dataset.documentFile==='true')anchor.click();
       else window.open(anchor.href,'_blank','noopener,noreferrer');
     };

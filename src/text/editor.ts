@@ -54,7 +54,7 @@ import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, s
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
-import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
+import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs,documentBuilderContext } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean,generated?:{from:number;insert:string}) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
@@ -1443,7 +1443,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function createDraftState(){
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
       ...documentEditing,documentTablePresentation(read),glyphField,documentPalette,
-      EditorView.editorAttributes.of({'data-ui-paint-owner':'document','data-builder-document-id':builderDocumentId}),
+      EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
@@ -1471,6 +1471,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800))}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
