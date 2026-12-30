@@ -61,7 +61,7 @@ const documentLinkEvents=EditorView.domEventHandlers({
 
 });
 const documentLinkTheme=EditorView.theme({
- '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(2px, 0.13em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.21em',cursor:'pointer'},
+ '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(3px, 0.19em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.26em',cursor:'pointer'},
  '.document-external-link.document-citation':{
   border:'2px solid '+UI_DECORATION.color,borderRadius:'0.55em',boxShadow:UI_DECORATION.shadow,
   paddingInline:'0.32em',marginInline:'0.12em',textDecoration:'none',boxDecorationBreak:'clone',
