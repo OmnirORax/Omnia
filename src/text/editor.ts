@@ -1032,7 +1032,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='picker-result'){
       if(event.message)feedback(event.message);
-      if(event.current)builderPicker.textContent=event.current;
+      if(event.current)builderPicker.textContent=event.current;else builderPicker.textContent='Model';
       builderChoices.replaceChildren(new Option('Choose model',''),...event.items.map(item=>new Option(item,item)));
       builderChoices.hidden=!event.items.length;
       builderEffort.hidden=builderEffortLabel.hidden=!event.effort;
