@@ -671,9 +671,9 @@
   }catch{return '';}
   let action=false;
   if(!url&&!fileId&&node.matches('[role="link"]')){
-   const actionName=rowText.match(/[A-Za-z0-9_.-]+\\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\\b/i)?.[0]||'';
+   const actionName=rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
    const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
-   if(/^download(?:\\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&/\\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName)){
+   if(/^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&/\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName)){
     let id=fileActionIds.get(node);
     if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
     fileActionNodes.set(id,node);
