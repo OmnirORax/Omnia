@@ -32,5 +32,6 @@ test('shared table cell edges are deduplicated in the AC mask geometry',()=>{
   const root={querySelectorAll:()=>[make(0,20),make(0,20)]};
   const shapes=readDocumentTableBorders(root,0,0);
   assert.equal(shapes.length,4);
+  assert.ok(shapes.every(shape=>shape.elements.length===2));
  }finally{globalThis.getComputedStyle=original;}
 });
