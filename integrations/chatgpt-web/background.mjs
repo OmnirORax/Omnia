@@ -329,6 +329,17 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   else notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});
   return;
  }
+ const retainedOutbound=binding?.outboundActivityJob;
+ if(retainedOutbound&&message?.type==='progress'&&message.phase==='activity-tree'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
+  const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
+  if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){
+   retainedOutbound.activityIds??=new Set();retainedOutbound.activityIds.add(message.activityId);
+   const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)retainedOutbound.activityIds.add(value.id);for(const child of value.children||[])register(child);};
+   register(message.tree);
+   notify(binding.port,{type:'outbound-activity-tree',id:retainedOutbound.id,activityId:message.activityId,label:message.label,tree:message.tree});
+  }
+  return;
+ }
  const job=active;
  if(!isPairedResult(sender,job,message))return;
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}

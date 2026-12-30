@@ -79,6 +79,7 @@ export type BuilderSyncEvent=
  | {type:'manual-activity-content';id:string;activityId:string;label:string;text:string}
  | {type:'manual-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
  | {type:'manual-activity-clear';id:string}
+ | {type:'outbound-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
@@ -111,6 +112,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});
     else if(event.type==='manual-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'manual-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='manual-activity-content'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.text==='string'&&event.text.length<=20000)onEvent({type:'manual-activity-content',id,activityId:event.activityId,label:event.label,text:event.text});
+    else if(event.type==='outbound-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'outbound-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='manual-activity-clear')onEvent({type:'manual-activity-clear',id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
