@@ -734,15 +734,67 @@
   if(rows.some(row=>!row.option.label)||new Set(rows.map(row=>row.option.value)).size!==rows.length)return [];
   return rows;
  }
+ function dropdownOpenState(node,previous){
+  return node?.getAttribute('aria-expanded')==='true'||node?.getAttribute('data-state')==='open'||Boolean(linkedDropdownPopup(node,previous));
+ }
+ function dispatchDropdownKey(node,key){
+  if(typeof KeyboardEvent!=='function')return false;
+  const code=key===' '?'Space':key;
+  node.focus?.({preventScroll:true});
+  for(const type of ['keydown','keyup'])node.dispatchEvent(new KeyboardEvent(type,{key,code,bubbles:true,cancelable:true,composed:true}));
+  return true;
+ }
+ // Custom triggers need not implement HTMLElement.click() as an activation.
+ // Exercise their public keyboard and pointer handlers, stopping as soon as
+ // this particular popup opens (never double-toggle an open control).
+ async function openResponseDropdown(entry,previous,stillCurrent,attempts){
+  const node=entry.node;
+  const opened=()=>dropdownOpenState(entry.node,previous);
+  const observe=async name=>{await pause(100);const open=opened();attempts.push({method:name,open,expanded:entry.node.getAttribute('aria-expanded'),state:entry.node.getAttribute('data-state')});return open;};
+  if(opened())return true;
+  node.click();if(await observe('click'))return true;
+  for(const key of ['Enter',' ','ArrowDown']){
+   if(!stillCurrent()||!node.isConnected)return false;
+   if(dispatchDropdownKey(node,key)&&await observe('key:'+key))return true;
+  }
+  if(!stillCurrent()||!node.isConnected)return false;
+  // Radix-like selectors often open in pointerdown instead of click.
+  const rect=node.getBoundingClientRect?.(),coords={clientX:rect?rect.left+rect.width/2:0,clientY:rect?rect.top+rect.height/2:0};
+  const common={...coords,button:0,bubbles:true,cancelable:true,composed:true};
+  if(typeof PointerEvent==='function'){
+   node.dispatchEvent(new PointerEvent('pointerdown',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}));
+   const pointerOpened=await observe('pointerdown');
+   if(node.isConnected)node.dispatchEvent(new PointerEvent('pointerup',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0}));
+   if(pointerOpened||opened())return true;
+  }
+  if(typeof MouseEvent==='function'&&stillCurrent()&&node.isConnected){
+   node.dispatchEvent(new MouseEvent('mousedown',{...common,buttons:1,detail:1}));
+   const mouseOpened=await observe('mousedown');
+   if(node.isConnected)node.dispatchEvent(new MouseEvent('mouseup',{...common,buttons:0,detail:1}));
+   if(mouseOpened||opened())return true;
+   // A real click has detail=1; HTMLElement.click() uses detail=0.
+   if(node.isConnected)node.dispatchEvent(new MouseEvent('click',{...common,detail:1}));
+   if(await observe('mouse-click'))return true;
+  }
+  return opened();
+ }
+ async function closeResponseDropdown(entry,popup,previous,stillCurrent){
+  if(!stillCurrent()||!entry.node.isConnected||!dropdownOpenState(entry.node,previous))return;
+  // Escape is the conventional close action for accessible list/dialog menus.
+  if(popup&&dispatchDropdownKey(popup,'Escape')){await pause(75);if(!dropdownOpenState(entry.node,previous))return;}
+  if(dispatchDropdownKey(entry.node,'Escape')){await pause(75);if(!dropdownOpenState(entry.node,previous))return;}
+  entry.node.click();
+  await pause(75);
+ }
  async function dropdownWidgetAction(entry,id,before,message,stillCurrent){
   const native=entry.node.tagName==='SELECT',opening=message.action==='open-options';
-  let popup,opened=false,rows=[];
+  let popup,opened=false,rows=[],previous=new Set(),attempts=[];
   const fail=(error,diagnostic={})=>({accepted:false,error,diagnostic:{kind:'dropdown',action:message.action,...diagnostic}});
   try{
    if(native)rows=dropdownRows(entry.node,before,true);
    else{
-    const previous=new Set(dropdownPopups()),alreadyOpen=entry.node.getAttribute('aria-expanded')==='true';
-    if(!alreadyOpen){entry.node.click();opened=true;}
+    previous=new Set(dropdownPopups());const alreadyOpen=dropdownOpenState(entry.node,previous);
+    if(!alreadyOpen){opened=true;await openResponseDropdown(entry,previous,stillCurrent,attempts);}
     for(let i=0;i<20&&stillCurrent();i++){
      popup=linkedDropdownPopup(entry.node,previous);
      if(popup){rows=dropdownRows(popup,before);if(rows.length)break;}
@@ -750,7 +802,7 @@
     }
    }
    if(!stillCurrent())return fail('The linked reply changed while opening the dropdown.');
-   if(!rows.length)return fail('Could not uniquely discover this dropdown’s options.',{expanded:entry.node.getAttribute('aria-expanded'),popup:popup?.getAttribute('role'),candidates:popup?unique([...popup.querySelectorAll('button,[role],[data-value]')]).filter(visible).slice(0,20).map(node=>({tag:node.tagName,role:node.getAttribute('role'),label:widgetString(node.textContent),state:node.getAttribute('data-state')})):[]});
+   if(!rows.length)return fail('Could not uniquely discover this dropdown’s options.',{expanded:entry.node.getAttribute('aria-expanded'),state:entry.node.getAttribute('data-state'),controls:entry.node.getAttribute('aria-controls'),attempts,popup:popup?.getAttribute('role'),candidates:popup?unique([...popup.querySelectorAll('button,[role],[data-value]')]).filter(visible).slice(0,20).map(node=>({tag:node.tagName,role:node.getAttribute('role'),label:widgetString(node.textContent),state:node.getAttribute('data-state')})):[]});
    if(opening)return {accepted:true,states:[{...before,options:rows.map(row=>row.option),optionsKnown:true}]};
    const row=rows.find(item=>item.option.value===message.value);
    if(!row||row.option.disabled)return fail('The requested dropdown option is unavailable.');
@@ -761,7 +813,7 @@
      entry.node.dispatchEvent(new Event('input',{bubbles:true}));entry.node.dispatchEvent(new Event('change',{bubbles:true}));
     }
    }else if(!row.option.selected)row.node.click();
-   if(!native&&opened&&stillCurrent()&&entry.node.isConnected&&entry.node.getAttribute('aria-expanded')==='true'){await pause(100);if(entry.node.getAttribute('aria-expanded')==='true')entry.node.click();opened=false;}
+   if(!native&&opened){await pause(100);await closeResponseDropdown(entry,popup,previous,stillCurrent);opened=false;}
    let confirmations=0;
    for(let i=0;i<16&&stillCurrent();i++){
     const current=liveWidgetState(id,entry);
@@ -776,7 +828,7 @@
    return fail('ChatGPT did not confirm the requested dropdown selection.',widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)));
   }finally{
    // Restore the source popup after our read, without touching unrelated UI.
-   if(opened&&stillCurrent()&&entry.node.isConnected&&entry.node.getAttribute('aria-expanded')==='true')entry.node.click();
+   if(opened)await closeResponseDropdown(entry,popup,previous,stillCurrent);
   }
  }
  async function activateResponseWidget(message){

@@ -1502,3 +1502,26 @@ test('response editor owns the document connection and widget actions route only
   await assert.rejects(selectBuilderWidget('widget-session-2',true,''),/Link the original/);
  }finally{closeA?.();closeB?.();delete globalThis.chrome;}
 });
+
+test('dropdown opens through its public pointer handler when synthetic click and keys do nothing',async()=>{
+ const trigger=new FixtureNode('span',{role:'button',type:'button','aria-haspopup':'dialog','aria-expanded':'false','data-state':'closed','aria-controls':'pointer-popup'});trigger.innerText='Water';
+ const first=new FixtureNode('button',{role:'option','aria-selected':'true'});first.innerText='Water';
+ const second=new FixtureNode('button',{role:'option','aria-selected':'false'});second.innerText='Fire';
+ const popup=new FixtureNode('div',{role:'dialog',id:'pointer-popup'},[first,second]);popup.hidden=true;
+ const root=new FixtureNode('div',{},[trigger]);const page=new FixtureNode('main',{},[root,popup]);
+ let attempts=0,opens=0;
+ const setOpen=value=>{popup.hidden=!value;trigger.attrs['aria-expanded']=String(value);trigger.attrs['data-state']=value?'open':'closed';};
+ trigger.click=()=>{attempts++;};
+ trigger.onDispatch=event=>{if(event.type==='pointerdown'){assert.equal(event.pointerType,'mouse');opens++;setOpen(true);}};
+ popup.onDispatch=event=>{if(event.type==='keydown'&&event.key==='Escape')setOpen(false);};
+ second.click=()=>{trigger.innerText='Fire';first.attrs['aria-selected']='false';second.attrs['aria-selected']='true';setOpen(false);};
+ const SyntheticEvent=class{constructor(type,attrs){this.type=type;Object.assign(this,attrs);}};
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:s=>page.querySelectorAll(s),getElementById:id=>id==='pointer-popup'?popup:null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,KeyboardEvent:SyntheticEvent,PointerEvent:SyntheticEvent,MouseEvent:SyntheticEvent,setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();const text=api.replyContentText(root),[id]=responseWidgetIds(text);api.rememberReplyWidgets({id:'job'},text,[root]);
+ const action={binding:'link',path:'/c/test',widgetId:id};
+ const discovered=await api.activateResponseWidget({...action,action:'open-options'});
+ assert.equal(discovered.accepted,true,discovered.error);assert.deepEqual(Array.from(discovered.states[0].options,o=>o.value),['Water','Fire']);assert.equal(popup.hidden,true);
+ const selected=await api.activateResponseWidget({...action,action:'choose-option',value:'Fire'});
+ assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,2);assert.equal(attempts,2);assert.equal(popup.hidden,true);
+});
