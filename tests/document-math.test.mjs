@@ -132,7 +132,7 @@ test('visible KaTeX leaf glyphs enroll in document ink',()=>{
 });
 
 test('table-cell math is emitted for the shared native math renderer',()=>{
- const table=['| Concept | Expression |','| --- | --- |','| Derivative | $\\\\frac{d}{dx}x^n=nx^{n-1}$ |','| Field | $\\\\nabla\\\\times\\\\mathbf{E}$ |'].join('\\n');
+ const table=['| Concept | Expression |','| --- | --- |','| Derivative | $\\frac{d}{dx}x^n=nx^{n-1}$ |','| Field | $\\nabla\\times\\mathbf{E}$ |'].join('\\n');
  const source={version:1,content:[table]};
  const html=markdownHTML(source,()=>'',0,true);
  assert.equal((html.match(/data-document-math=/g)||[]).length,2);
