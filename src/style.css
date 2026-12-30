@@ -236,6 +236,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 }
 /* CSS table borders are rasterized into the same AC mask as document glyphs. */
 [data-document-color-field-active] [data-gpu-glow-border] { border-color:transparent !important; }
+[data-document-color-field-active] [data-gpu-glow-border] svg { opacity:0; }
 /* MathML glyphs use their own native foreground paint, not necessarily HTML's
    text-fill property. Hide only tokens successfully reproduced by the mask. */
 [data-document-image-pixels] [data-document-color-field-active] .document-math math .cm-image-palette[data-gpu-glow-glyph]{color:transparent}
