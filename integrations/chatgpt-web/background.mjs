@@ -132,9 +132,10 @@ function connectSync(port){
   // A heartbeat is valid for the lifetime of the bound port. It must not be
   // consumed by the one-shot bind guard.
   if(message?.type==='activity-toggle'){
-   if(!link||binding!==link||!link.ready||link.suspended||!link.job||typeof message.activityId!=='string'||!link.job.activityIds?.has(message.activityId)){notify(port,{type:'manual-progress',id:link?.job?.id||'',message:'That ChatGPT activity control is no longer current.'});return;}
-   try{const reply=await sendToChatGPT(link.target,{type:'omnium-activity-toggle',binding:link.id,jobId:link.job.id,activityId:message.activityId});if(reply?.accepted!==true)notify(port,{type:'manual-progress',id:link.job.id,message:reply?.error||'ChatGPT did not accept the activity toggle.'});}
-   catch(error){notify(port,{type:'manual-progress',id:link.job.id,message:error?.message||'Could not reach the ChatGPT activity control.'});}
+   const task=message.source==='outbound'?link?.outboundActivityJob:link?.job;
+   if(!link||binding!==link||!link.ready||link.suspended||!task||typeof message.activityId!=='string'||!task.activityIds?.has(message.activityId)){notify(port,{type:'manual-progress',id:task?.id||link?.job?.id||'',message:'That ChatGPT activity control is no longer current.'});return;}
+   try{const reply=await sendToChatGPT(link.target,{type:'omnium-activity-toggle',...(message.source==='outbound'?{}:{binding:link.id}),jobId:task.id,activityId:message.activityId});if(reply?.accepted!==true)notify(port,{type:'manual-progress',id:task.id,message:reply?.error||'ChatGPT did not accept the activity toggle.'});}
+   catch(error){notify(port,{type:'manual-progress',id:task.id,message:error?.message||'Could not reach the ChatGPT activity control.'});}
    return;
   }
   if(message?.type==='keepalive'){
@@ -254,7 +255,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(!used){used=true;
    if(message?.type!=='send'||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
-   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt,activityIds:new Set()};active=job;
+   job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt,activityIds:new Set()};active=job;if(binding&&binding.source===job.source)binding.outboundActivityJob=undefined;
    job.ready=(async()=>{const pair=await pairing();if(active!==job)throw Error('Builder task cancelled.');if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');await readyChatGPTTab(pair.target);if(active!==job)throw Error('Builder task cancelled.');job.target=pair.target;notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});const reply=await sendToChatGPT(job.target,{type:'omnium-send-start',id:job.id,prompt:job.prompt,attachments:message.attachments||[]});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');})().catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
   }
   if(!job||active!==job)return;
@@ -332,11 +333,11 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  if(!isPairedResult(sender,job,message))return;
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}
  if(message.type==='progress'){
-  if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
+  if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
   if(message.phase==='activity-tree'){
    const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
    if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){job.activityIds??=new Set();job.activityIds.add(message.activityId);
-    const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);
+    const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;
     notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
   }

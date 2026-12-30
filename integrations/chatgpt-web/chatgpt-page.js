@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- let active,sync;
+ let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
  const activityControlLabelsById=new Map();
@@ -970,7 +970,7 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
-   const job=active;let node=activityControlById.get(message.activityId);
+   const job=message.binding?active:(active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined);let node=activityControlById.get(message.activityId);
    // React can replace the nested disclosure button between tree capture and
    // the user's click. Resolve its current counterpart inside this activity.
    if((!node||!node.isConnected)&&job?.activityRoot?.isConnected){
@@ -978,7 +978,7 @@
     if(label)node=[...job.activityRoot.querySelectorAll(publicActivityControlSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
    }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
-   const outbound=Boolean(job&&job===active&&!job.binding&&job.id===message.jobId);
+   const outbound=Boolean(job&&!job.binding&&job.id===message.jobId);
    if((!manual&&!outbound)||!node||!visible(node)||!node.matches(publicActivityControlSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
@@ -1002,11 +1002,11 @@
    return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
-  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id)activityJob=undefined;return;}
   if(message?.type==='omnium-send-start'){
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
-   const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;respond({accepted:true});return;
+   const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
   }
   if(message?.type==='omnium-attachment-chunk'){
    const job=active;if(!job||job.id!==message.id||!Number.isInteger(message.index)||!job.attachments?.[message.index]||typeof message.chunk!=='string'||!message.chunk.length||message.chunk.length>256*1024)return;
@@ -1018,7 +1018,7 @@
   }
   if(message?.type==='omnium-send'){
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
-   const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
+   const job={id:message.id};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
  };
  chrome.runtime.onMessage.addListener(receive);
