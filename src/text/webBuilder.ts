@@ -73,17 +73,31 @@ export function retainBuilderActivityTree(previous:ActivityTreeNode|undefined,ne
  if(!previous)return next;
  const clean=(value:string)=>value.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
  const detailCount=(node:ActivityTreeNode):number=>(node.kind==='text'||node.kind==='link'?1:0)+(node.children||[]).reduce((sum,child)=>sum+detailCount(child),0);
- const merge=(older:ActivityTreeNode,newer:ActivityTreeNode):ActivityTreeNode=>{
-  const children=[...(newer.children||[])],keys=new Set(children.map(child=>child.kind+'|'+clean(child.label)));
-  for(const child of older.children||[]){const key=child.kind+'|'+clean(child.label);if(!keys.has(key)){children.push(child);keys.add(key);}}
-  return {...newer,children};
+ // A collapsed control can omit its descendants from later snapshots. Match
+ // controls by native identity first, then stable label; keep their subtrees
+ // and use the newer expansion state when that control is actually present.
+ const identity=(node:ActivityTreeNode):string=>{
+  const label=clean(node.label).replace(/^searching (\d+ websites?)$/,'searched $1');
+  if(node.kind==='group')return 'group|'+((node.children||[]).map(identity).find(key=>key.startsWith('control|')||key.startsWith('group|'))??'');
+  return node.kind+'|'+label+(node.kind==='link'?'|'+(node.host||''):'');
  };
- if(clean(previous.label)===clean(next.label)&&previous.kind===next.kind)return merge(previous,next);
+ const matches=(a:ActivityTreeNode,b:ActivityTreeNode)=>a.kind===b.kind&&((a.id&&a.id===b.id)||identity(a)===identity(b));
+ const merge=(older:ActivityTreeNode,newer:ActivityTreeNode):ActivityTreeNode=>{
+  const children=[...(newer.children||[])],used=new Set<number>();
+  for(const child of older.children||[]){
+   let at=children.findIndex((candidate,index)=>!used.has(index)&&child.id&&candidate.id===child.id&&candidate.kind===child.kind);
+   if(at<0)at=children.findIndex((candidate,index)=>!used.has(index)&&matches(child,candidate));
+   if(at<0){children.push(child);used.add(children.length-1);}
+   else{children[at]=merge(child,children[at]);used.add(at);}
+  }
+  return {...newer,...(children.length?{children}:{})};
+ };
+ if(matches(previous,next)||previous.kind==='group'&&next.kind==='group')return merge(previous,next);
  // ChatGPT replaces its detailed live activity panel with a compact elapsed-time
  // disclosure at completion. Keep the last detailed panel nested under that summary.
  if(next.kind==='control'&&/^worked for \d{1,4}[sm]$/i.test(next.label)&&detailCount(previous)>0){
-  const children=[...(next.children||[])];
-  if(!children.some(child=>child.kind===previous.kind&&clean(child.label)===clean(previous.label)))children.push(previous);
+  const children=[...(next.children||[])],at=children.findIndex(child=>matches(child,previous));
+  if(at<0)children.push(previous);else children[at]=merge(previous,children[at]);
   return {...next,children};
  }
  return next;

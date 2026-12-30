@@ -82,6 +82,29 @@ test('same activity tree updates keep previously captured details',()=>{
  const retained=retainBuilderActivityTree(previous,refreshed);
  assert.equal(retained.children[0].host,'agentry.news');
 });
+test('retained completion snapshots preserve nested website groups and independent expansion states',()=>{
+ const site={kind:'link',label:'Example',host:'example.com'};
+ const searching={kind:'control',id:'search-live',label:'Searching 10 websites',expanded:true,children:[site]};
+ const tools={kind:'control',id:'tool',label:'Searched 2 websites',expanded:false,children:[{kind:'link',label:'Other',host:'other.example'}]};
+ const live={kind:'group',label:'',children:[searching,tools]};
+ const summary={kind:'control',id:'worked',label:'Worked for 8s',expanded:false,children:[]};
+ const retained=retainBuilderActivityTree(live,summary);
+ assert.equal(retained.children[0].children.length,2);
+ const expanded={...summary,expanded:true,children:[{kind:'group',label:'',children:[{...searching,id:'search-finished',label:'Searched 10 websites',expanded:false,children:[]},{...tools,expanded:true,children:[]}]}]};
+ const merged=retainBuilderActivityTree(retained,expanded);
+ const children=merged.children[0].children;
+ assert.equal(merged.expanded,true);assert.equal(children.length,2);
+ assert.equal(children[0].id,'search-finished');assert.equal(children[0].expanded,false);assert.equal(children[0].children[0].host,'example.com');
+ assert.equal(children[1].expanded,true);assert.equal(children[1].children[0].host,'other.example');
+ const closed=retainBuilderActivityTree(merged,summary);
+ assert.equal(closed.expanded,false);assert.equal(closed.children[0].children[1].expanded,true);
+});
+test('both live and completed activity snapshots use the same tree presentation',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.equal((editor.match(/presentBuilderActivityTree\(event\.tree,event\.label,/g)||[]).length,4);
+ assert.ok(editor.includes('node.expanded=details.open;if(node.id&&liveActivityControls.has(node.id))'));
+ assert.ok(!editor.includes("renderActivityTree(event.tree,"));
+});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
