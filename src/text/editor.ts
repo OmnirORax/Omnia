@@ -16,6 +16,7 @@ import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
 import {documentFoldBindings} from './folding.ts';
 import {compactDocumentPaste} from './clipboard.ts';
+import {documentCodeBlockControls} from './codeBlockControls.ts';
 import {bindFileDrop} from './attachmentDrop.ts';
 import {travelGlobalHistory,universalHistory} from '../core/universalHistory';
 import {registerContextActions} from '../ui/contextActions';
@@ -1305,7 +1306,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentCodeBlockControls, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
