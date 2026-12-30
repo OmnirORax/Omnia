@@ -1,3 +1,4 @@
+import {shortcutFocusOverrideActive} from './shortcutFocusOverride.ts';
 type WindowRoot = Pick<HTMLElement, 'contains' | 'isConnected'>;
 type HorizontalEdge='left'|'right';
 /** One Escape closes one live window. Outside presses leave it registered. */
@@ -54,7 +55,7 @@ let listening = false;
 export function registerWindow(root: HTMLElement, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown,moveHorizontal?:(edge:HorizontalEdge)=>unknown) {
   if (!listening) {
     listening = true;
-    window.addEventListener('keydown',event=>{if(!event.repeat&&(event.code==='CapsLock'||event.key==='CapsLock'))document.documentElement.toggleAttribute('data-window-pointer-bypass');},true);
+    window.addEventListener('keydown',event=>{if(!event.repeat&&(event.code==='CapsLock'||event.key==='CapsLock')&&(shortcutFocusOverrideActive()||document.documentElement.hasAttribute('data-window-pointer-bypass')))document.documentElement.toggleAttribute('data-window-pointer-bypass');},true);
     const nativeInput=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input:not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,select,[role="combobox"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
     const activate = (event: Event) => {
       if(!(event.target instanceof Node))return;

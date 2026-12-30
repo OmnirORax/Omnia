@@ -1,3 +1,4 @@
+import {toggleShortcutFocusOverride,shortcutFocusOverrideActive} from '../src/ui/shortcutFocusOverride.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWindowDismissal} from '../src/ui/windowDismissal.ts';
@@ -83,6 +84,8 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   document.documentElement.setAttribute('data-window-pointer-bypass');
   dispose=registerWindow(dial,()=>{},1,true,()=>calls++);
   assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false,'focused mode cannot hide windows');
+  toggleShortcutFocusOverride();
   send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
   const closeNew=registerWindow(new Element(),()=>{});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);closeNew();
   send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
@@ -94,7 +97,7 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   document.activeElement=opening;send('keydown',opening);send('keyup',opening);assert.equal(calls,3);
   dispose();document.activeElement=new Element('body');const next=new Element();replacement=registerWindow(next,()=>{},1,true,()=>calls++);
   assert.equal(document.activeElement,next,'a replacement dial stage receives keyboard ownership without another pointer click');send('keydown',document.activeElement);send('keyup',document.activeElement);assert.equal(calls,4);
- }finally{replacement?.();dispose?.();for(const [name,value]of Object.entries(saved))if(value===undefined)delete globalThis[name];else globalThis[name]=value;}
+ }finally{if(shortcutFocusOverrideActive())toggleShortcutFocusOverride();replacement?.();dispose?.();for(const [name,value]of Object.entries(saved))if(value===undefined)delete globalThis[name];else globalThis[name]=value;}
 });
 
 test('hovered window becomes the shared target for Escape, confirmation and ownership',()=>{
