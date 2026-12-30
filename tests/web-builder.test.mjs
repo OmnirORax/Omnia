@@ -140,7 +140,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false}){
  let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -261,7 +261,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const done=new Promise(resolve=>{
-  runInNewContext(pageSource,{
+  runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,crypto:{randomUUID:()=> 'manual-job'},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}},clearTimeout(){}}:{}),
@@ -672,6 +672,33 @@ test('unannotated native disclosure follows rendered panel through open and clos
  assert.equal(closed.kind,'control');assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
  panel.hidden=false;
  assert.equal(serializeActivityTree(root,control).expanded,true);
+});
+test('activity capture exceptions do not interrupt reply deltas or completion',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:'complete',activityCaptureFault:true});
+  assert.equal(fixture.result.type,'complete',fixture.result.message);
+  assert.equal(fixture.result.text,'Done');
+  assert.ok(fixture.reports.some(report=>report.phase==='delta'&&report.text==='Done'));
+  assert.ok(fixture.reports.some(report=>report.message?.includes('activity-capture disabled; error=fixture activity failure')));
+ }
+});
+test('expanded elapsed header skips its empty spacer and captures adjacent tool row without the answer',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const group=(children,attrs={})=>{const node=make('div','',attrs,children);Object.defineProperties(node,{innerText:{get(){return this.children.filter(child=>!child.hidden).map(child=>child.innerText).join(' ');}},childNodes:{get(){return this.children;}}});return node;};
+ const worked=make('button','Worked for 8s',{'aria-expanded':'true'});
+ const headerRow=group([group([group([worked])]),make('div')]);
+ const contents=group([make('span','Fetching repository information')]);contents.displayContents=true;
+ const panel=group([contents]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const output=group([heading,make('div','ANSWER_MARKER')]);
+ const root=group([make('div','You said: PROMPT_MARKER'),headerRow,panel,output]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const tree=serializeActivityTree(root,worked);
+ assert.equal(tree.kind,'control');assert.equal(tree.expanded,true);
+ assert.ok(JSON.stringify(tree.children).includes('Fetching repository information'));
+ assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));assert.ok(!JSON.stringify(tree).includes('PROMPT_MARKER'));
 });
 test('completed visible activity remains discoverable behind a long answer',()=>{
  const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};

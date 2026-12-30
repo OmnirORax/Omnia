@@ -244,7 +244,18 @@
    };
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
-   const rendered=node=>{if(!visible(node))return false;for(let current=node;current;current=current.parentElement){const style=getComputedStyle(current);if(style.display==='none'||style.visibility==='hidden')return false;if(current===node&&current.getClientRects&&[...current.getClientRects()].every(rect=>rect.width===0||rect.height===0))return false;if(current===root)break;}return true;};
+   const rendered=node=>{
+    if(!node?.isConnected||node.closest('[inert],[aria-hidden="true"],[hidden]'))return false;
+    for(let current=node;current;current=current.parentElement){
+     const style=getComputedStyle(current);
+     if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse')return false;
+     // A display:contents wrapper has no box, but its children can be visible.
+     if(current===node&&style.display!=='contents'&&[...current.getClientRects()].every(rect=>rect.width===0||rect.height===0))return false;
+     if(current===root)break;
+    }
+    return true;
+   };
+   const panelHasContent=node=>rendered(node)&&!node.matches(excluded)&&!excludedMessage(node)&&Boolean(normalized(node.innerText));
    // ChatGPT's disclosure button and its revealed panel are often sibling
    // branches, not descendants of the button and not connected by aria-controls.
    // Associate only the nearest wrapper containing exactly one disclosure,
@@ -255,7 +266,14 @@
     for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
-     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded)&&!excludedMessage(branch));
+     // The native header row contains an empty spacer. It is not the
+     // disclosed panel: continue to the next ancestor until an actual visible
+     // activity branch is found, stopping at the separate assistant answer.
+     const following=[];
+     for(const branch of branches.slice(index+1)){
+      if(excludedMessage(branch))break;
+      if(panelHasContent(branch))following.push(branch);
+     }
      if(!following.length)continue;
      // A panel can itself contain nested disclosure controls. Counting every
      // descendant button made the old "exactly one control" test reject that
@@ -848,7 +866,9 @@
  function beforeTurn(prompt){
   const before=readTurns(prompt).filter(r=>r.role==='user'),beforeNodes=new Set(before.map(r=>r.node)),ids=new Set(before.map(r=>r.id).filter(Boolean));
   const beforePlain=before.length?[]:plainPromptLeaves(prompt),plainBeforeNodes=new Set(beforePlain);
-  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),beforeActivity:new Map(publicActivityCandidates().map(({node,label})=>[node,label])),allowPlainFallback:before.length===0};
+  let beforeActivity=new Map(),activitySnapshotFailed=false;
+  try{beforeActivity=new Map(publicActivityCandidates().map(({node,label})=>[node,label]));}catch{activitySnapshotFailed=true;}
+  return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),beforeActivity,activitySnapshotFailed,allowPlainFallback:before.length===0};
  }
  async function waitForReply(job,prompt,snapshot,attachments=[]){
   let observer;
@@ -864,7 +884,18 @@
     reportedActivityTreeSignature='';reportedActivitySignature='';job.activityRoot=undefined;job.activityId=undefined;job.activityLabel=undefined;
     if(hadActivity)void report(job,'progress',{phase:'activity-clear'});
    };
-   const publishActivityTree=()=>{
+   let activityCaptureFailed=Boolean(snapshot.activitySnapshotFailed);
+   const guardActivity=callback=>{
+    if(activityCaptureFailed)return;
+    try{return callback();}catch(error){
+     activityCaptureFailed=true;
+     // Tool activity is supplementary: never let it fail a submitted turn.
+     clearActivityTree();
+     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-capture disabled; error='+String(error?.message||error).slice(0,200)});
+    }
+   };
+   if(activityCaptureFailed)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-capture disabled; initial activity snapshot failed'});
+   const publishActivityTree=()=>guardActivity(()=>{
     if(active!==job&&activityJob!==job)return;
     const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity);
     const root=activity&&findActivityRegion(activity.node,activity.label);
@@ -877,9 +908,9 @@
      reportedActivityTreeSignature=signature;
      void report(job,'progress',{phase:'activity-tree',activityId:activity.id,label:activity.label,tree});
     }
-   };
+   });
    job.publishActivityTree=publishActivityTree;
-   const scheduleActivityTree=()=>{if(activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
+   const scheduleActivityTree=()=>{if(activityCaptureFailed||activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -946,8 +977,9 @@
      reportedMatch=matchKind;
      void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=turn-match; match='+matchKind});
     }
-    if((ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
+    if(!activityCaptureFailed&&(ourUser||plainUser)&&now-lastPublicActivityAt>=1000){
      lastPublicActivityAt=now;
+     guardActivity(()=>{
      const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity),status=activity?.label||'';
      if(status!==reportedPublicActivity){
       reportedPublicActivity=status;
@@ -985,6 +1017,7 @@
      }else{
       clearActivityTree();reportedActivityRegionSignature='';
      }
+     });
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
