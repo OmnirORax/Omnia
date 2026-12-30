@@ -141,7 +141,7 @@ class FixtureTextarea extends FixtureNode{
  set value(value){this._value=value;}
 }
 async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false}){
- let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'};
+ let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -285,13 +285,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,URL,crypto:{randomUUID:()=> 'manual-job'},
-   ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}},clearTimeout(){}}:{}),
+   ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
-   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(cb);}
+   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
  });
  if(manualMode){
@@ -886,10 +886,10 @@ test('sync accepts only exact paired conversation, binding and tab',()=>{
  assert.equal(isSyncResult(sender,link,{...message,binding:'old'}),false);
 });
 test('document subscription forwards validated manual events and stops on unlink',async()=>{
- let receive,disconnect;const sent=[],events=[];
+ let receive,disconnect,close;const sent=[],events=[];
  globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,SYNC_PORT_NAME);return {postMessage:m=>sent.push(m),disconnect:()=>disconnect?.(),onDisconnect:{addListener:cb=>disconnect=cb},onMessage:{addListener:cb=>receive=cb}};}}};
  try{
-  const close=subscribeBuilder(e=>events.push(e));await Promise.resolve();
+  close=subscribeBuilder(e=>events.push(e));await Promise.resolve();
   assert.deepEqual(sent,[{type:'bind'}]);
   receive({type:'ready'});
   receive({type:'manual-start',id:'job'});
@@ -901,7 +901,7 @@ test('document subscription forwards validated manual events and stops on unlink
   close();receive({type:'manual-start',id:'later'});
   assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-delta','manual-complete','outbound-activity-clear']);
   assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
- }finally{delete globalThis.chrome;}
+ }finally{close?.();delete globalThis.chrome;}
 });
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
  const handlers={},messages=[],tabMessages=[],badges=new Map();
@@ -1016,14 +1016,20 @@ test('plain-layout manual streaming emits a partial body before the response Cop
 });
 
 test('linked Builder activity disclosure sends a scoped toggle command to the paired tab',async()=>{
- const fake=fakeRuntime('omnium-builder-sync-v1'),events=[];
- try{const close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));fake.receive({type:'ready'});assert.equal(toggleBuilderActivity('activity-7'),true);assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',activityId:'activity-7'}]);close();assert.equal(toggleBuilderActivity('activity-7'),false);}finally{delete globalThis.chrome;}
+ const fake=fakeRuntime('omnium-builder-sync-v1'),events=[];let close;
+ try{
+  close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));
+  fake.receive({type:'ready'});
+  assert.equal(toggleBuilderActivity('activity-7'),true);
+  assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',source:'manual',activityId:'activity-7'}]);
+  close();assert.equal(toggleBuilderActivity('activity-7'),false);
+ }finally{close?.();delete globalThis.chrome;}
 });
 
 test('outbound Builder forwards activity trees and routes disclosure toggles over its task port',async()=>{
- const fake=fakeRuntime(),events=[];
+ const fake=fakeRuntime(),events=[],controller=new AbortController();let result;
  try{
-  const result=sendBuilder('inspect',new AbortController().signal,()=>{},()=>{},()=>{},[],event=>events.push(event));
+  result=sendBuilder('inspect',controller.signal,()=>{},()=>{},()=>{},[],event=>events.push(event));
   fake.receive({type:'activity',activityId:'activity-8',label:'Searching the web',expanded:false,toggleable:true});
   fake.receive({type:'activity-tree',activityId:'activity-8',label:'Searching the web',tree:{kind:'control',id:'activity-8',label:'Searching the web',expanded:false,children:[{kind:'text',label:'Reading result'}]}});
   assert.equal(toggleBuilderTaskActivity('activity-8'),true);
@@ -1032,7 +1038,7 @@ test('outbound Builder forwards activity trees and routes disclosure toggles ove
   fake.receive({type:'complete',text:'Done'});
   assert.equal(await result,'Done');
   assert.deepEqual(events.map(event=>event.type),['activity','activity-tree','activity-clear']);
- }finally{delete globalThis.chrome;}
+ }finally{controller.abort();await result?.catch(()=>{});delete globalThis.chrome;}
 });
 
 test('outbound Builder forwards cumulative deltas only after submission',async()=>{
@@ -1091,7 +1097,8 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  assert.deepEqual(saves,[value]);assert.equal(streaming,false);
  assert.equal(presentationRefreshes,1,'completion explicitly rebuilds committed document presentation');
  assert.equal(measureRequests,1,'completion requests a CodeMirror layout refresh');
- assert.equal(disclosurePositions.at(-1),null);
+ assert.equal(disclosurePositions.at(-1),'**You**\nquestion\n\n**Builder**'.length,'completed activity remains expandable');
+ tx.setActivityDisclosure(false);assert.equal(disclosurePositions.at(-1),null,'removed native activity clears the completed disclosure');
  const next=create(editor,'cancel me',position=>disclosurePositions.push(position));next.submit();next.update('Incomplete');tick();next.cancel();
  assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));assert.equal(disclosurePositions.at(-1),null);
  const changed=create(editor,'external edit');changed.submit();persisted='external document edit';assert.equal(changed.update('ignored'),false);assert.equal(streaming,false);assert.equal(saves.length,2);
