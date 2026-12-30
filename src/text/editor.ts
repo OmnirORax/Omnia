@@ -807,7 +807,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   categories.addEventListener('keydown',event=>event.stopPropagation());
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
-  chatPanel.append(controls,categories,categoryBodies,reviews,activityOutput,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  view.body.append(activityOutput);
+  chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
