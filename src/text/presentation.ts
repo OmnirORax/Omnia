@@ -22,12 +22,6 @@ function documentLink(doc:Text,node:SyntaxNode){
  if(!url)return;
  const raw=doc.sliceString(url.from,url.to).replace(/^<|>$/g,'');
  const destination=/^[a-z][a-z0-9+.-]*:/i.test(raw)?raw:/^www\./i.test(raw)?'https://'+raw:node.name==='Autolink'&&raw.includes('@')?'mailto:'+raw:'';
- let href:string;
- try{
-  const parsed=new URL(destination);
-  if(!['http:','https:','mailto:'].includes(parsed.protocol))return;
-  href=parsed.href;
- }catch{return;}
  let from=url.from,to=url.to;
  if(node.name==='Link'){
   const [open,close]=node.getChildren('LinkMark');
@@ -36,8 +30,16 @@ function documentLink(doc:Text,node:SyntaxNode){
  }
  if(from>=to)return;
  const titleNode=node.getChild('LinkTitle');
- const title=titleNode?doc.sliceString(titleNode.from+1,titleNode.to-1).replace(/\\(["\\])/g,'$1'):href;
+ const title=titleNode?doc.sliceString(titleNode.from+1,titleNode.to-1).replace(/\\(["\\])/g,'$1'):destination;
  const citation=title.startsWith('omnium-citation:'),file=parseFileArtifactTitle(title);
+ let href:string;
+ try{
+  const parsed=new URL(destination);
+  const sandboxFile=Boolean(file)&&parsed.protocol==='sandbox:'&&parsed.pathname.startsWith('/mnt/data/')&&!parsed.search&&!parsed.hash&&
+   !parsed.pathname.split('/').some(part=>part==='.'||part==='..');
+  if(!['http:','https:','mailto:'].includes(parsed.protocol)&&!sandboxFile)return;
+  href=parsed.href;
+ }catch{return;}
  return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.kind?{'data-artifact-kind':file.kind}:{}),...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
   title:citation?title.slice('omnium-citation:'.length):file?file.name:title}};
 }
