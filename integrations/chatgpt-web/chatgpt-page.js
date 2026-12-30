@@ -528,7 +528,8 @@
  // Block boundaries and inline whitespace are handled independently; code
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex,'+citationSelector;
+ const mathSelector='.katex-display,.katex,math';
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,'+mathSelector+','+citationSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -604,7 +605,7 @@
       }
      }
     }
-    if(child.nodeType===1&&blockTag.test(child.tagName.toUpperCase())){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
+    if(child.nodeType===1&&(blockTag.test(child.tagName.toUpperCase())||child.matches('.katex-display')||child.matches('math[display="block"]'))){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
     else inline+=markdown(child);
    }
    flush();return out.join('\n\n');
@@ -621,9 +622,16 @@
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
   }
   if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');
-  if(node.matches('.katex')){
-   const tex=node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
-   if(tex)return '$'+tex+'$';
+  if(node.matches(mathSelector)){
+   const annotation=node.querySelector('annotation[encoding="application/x-tex"]');
+   const tex=annotation?.textContent??(annotation?rawText(annotation):'');
+   if(tex){
+    const display=node.matches('.katex-display,math[display="block"]')||Boolean(node.querySelector('math[display="block"]'));
+    return display?'$$'+tex+'$$':'$'+tex+'$';
+   }
+   // Source may be absent from an unfinished/alternate public layout.
+   // Preserve the visible math rather than duplicating hidden MathML.
+   if(node.matches('math'))return mdEscape(rawText(node));
   }
   if(tag==='PRE')return fencedCode(node);
   if((tag==='DIV'||tag==='SECTION')&&node.children.length===2){
