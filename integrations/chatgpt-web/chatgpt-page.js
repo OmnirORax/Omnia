@@ -583,6 +583,18 @@
   ));
   return {candidates:links,tables};
  }
+ function plainFileDiagnosticRoot(promptLeaf){
+  let node=promptLeaf?.nodeType===1?promptLeaf:promptLeaf?.parentElement;
+  for(let depth=0;node&&depth<32;depth++,node=node.parentElement){
+   if(node.matches('html,body,main,[role="main"],nav,aside'))break;
+   const candidates=[...node.querySelectorAll('a[href],button,[role="button"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')];
+   if(candidates.some(item=>{
+    const value=normalized(item.innerText||item.textContent)+' '+(item.getAttribute('aria-label')||'')+' '+(item.getAttribute('title')||'');
+    return /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(value)||/download description/i.test(value)||item.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
+   }))return node;
+  }
+  return null;
+ }
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
@@ -1346,6 +1358,8 @@
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
+     const fileRoot=visible(plainUser)?plainFileDiagnosticRoot(plainUser):null;
+     if(fileRoot){const fileDiagnostics=JSON.stringify(fileDomDiagnostics(fileRoot));if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom plain '+fileDiagnostics.slice(0,12000)});}}
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
      if(match.answer){
