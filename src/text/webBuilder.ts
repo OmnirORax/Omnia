@@ -66,7 +66,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 }
 
 let builderSyncPort:BridgePort|undefined;
-export function requestBuilderPicker(action:'open'|'choose',label?:string):boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
+export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:string):boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
 export function readBuilderAloud():boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud'});return true;}catch{return false;}}
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 
@@ -76,7 +76,7 @@ export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,n
  return next;
 }
 export type BuilderSyncEvent=
- | {type:'picker-result';items:string[];current?:string;message?:string}
+ | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
  | {type:'read-aloud-result';message:string}
  | {type:'ready'}
  | {type:'pending'}
@@ -117,7 +117,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
      if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
      onEvent({type:'ready'});return;
     }
-    if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,message:data.message});return;}
+    if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
     if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});

@@ -231,7 +231,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
-    builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked)builderChoices.hidden=true;
+    builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoices.hidden=true;builderEffort.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;
     readAloud.hidden=!builderLinked;readAloud.disabled=busy||!builderLinked;
     regenerate.disabled=busy||(!builderLinked&&(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
@@ -376,6 +376,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   const builderPicker=makeButton('Model');builderPicker.title='Open native Builder model picker';
   const builderChoices=document.createElement('select');builderChoices.setAttribute('aria-label','Builder model menu');builderChoices.hidden=true;
+  const builderEffort=document.createElement('input');builderEffort.type='range';builderEffort.step='1';builderEffort.hidden=true;builderEffort.setAttribute('aria-label','Builder reasoning effort');
+  const builderEffortLabel=document.createElement('span');builderEffortLabel.hidden=true;
+  builderEffort.onchange=()=>{requestBuilderPicker('effort',builderEffort.value);};
   builderPicker.onclick=()=>{if(!requestBuilderPicker('open'))feedback('Link Builder first.');};
   builderChoices.onchange=()=>{if(builderChoices.value)requestBuilderPicker('choose',builderChoices.value);};
   const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud())feedback('Link Builder to ChatGPT first.');};
@@ -427,7 +430,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,readAloud,builderPicker,builderChoices,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,readAloud,builderPicker,builderChoices,builderEffort,builderEffortLabel,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -830,7 +833,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoices);
+  controls.replaceChildren(billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoices,builderEffort,builderEffortLabel);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
@@ -1030,8 +1033,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.type==='picker-result'){
       if(event.message)feedback(event.message);
       if(event.current)builderPicker.textContent=event.current;
-      builderChoices.replaceChildren(new Option('Choose model / effort',''),...event.items.map(item=>new Option(item,item)));
-      builderChoices.hidden=!event.items.length;return;
+      builderChoices.replaceChildren(new Option('Choose model',''),...event.items.map(item=>new Option(item,item)));
+      builderChoices.hidden=!event.items.length;
+      builderEffort.hidden=builderEffortLabel.hidden=!event.effort;
+      if(event.effort){builderEffort.min=String(event.effort.min);builderEffort.max=String(event.effort.max);builderEffort.value=String(event.effort.value);builderEffortLabel.textContent=event.effort.label;builderEffort.title=event.effort.label;}
+      return;
     }
     if(event.type==='read-aloud-result'){feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
