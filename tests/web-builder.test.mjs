@@ -220,8 +220,21 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     el('p','Intro ',{},[el('strong','bold'),el('span',' and '),el('em','italic'),el('span',' with '),el('code','file_name'),el('span',' or '),el('del','old')]),
     el('ul','',{},[el('li','First',{},[el('ol','',{start:'3'},[el('li','Nested')])]),el('li','Second')]),
     el('table','',{},[el('thead','',{},[el('tr','',{},[el('th','Name'),el('th','Value')])]),el('tbody','',{},[el('tr','',{},[el('td','A'),el('td','B | C')])])]),
-    el('div','',{},[el('pre','',{},[el('code','one\n\n  two',{class:'language-js'}),el('button','Copy code',{'aria-label':'Copy'})])]),
-    el('blockquote','',{},[el('p','Note')]),
+    el('pre','',{},[
+     el('div','',{},[el('span','JavaScript'),el('button','Copy code',{'aria-label':'Copy code'})]),
+     el('div','',{},[el('code','one\n\n  two',{class:'hljs'})])
+    ]),
+    el('div','',{},[
+     el('div','Code',{},[el('button','Copy code',{'aria-label':'Copy code'})]),
+     el('div','',{},[el('code','Alpha\n  Bravo\nCharlie')])
+    ]),
+    el('blockquote','',{},[
+     el('p','Note'),
+     el('div','',{},[
+      el('div','Plain text',{},[el('button','Copy code',{'aria-label':'Copy code'})]),
+      el('div','',{},[el('code','First line\n```\n\nLast line')])
+     ])
+    ]),
     el('p','',{},[el('a','Docs',{href:'https://example.com/a'})]),
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
@@ -1107,7 +1120,7 @@ test('page readiness is acknowledged once even when the script is injected twice
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
  const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
- const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'js\none\n\n  two\n'+fence,'> Note','[Docs](https://example.com/a)'].join('\n\n');
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)'].join('\n\n');
  for(const turnLayout of ['turn','plain']){
   for(const manualMode of [undefined,'enter']){
    const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});

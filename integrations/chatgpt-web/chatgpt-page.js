@@ -533,6 +533,31 @@
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
  const rawText=node=>node.nodeType===3?String(node.nodeValue??''):node.nodeType===1&&!excluded(node)?[...node.childNodes].map(rawText).join(''):'';
  const tick='\x60';
+ const codeCopySelector='button[aria-label="Copy code"],button[title="Copy code"],button[data-testid="copy-code-button"],button[aria-label="Copy"],button[title="Copy"]';
+ function codeHeader(container,body){
+  const [header,content]=container.children;
+  if(container.children.length!==2||!content.contains(body)||header.querySelector('pre,code')||
+    !(header.matches(codeCopySelector)||header.querySelector(codeCopySelector)))return;
+  return normalized([...header.childNodes].map(rawText).join(''));
+ }
+ function codeBody(branch){
+  let node=branch;
+  while(node){
+   if(node.matches('pre,code'))return node;
+   if(!node.matches('div,section')||node.children.length!==1)return;
+   node=node.children[0];
+  }
+ }
+ function fencedCode(pre,header){
+  const code=pre.querySelector('code')||pre;
+  const body=rawText(code).replace(/\r\n/g,'\n');
+  const fence=tick.repeat(Math.max(3,...(body.match(/`+/g)||[]).map(run=>run.length+1)));
+  const explicit=(code.getAttribute('class')||'').match(/(?:^|\s)language-([\w+#.-]+)/)?.[1]||code.getAttribute('data-language')||pre.getAttribute('data-language');
+  const label=header??(code!==pre?codeHeader(pre,code):undefined);
+  const language=explicit||(/^plain text$/i.test(label||'')?'text':/^code$/i.test(label||'')?'':label);
+  return fence+(/^[\w+#.-]+$/.test(language||'')?language.toLowerCase():'')+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
+ }
+
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1||excluded(node))return '';
@@ -563,13 +588,19 @@
    const tex=node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
    if(tex)return '$'+tex+'$';
   }
-  if(tag==='PRE'||tag==='CODE'){
-   const code=tag==='PRE'?(node.querySelector('code')||node):node;
-   const body=rawText(code).replace(/\r\n/g,'\n');
-   const fence=tick.repeat(Math.max(tag==='PRE'?3:1,...(body.match(/`+/g)||[]).map(run=>run.length+1)));
-   if(tag==='CODE')return fence+(body.startsWith(tick)||body.endsWith(tick)?' '+body+' ':body)+fence;
-   const language=(code.getAttribute('class')||'').match(/(?:^|\s)language-([\w+-]+)/)?.[1]||'';
-   return fence+language+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
+  if(tag==='PRE')return fencedCode(node);
+  if((tag==='DIV'||tag==='SECTION')&&node.children.length===2){
+   const [heading,content]=node.children;
+   if(heading.querySelector(codeCopySelector)){
+    const code=codeBody(content);
+    const header=code?codeHeader(node,code):undefined;
+    if(code&&header!==undefined)return fencedCode(code,header);
+   }
+  }
+  if(tag==='CODE'){
+   const body=rawText(node).replace(/\r\n/g,'\n');
+   const fence=tick.repeat(Math.max(1,...(body.match(/`+/g)||[]).map(run=>run.length+1)));
+   return fence+(body.startsWith(tick)||body.endsWith(tick)?' '+body+' ':body)+fence;
   }
   if(tag==='UL'||tag==='OL'){
    const start=Number(node.getAttribute('start')||1);

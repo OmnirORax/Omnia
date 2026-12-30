@@ -17,6 +17,8 @@ export function createDocumentPixelPainter(){
    const {left,top}=view.contentDOM.getBoundingClientRect(),runs:PixelLayout['runs']=[];
    let wrapped=false;
    for(const element of view.contentDOM.querySelectorAll<HTMLElement>('.cm-image-palette')){
+    // Code has its own opaque surface and foreground. Keep it out of the wallpaper glow mask.
+    if(element.closest('.document-code-line'))continue;
     const rects=element.getClientRects(),multiple=rects.length>1;
     wrapped ||= multiple;
     const rect=multiple?element.getBoundingClientRect():rects[0];

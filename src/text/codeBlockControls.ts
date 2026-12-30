@@ -9,7 +9,7 @@ class CodeBlockControls extends WidgetType {
   const controls=document.createElement('span');
   controls.className='cm-document-code-controls';
   const label=document.createElement('span');
-  label.textContent=this.language||'Plain text';
+  label.textContent=this.language||'Code';
   const copy=document.createElement('button');
   copy.type='button';
   copy.textContent='Copy code';
@@ -37,17 +37,39 @@ class CodeBlockControls extends WidgetType {
 function visibleCodeControls(view:EditorView){
  const ranges:Range<Decoration>[]=[];
  const tree=syntaxTree(view.state);
+ const doc=view.state.doc;
+ const editing=view.state.selection.ranges.map(range=>({
+  from:doc.lineAt(range.from).number,to:doc.lineAt(range.to).number,
+ }));
  const seen=new Set<number>();
  for(const {from,to} of view.visibleRanges)tree.iterate({from,to,enter(ref){
   if(ref.name!=='FencedCode')return;
-  const opening=view.state.doc.lineAt(ref.from);
-  if(opening.to>=from&&opening.to<=to&&!seen.has(opening.to)){
-   seen.add(opening.to);
-   const node=ref.node;
-   if(node.getChildren('CodeMark').length===2){
+  const node=ref.node;
+  const [start,end]=node.getChildren('CodeMark');
+  if(!start||!end)return false;
+  const opening=doc.lineAt(start.from),closing=doc.lineAt(end.from);
+  const first=Math.max(opening.number,doc.lineAt(from).number);
+  const last=Math.min(closing.number,doc.lineAt(to).number);
+  const quotes=new Map(node.getChildren('QuoteMark').map(mark=>[doc.lineAt(mark.from).number,mark.to]));
+  // The opening quote mark belongs to the surrounding blockquote, not the fence.
+  for(let number=first;number<=last;number++){
+   if(seen.has(number))continue;
+   seen.add(number);
+   const line=doc.line(number);
+   const active=editing.some(range=>range.from<=number&&range.to>=number);
+   const edge=number===opening.number?' document-code-top':number===closing.number?' document-code-bottom':'';
+   ranges.push(Decoration.line({class:'document-code-line'+edge}).range(line.from));
+   if(number===opening.number){
     const info=node.getChild('CodeInfo');
     const language=info?view.state.sliceDoc(info.from,info.to).split(/\s/,1)[0]:'';
-    ranges.push(Decoration.widget({widget:new CodeBlockControls(language),side:1}).range(opening.to));
+    const widget=new CodeBlockControls(language==='text'?'Plain text':language==='javascript'?'JavaScript':language);
+    if(!active&&info)ranges.push(Decoration.replace({}).range(info.from,info.to));
+    ranges.push(Decoration.widget({widget,side:1}).range(line.to));
+   }
+   const quoteEnd=number===opening.number?start.from:quotes.get(number);
+   if(!active&&quoteEnd!==undefined&&quoteEnd>line.from){
+    const prefixEnd=number===opening.number?quoteEnd:quoteEnd+(view.state.sliceDoc(quoteEnd,quoteEnd+1)===' '?1:0);
+    ranges.push(Decoration.replace({}).range(line.from,prefixEnd));
    }
   }
   return false;
@@ -60,13 +82,16 @@ export const documentCodeBlockControls=[
   decorations;
   constructor(view:EditorView){this.decorations=visibleCodeControls(view);}
   update(update:ViewUpdate){
-   if(update.docChanged||update.viewportChanged||syntaxTree(update.startState)!==syntaxTree(update.state)){
+   if(update.docChanged||update.selectionSet||update.viewportChanged||syntaxTree(update.startState)!==syntaxTree(update.state)){
     this.decorations=visibleCodeControls(update.view);
    }
   }
  },{decorations:plugin=>plugin.decorations}),
  EditorView.theme({
-  '.cm-document-code-controls':{display:'inline-flex',alignItems:'center',gap:'0.45em',marginInlineStart:'0.65em',fontFamily:'system-ui, sans-serif',fontSize:'0.82em'},
-  '.cm-document-code-controls button':{font:'inherit',color:'inherit',cursor:'pointer',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'0 0.35em'},
+  '.cm-line.document-code-line':{background:'#20262f',color:'#f0f3f8','--document-text-color':'#f0f3f8','--document-text-shadow':'none',textShadow:'none',fontFamily:'ui-monospace, monospace',fontSize:'0.92em',paddingInline:'0.8em'},
+  '.cm-line.document-code-top':{borderRadius:'8px 8px 0 0',paddingTop:'0.35em'},
+  '.cm-line.document-code-bottom':{borderRadius:'0 0 8px 8px'},
+  '.cm-document-code-controls':{display:'inline-flex',width:'100%',boxSizing:'border-box',alignItems:'center',gap:'0.55em',fontFamily:'system-ui, sans-serif',paddingBottom:'0.35em'},
+  '.cm-document-code-controls button':{marginInlineStart:'auto',font:'inherit',color:'inherit',cursor:'pointer',background:'#303a48',border:'1px solid #667386',borderRadius:'4px',padding:'0.1em 0.45em'},
  }),
 ];
