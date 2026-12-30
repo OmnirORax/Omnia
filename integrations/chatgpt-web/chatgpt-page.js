@@ -566,7 +566,23 @@
   const blocks=()=>{
    const out=[];let inline='';
    const flush=()=>{if(inline.trim())out.push(inline.trim());inline='';};
-   for(const child of node.childNodes){
+   const nodes=[...node.childNodes];
+   for(let index=0;index<nodes.length;index++){
+    const child=nodes[index];
+    const next=nodes[index+1];
+    // Some layouts put the visible generic label beside a bare CODE element
+    // and mount the copy actions elsewhere. The label and multiline body
+    // together identify a code block even without a PRE or a local toolbar.
+    if(child.nodeType===1&&next?.nodeType===1&&child.matches('div,span')&&
+      !child.querySelector('pre,code')&&!excluded(child)){
+     const label=normalized(rawText(child));
+     if(/^(code|plain text)$/i.test(label)){
+      const code=codeBody(next);
+      if(code&&!excluded(code)&&(code.tagName==='PRE'||/[\r\n]/.test(rawText(code)))){
+       flush();out.push(fencedCode(code,label));index++;continue;
+      }
+     }
+    }
     if(child.nodeType===1&&blockTag.test(child.tagName.toUpperCase())){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
     else inline+=markdown(child);
    }

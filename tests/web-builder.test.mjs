@@ -225,14 +225,16 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
      el('div','',{},[el('code','one\n\n  two',{class:'hljs'})])
     ]),
     el('div','',{},[
-     el('div','Code',{},[el('button','Copy code',{'aria-label':'Copy code'})]),
-     el('div','',{},[el('code','Alpha\n  Bravo\nCharlie')])
+     el('div','Code'),
+     el('div','',{},[el('code','Alpha\n  Bravo\nCharlie')]),
+     el('button','Copy code',{'aria-label':'Copy code'})
     ]),
     el('blockquote','',{},[
      el('p','Note'),
      el('div','',{},[
-      el('div','Plain text',{},[el('button','Copy code',{'aria-label':'Copy code'})]),
-      el('div','',{},[el('code','First line\n```\n\nLast line')])
+      el('span','Plain text'),
+      el('code','First line\n```\n\nLast line'),
+      el('button','Copy code',{'aria-label':'Copy code'})
      ])
     ]),
     el('p','',{},[el('a','Docs',{href:'https://example.com/a'})]),
