@@ -603,9 +603,8 @@
   const anchor=node.matches('a[href],[role="link"][href]')?node:root.querySelector('a[href],[role="link"][href]');
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
    root.querySelector('['+name+']')?.getAttribute(name)||'';
-  // Native file cards may keep their attachment metadata in React props
-  // instead of DOM attributes. Read only bounded, named metadata fields;
-  // never inspect or invoke event handlers.
+  // Native file cards may keep metadata in React props instead of DOM attributes.
+  // Read only bounded named fields; never inspect or invoke event handlers.
   const reactProps=target=>{
    if(!target)return null;
    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
@@ -640,8 +639,7 @@
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
-   propValue(['fileName','file_name','filename','name'])||
-   node.getAttribute('title')||node.getAttribute('aria-label')||cardText.split(/\r?\n/).map(normalized).find(value=>/\.[a-z0-9]{1,12}$/i.test(value))||'';
+   propValue(['fileName','file_name','filename','name'])||node.getAttribute('title')||node.getAttribute('aria-label')||cardText.split(/\r?\n/).map(normalized).find(value=>/\.[a-z0-9]{1,12}$/i.test(value))||'';
   const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   let decodedPath=fromPath;
   try{decodedPath=decodeURIComponent(fromPath);}catch{}
@@ -1535,16 +1533,6 @@
     const diagnostic=[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
     respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState(),error:choices.length||effortState()?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
    })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;
-  }
-  if(message?.type==='omnium-start-voice'){
-   const box=composer();
-   if(active||generating()||!box||draftText(box).trim()){respond({accepted:false,error:'ChatGPT composer must be empty and idle to start voice.'});return;}
-   const region=box.closest(composerRegion)||box.closest('form');
-   const selector='button[aria-label="Start Voice" i],button[title="Start Voice" i]';
-   const local=region?visibleMatches(region,selector):[];
-   const button=one(local.length?local:visibleMatches(document,selector));
-   if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'){respond({accepted:false,error:'Native Start Voice control unavailable.'});return;}
-   button.click();respond({accepted:true});return;
   }
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
