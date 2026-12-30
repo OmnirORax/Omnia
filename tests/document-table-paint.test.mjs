@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readDocumentTableBorders} from '../src/text/imagePixelPresentation.ts';
+
+test('document table borders are collected as AC coverage rectangles',()=>{
+ const original=globalThis.getComputedStyle;
+ globalThis.getComputedStyle=cell=>cell.style;
+ try{
+  const cell={
+   style:{borderTopWidth:'1px',borderRightWidth:'2px',borderBottomWidth:'1px',borderLeftWidth:'0px',
+    borderTopStyle:'solid',borderRightStyle:'solid',borderBottomStyle:'solid',borderLeftStyle:'none'},
+   getBoundingClientRect:()=>({left:110,top:220,right:210,bottom:260,width:100,height:40}),
+  };
+  const root={querySelectorAll:()=>[cell]};
+  assert.deepEqual(readDocumentTableBorders(root,100,200),[
+   {x:10,y:20,width:100,height:1},
+   {x:108,y:20,width:2,height:40},
+   {x:10,y:59,width:100,height:1},
+  ]);
+ }finally{globalThis.getComputedStyle=original;}
+});
+
+test('shared table cell edges are deduplicated in the AC mask geometry',()=>{
+ const original=globalThis.getComputedStyle;
+ globalThis.getComputedStyle=cell=>cell.style;
+ try{
+  const make=(left,right)=>({
+   style:{borderTopWidth:'1px',borderRightWidth:'1px',borderBottomWidth:'1px',borderLeftWidth:'1px',
+    borderTopStyle:'solid',borderRightStyle:'solid',borderBottomStyle:'solid',borderLeftStyle:'solid'},
+   getBoundingClientRect:()=>({left,top:0,right,bottom:20,width:right-left,height:20}),
+  });
+  const root={querySelectorAll:()=>[make(0,20),make(20,40)]};
+  const shapes=readDocumentTableBorders(root,0,0);
+  assert.equal(shapes.filter(shape=>shape.x===20&&shape.width===1&&shape.height===20).length,1);
+ }finally{globalThis.getComputedStyle=original;}
+});
