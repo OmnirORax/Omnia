@@ -171,6 +171,9 @@ test('semantic appearance marker accepts only bounded colors and no arbitrary st
 test('native file cards keep filenames in document text and render vector icons independently',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
  assert.ok(presentation.includes("Decoration.mark({tagName:'a',class:'document-external-link document-file-artifact document-file-'+link.file.presentation"));
+ assert.ok(presentation.includes("if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from))"));
+ assert.ok(presentation.includes("if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to))"));
+ assert.ok(presentation.includes("for(const escape of node.node.getChildren('Escape'))"));
  assert.ok(presentation.includes('function fileCardIconData(file:FileArtifactMetadata)'));
  assert.ok(presentation.includes("backgroundImage:'var(--document-file-icon)'"));
  assert.ok(presentation.includes("fontWeight:'inherit',overflowWrap:'anywhere'"));

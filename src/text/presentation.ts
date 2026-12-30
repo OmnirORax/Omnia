@@ -485,6 +485,13 @@ export function documentPresentation(read: () => World) {
                   // Only the link decoration is custom. The filename remains
                   // native editor text and therefore receives normal document paint.
                   ranges.push(Decoration.mark({tagName:'a',class:'document-external-link document-file-artifact document-file-'+link.file.presentation,attributes:link.attributes}).range(link.from,link.to));
+                  // Hide Markdown delimiters, URL and encoded artifact metadata,
+                  // while leaving only the filename as native editor text.
+                  if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
+                  if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
+                  for(const escape of node.node.getChildren('Escape')){
+                    if(escape.from>=link.from&&escape.to<=link.to)ranges.push(Decoration.replace({}).range(escape.from,escape.from+1));
+                  }
                   if(link.file.presentation==='card'){
                     const line=doc.lineAt(node.from);
                     if(line.from===node.from&&line.to===node.to)ranges.push(Decoration.line({class:'document-file-card-line'}).range(line.from));
