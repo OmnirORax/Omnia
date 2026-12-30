@@ -565,26 +565,27 @@
  function fileDomDiagnostics(root){
   const describe=node=>{
    const attrs={};
-   for(const name of [...node.attributes].map(item=>item.name).filter(name=>/file|artifact|download|mime|content.type|size|filename|state|testid|href|url|id|role|label/i.test(name)).slice(0,32))attrs[name]=node.getAttribute(name)?.slice(0,240);
-   const key=Object.keys(node).find(name=>name.indexOf('__reactProps')===0);
-   const props=key&&node[key]&&typeof node[key]==='object'?node[key]:null;
-   const reactKeys=props?Object.keys(props).slice(0,60):[];
-   const react={};
-   if(props)for(const name of reactKeys.filter(name=>/file|artifact|download|mime|size|filename|href|url|id|name|data|attachment/i.test(name)).slice(0,30)){
-    const value=props[name];
-    react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,240):value&&typeof value==='object'?Object.keys(value).slice(0,30):typeof value;
-   }
+   for(const name of [...node.attributes].map(item=>item.name).slice(0,50))attrs[name]=node.getAttribute(name)?.slice(0,500);
+   const propsFor=target=>{
+    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
+    const props=key&&target[key]&&typeof target[key]==='object'?target[key]:null;
+    const react={};
+    if(props)for(const name of Object.keys(props).slice(0,60)){
+     const value=props[name];
+     if(/file|artifact|download|mime|size|filename|href|url|id|name|data|attachment|children/i.test(name))
+      react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,500):value&&typeof value==='object'?Object.keys(value).slice(0,40):typeof value;
+    }
+    return {keys:props?Object.keys(props).slice(0,60):[],values:react};
+   };
    const ancestors=[];
-   for(let parent=node.parentElement,depth=0;parent&&depth<5;parent=parent.parentElement,depth++){
-    const parentKey=Object.keys(parent).find(name=>name.indexOf('__reactProps')===0);
-    const parentProps=parentKey&&parent[parentKey]&&typeof parent[parentKey]==='object'?parent[parentKey]:null;
-    ancestors.push({tag:parent.tagName,role:parent.getAttribute('role')||'',testid:parent.getAttribute('data-testid')||'',attrs:[...parent.attributes].filter(x=>/file|artifact|download|id|testid|role/i.test(x.name)).slice(0,12).map(x=>[x.name,x.value.slice(0,160)]),reactKeys:parentProps?Object.keys(parentProps).slice(0,30):[],text:normalized(parent.innerText||parent.textContent).slice(0,220),outer:parent.outerHTML.slice(0,900)});
-   }
-   return {tag:node.tagName,role:node.getAttribute('role')||'',attrs,reactKeys,react,text:normalized(node.innerText||node.textContent).slice(0,220),outer:node.outerHTML.slice(0,1100),ancestors};
+   for(let parent=node.parentElement,depth=0;parent&&depth<4;parent=parent.parentElement,depth++)ancestors.push({tag:parent.tagName,attrs:[...parent.attributes].slice(0,24).map(x=>[x.name,x.value.slice(0,200)]),react:propsFor(parent),outer:parent.outerHTML.slice(0,1600)});
+   return {tag:node.tagName,attrs,react:propsFor(node),text:normalized(node.innerText||node.textContent).slice(0,400),outer:node.outerHTML.slice(0,2600),ancestors};
   };
-  const selector='a[href],button,[role="button"],[role="link"],[role="table"],[role="row"],[role="cell"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
-  const nodes=[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)].slice(0,60);
-  return {root:{tag:root.tagName,role:root.getAttribute('role')||'',testid:root.getAttribute('data-testid')||'',text:normalized(root.innerText||root.textContent).slice(0,1600),outer:root.outerHTML.slice(0,2400)},interactive:nodes.map(describe)};
+  const nodes=[...(root.matches?.('*')?[root]:[]),...root.querySelectorAll('*')].filter(node=>{
+   const label=normalized(node.innerText||node.textContent);
+   return /download\s+(?:pdf|docx|xlsx|excel)/i.test(label)||node.matches('[role="link"],a[href],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
+  }).filter(node=>node.children.length===0||node.matches('a,[role="link"],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name]')).slice(0,40);
+  return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800),outer:root.outerHTML.slice(0,9000)},interactive:nodes.map(describe)};
  }
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
