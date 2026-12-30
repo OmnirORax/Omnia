@@ -578,10 +578,20 @@
    try{const url=new URL(href,location.href);destination=url.origin+url.pathname;}catch{}
    const attrs={};
    for(const name of [...node.attributes].map(item=>item.name).filter(name=>/file|artifact|download|mime|content.type|size|filename|state|testid|href|url/i.test(name)).slice(0,16))attrs[name]=node.getAttribute(name)?.slice(0,180);
-   const propsKey=Object.keys(node).find(name=>name.startsWith('__reactProps
+   const propertyNames=Object.keys(node);
+   const reactKey=propertyNames.find(name=>name.indexOf('__reactProps$')===0);
+   const reactProps=reactKey&&node[reactKey]&&typeof node[reactKey]==='object'?node[reactKey]:null;
+   const react={};
+   if(reactProps)for(const name of Object.keys(reactProps).filter(name=>/file|artifact|download|mime|size|filename|href|url|id|name/i.test(name)).slice(0,12)){
+    const value=reactProps[name];
+    react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,180):typeof value;
+   }
+   const parent=node.parentElement;
+   return {tag:node.tagName,role:node.getAttribute('role')||'',testid:node.getAttribute('data-testid')||'',aria:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',download:node.getAttribute('download')||'',href:destination||(href?href.slice(0,24):''),attrs,react,text:normalized(node.innerText||node.textContent).slice(0,180),outer:node.outerHTML.slice(0,700),parentOuter:parent?.outerHTML.slice(0,900)||''};
+  };
   const links=candidates.map(describe);
   const tables=[...root.querySelectorAll('table')].slice(0,4).map(table=>[...table.querySelectorAll('tr')].slice(0,8).map(row=>
-   [...row.children].map(cell=>({tag:cell.tagName,text:normalized(cell.innerText||cell.textContent).slice(0,100),children:[...cell.querySelectorAll('a,button,[role="button"],[data-file-id],[data-testid*="file" i]')].slice(0,5).map(describe)}))
+   [...row.children].map(cell=>({tag:cell.tagName,text:normalized(cell.innerText||cell.textContent).slice(0,100),children:[...cell.querySelectorAll('a,button,[role="button"],[role="link"],[data-file-id],[data-testid*="file" i]')].slice(0,5).map(describe)}))
   ));
   return {candidates:links,tables};
  }
