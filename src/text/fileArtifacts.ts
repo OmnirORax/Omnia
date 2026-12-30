@@ -5,10 +5,12 @@ export function parseFileArtifactTitle(title:string):FileArtifactMetadata|undefi
  if(!title.startsWith(prefix))return;
  try{
   const value=JSON.parse(decodeURIComponent(title.slice(prefix.length))) as Partial<FileArtifactMetadata>;
+  const mime=value?.mimeType;
   if(!value||typeof value!=='object'||typeof value.id!=='string'||!value.id||value.id.length>2048||
-   typeof value.name!=='string'||!value.name||value.name.length>255||/[\\/\\0]/.test(value.name)||
-   value.mimeType!==undefined&&(typeof value.mimeType!=='string'||! /^[a-z0-9!#$&^_.+-]+\\/[a-z0-9!#$&^_.+-]+$/i.test(value.mimeType))||
+   typeof value.name!=='string'||!value.name||value.name.length>255||
+   value.name.includes('/')||value.name.includes('\\\\')||value.name.includes('\\0')||
+   mime!==undefined&&(typeof mime!=='string'||mime.split('/').length!==2||mime.split('/').some(part=>!/^[a-z0-9!#$&^_.+-]+$/i.test(part)))||
    value.size!==undefined&&(!Number.isSafeInteger(value.size)||value.size<0))return;
-  return {id:value.id,name:value.name,...(value.mimeType?{mimeType:value.mimeType}:{}),...(value.size!==undefined?{size:value.size}:{})};
+  return {id:value.id,name:value.name,...(mime?{mimeType:mime}:{}),...(value.size!==undefined?{size:value.size}:{})};
  }catch{return;}
 }
