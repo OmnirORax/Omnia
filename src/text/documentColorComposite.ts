@@ -83,7 +83,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},clipWindowGlow:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
-  acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acSharpEdgeRadius:{value:0},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:0},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
+  acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acSharpGlyphHalo:{value:false},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:0},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
   acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},acCoreSaturationConditional:{value:false},
   acRegionReady:{value:false},acRegionPass:{value:false},acRegionRestore:{value:false},acRegionThreshold:{value:.5},acRegionLabels:{value:null as THREE.Texture|null},acRegionRanges:{value:null as THREE.Texture|null},acRegionBoundaries:{value:null as THREE.Texture|null},acRegionCorrections:{value:null as THREE.Texture|null},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
@@ -107,7 +107,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke,clipWindowGlow;
   uniform int acMode,acTextEffect,acEdgeContrast;
-  uniform float acSharpEdgeRadius;
+  uniform bool acSharpGlyphHalo;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueOnly,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
@@ -454,18 +454,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float emissionMass;
     vec3 light=sampleEmission(geometry,backdrop,emissionMass);
     vec3 lit=independent?acResponse(light,acHighlight):base;
-    if(independent){
-     lit=limitEmissionColor(lit,light,emissionMass)*glowExterior;
-     // Keep same-color emission from becoming an apparent stroke around
-     // small letters. Only trim the first pixel of the text halo.
-     if(sharpInk&&acSharpEdgeRadius>0.0&&fillCoverage<1.0&&uiPeak(lit)>0.0){
-      vec2 step=vec2(acSharpEdgeRadius)/vec2(size);
-      vec2 dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
-      float nearInk=max(max(edgeShape(geometry-dx,textEffect),edgeShape(geometry+dx,textEffect)),
-                        max(edgeShape(geometry-dy,textEffect),edgeShape(geometry+dy,textEffect)));
-      lit*=1.0-max(fillCoverage,nearInk);
-     }
-    }
+    if(independent)lit=limitEmissionColor(lit,light,emissionMass)*glowExterior;
     vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior*glowExterior);
     if(!strokeEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     if(!independent)lit+=auraDelta;
@@ -503,7 +492,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      // Directly publish the black-background emission and glyph result.
      // The optional texture/local-background layer retains its own original
      // destination reconstruction underneath the independent text layer.
-     outColor=over(vec4(sharpDisplay*a,a),acEmissionLayer(displayColour(lit),effectCoverage));
+     vec3 haloDisplay=displayColour(lit);
+     if(sharpInk&&acSharpGlyphHalo){
+      // A soft shoulder preserves the dim tail and hue while keeping bright
+      // emission from reading as a second stroke. No glyph-distance cutoff.
+      float peak=uiPeak(haloDisplay), excess=max(0.0,peak-.10);
+      haloDisplay*=1.0-excess*excess/(max(peak,.10)*(.25+excess));
+     }
+     outColor=over(vec4(sharpDisplay*a,a),acEmissionLayer(haloDisplay,effectCoverage));
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),mix(displayColour(lit),sharpDisplay,a),a);
     outColor*=acPaintOpacity;

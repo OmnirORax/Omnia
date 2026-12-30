@@ -328,7 +328,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth,textFontScale=1){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
-    composite.uniforms.acSharpEdgeRadius.value=glyphCoverage?pixelRatio:0;
+    composite.uniforms.acSharpGlyphHalo.value=glyphCoverage;
     const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,edge=!!ac&&u.acTextEdge.value;
     const edgeWidth=u.acTextEdgeWidth.value;
     // Only the independent B/W contour needs the cached erosion mask.
