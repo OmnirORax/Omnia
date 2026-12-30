@@ -562,6 +562,32 @@
   return fence+(/^[\w+#.-]+$/.test(language||'')?language.toLowerCase():'')+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
  }
 
+ function fileArtifactMarkdown(node){
+  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file"],[data-testid*="artifact"]');
+  const download=node.hasAttribute('download')||node.matches('[data-testid*="download"],[aria-label*="download" i],[title*="download" i]')||Boolean(card);
+  if(!download)return '';
+  const raw=node.getAttribute('href')||'';
+  let url;
+  try{url=new URL(raw,location.href);}catch{return '';}
+  // Blob/data URLs are scoped to the source tab and cannot survive document
+  // reopening. Never serialize them as if they were durable file access.
+  if(url.protocol!=='https:')return '';
+  const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||'';
+  const downloadName=node.getAttribute('download')||attr('data-file-name')||node.getAttribute('title')||rawText(node);
+  const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
+  let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
+  if(!name||name==='.')name='download';
+  const extension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
+  const known={pdf:'application/pdf',txt:'text/plain',md:'text/markdown',csv:'text/csv',json:'application/json',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',doc:'application/msword',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xls:'application/vnd.ms-excel',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',ppt:'application/vnd.ms-powerpoint',zip:'application/zip',html:'text/html',xml:'application/xml'};
+  const mimeType=attr('data-mime-type')||attr('data-content-type')||node.getAttribute('type')||known[extension]||'';
+  const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes');
+  const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
+  const id=attr('data-file-id')||url.pathname;
+  const metadata={id,name,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
+  const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
+  const label=mdEscape(name).replace(/[\[\]]/g,ch=>'\\'+ch);
+  return '['+label+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
+ }
  function citationMarkdown(node){
   const anchors=node.matches('a[href]')?[node]:[...node.querySelectorAll('a[href]')];
   const links=[];
@@ -623,8 +649,10 @@
   if(tag==='S'||tag==='DEL'||tag==='STRIKE')return wrap('~~');
   if(tag==='BR')return '  \n';
   if(tag==='HR')return '---';
-  if(tag==='A'&&node.querySelector('img,audio,video'))return children();
   if(tag==='A'){
+   const file=fileArtifactMarkdown(node);
+   if(file)return file;
+   if(node.querySelector('img,audio,video'))return children();
    const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
   }
