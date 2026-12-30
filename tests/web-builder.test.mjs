@@ -143,8 +143,8 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false}){
- let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false}){
+ let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -260,6 +260,19 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
   }
+  if(fileCards){
+   const answer=turn.children[0];
+   const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
+   const files=['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'];
+   const cards=files.map(name=>{
+    const preview=el('button','',{'aria-label':'Open preview of '+name});
+    const download=el('button','',{'aria-label':'Download file'});
+    const filename=el('span',name);
+    const row=el('span','',{class:'group/resource-row relative'},[preview,filename,download]);
+    return el('span','',{class:'group/resource-card'},[row]);
+   });
+   answer.children.push(...cards);for(const card of cards)card.parent=answer;
+  }
   if(widgets){
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
    const answer=turnLayout==='plainBoundary'?user.children[1]:turn.children[0];answer.innerText='';
@@ -309,7 +322,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const done=new Promise(resolve=>{
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   location,URL,crypto:{randomUUID:()=> 'manual-job'},
+   location,URL,crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
@@ -1320,4 +1333,12 @@ test('slider requests relay a numeric value and reject unknown marker metadata',
   assert.equal((await request)[0].value,45);
   assert.deepEqual(responseWidgetIds('<omnium-widget:widget-forged> "omnium-widget:not-a-snapshot"'),[]);
  }finally{close?.();delete globalThis.chrome;}
+});
+
+test('native generated-file resource cards serialize all filenames and actionable download markers',async()=>{
+ const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',fileCards:true});
+ assert.equal(result.type,'complete',result.message);
+ for(const name of ['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'])assert.ok(result.text.includes(name),result.text);
+ assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,3,result.text);
+ assert.equal((result.text.match(/omnium-file:/g)||[]).length,3,result.text);
 });

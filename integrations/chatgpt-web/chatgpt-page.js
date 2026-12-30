@@ -730,7 +730,7 @@
   job.widgetDiagnostic=snapshot;
   void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-dom '+snapshot.slice(0,16000)});
  }
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -809,12 +809,13 @@
   const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
   const row=node.closest('tr,[role="row"]');
-  // ChatGPT's generated-file UI may render each filename and its download
-  // pressable together in a paragraph rather than a table row.
+  // Native resource cards keep the filename on the preview control and the
+  // download action on a separate button within the same resource row.
+  const resourceRow=node.closest('[class*="resource-row"],[class*="resource-card"]');
   const context=node.closest('p,[role="listitem"],li');
-  const rowText=normalized((row||context)?.innerText||(row||context)?.textContent||'');
+  const rowText=normalized((row||resourceRow||context)?.innerText||(row||resourceRow||context)?.textContent||'');
   const rowName=String(row?.querySelector('td,[role="cell"]')?.innerText||'').trim();
-  const card=markedCard||(/\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(rowText)&&/download/i.test(rowText)?row:null);
+  const card=markedCard||resourceRow||(/\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(rowText)&&/download/i.test(rowText)?row:null);
   const root=card||node;
   const anchor=node.matches('a[href],[role="link"][href]')?node:root.querySelector('a[href],[role="link"][href]');
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
@@ -871,10 +872,11 @@
     url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
   }catch{return '';}
   let action=false;
-  const actionName=rowName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
+  const preview=node.closest('[class*="resource-row"],[class*="resource-card"]')?.querySelector('button[aria-label^="Open preview of "]');
+  const previewName=preview?.getAttribute('aria-label')?.replace(/^Open preview of\s+/i,'')||'';
+  const actionName=rowName||previewName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
   const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
-  const nativeDownloadAction=node.matches('[role="link"]')&&
-   /^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&
+  const nativeDownloadAction=(node.matches('[role="link"]')&&/^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)||node.matches('button[aria-label="Download file"]'))&&
    /\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName);
   // A generic React URL prop can point at the conversation, not the download.
   // Prefer the live native control unless the URL is a durable file destination.
@@ -950,6 +952,10 @@
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
+  if(node.matches('[class*="resource-row"],[class*="resource-card"]')){
+   const files=[...node.querySelectorAll('button[aria-label="Download file"]')].map(fileArtifactMarkdown).filter(Boolean);
+   if(files.length)return files.join('\n\n');
+  }
   if(node.nodeType===1&&node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')){
    const file=fileArtifactMarkdown(node);
    if(file)return file;
@@ -1850,7 +1856,7 @@
   }
   if(message?.type==='omnium-file-action'){
    const id=message.fileId,node=typeof id==='string'?fileActionNodes.get(id):undefined;
-   if(!node||!node.isConnected||!visible(node)||!node.matches('[role="link"]')){respond({accepted:false,error:'The original ChatGPT download control is no longer available. Re-run the response to refresh it.'});return;}
+   if(!node||!node.isConnected||!visible(node)||!node.matches('[role="link"],button[aria-label="Download file"]')){respond({accepted:false,error:'The original ChatGPT download control is no longer available. Re-run the response to refresh it.'});return;}
    node.click();respond({accepted:true});return;
   }
   if(message?.type==='omnium-activity-toggle'){
