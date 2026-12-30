@@ -1,11 +1,23 @@
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {syntaxTree} from '@codemirror/language';
-import type {Range} from '@codemirror/state';
+import type {SyntaxNode} from '@lezer/common';
+import type {Range,Text} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,WidgetType,type ViewUpdate} from '@codemirror/view';
 
+// The old bridge emitted a literal Code paragraph, one blank line and
+// a standalone multiline code span. Recognize only that complete shape.
+function importedCodeHeader(doc:Text,node:SyntaxNode){
+ const paragraph=node.parent,header=paragraph?.prevSibling;
+ if(node.name!=='InlineCode'||paragraph?.name!=='Paragraph'||paragraph.from!==node.from||paragraph.to!==node.to||
+   header?.name!=='Paragraph'||doc.sliceString(header.from,header.to)!=='Code'||
+   doc.sliceString(header.to,node.from)!=='\n\n'||doc.lineAt(node.from).number===doc.lineAt(node.to).number)return;
+ const [start,end]=node.getChildren('CodeMark');
+ if(start&&end&&start.to-start.from===1&&end.to-end.from===1)return doc.lineAt(header.from);
+}
+
 class CodeBlockControls extends WidgetType {
- constructor(readonly language:string){super();}
- eq(other:CodeBlockControls){return this.language===other.language;}
+ constructor(readonly language:string,readonly imported=false){super();}
+ eq(other:CodeBlockControls){return this.language===other.language&&this.imported===other.imported;}
  toDOM(view:EditorView){
   const controls=document.createElement('span');
   controls.className='cm-document-code-controls';
@@ -18,10 +30,23 @@ class CodeBlockControls extends WidgetType {
   status.setAttribute('role','status');
   copy.onclick=async()=>{
    if(!controls.isConnected)return;
-   let node=syntaxTree(view.state).resolve(view.posAtDOM(controls),-1);
-   while(node.parent&&node.name!=='FencedCode')node=node.parent;
-   if(node.name!=='FencedCode'||node.getChildren('CodeMark').length!==2)return;
-   const body=node.getChildren('CodeText').map(part=>view.state.sliceDoc(part.from,part.to)).join('');
+   const state=view.state,pos=view.posAtDOM(controls);
+   let body:string;
+   if(this.imported){
+    const header=state.doc.lineAt(pos);
+    if(header.number+2>state.doc.lines)return;
+    const opening=state.doc.line(header.number+2);
+    let node=syntaxTree(state).resolve(opening.from,1);
+    while(node.parent&&node.name!=='InlineCode')node=node.parent;
+    if(importedCodeHeader(state.doc,node)?.from!==header.from)return;
+    const [start,end]=node.getChildren('CodeMark');
+    body=state.sliceDoc(start.to,end.from);
+   }else{
+    let node=syntaxTree(state).resolve(pos,-1);
+    while(node.parent&&node.name!=='FencedCode')node=node.parent;
+    if(node.name!=='FencedCode'||node.getChildren('CodeMark').length!==2)return;
+    body=node.getChildren('CodeText').map(part=>state.sliceDoc(part.from,part.to)).join('');
+   }
    status.textContent='';
    try{
     await navigator.clipboard.writeText(body);
@@ -55,15 +80,21 @@ function visibleDocumentBlocks(view:EditorView){
    }
    return;
   }
-  if(ref.name!=='FencedCode'&&ref.name!=='Blockquote')return;
-  const node=ref.node;
-  const code=ref.name==='FencedCode';
+  let node=ref.node;
+  if(ref.name==='Paragraph'&&doc.sliceString(ref.from,Math.min(ref.to,ref.from+5))==='Code'&&ref.to-ref.from===4){
+   const code=node.nextSibling?.firstChild;
+   if(!code||code.name!=='InlineCode')return;
+   node=code;
+  }
+  const imported=node.name==='InlineCode'?importedCodeHeader(doc,node):undefined;
+  if(node.name!=='FencedCode'&&node.name!=='Blockquote'&&!imported)return;
+  const code=node.name==='FencedCode'||!!imported;
   if(!code){
    for(let parent=node.parent;parent;parent=parent.parent)if(parent.name==='Blockquote')return;
   }
   const [start,end]=code?node.getChildren('CodeMark'):[node,node];
   if(!start||!end)return;
-  const opening=doc.lineAt(start.from),closing=doc.lineAt(end.to);
+  const opening=imported??doc.lineAt(start.from),closing=doc.lineAt(end.to);
   const first=Math.max(opening.number,doc.lineAt(from).number);
   const last=Math.min(closing.number,doc.lineAt(to).number);
   const block=code?'code':'quote';
@@ -74,7 +105,9 @@ function visibleDocumentBlocks(view:EditorView){
    const line=doc.line(number);
    const edge=(number===opening.number?' document-'+block+'-top':'')+(number===closing.number?' document-'+block+'-bottom':'');
    ranges.push(Decoration.line({class:'document-'+block+'-line'+edge}).range(line.from));
-   if(code&&number===opening.number){
+   if(imported&&number===opening.number){
+    if(!active(number))ranges.push(Decoration.replace({widget:new CodeBlockControls('',true)}).range(line.from,line.to));
+   }else if(code&&number===opening.number){
     const info=node.getChild('CodeInfo');
     const language=info?view.state.sliceDoc(info.from,info.to).split(/\s/,1)[0]:'';
     const widget=new CodeBlockControls(language==='text'?'Plain text':language==='javascript'?'JavaScript':language);
