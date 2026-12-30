@@ -1202,6 +1202,14 @@
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
+      if(answer){
+       const media=[...answer.node.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')].slice(0,20).map(node=>{
+        const source=node.currentSrc||node.getAttribute('src')||'';
+        return {tag:node.tagName,source:source?(/^[a-z][a-z0-9+.-]*:/i.exec(source)?.[0]||'relative'):'missing',srcset:!!node.getAttribute('srcset'),lazy:!!node.getAttribute('data-src'),visible:visible(node),inBody:answer.content.contains(node),button:!!node.closest('button,[role="button"]'),width:node.naturalWidth||node.clientWidth||0};
+       });
+       const signature=JSON.stringify(media);
+       if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media '+signature});}
+      }
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
