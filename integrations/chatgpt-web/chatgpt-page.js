@@ -585,7 +585,13 @@
    const label=normalized(node.innerText||node.textContent);
    return /download\s+(?:pdf|docx|xlsx|excel)/i.test(label)||node.matches('[role="link"],a[href],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
   }).filter(node=>node.children.length===0||node.matches('a,[role="link"],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name]')).slice(0,40);
-  return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800),outer:root.outerHTML.slice(0,9000)},interactive:nodes.map(describe)};
+  const fileLinks=[...(root.matches?.('a[href],[role="link"]')?[root]:[]),...root.querySelectorAll('a[href],[role="link"]')].slice(0,20).map(node=>{
+   const row=node.closest('tr,[role="row"]');
+   const href=node.getAttribute('href')||node.getAttribute('data-href')||node.getAttribute('data-d-href')||'';
+   const serialized=fileArtifactMarkdown(node);
+   return {tag:node.tagName,role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,160),href:href.slice(0,700),protocol:/^[a-z][a-z0-9+.-]*:/i.exec(href)?.[0]||'',download:node.getAttribute('download')||'',row:normalized(row?.innerText||'').slice(0,320),fileDetected:!!serialized,fileMarkdown:serialized?.slice(0,900)};
+  });
+  return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800)},fileLinks,interactive:nodes.map(describe)};
  }
  function fileArtifactMarkdown(node){
   const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
