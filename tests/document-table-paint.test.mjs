@@ -37,7 +37,23 @@ test('shared table cell edges are deduplicated in the AC mask geometry',()=>{
  }finally{globalThis.getComputedStyle=original;}
 });
 
-test('KaTeX SVG matrix fences are collected with viewport-to-document transforms',()=>{
+test('KaTeX radical SVG path is enrolled and hidden through its hide-tail owner',()=>{
+ const owner={getBoundingClientRect:()=>({left:130,top:240,width:18,height:28})};
+ const svg={parentElement:owner};
+ const path={getAttribute:name=>name==='d'?'M0 0 L18 0 L18 28 Z':null,
+  getScreenCTM:()=>({a:1,b:0,c:0,d:1,e:130,f:240}),
+  closest:selector=>selector==='svg'?svg:owner};
+ const root={querySelectorAll:selector=>{
+  assert.equal(selector,'.document-math .katex-html svg path');
+  return [path];
+ }};
+ const [vector]=readDocumentMathVectors(root,100,200);
+ assert.equal(vector.owner,owner);
+ assert.equal(vector.d,'M0 0 L18 0 L18 28 Z');
+ assert.deepEqual([vector.e,vector.f,vector.x,vector.y,vector.width,vector.height],[30,40,30,40,18,28]);
+});
+
+test('KaTeX SVG matrix fences and radical roots are collected with viewport-to-document transforms',()=>{
  const owner={getBoundingClientRect:()=>({left:110,top:220,width:3,height:40})};
  const path={getAttribute:name=>name==='d'?'M0 0 L3 0 L3 40 Z':null,
   getScreenCTM:()=>({a:2,b:0,c:0,d:2,e:112,f:225}),closest:()=>owner};
