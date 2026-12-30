@@ -27,6 +27,10 @@ export function enrollDocumentMath(element:HTMLElement){
  if(html){
   for(const token of html.querySelectorAll('span')){
    if(token.children.length||!(token.textContent??'').trim())continue;
+   // KaTeX builds scalable matrix fences from nested delimiter spans. Keep
+   // those glyphs in KaTeX's own font/size layout instead of raster-enrolling
+   // them as ordinary document text, which collapses the tall parentheses.
+   if(token.closest('.delimsizing, .delimcenter, .deliminner, .nulldelimiter, .mopen, .mclose'))continue;
    token.classList.add('cm-image-palette');
   }
   return;
