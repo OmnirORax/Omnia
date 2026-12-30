@@ -1044,6 +1044,7 @@
     const exact=controls.filter(node=>node!==last&&/^more actions$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
     const matches=exact.length?exact:controls.filter(node=>node!==last&&/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' ')));
     if(matches.length===1&&controls.length>=3)menu=matches[0];
+    await report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry candidates='+matches.length+'; selected='+Boolean(menu)});
    }
    if(!menu)throw Error('Could not uniquely locate the latest response More menu.');
    const diag=message=>report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry '+message});

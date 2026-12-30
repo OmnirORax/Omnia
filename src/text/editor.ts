@@ -1083,7 +1083,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       isolatedSave=true;generatedSave={from:answer.from,insert};
       try{target.dispatch({changes:{from:answer.from,to:source.length,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;generatedSave=undefined;}
       markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
-    }catch(error){markBuilderDiagnosticState('failed');feedback(error instanceof Error?error.message:String(error));}
+     }catch(error){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}
     finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
   async function buildWithWeb(){
