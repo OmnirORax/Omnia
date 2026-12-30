@@ -330,7 +330,9 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   return;
  }
  const retainedOutbound=binding?.outboundActivityJob;
- if(retainedOutbound&&message?.type==='progress'&&message.phase==='activity-tree'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
+ if(retainedOutbound&&message?.type==='progress'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
+  if(message.phase==='diagnostic'&&typeof message.message==='string'&&message.message.startsWith('LIVE DIAG ')){notify(binding.port,{type:'outbound-progress',id:retainedOutbound.id,message:message.message});return;}
+  if(message.phase!=='activity-tree')return;
   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){
    retainedOutbound.activityIds??=new Set();retainedOutbound.activityIds.add(message.activityId);

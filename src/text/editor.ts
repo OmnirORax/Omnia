@@ -982,6 +982,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.type==='pending'){builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
+      if(event.type==='outbound-progress'){recordBuilderDiagnostic(event.message);return;}
       if(event.type==='outbound-activity-tree'){
         const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree,'outbound'));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;
         const control=findActivityControl(event.tree,event.label);
