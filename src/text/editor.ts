@@ -752,8 +752,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let builderDiagnosticSamples:string[]=[];
   function recordBuilderDiagnostic(sample:string){
     builderDiagnostics.hidden=chatPanel.hidden;
+    const limit=7800,lineLimit=1200;
+    if(sample.length>lineLimit)sample=sample.slice(0,900)+' … [truncated '+(sample.length-lineLimit)+' chars] … '+sample.slice(-240);
+    const key=(value:string)=>value.replace(/; appReceivedAt=\d+ms$/,'');
+    if(builderDiagnosticSamples.length&&key(builderDiagnosticSamples[builderDiagnosticSamples.length-1])===key(sample))return;
     builderDiagnosticSamples.push(sample);
-    if(builderDiagnosticSamples.length>80)builderDiagnosticSamples=builderDiagnosticSamples.slice(-80);
+    while(builderDiagnosticSamples.length>80||builderDiagnosticSamples.join('\n').length>limit)builderDiagnosticSamples.splice(builderDiagnosticSamples.length>1&&builderDiagnosticSamples[0].startsWith('APP start')?1:0,1);
     builderDiagnosticsSummary.textContent='Builder diagnostics · '+(builderRunning?'generating / observing':'last run');
     builderDiagnosticsLatest.textContent=sample;
     builderDiagnosticsHistory.textContent=builderDiagnosticSamples.join(String.fromCharCode(10));
