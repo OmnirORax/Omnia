@@ -152,6 +152,7 @@ export type BuilderSyncEvent=
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
  | {type:'start-voice-result';message:string;active?:boolean}
  | {type:'read-aloud-result';message:string}
+ | {type:'file-action-result';fileId:string;accepted:boolean;message:string}
  | {type:'ready';connectionLabel?:string;conversationTitle?:string}
  | {type:'link-info';connectionLabel:string;conversationTitle?:string}
  | {type:'pending'}
@@ -209,6 +210,11 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
     if(event.type==='start-voice-result'){onEvent({type:'start-voice-result',message:event.message||'',active:(value as {active?:boolean}).active});return;}
     if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}
+    if(event.type==='file-action-result'){
+     const reply=value as {fileId?:unknown;accepted?:unknown;message?:string};
+     if(typeof reply.fileId==='string')onEvent({type:'file-action-result',fileId:reply.fileId,accepted:reply.accepted===true,message:reply.message||(reply.accepted===true?'Download requested in ChatGPT.':'ChatGPT download unavailable.')});
+     return;
+    }
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});

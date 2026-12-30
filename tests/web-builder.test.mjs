@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
@@ -147,7 +147,7 @@ class FixtureTextarea extends FixtureNode{
  set value(value){this._value=value;}
 }
 async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false}){
- let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
+ const fileClicks=[];let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -269,7 +269,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const files=['empty_report_again.pdf','empty_dataset_again.xlsx','empty_document_again.docx'];
    const cards=files.map(name=>{
     const preview=el('button','',{'aria-label':'Open preview of '+name});
-    const download=el('button','',{'aria-label':'Download file'});
+    const download=el('button','',{'aria-label':'Download file'});download.click=()=>fileClicks.push(name);
     const filename=el('span',name);
     const wrapper=el('span','',{class:'pointer-events-none group-focus-within/resource-row:pointer-events-auto group-hover/resource-row:opacity-100'},[download]);
     const row=el('span','',{class:'group/resource-card group/resource-row relative'},[preview,filename,wrapper]);
@@ -278,7 +278,8 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const inline=files.map((name,i)=>{
     const label=['Download PDF','Download Excel','Download DOCX'][i];
     const [first,second,last]=name.split('_');
-    return el('p','',{},[el('strong',first),el('span','',{},[el('strong','_')]),el('span','',{},[el('strong',second)]),el('strong','_'),el('span','',{},[el('strong',last)]),el('span',' · Empty report'),el('br'),el('span',label,{role:'link','aria-label':label})]);
+    const control=el('span',label,{role:'link','aria-label':label});control.click=()=>fileClicks.push(name);
+    return el('p','',{},[el('strong',first),el('span','',{},[el('strong','_')]),el('span','',{},[el('strong',second)]),el('strong','_'),el('span','',{},[el('strong',last)]),el('span',' · Empty report'),el('br'),control]);
    });
    answer.children.push(...inline);for(const child of answer.children)child.parent=answer;
    if(turnLayout==='plainBoundary'){
@@ -370,7 +371,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
  }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
  const result=await done;
- return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,async removeActivity(){assert.equal(observerDisconnected,false,'completed activity observer should remain connected');const controls=root.querySelectorAll('button,[role="button"]');for(const node of controls){if(/Worked for|Searched|Searching/.test(node.innerText)){node.isConnected=false;node.hidden=true;}}mutationCallback([{type:'childList',target:root,addedNodes:[]}]);await Promise.resolve();await Promise.resolve();}};
+ return {result,sent,reports,focused,fileClicks,async activateFile(id,{remount=false,wrongBinding=false}={}){if(remount){const previous=root.querySelectorAll('button[aria-label="Download file"]')[0];const replacement=new FixtureNode('button',{'aria-label':'Download file'});replacement.click=()=>fileClicks.push('replacement');const parent=previous.parentElement;parent.children[parent.children.indexOf(previous)]=replacement;replacement.parent=parent;previous.isConnected=false;}listener({type:'omnium-sync-start',id:'file-binding',path:location.pathname},{id:'bridge'},reply=>assert.equal(reply.accepted,true));return new Promise(resolve=>listener({type:'omnium-file-action',fileId:id,binding:wrongBinding?'wrong':'file-binding',path:location.pathname},{id:'bridge'},resolve));},elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,async removeActivity(){assert.equal(observerDisconnected,false,'completed activity observer should remain connected');const controls=root.querySelectorAll('button,[role="button"]');for(const node of controls){if(/Worked for|Searched|Searching/.test(node.innerText)){node.isConnected=false;node.hidden=true;}}mutationCallback([{type:'childList',target:root,addedNodes:[]}]);await Promise.resolve();await Promise.resolve();}};
 }
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
@@ -1389,6 +1390,18 @@ test('plain correlated reply preserves native cards with hover wrappers and inli
  assert.ok(!result.text.includes('empty_report_again.pdfempty_dataset_again.xlsx'),result.text);
 });
 
+test('native file actions click the exact paired control and recover a replaced card button',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',fileCards:true});
+ const markers=[...fixture.result.text.matchAll(/omnium-file:([^"]+)"/g)].map(match=>JSON.parse(decodeURIComponent(match[1])));
+ assert.equal(markers.length,6);
+ assert.equal((await fixture.activateFile(markers[0].id,{wrongBinding:true})).accepted,false);
+ assert.equal(fixture.fileClicks.length,0);
+ assert.equal((await fixture.activateFile(markers[1].id)).accepted,true);
+ assert.deepEqual(fixture.fileClicks,['empty_dataset_again.xlsx']);
+ assert.equal((await fixture.activateFile(markers[3].id,{remount:true})).accepted,true);
+ assert.deepEqual(fixture.fileClicks,['empty_dataset_again.xlsx','replacement']);
+ assert.equal((await fixture.activateFile('unknown')).accepted,false);
+});
 test('two document links and outbound tasks remain isolated across selected ChatGPT tabs',async()=>{
  const handlers={},storage={source:1,target:2,wantSource:true,wantTarget:true},sent=[],badges=new Map(),tabs=new Map([
   [1,{id:1,url:'http://127.0.0.1:5174',status:'complete'}],
@@ -1433,6 +1446,10 @@ test('two document links and outbound tasks remain isolated across selected Chat
  report(2,{type:'complete',id:starts[0].message.id,text:'answer A'});
  report(3,{type:'complete',id:starts[1].message.id,text:'answer B'});
  assert.equal(taskA.messages.at(-1).text,'answer A');assert.equal(taskB.messages.at(-1).text,'answer B');
+ await a.onMessage.fire({type:'file-action',fileId:'file-a'});
+ assert.equal(sent.at(-1).id,2);assert.equal(sent.at(-1).message.type,'omnium-file-action');assert.equal(sent.at(-1).message.path,'/c/first');assert.ok(sent.at(-1).message.binding);
+ assert.equal(a.messages.at(-1).type,'file-action-result');assert.equal(a.messages.at(-1).accepted,true);
+ await b.onMessage.fire({type:'file-action',fileId:'file-b'});assert.equal(sent.at(-1).id,3);
  await a.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,2);
  await b.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,3);
  a.disconnect();
@@ -1526,6 +1543,18 @@ test('dropdown opens through its public pointer handler when synthetic click and
  assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,2);assert.equal(attempts,2);assert.equal(popup.hidden,true);
 });
 
+test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
+ const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
+ const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
+ await Promise.resolve();runtime.receive({type:'ready'});
+ assert.equal(activateBuilderFile('file-id','other-doc'),false);
+ assert.equal(activateBuilderFile('file-id','file-doc'),true);
+ assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
+ runtime.receive({type:'file-action-result',fileId:'file-id',accepted:false,message:'Original control unavailable.'});
+ assert.deepEqual(events.at(-1),{type:'file-action-result',fileId:'file-id',accepted:false,message:'Original control unavailable.'});
+ runtime.receive({type:'file-action-result',fileId:'file-id',accepted:true});
+ assert.equal(events.at(-1).accepted,true);close();delete globalThis.chrome;
+});
 test('response slider maps a single track tap to an absolute position instead of one keyboard increment',()=>{
  assert.equal(responseSliderPointerValue(0,100,.72),72);
  assert.equal(responseSliderPointerValue(0,100,.72,5),70);

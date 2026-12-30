@@ -53,7 +53,9 @@ test('document presentation restores file metadata and keeps native download nav
  assert.ok(presentation.includes("'data-document-file':'true'"));
  assert.ok(presentation.includes("'data-artifact-kind':file.kind"));
  assert.ok(presentation.includes("if(anchor.dataset.fileAction==='true')"));
- assert.ok(presentation.includes("activateBuilderFile(anchor.dataset.fileId||'',"));
+ assert.ok(presentation.includes("activateBuilderFile(id,context.documentId)"));
+ assert.ok(presentation.includes("addEventListener('click',this.openFileLink,true)"));
+ assert.ok(presentation.includes("removeEventListener('click',this.openFileLink,true)"));
  assert.ok(presentation.includes("if(anchor.dataset.documentFile==='true')return false"));
  assert.ok(presentation.includes("document-file-artifact"));
 });

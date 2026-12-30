@@ -250,7 +250,8 @@ function connectSync(port){
    const fileId=message.fileId;
    try{
     if(!link||!currentBinding(link)||!link.ready||link.suspended||typeof fileId!=='string'||fileId.length>100)throw Error('Link the document to ChatGPT again before downloading this file.');
-    const reply=await sendToChatGPT(link.target,{type:'omnium-file-action',fileId});
+    const reply=await sendToChatGPT(link.target,{type:'omnium-file-action',fileId,binding:link.id,path:link.path});
+    if(!currentBinding(link))throw Error('The linked conversation changed.');
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT did not accept the file download action.');
     notify(port,{type:'file-action-result',fileId,accepted:true});
    }catch(error){notify(port,{type:'file-action-result',fileId,accepted:false,message:error?.message||'Could not activate the ChatGPT download.'});}

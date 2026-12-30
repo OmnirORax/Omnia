@@ -1153,6 +1153,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
     if(event.type==='read-aloud-result'){feedback(event.message);return;}
+    if(event.type==='file-action-result'){recordBuilderDiagnostic('file-action '+JSON.stringify(event).slice(0,800));feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='widget-action-diagnostic'){recordBuilderDiagnostic('widget-action '+event.message);return;}
       if(event.type==='widget-states'){
@@ -1471,7 +1472,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800))}),
+    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);}}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),

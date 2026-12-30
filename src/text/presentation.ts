@@ -70,6 +70,14 @@ function documentLinkElement(target:EventTarget|null){
  return anchor instanceof HTMLAnchorElement?anchor:undefined;
 }
 
+function activateDocumentFile(view:EditorView,anchor:HTMLAnchorElement){
+ const id=anchor.dataset.fileId||'',context=view.state.facet(documentBuilderContext);
+ if(!context||!activateBuilderFile(id,context.documentId)){
+  const message='Link the original ChatGPT conversation before downloading.';
+  context?.onError(id,'file-download',message);
+  anchor.title=message;
+ }
+}
 const documentLinkEvents=EditorView.domEventHandlers({
  mousedown(event){
   if(event.button!==0||event.altKey||event.shiftKey||!documentLinkElement(event.target))return false;
@@ -81,7 +89,7 @@ const documentLinkEvents=EditorView.domEventHandlers({
   if(!anchor)return false;
   if(anchor.dataset.fileAction==='true'){
    event.preventDefault();
-   if(!event.altKey&&!event.shiftKey){const context=view.state.facet(documentBuilderContext);if(context)activateBuilderFile(anchor.dataset.fileId||'',context.documentId);}
+   if(!event.altKey&&!event.shiftKey)activateDocumentFile(view,anchor);
    return true;
   }
   if(anchor.dataset.documentFile==='true')return false;
@@ -380,9 +388,17 @@ export function documentPresentation(read: () => World) {
       if(!anchor||!this.view.dom.contains(anchor))return;
       event.preventDefault();
       event.stopPropagation();
-      if(anchor.dataset.fileAction==='true'){const context=this.view.state.facet(documentBuilderContext);if(context)activateBuilderFile(anchor.dataset.fileId||'',context.documentId);}
+      if(anchor.dataset.fileAction==='true')activateDocumentFile(this.view,anchor);
       else if(anchor.dataset.documentFile==='true')anchor.click();
       else window.open(anchor.href,'_blank','noopener,noreferrer');
+    };
+    // Capture marked file links before CodeMirror or document-level click
+    // handling can consume clicks inside non-editable decorations.
+    openFileLink=(event:MouseEvent)=>{
+      const anchor=documentLinkElement(event.target);
+      if(!anchor||!this.view.dom.contains(anchor)||anchor.dataset.fileAction!=='true'||event.button!==0||event.altKey||event.shiftKey)return;
+      event.preventDefault();event.stopPropagation();
+      activateDocumentFile(this.view,anchor);
     };
     readonly view:EditorView;
     constructor(view:EditorView){
@@ -390,8 +406,9 @@ export function documentPresentation(read: () => World) {
       this.decorations=this.build(view);
       // A focused link takes Enter before the editor's newline key binding.
       view.dom.addEventListener('keydown',this.openFocusedLink,true);
+      view.dom.addEventListener('click',this.openFileLink,true);
     }
-    destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);}
+    destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }

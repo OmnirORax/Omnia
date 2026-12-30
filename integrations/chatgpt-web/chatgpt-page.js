@@ -1010,6 +1010,31 @@
   return nodes.map(node=>({tag:node.tagName,label:normalized(node.getAttribute('aria-label')||node.textContent).slice(0,150),
    row:!!node.closest(resourceRowSelector),visible:layoutVisible(node)}));
  }
+ const nativeFileSelector='[role="link"],button[aria-label="Download file"]';
+ function fileControlName(node){
+  const row=node.closest(resourceRowSelector),preview=row?.querySelector('button[aria-label^="Open preview of "]');
+  return preview?.getAttribute('aria-label')?.replace(/^Open preview of\s+/i,'')||
+   normalized(node.closest('p,[role="listitem"],li,tr,[role="row"]')?.innerText||node.closest('p,[role="listitem"],li,tr,[role="row"]')?.textContent||'').match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
+ }
+ function rememberFileAction(node,name){
+  let id=fileActionIds.get(node);
+  if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
+  const scopes=unique([node.closest(resourceRowSelector),node.closest('p,[role="listitem"],li,tr,[role="row"]'),node.closest(contentSelector),node.closest(actionWrapperSelector)].filter(Boolean));
+  fileActionNodes.set(id,{node,name,label:normalized(node.getAttribute('aria-label')||node.innerText||node.textContent),scopes,path:conversation()});
+  while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
+ }
+ function resolveFileAction(entry){
+  if(!entry||entry.path!==conversation())return;
+  const matches=node=>visible(node)&&node.matches(nativeFileSelector)&&!node.disabled&&node.getAttribute('aria-disabled')!=='true'&&
+   normalized(node.getAttribute('aria-label')||node.innerText||node.textContent)===entry.label&&fileControlName(node)===entry.name;
+  if(matches(entry.node))return entry.node;
+  for(const scope of entry.scopes){
+   if(!scope.isConnected)continue;
+   const candidates=[...scope.querySelectorAll(nativeFileSelector)].filter(matches);
+   if(candidates.length===1)return candidates[0];
+   if(candidates.length>1)return;
+  }
+ }
  function fileArtifactMarkdown(node){
   const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
@@ -1096,18 +1121,12 @@
   ));
   if(nativeDownloadAction&&!fileId&&!durableFileUrl){
    url=undefined;
-   let id=fileActionIds.get(node);
-   if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
-   fileActionNodes.set(id,node);
-   while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
+   rememberFileAction(node,actionName);
    url=new URL('#',location.href);action=true;
   }
   if(!action&&!url&&!fileId&&node.matches('[role="link"]')){
    if(nativeDownloadAction){
-    let id=fileActionIds.get(node);
-    if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
-    fileActionNodes.set(id,node);
-    while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
+    rememberFileAction(node,actionName);
     url=new URL('#',location.href);action=true;
    }
   }
@@ -2068,9 +2087,11 @@
    void activateResponseWidget(message).then(respond,error=>respond({accepted:false,error:String(error)}));return true;
   }
   if(message?.type==='omnium-file-action'){
-   const id=message.fileId,node=typeof id==='string'?fileActionNodes.get(id):undefined;
-   if(!node||!node.isConnected||!visible(node)||!node.matches('[role="link"],button[aria-label="Download file"]')){respond({accepted:false,error:'The original ChatGPT download control is no longer available. Re-run the response to refresh it.'});return;}
-   node.click();respond({accepted:true});return;
+   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()){respond({accepted:false,error:'The original ChatGPT conversation is not linked.'});return;}
+   const entry=typeof message.fileId==='string'?fileActionNodes.get(message.fileId):undefined;
+   const node=resolveFileAction(entry);
+   if(!node){respond({accepted:false,error:'The original ChatGPT download control is no longer available. Re-run the response to refresh it.'});return;}
+   try{node.click();respond({accepted:true});}catch(error){respond({accepted:false,error:'ChatGPT download click failed: '+String(error)});}return;
   }
   if(message?.type==='omnium-activity-toggle'){
    const job=active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined;let node=activityControlById.get(message.activityId);
