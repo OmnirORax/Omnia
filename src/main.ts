@@ -1064,6 +1064,8 @@ const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDoc
 let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string,linkedFocus?:LinkedFocus) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
+  // Exit Caps window hiding immediately, including while the editor module loads.
+  if(locate(store.world,origin))document.documentElement.removeAttribute('data-window-pointer-bypass');
   const id = key(origin), existing = documents.get(id);
   if (existing?.root.isConnected) { close();restoreCollateralExpansion();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
   const pending=openingDocuments.get(id);
