@@ -72,7 +72,7 @@ test('legacy Builder single-dollar matrices and alignments retain all rows',()=>
  assert.deepEqual(widgets(state).map(({source,display})=>[source,display]),[
   [matrix.slice(1,-1),true],[aligned.slice(1,-1),true],
  ]);
- for(const {source} of widgets(state)){const rendered=katex.renderToString(source,{output:'htmlAndMathml',displayMode:true});assert.match(rendered,/<mtable/);assert.match(rendered,/katex-html/);}
+ for(const {source} of widgets(state)){const rendered=katex.renderToString(source,{output:'htmlAndMathml',displayMode:true});assert.match(rendered,/<mtable/);assert.match(rendered,/katex-html/);if(source.includes('pmatrix'))assert.match(rendered,/delimsizing/);}
  assert.equal(state.doc.toString(),doc);
  assert.equal(mathAt('$5\nthen $10',0),undefined);
  assert.equal(mathAt('$x\n\nordinary text$',0),undefined);
