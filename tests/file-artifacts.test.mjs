@@ -81,7 +81,7 @@ test('Builder keeps role-based file links in the correlated assistant response p
  const contentText=page.slice(page.indexOf('function contentText'),page.indexOf('function streamingAssistantTextAfter'));
  assert.ok(contentText.includes('node.querySelector(semanticSelector)'));
  const markdown=page.slice(page.indexOf('function markdown(node)'),page.indexOf('function contentText'));
- assert.ok(markdown.includes("node.matches('[role="link"]')"));
+ assert.ok(markdown.includes("node.matches('[role=\"link\"]')"));
 assert.ok(page.includes('if(root.matches?.(selector)&&!candidates.includes(root))candidates.unshift(root)'));
  assert.ok(page.includes('JSON.stringify(fileDiagnostics).slice(0,12000)'));
 });
