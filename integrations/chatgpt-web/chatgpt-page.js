@@ -98,7 +98,12 @@
    /^inspecting pull request \d{1,9} commit history(?:$|\s)/.test(key)?'Inspecting pull request commit history':'');
  }
  const publicActivityControlSelector='button,[role="button"]';
- const activityDisclosureSelector='button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
+ const activityDisclosureSelector='summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
+ function isActivityDisclosure(node){
+  if(!node?.matches?.('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return false;
+  if(node.matches('summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return true;
+  return Boolean(knownPublicActivity(node.innerText||node.textContent));
+ }
  function publicActivityCandidates(){
   
   const root=document.body;
@@ -196,11 +201,21 @@
     const targetId=control.getAttribute('aria-controls');
     if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target))return [target];}
     for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
-     const controls=[...(parent.matches(disclosureSelector)?[parent]:[]),...parent.querySelectorAll(disclosureSelector)].filter(rendered);
-     if(controls.length!==1||controls[0]!==control)continue;
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
-     const panels=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded));
+     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded));
+     if(!following.length)continue;
+     // A panel can itself contain nested disclosure controls. Counting every
+     // descendant button made the old "exactly one control" test reject that
+     // panel and flatten all of its contents beside the parent row.
+     const first=following[0],firstControl=first.matches(disclosureSelector)?first:first.querySelector(disclosureSelector);
+     if(firstControl&&normalized(first.innerText||first.textContent)===normalized(firstControl.innerText||firstControl.textContent))continue;
+     const panels=[];
+     for(const branch of following){
+      const nextControl=branch.matches(disclosureSelector)?branch:branch.querySelector(disclosureSelector);
+      if(nextControl&&normalized(branch.innerText||branch.textContent)===normalized(nextControl.innerText||nextControl.textContent))break;
+      panels.push(branch);
+     }
      if(panels.length)return panels;
     }
     return [];
@@ -209,7 +224,7 @@
     if(!node||depth>16||count>=480||consumedPanels.has(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
     if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
-    const element=node,control=element.matches(disclosureSelector),anchor=element.matches('a[href]');
+    const element=node,control=isActivityDisclosure(element),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
@@ -1025,11 +1040,11 @@
    // the user's click. Resolve it only inside the same activity root.
    if((!node||!node.isConnected)&&controlRoot?.isConnected){
     const label=activityControlLabelsById.get(message.activityId);
-    if(label)node=[...controlRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+    if(label)node=[...controlRoot.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(candidate=>visible(candidate)&&isActivityDisclosure(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
    }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
    const outbound=Boolean(job&&!job.binding&&job.id===message.jobId);
-   if((!manual&&!outbound)||!node||!visible(node)||!node.matches(activityDisclosureSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   if((!manual&&!outbound)||!node||!visible(node)||!isActivityDisclosure(node)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle clicked='+JSON.stringify(clickedLabel)+'; connected='+node.isConnected});
@@ -1040,7 +1055,7 @@
     let currentNode=node;
     if(!currentNode?.isConnected||!visible(currentNode)){
      const label=activityControlLabelsById.get(message.activityId);
-     if(label&&controlRoot?.isConnected)currentNode=[...controlRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+     if(label&&controlRoot?.isConnected)currentNode=[...controlRoot.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(candidate=>visible(candidate)&&isActivityDisclosure(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
     }
     const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
     const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;

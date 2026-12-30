@@ -214,11 +214,21 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
    const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
    button.innerText='Share';
-   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning'}[publicActivity];
+   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning',nestedTree:'Worked for 35s'}[publicActivity];
    const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{'aria-expanded':'false',...(publicActivity==='github'?{role:'button'}:{})}):null;
    if(header){header.innerText=headerText;header.click=()=>assert.fail('Public activity control must not be activated');}
    const nestedContent=publicActivity==='nestedButton'&&header?new FixtureNode('div',{class:'markdown'},[header]):null;
-   const activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
+   let activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
+   if(publicActivity==='nestedTree'&&header){
+    const websitePanel=new FixtureNode('div',{class:'activity-panel'},[
+     new FixtureNode('button',{'aria-expanded':'false'},[new FixtureNode('span')]),
+     new FixtureNode('div',{class:'nested-panel'},[new FixtureNode('div')])
+    ]);
+    websitePanel.children[0].innerText='Searched 10 websites';
+    websitePanel.children[1].children[0].innerText='example.com · source details';
+    const outer=new FixtureNode('div',{class:'activity-wrapper'},[header,websitePanel]);
+    activityNodes=[outer,publicStatus,unknown,hidden,toolbar];
+   }
    for(const node of activityNodes){root.children.push(node);node.parent=root;}
    turn.children.push(button);button.parent=turn;button.click=()=>assert.fail('Unrelated action must not be activated');
   }
@@ -576,6 +586,17 @@ test('visible public disclosure headers are detected without activating native c
    assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity='+label]);
   }
  }
+});
+test('nested activity disclosures remain nested instead of flattening their sibling panels',async()=>{
+ const {reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'nestedTree'});
+ const report=reports.find(item=>item.phase==='activity-tree');
+ assert.ok(report,'activity tree should be published');
+ const outer=report.tree;
+ assert.equal(outer.kind,'control');
+ assert.equal(outer.label,'Worked for 35s');
+ const nested=outer.children.find(node=>node.kind==='control'&&node.label==='Searched 10 websites');
+ assert.ok(nested,'website disclosure should remain nested beneath the elapsed-time disclosure');
+ assert.ok(nested.children.some(node=>node.kind==='text'&&node.label.includes('example.com')));
 });
 test('activity disclosure target reports native control metadata without activating it',async()=>{
  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'button'});
