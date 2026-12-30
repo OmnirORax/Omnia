@@ -168,10 +168,12 @@ test('semantic appearance marker accepts only bounded colors and no arbitrary st
  assert.equal(parseResponseTextAppearance(style({badge:true})),undefined);
 });
 
-test('native file cards use real vector icons and fully replaced clickable widgets',()=>{
+test('native file cards keep filenames in document text and render vector icons independently',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.ok(presentation.includes('new DocumentFileWidget(link.file,label,link.attributes)'));
- assert.ok(presentation.includes("createElementNS('http://www.w3.org/2000/svg','svg')"));
- assert.ok(presentation.includes("anchor.append(fileCardIcon(doc,this.file),label)"));
- assert.ok(!presentation.includes("content:'attr(data-file-icon)'"));
+ assert.ok(presentation.includes("Decoration.mark({tagName:'a',class:'document-external-link document-file-artifact document-file-'+link.file.presentation"));
+ assert.ok(presentation.includes('function fileCardIconData(file:FileArtifactMetadata)'));
+ assert.ok(presentation.includes("backgroundImage:'var(--document-file-icon)'"));
+ assert.ok(presentation.includes("fontWeight:'inherit',overflowWrap:'anywhere'"));
+ assert.ok(!presentation.includes('DocumentFileWidget'));
+ assert.ok(!presentation.includes('document-file-card-name'));
 });
