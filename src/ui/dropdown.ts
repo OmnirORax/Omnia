@@ -33,7 +33,7 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void}) {
   const id = `omnium-dropdown-${++nextMenu}`;
   const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
@@ -185,7 +185,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     popup.className = 'omnium-dropdown-menu';
     popup.setAttribute('role', 'listbox');
     popup.dataset.uiPopupInterior = '';
-    popup.popover = 'auto';
+    popup.popover = options?.embedded?'manual':'auto';
     if (!trigger.id) trigger.id = `${id}-trigger`;
     popup.setAttribute('aria-labelledby', trigger.id);
     trigger.setAttribute('aria-controls', id);
@@ -204,12 +204,17 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     resize.observe(trigger);
     resize.observe(popup);
     window.addEventListener('resize', fit, {signal});
-    window.addEventListener('blur', close, {signal});
+    if(!options?.embedded)window.addEventListener('blur', close, {signal});
     window.addEventListener('scroll', event => {
       const target = event.target;
       if (target === document || target instanceof Element && target.contains(trigger)) fit();
     }, {capture: true, passive: true, signal});
-    document.addEventListener('focusin', event => { if (!root.contains(event.target as Node)) close(); }, {signal});
+    if(options?.embedded){
+      // Inline editor controls can legitimately lose focus when CodeMirror
+      // restores its selection. Dismiss only an intentional outside press.
+      document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(root)&&!event.composedPath().includes(popup))close();},{capture:true,signal});
+      document.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();close();}},{capture:true,signal});
+    }else document.addEventListener('focusin', event => { if (!root.contains(event.target as Node)) close(); }, {signal});
     popup.addEventListener('toggle', () => { if (!popup.matches(':popover-open')) close(); }, {signal});
     const rowAt = (event: Event) => {
       const element = (event.target as Element).closest<HTMLElement>('.omnium-dropdown-option');
@@ -242,6 +247,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     trigger.removeAttribute('aria-controls');
     trigger.setAttribute('aria-expanded', 'false');
     search = '';
+    options?.onClose?.();
   }
 
   function keydown(event: KeyboardEvent) {

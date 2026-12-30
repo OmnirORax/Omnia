@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds} from '../src/text/responseWidgets.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -1524,4 +1524,27 @@ test('dropdown opens through its public pointer handler when synthetic click and
  assert.equal(discovered.accepted,true,discovered.error);assert.deepEqual(Array.from(discovered.states[0].options,o=>o.value),['Water','Fire']);assert.equal(popup.hidden,true);
  const selected=await api.activateResponseWidget({...action,action:'choose-option',value:'Fire'});
  assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,2);assert.equal(attempts,2);assert.equal(popup.hidden,true);
+});
+
+test('response slider maps a single track tap to an absolute position instead of one keyboard increment',()=>{
+ assert.equal(responseSliderPointerValue(0,100,.72),72);
+ assert.equal(responseSliderPointerValue(0,100,.72,5),70);
+ assert.equal(responseSliderPointerValue(0,100,.73,5),75);
+ assert.equal(responseSliderPointerValue(-10,10,.75),5);
+ assert.equal(responseSliderPointerValue(0,100,-.05,5),0);
+ assert.equal(responseSliderPointerValue(0,100,1.05,5),100);
+});
+test('editing a response control suspends only that document’s widget refreshes until release',async()=>{
+ const ports=[];globalThis.chrome={runtime:{connect(){const state={sent:[],receive:undefined,disconnect:undefined};ports.push(state);return {postMessage:msg=>state.sent.push(msg),onMessage:{addListener:cb=>state.receive=cb},onDisconnect:{addListener:cb=>state.disconnect=cb},disconnect:()=>state.disconnect?.()};}}};
+ let closeA,closeB,release;
+ try{
+  closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
+  await Promise.resolve();
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready'}));
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
+  assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
+  release();await new Promise(resolve=>setTimeout(resolve,950));
+  assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),true);
+ }finally{release?.();closeA?.();closeB?.();delete globalThis.chrome;}
 });

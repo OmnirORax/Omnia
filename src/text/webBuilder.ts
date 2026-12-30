@@ -90,6 +90,14 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 
 let widgetSequence=0;
 const widgetEpochs=new WeakMap<BridgePort,number>();
+const widgetRefreshHolds=new Map<string,number>();
+/** Do not replace inline widget DOM while a local drag or options popup is active. */
+export function holdBuilderWidgetRefresh(documentId:string):()=>void{
+ widgetRefreshHolds.set(documentId,(widgetRefreshHolds.get(documentId)||0)+1);
+ const port=syncPorts.get(documentId);if(port)widgetEpochs.set(port,widgetEpoch(port)+1);
+ let released=false;
+ return ()=>{if(released)return;released=true;const remaining=(widgetRefreshHolds.get(documentId)||1)-1;if(remaining)widgetRefreshHolds.set(documentId,remaining);else widgetRefreshHolds.delete(documentId);};
+}
 const widgetEpoch=(port:BridgePort)=>widgetEpochs.get(port)||0;
 const widgetBusy=(port:BridgePort)=>[...widgetRequests.values()].some(pending=>pending.port===port);
 const widgetRequests=new Map<string,{port:BridgePort;resolve:(states:ResponseWidget[])=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
@@ -166,7 +174,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
  let widgetPoll:ReturnType<typeof setInterval>|undefined,refresh:{id:string;epoch:number;sentAt:number}|undefined,ready=false;
  const pollWidgets=()=>{
-  if(!ready||!port||taskPorts.has(documentId)||widgetBusy(port)||!readWidgetIds)return;
+  if(!ready||!port||taskPorts.has(documentId)||widgetBusy(port)||widgetRefreshHolds.has(documentId)||!readWidgetIds)return;
   if(refresh&&Date.now()-refresh.sentAt<3000)return;
   const ids=readWidgetIds().slice(0,150);if(!ids.length)return;
   const requestId='refresh-'+(++widgetSequence);refresh={id:requestId,epoch:widgetEpoch(port),sentAt:Date.now()};
@@ -185,7 +193,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(closed||!value||typeof value!=='object')return;
     const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
-    if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
+    if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}
     if(event.type==='ready'||event.type==='link-info'){

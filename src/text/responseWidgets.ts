@@ -53,3 +53,13 @@ export function responseWidgetIds(source:string):string[]{
  for(const match of source.matchAll(pattern)){const state=parseResponseWidget(match[1],match[2]);if(state)ids.add(state.id);if(ids.size===150)break;}
  return [...ids];
 }
+
+/** Map an absolute pointer position to the slider’s actual range, optionally
+ * snapping to a known source increment. The endpoint remains reachable. */
+export function responseSliderPointerValue(min:number,max:number,fraction:number,step?:number):number{
+ const ratio=Math.max(0,Math.min(1,fraction));
+ if(ratio===0)return min;if(ratio===1)return max;
+ const raw=min+(max-min)*ratio;
+ const value=step&&Number.isFinite(step)&&step>0?min+Math.round((raw-min)/step)*step:raw;
+ return Math.max(min,Math.min(max,Number(value.toPrecision(12))));
+}
