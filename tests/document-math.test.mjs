@@ -51,7 +51,7 @@ test('native MathML retains semantics and invalid or unfinished TeX can remain s
  const formula=String.raw`\frac{\partial f}{\partial x}=\sqrt{x^2+1}`;
  assert.equal(mathAt('$'+formula+'$',0).source,formula);
  const html=katex.renderToString(formula,{output:'htmlAndMathml',trust:false});
- assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);assert.match(html,/class="frac-line"/);assert.match(html,/class="sqrt-sign"/);
+ assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);assert.match(html,/class="frac-line"/);assert.match(html,/class="mord sqrt"/);assert.match(html,/class="hide-tail"/);
  assert.match(html,/application\/x-tex/);
  assert.equal(mathAt('$unfinished',0),undefined);
 });
@@ -85,7 +85,7 @@ test('math presentation enrolls visible ordinary glyphs while preserving special
   return {localName,textContent,classes,classList:{add:name=>classes.add(name)},getAttribute:name=>attrs[name]??null,closest:()=>hidden?{}:null};
  };
  const variable=token('mi','x'),number=token('mn','2'),operator=token('mo','+'),paren=token('mo','(',{stretchy:'false'}),bold=token('mi','E',{mathvariant:'bold'}),plusMinus=token('mo','±'),minusPlus=token('mo','∓',{stretchy:'false'}),fence=token('mo','(',{fence:'true'}),large=token('mo','∫'),special=token('mi','R',{mathvariant:'double-struck'}),hidden=token('mi','x',{},true);
- enrollDocumentMath({querySelectorAll:()=>[variable,number,operator,paren,bold,plusMinus,minusPlus,fence,large,special,hidden]});
+ enrollDocumentMath({querySelector:()=>null,querySelectorAll:()=>[variable,number,operator,paren,bold,plusMinus,minusPlus,fence,large,special,hidden]});
  assert.deepEqual([...variable.classes],['document-math-variable','cm-image-palette']);
  for(const item of [number,operator,paren,bold])assert.ok(item.classes.has('cm-image-palette'));
  assert.ok(bold.classes.has('document-math-bold'));
@@ -125,7 +125,7 @@ test('adjacent prose masks never contain short inline math widgets or their anno
 });
 
 test('visible KaTeX leaf glyphs enroll in document ink',()=>{
- const leaf=text=>({textContent:text,children:[],classes:new Set(),classList:{add(name){this.classes.add(name);}}});
+ const leaf=text=>{const classes=new Set();return {textContent:text,children:[],classes,classList:{add:name=>classes.add(name)}};};
  const x=leaf('x'),numerator=leaf('2'),radical=leaf('√'),html={querySelectorAll:()=>[x,numerator,radical]};
  enrollDocumentMath({querySelector:selector=>selector==='.katex-html'?html:null});
  for(const token of [x,numerator,radical])assert.ok(token.classes.has('cm-image-palette'));
