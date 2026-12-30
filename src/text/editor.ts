@@ -943,7 +943,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         restore();
         isolatedSave=true;generatedSave={from:at,insert:finalText};
         try{
-          target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});
+          target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:[Transaction.userEvent.of('input.complete'),Transaction.addToHistory.of(false)]});
           // Builder text is committed to the workspace during this dispatch.
           // Rebuild custom Markdown/glyph decorations from that committed world
           // immediately, rather than relying on a later window reload to repaint.
@@ -1276,7 +1276,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     ...remapDocumentBindings(editingBindings.map(binding=>{
       const route=(run:typeof binding.run):typeof binding.run=>run===undo||run===redo?v=>{
         if(draftText()&&run(v))return true;
-        if(!streaming)travelGlobalHistory(run===undo?'undo':'redo');
+        travelGlobalHistory(run===undo?'undo':'redo');
         return true;
       }:run;
       return {...binding,run:route(binding.run),...(binding.shift?{shift:route(binding.shift)}:{})};
