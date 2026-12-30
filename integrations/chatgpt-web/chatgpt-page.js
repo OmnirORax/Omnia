@@ -1411,23 +1411,26 @@
    void (async()=>{
     const label=node=>normalized(node.innerText||node.getAttribute('aria-label')||node.textContent||'');
     const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');
+    const exact=[...document.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^select effort$/i.test(node.getAttribute('aria-label')||label(node)));
     const candidates=[...(region||document).querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(instant|thinking|medium|high|extra high|pro|auto|default|gpt[- ]|[0-9]+\.[0-9]+ (sol|astra|terra|luna))/i.test(label(node)));
-    const trigger=candidates.length===1?candidates[0]:undefined;
+    const trigger=exact.length===1?exact[0]:candidates.length===1?candidates[0]:undefined;
     const items=()=>[...document.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')].filter(node=>visible(node)&&node!==trigger&&(/^(select model|older models|default|instant|medium|high|extra high|pro|thinking)$/i.test(label(node))||/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(label(node)))).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&label(other)===label(node)));
     const actionable=node=>node.closest('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]')||node;
     const activate=async node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));await pause(100);if(node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();await pause(180);};
-    const sliders=()=>[...document.querySelectorAll('[role="slider"],input[type="range"]')].filter(visible);
-    const effortState=()=>{const nodes=sliders();if(nodes.length!==1)return undefined;const node=nodes[0],min=Number(node.getAttribute('aria-valuemin')??node.getAttribute('min')??0),max=Number(node.getAttribute('aria-valuemax')??node.getAttribute('max')??4),value=Number(node.getAttribute('aria-valuenow')??node.value);return Number.isFinite(value)&&max>min?{min,max,value,label:node.getAttribute('aria-valuetext')||String(value)}:undefined;};
+    const power=/(\w+(?: \w+)?),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
+    const menus=()=>[...document.querySelectorAll('[role="menu"]')].filter(visible);
+    const sliders=()=>{const standard=[...document.querySelectorAll('[role="slider"],input[type="range"]')].filter(visible);if(standard.length)return standard;const nodes=menus().flatMap(menu=>[...menu.querySelectorAll('*')]).filter(node=>visible(node)&&power.test(label(node)));return [...new Set(nodes.filter(node=>!nodes.some(other=>other!==node&&node.contains(other))).map(node=>node.closest('[tabindex],button,[role="slider"]')||node))];};
+    const effortState=()=>{const match=menus().map(label).join(' ').match(power);if(match)return {min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};const nodes=sliders();if(nodes.length!==1)return undefined;const node=nodes[0],min=Number(node.getAttribute('aria-valuemin')??node.getAttribute('min')??0),max=Number(node.getAttribute('aria-valuemax')??node.getAttribute('max')??4),value=Number(node.getAttribute('aria-valuenow')??node.value);return Number.isFinite(value)&&max>min?{min,max,value,label:node.getAttribute('aria-valuetext')||String(value)}:undefined;};
     if(message.action==='effort'){
      const target=Number(message.label);let state=effortState();
      if(!state||!Number.isInteger(target)||target<state.min||target>state.max)throw Error('Open the native effort slider first.');
      for(let i=0;i<20&&state.value!==target;i++){
-      const node=sliders()[0],key=target>state.value?'ArrowRight':'ArrowLeft';node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));await pause(100);
+      const nodes=sliders();if(nodes.length!==1)throw Error('Effort control ambiguous: '+nodes.length);const node=nodes[0],key=target>state.value?'ArrowRight':'ArrowLeft';node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));await pause(100);
       const next=effortState();if(!next||next.value===state.value)throw Error('Native effort slider did not accept '+key);state=next;
      }
     }else if(message.action==='open'){
      if(!trigger)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(candidates.map(label)));
-     await activate(trigger);
+     if(![...document.querySelectorAll('[role="menu"]')].some(node=>visible(node)&&/adjust power|Select model/i.test(label(node))))await activate(trigger);
     }else{
      const matches=items().filter(node=>label(node)===message.label).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)));
      if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label);
