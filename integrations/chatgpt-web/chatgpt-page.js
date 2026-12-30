@@ -169,93 +169,110 @@
   return undefined;
  }
 
- function findActivityRegion(node,label){
-  const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-  const assistantBoundary='h4,h5,h6,[role="heading"]';
-  // Pick the smallest wrapper that contains this disclosure and its sibling
-  // activity panel. Counting arbitrary message action buttons made this climb
-  // to the whole turn, mixing activity, prompt and answer into one raw block.
-  for(let region=node?.parentElement,depth=0;region&&depth<9;region=region.parentElement,depth++){
-   if(!visible(region)||region.closest(excluded))continue;
-   if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
-   const text=normalized(region.innerText||region.textContent);
-   if(text.length>50000)continue;
-   const branch=[...region.children].find(child=>child===node||child.contains(node));
-   if(!branch)continue;
-   const siblings=[...region.children].filter(child=>child!==branch&&visible(child)&&!child.matches(excluded));
-   if(siblings.some(child=>normalized(child.innerText||child.textContent).length>0))return region;
-  }
-  // Some activity controls have no sibling panel until expanded. Keep the
-  // narrowest small wrapper rather than falling back to the assistant turn.
-  let region=node;
-  for(let depth=0;region&&depth<4;depth++,region=region.parentElement){
-   if(!visible(region)||region.closest(excluded))continue;
-   if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
-   const text=normalized(region.innerText||region.textContent);
-   if(text.length>label.length+2&&text.length<=50000)return region;
-  }
+ const activityExcluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
+ const publicToolGroup='.chatgpt-dil-tool-group';
+ const activityBoundaryHeading='h4,h5,h6,[role="heading"]';
+ function activityMessageBranch(node){
+  if(!node?.matches)return true;
+  const author=/^(you said|chatgpt said|your message|assistant response)\s*:/i;
+  const heading=/^(you said|chatgpt said|user|assistant|assistant response):?$/i;
+  const label=normalized(node.innerText||node.textContent);
+  return author.test(label)||author.test(normalized(node.textContent))||
+   node.matches(contentSelector+',[data-message-author-role],[data-message-id]')||
+   Boolean(node.querySelector(contentSelector+',[data-message-author-role],[data-message-id]'))||
+   (node.matches(activityBoundaryHeading)&&heading.test(label))||
+   [...node.querySelectorAll(activityBoundaryHeading)].some(item=>heading.test(normalized(item.textContent||item.innerText)));
  }
- function serializeActivityTree(root){
-   let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-   const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
-   const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
-   // ChatGPT's disclosure button and its revealed panel are often sibling
-   // branches, not descendants of the button and not connected by aria-controls.
-   // Associate only the nearest wrapper containing exactly one disclosure,
-   // so nested activity stays nested and unrelated turn text stays outside.
+ function publicToolDisclosure(node){
+  const label=normalized(node?.innerText||node?.textContent);
+  return isActivityDisclosure(node)&&(/^(?:searching|searched|visited|opened)\b/i.test(label)||/^searched the web(?:,| and ) used\b/i.test(label)||/^used\b.+\b(?:searched|web|github)\b/i.test(label));
+ }
+ function eligibleActivityPanel(control,branch,parent){
+  if(!visible(branch)||branch.matches(activityExcluded)||activityMessageBranch(branch))return false;
+  const label=normalized(control.innerText||control.textContent);
+  const toolGroup=branch.matches(publicToolGroup)||Boolean(branch.querySelector(publicToolGroup));
+  const nestedTool=publicToolDisclosure(branch)||[...branch.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls]')].some(item=>visible(item)&&publicToolDisclosure(item));
+  // An elapsed-time or tool-history disclosure may reveal separate public
+  // tool-group rows. Never associate arbitrary prose or status text with it.
+  if(/^worked for\b/i.test(label)||/^searched the web(?:,| and ) used\b/i.test(label))return toolGroup||nestedTool;
+  // Search result chips are siblings of their own tool header; the direct
+  // panel can contain links/domains even if it has no disclosure attributes.
+  if(/^(?:searching|searched|visited|opened)\b/i.test(label)){
+   if(toolGroup||nestedTool)return true;
+   const ownGroup=control.closest(publicToolGroup);
+   const nearby=parent===control.parentElement&&!parent.matches('main,body,html,[role="main"]');
+   return Boolean((nearby||ownGroup&&ownGroup.contains(branch))&&
+    (branch.querySelector('a[href]')||[branch,...branch.querySelectorAll('div,span,button,a')].some(item=>visible(item)&&!activityMessageBranch(item)&&/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\s|$)/i.test(normalized(item.innerText||item.textContent)))));
+  }
+  return false;
+ }
+ function findActivityRegion(node,label){
+  if(!visible(node)||node.closest(activityExcluded))return;
+  // Root is only a search boundary, never the serialized payload. Walk up
+  // to a demonstrably associated public tool panel, not arbitrary siblings.
+  for(let region=node.parentElement,depth=0;region&&depth<9;region=region.parentElement,depth++){
+   if(!visible(region)||region.closest(activityExcluded)||region.matches('html,body,main,[role="main"]'))break;
+   const branches=[...region.children],index=branches.findIndex(child=>child===node||child.contains(node));
+   if(index<0)continue;
+   for(const branch of branches.slice(index+1)){
+    if(activityMessageBranch(branch))break;
+    if(eligibleActivityPanel(node,branch,region))return region;
+    if(visible(branch)&&normalized(branch.innerText||branch.textContent))break;
+   }
+  }
+  return node.parentElement||node;
+ }
+ function serializeActivityTree(root,anchor){
+   if(!root||!anchor||!root.contains(anchor)||!visible(anchor)||!isActivityDisclosure(anchor))return null;
+   let count=0;const consumedPanels=new WeakSet();
+   const rendered=node=>visible(node)&&getComputedStyle(node).display!=='none';
    function controlledPanels(control){
     const targetId=control.getAttribute('aria-controls');
-    if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target))return [target];}
-    for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
+    if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target)&&eligibleActivityPanel(control,target,control.parentElement))return [target];}
+    for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<9;parent=parent.parentElement,depth++){
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
-     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded));
-     if(!following.length)continue;
-     // A panel can itself contain nested disclosure controls. Counting every
-     // descendant button made the old "exactly one control" test reject that
-     // panel and flatten all of its contents beside the parent row.
-     const findDisclosure=branch=>isActivityDisclosure(branch)?branch:[...branch.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(isActivityDisclosure);
-     const first=following[0],firstControl=findDisclosure(first);
-     if(firstControl&&normalized(first.innerText||first.textContent)===normalized(firstControl.innerText||firstControl.textContent))continue;
      const panels=[];
-     for(const branch of following){
-      const nextControl=findDisclosure(branch);
-      if(nextControl&&normalized(branch.innerText||branch.textContent)===normalized(nextControl.innerText||nextControl.textContent))break;
+     for(const branch of branches.slice(index+1)){
+      if(activityMessageBranch(branch))break;
+      if(!rendered(branch)||branch.matches(activityExcluded))continue;
+      if(!normalized(branch.innerText||branch.textContent)&&!branch.children.length)continue;
+      if(!eligibleActivityPanel(control,branch,parent))break;
       panels.push(branch);
+      // A search panel belongs to its own header, not later peer searches.
+      if(/^(?:searching|searched|visited|opened) \d+ websites?/i.test(normalized(control.innerText||control.textContent)))break;
      }
      if(panels.length)return panels;
     }
     return [];
    }
-   function walk(node,depth){
+   function walk(node,depth,onlyTool=false){
     if(!node||depth>16||count>=480||consumedPanels.has(node))return null;
-    if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
-    if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
-    const element=node;
-    // The activity root can be captured before ChatGPT inserts its final
-    // assistant heading. On completion the response becomes a sibling of the
-    // activity transcript; never serialize that answer as part of activity.
-    if(element!==root&&[...element.querySelectorAll('h4,h5,h6,[role="heading"]')].some(heading=>
-     /^(chatgpt said|assistant response):?$/i.test(normalized(heading.textContent||heading.innerText))))return null;
-    const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
+    if(node.nodeType===3){if(onlyTool)return null;const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
+    if(node.nodeType!==1||!rendered(node)||node.matches(activityExcluded)||activityMessageBranch(node))return null;
+    const element=node,control=isActivityDisclosure(element),link=element.matches('a[href]');
+    if(onlyTool&&element.matches(publicToolGroup))onlyTool=false;
     if(control){
+     if(onlyTool&&!publicToolDisclosure(element))return null;
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
      const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
-     const panels=controlledPanels(element);
-     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
-     for(const panel of panels){consumedPanels.add(panel);const content=walk(panel,depth+1);if(content)children.push(content);}
+     const children=[];
+     const toolRowsOnly=/^worked for\b/i.test(label)||/^searched the web(?:,| and ) used\b/i.test(label);
+     for(const panel of controlledPanels(element)){const content=walk(panel,depth+1,toolRowsOnly);consumedPanels.add(panel);if(content)children.push(content);}
      return {kind:'control',id,label,expanded,children};
     }
-    if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
-    const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
-    if(!children.length){const value=normalized(element.innerText||element.textContent);if(value){count++;return {kind:'text',label:value.slice(0,2000)};}return null;}
+    if(link&&!onlyTool){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
+    const children=[...element.childNodes].map(child=>walk(child,depth+1,onlyTool)).filter(Boolean);
+    if(!children.length)return null;
     if(children.length===1)return children[0];
     count++;return {kind:'group',label:'',children};
    }
-   return walk(root,0);
+   // Activity roots can share a turn wrapper with the prompt and answer.
+   // Begin only at the identified disclosure; never serialize that answer as part of activity.
+   return walk(anchor,0);
   }
-  function explicitRole(node){
+ function explicitRole(node){
   for(const attr of roleAttrs){
    const value=node.getAttribute(attr);
    if(value==='user'||value==='human')return 'user';
@@ -817,7 +834,7 @@
    const renderedActivityRoot=root=>Boolean(root?.isConnected&&root.getClientRects().length&&getComputedStyle(root).display!=='none'&&getComputedStyle(root).visibility!=='hidden');
    const publishActivityTree=()=>{
     const root=job.activityRoot;if(!renderedActivityRoot(root))return;
-    const tree=serializeActivityTree(root);if(!tree)return;
+    const tree=serializeActivityTree(root,job.activityNode);if(!tree)return;
     const signature=JSON.stringify(tree);
     if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
@@ -924,10 +941,9 @@
       }
       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct,ancestors});
       if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
-      if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
-      job.activityId=activity.id||'activity-status';job.activityLabel=job.activityLabel||status;
+      if(activity.control){job.activityRoot=activityRegion;job.activityNode=activity.node;job.activityLabel=status;job.activityId=activity.id;}
       const treeRoot=job.activityRoot;
-      const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
+      const tree=activity.control?serializeActivityTree(treeRoot,job.activityNode):null,signature=tree?JSON.stringify(tree):'';
       if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
        reportedActivityTreeSignature=signature;
        void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
@@ -1075,11 +1091,11 @@
     const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
     // Keep the original full activity root when a nested disclosure is toggled;
     // narrowing it to the clicked row would discard its parent/neighbor groups.
-    const treeRoot=controlRoot?.isConnected&&visible(controlRoot)?controlRoot:
-     (job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion);
-    if(treeRoot){job.activityRoot=treeRoot;activityControlRootsById.set(message.activityId,treeRoot);}
-    job.activityId=message.activityId;job.activityLabel=activityLabel;
-    if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
+    const anchor=job.activityNode===node||!visible(job.activityNode)?currentNode:job.activityNode;
+    const treeRoot=anchor?findActivityRegion(anchor,knownPublicActivity(anchor.innerText||anchor.textContent)||activityLabel):activityRegion;
+    if(treeRoot&&anchor){job.activityRoot=treeRoot;job.activityNode=anchor;activityControlRootsById.set(message.activityId,treeRoot);}
+    if(anchor===currentNode){job.activityId=message.activityId;job.activityLabel=activityLabel;}
+    if(treeRoot){const tree=serializeActivityTree(treeRoot,anchor);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
    },250);
    return;
   }

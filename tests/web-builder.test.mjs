@@ -640,6 +640,32 @@ test('nested activity disclosures remain nested instead of flattening their sibl
  assert.ok(nested,'website disclosure should remain nested beneath the elapsed-time disclosure');
  assert.ok(nested.children.some(node=>node.kind==='text'&&node.label.includes('example.com')));
 });
+test('activity serialization is anchored to the disclosure, not the shared prompt/answer wrapper',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Worked for 6s',{'aria-expanded':'true'});
+ const search=make('button','Searched 12 websites',{'aria-expanded':'true'});
+ const site=make('div','example.com · public result');
+ const searchGroup=make('div','',{class:'chatgpt-dil-tool-group'},[search,site]);
+ const toolHeader=make('button','Searched the web, used Github',{'aria-expanded':'true'});
+ const toolGroup=make('div','',{class:'chatgpt-dil-tool-group'},[toolHeader,searchGroup]);
+ const prompt=make('div','You said: PROMPT_MARKER');
+ const answer=make('div','ANSWER_MARKER');
+ const root=make('div');
+ root.children=[prompt,make('div','',{},[anchor]),toolGroup,answer];for(const child of root.children)child.parent=root;
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree,findActivityRegion};})();'),context);
+ const {serializeActivityTree,findActivityRegion}=context.activityTest;
+ const scope=findActivityRegion(anchor,'Worked for 6s');
+ const first=serializeActivityTree(scope,anchor),json=JSON.stringify(first);
+ assert.equal(first.label,'Worked for 6s');assert.ok(json.includes('Searched 12 websites'));assert.ok(json.includes('example.com'));
+ assert.ok(!json.includes('PROMPT_MARKER'));assert.ok(!json.includes('ANSWER_MARKER'));
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});const final=make('div','',{},[heading,answer]);final.parent=root;root.children[3]=final;
+ const second=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(second.includes('example.com'));assert.ok(!second.includes('PROMPT_MARKER'));assert.ok(!second.includes('ANSWER_MARKER'));
+ const mixed=make('div','',{},[toolGroup,make('div','UNMARKED_ANSWER_MARKER')]);mixed.parent=root;root.children[2]=mixed;
+ const third=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(third.includes('example.com'));assert.ok(!third.includes('UNMARKED_ANSWER_MARKER'));
+});
 test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
  const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
  const activity=direct.reports.find(report=>report.phase==='activity');
