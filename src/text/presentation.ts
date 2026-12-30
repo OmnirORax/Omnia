@@ -1,4 +1,3 @@
-import {renderDocumentMath} from './mathPresentation.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
@@ -100,8 +99,6 @@ class TableWidget extends WidgetType {
   eq(other:TableWidget){return this.from===other.from&&this.html===other.html;}
   toDOM(view:EditorView){
     const wrapper=document.createElement('div');wrapper.className='document-table-preview';wrapper.setAttribute('aria-label','Markdown table');wrapper.innerHTML=this.html;
-    for(const element of wrapper.querySelectorAll<HTMLElement>('[data-document-math]'))
-      renderDocumentMath(element,element.dataset.documentMath??'',element.classList.contains('document-math-display'),()=>view.requestMeasure());
     wrapper.addEventListener('mousedown',event=>{
       if(event.button!==0)return;
       const cell=event.target instanceof Element?event.target.closest<HTMLElement>('[data-node-md-from]'):null;
@@ -132,7 +129,7 @@ export function documentTablePresentation(read:()=>World){
       const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
       const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
       return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
-    },0,true);
+    });
   };
   const scan=(state:import('@codemirror/state').EditorState,from=0,to=state.doc.length)=>{
     syntaxTree(state).iterate({from,to,enter:node=>{

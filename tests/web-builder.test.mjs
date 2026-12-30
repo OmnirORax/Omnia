@@ -115,6 +115,7 @@ class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
  get parentElement(){return this.parent??null;}
  get textContent(){return this.innerText+this.children.map(child=>child.textContent).join('');}
+ set textContent(value){this.innerText=String(value??'');this.children=[];}
  get childNodes(){return [...(this.innerText?[{nodeType:3,nodeValue:this.innerText,parentElement:this}]:[]),...this.children];}
  get nodeType(){return 1;}
  compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
