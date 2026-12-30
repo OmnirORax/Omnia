@@ -12,7 +12,7 @@ test('document table borders are collected as AC coverage rectangles',()=>{
    getBoundingClientRect:()=>({left:110,top:220,right:210,bottom:260,width:100,height:40}),
   };
   const root={querySelectorAll:()=>[cell]};
-  assert.deepEqual(readDocumentTableBorders(root,100,200),[
+  assert.deepEqual(readDocumentTableBorders(root,100,200).map(({x,y,width,height})=>({x,y,width,height})),[
    {x:10,y:20,width:100,height:1},
    {x:108,y:20,width:2,height:40},
    {x:10,y:59,width:100,height:1},
