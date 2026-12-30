@@ -563,28 +563,28 @@
  }
 
  function fileDomDiagnostics(root){
-  const selector='a[href],button,[role="button"],[role="link"],[role="table"],[role="row"],[role="cell"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
   const describe=node=>{
-   const href=node.getAttribute('href')||'';
-   const propertyNames=Object.keys(node);
-   const reactKey=propertyNames.find(name=>name.indexOf('__reactProps')===0);
-   const props=reactKey&&node[reactKey]&&typeof node[reactKey]==='object'?node[reactKey]:null;
-   const reactKeys=props?Object.keys(props).slice(0,40):[];
-   const react={};
-   if(props)for(const name of reactKeys.filter(name=>/file|artifact|download|mime|size|filename|href|url|id|name|data/i.test(name)).slice(0,20)){
-    const value=props[name];
-    react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,180):typeof value;
-   }
    const attrs={};
-   for(const name of [...node.attributes].map(item=>item.name).filter(name=>/file|artifact|download|mime|content.type|size|filename|state|testid|href|url|id/i.test(name)).slice(0,24))attrs[name]=node.getAttribute(name)?.slice(0,180);
-   return {tag:node.tagName,role:node.getAttribute('role')||'',testid:node.getAttribute('data-testid')||'',aria:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',download:node.getAttribute('download')||'',href:href.slice(0,500),attrs,reactKeys,react,text:normalized(node.innerText||node.textContent).slice(0,240),outer:node.outerHTML.slice(0,1100)};
+   for(const name of [...node.attributes].map(item=>item.name).filter(name=>/file|artifact|download|mime|content.type|size|filename|state|testid|href|url|id|role|label/i.test(name)).slice(0,32))attrs[name]=node.getAttribute(name)?.slice(0,240);
+   const key=Object.keys(node).find(name=>name.indexOf('__reactProps')===0);
+   const props=key&&node[key]&&typeof node[key]==='object'?node[key]:null;
+   const reactKeys=props?Object.keys(props).slice(0,60):[];
+   const react={};
+   if(props)for(const name of reactKeys.filter(name=>/file|artifact|download|mime|size|filename|href|url|id|name|data|attachment/i.test(name)).slice(0,30)){
+    const value=props[name];
+    react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,240):value&&typeof value==='object'?Object.keys(value).slice(0,30):typeof value;
+   }
+   const ancestors=[];
+   for(let parent=node.parentElement,depth=0;parent&&depth<5;parent=parent.parentElement,depth++){
+    const parentKey=Object.keys(parent).find(name=>name.indexOf('__reactProps')===0);
+    const parentProps=parentKey&&parent[parentKey]&&typeof parent[parentKey]==='object'?parent[parentKey]:null;
+    ancestors.push({tag:parent.tagName,role:parent.getAttribute('role')||'',testid:parent.getAttribute('data-testid')||'',attrs:[...parent.attributes].filter(x=>/file|artifact|download|id|testid|role/i.test(x.name)).slice(0,12).map(x=>[x.name,x.value.slice(0,160)]),reactKeys:parentProps?Object.keys(parentProps).slice(0,30):[],text:normalized(parent.innerText||parent.textContent).slice(0,220),outer:parent.outerHTML.slice(0,900)});
+   }
+   return {tag:node.tagName,role:node.getAttribute('role')||'',attrs,reactKeys,react,text:normalized(node.innerText||node.textContent).slice(0,220),outer:node.outerHTML.slice(0,1100),ancestors};
   };
-  const nodes=[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)].filter(node=>{
-   const text=normalized(node.innerText||node.textContent);
-   return node.matches('a[href],[role="link"],[role="table"],[role="row"],[role="cell"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
-    /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(text)||/download|file|artifact/i.test(text+' '+(node.getAttribute('aria-label')||'')+' '+(node.getAttribute('title')||''));
-  }).slice(0,60);
-  return {root:{tag:root.tagName,role:root.getAttribute('role')||'',text:normalized(root.innerText||root.textContent).slice(0,1200),outer:root.outerHTML.slice(0,1800)},interactive:nodes.map(describe)};
+  const selector='a[href],button,[role="button"],[role="link"],[role="table"],[role="row"],[role="cell"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
+  const nodes=[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)].slice(0,60);
+  return {root:{tag:root.tagName,role:root.getAttribute('role')||'',testid:root.getAttribute('data-testid')||'',text:normalized(root.innerText||root.textContent).slice(0,1600),outer:root.outerHTML.slice(0,2400)},interactive:nodes.map(describe)};
  }
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
@@ -1348,7 +1348,7 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       if(answer){
-       const fileDiagnostics=fileDomDiagnostics(answer.content);
+       const fileDiagnostics=fileDomDiagnostics(answer.node);
        void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+JSON.stringify(fileDiagnostics).slice(0,12000)});
        const media=[...answer.node.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')].slice(0,20).map(node=>{
         const source=node.currentSrc||node.getAttribute('src')||'';
