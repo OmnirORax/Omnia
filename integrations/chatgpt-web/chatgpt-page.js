@@ -613,6 +613,7 @@
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
   const row=node.closest('tr,[role="row"]');
   const rowText=row?normalized(row.innerText||row.textContent):'';
+  const rowName=String(row?.querySelector('td,[role="cell"]')?.innerText||'').trim();
   const card=markedCard||(/\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(rowText)&&/download/i.test(rowText)?row:null);
   const root=card||node;
   const anchor=node.matches('a[href],[role="link"][href]')?node:root.querySelector('a[href],[role="link"][href]');
@@ -671,7 +672,7 @@
   }catch{return '';}
   let action=false;
   if(!url&&!fileId&&node.matches('[role="link"]')){
-   const actionName=rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
+   const actionName=rowName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
    const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
    if(/^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&/\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName)){
     let id=fileActionIds.get(node);
@@ -687,7 +688,7 @@
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
-   propValue(['fileName','file_name','filename','name'])||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
+   propValue(['fileName','file_name','filename','name'])||rowName||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
   const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   let decodedPath=fromPath;
   try{decodedPath=decodeURIComponent(fromPath);}catch{}
