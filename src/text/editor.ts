@@ -1025,10 +1025,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           recordBuilderDiagnostic('APP delta received cumulativeChars='+event.text.length+'; transcriptUpdate='+(updated?'ok':'failed')+'; appReceivedAt='+Math.round(performance.now())+'ms');
         }
         else if(event.type==='manual-complete'){
-          retainedManualActivityId=manual.id;manual.completed=true;
+          retainedManualActivityId=manual.id;
           if(!manual.transcript){markBuilderDiagnosticState('failed · missing transcript');finishManual();return;}
           manual.draining=true;
-          void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;markBuilderDiagnosticState(ok?'completed':'failed · document changed');finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});
+          void manual.transcript.complete(event.text).then(ok=>{if(manualBuilder!==manual)return;manual.completed=ok;markBuilderDiagnosticState(ok?'completed':'failed · document changed');finishManual();while(pendingManualEvents.length&&!manualBuilder?.draining)handleBuilderEvent(pendingManualEvents.shift()!);});
         }
         else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}

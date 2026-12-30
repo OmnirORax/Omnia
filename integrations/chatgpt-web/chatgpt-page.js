@@ -97,6 +97,7 @@
    /^inspecting pull request \d{1,9} commit history(?:$|\s)/.test(key)?'Inspecting pull request commit history':'');
  }
  const publicActivityControlSelector='button,[role="button"]';
+ const activityDisclosureSelector='button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
  function publicActivityCandidates(){
   
   const root=document.body;
@@ -180,7 +181,7 @@
  }
  function serializeActivityTree(root){
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-   const disclosureSelector='button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
+   const disclosureSelector=activityDisclosureSelector;
    const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
    function walk(node,depth){
     if(!node||depth>16||count>=480)return null;
@@ -996,11 +997,11 @@
    // the user's click. Resolve its current counterpart inside this activity.
    if((!node||!node.isConnected)&&job?.activityRoot?.isConnected){
     const label=activityControlLabelsById.get(message.activityId);
-    if(label)node=[...job.activityRoot.querySelectorAll(publicActivityControlSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+    if(label)node=[...job.activityRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
    }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
    const outbound=Boolean(job&&!job.binding&&job.id===message.jobId);
-   if((!manual&&!outbound)||!node||!visible(node)||!node.matches(publicActivityControlSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   if((!manual&&!outbound)||!node||!visible(node)||!node.matches(activityDisclosureSelector)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle clicked='+JSON.stringify(clickedLabel)+'; connected='+node.isConnected});
@@ -1011,7 +1012,7 @@
     let currentNode=node;
     if(!currentNode?.isConnected||!visible(currentNode)){
      const label=activityControlLabelsById.get(message.activityId);
-     if(label&&job.activityRoot?.isConnected)currentNode=[...job.activityRoot.querySelectorAll(publicActivityControlSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+     if(label&&job.activityRoot?.isConnected)currentNode=[...job.activityRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
     }
     const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
     const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
@@ -1025,9 +1026,9 @@
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id)activityJob=undefined;return;}
   if(message?.type==='omnium-send-start'){
-   activityJob?.observer?.disconnect();activityJob=undefined;
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
+   activityJob?.observer?.disconnect();activityJob=undefined;
    const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
   }
   if(message?.type==='omnium-attachment-chunk'){
@@ -1039,8 +1040,8 @@
    respond({accepted:true});void run(job,job.prompt,job.attachments);return;
   }
   if(message?.type==='omnium-send'){
-   activityJob?.observer?.disconnect();activityJob=undefined;
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
+   activityJob?.observer?.disconnect();activityJob=undefined;
    const job={id:message.id};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
  };
