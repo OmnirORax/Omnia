@@ -1036,7 +1036,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       builderChoices.replaceChildren(new Option('Choose model',''),...event.items.map(item=>new Option(item,item)));
       builderChoices.hidden=!event.items.length;
       if(event.effort){builderEffort.hidden=builderEffortLabel.hidden=false;}
-      if(event.effort){builderEffort.min=String(event.effort.min);builderEffort.max=String(event.effort.max);builderEffort.value=String(event.effort.value);builderEffortLabel.textContent=event.effort.label;builderEffort.title=event.effort.label;}
+      if(event.effort){builderEffort.min=String(event.effort.min);builderEffort.max=String(event.effort.max);builderEffort.value=String(event.effort.value);builderEffortLabel.textContent=event.effort.label.replace(/^usage\s+/i,'');builderEffort.title=event.effort.label;}
       return;
     }
     if(event.type==='read-aloud-result'){feedback(event.message);return;}

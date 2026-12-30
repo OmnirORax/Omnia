@@ -1462,7 +1462,9 @@
      if(!state||!Number.isInteger(target)||target<state.min||target>state.max)throw Error('Open the native effort slider first.');
      for(let i=0;i<20&&state.value!==target;i++){
       const nodes=sliders();if(nodes.length!==1)throw Error('Effort control ambiguous: '+nodes.length);const node=nodes[0],key=target>state.value?'ArrowRight':'ArrowLeft';node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));await pause(100);
-      await ensureOpen();const next=effortState();if(!next||next.value===state.value)throw Error('Native effort slider did not accept '+key);state=next;
+      let next;
+      for(let attempt=0;attempt<15;attempt++){await pause(150);await ensureOpen();next=effortState();if(next&&next.value!==state.value)break;}
+      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[...new Set(items().map(itemName))],effort:next||state,error:'Native effort change not confirmed; showing last observed value.'});return;}state=next;
      }
     }else if(message.action==='open'){
      await ensureOpen();
