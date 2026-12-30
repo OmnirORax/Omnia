@@ -208,11 +208,12 @@
      // A panel can itself contain nested disclosure controls. Counting every
      // descendant button made the old "exactly one control" test reject that
      // panel and flatten all of its contents beside the parent row.
-     const first=following[0],firstControl=first.matches(disclosureSelector)?first:first.querySelector(disclosureSelector);
+     const findDisclosure=branch=>isActivityDisclosure(branch)?branch:[...branch.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(isActivityDisclosure);
+     const first=following[0],firstControl=findDisclosure(first);
      if(firstControl&&normalized(first.innerText||first.textContent)===normalized(firstControl.innerText||firstControl.textContent))continue;
      const panels=[];
      for(const branch of following){
-      const nextControl=branch.matches(disclosureSelector)?branch:branch.querySelector(disclosureSelector);
+      const nextControl=findDisclosure(branch);
       if(nextControl&&normalized(branch.innerText||branch.textContent)===normalized(nextControl.innerText||nextControl.textContent))break;
       panels.push(branch);
      }
@@ -889,7 +890,7 @@
      }
      if(activity?.control){
       const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true';
-      const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null;
+      const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null||Boolean(knownPublicActivity(node.innerText||node.textContent));
       const signature=activity.id+'|'+status+'|'+expanded+'|'+disclosureEvidence;
       if(signature!==reportedActivitySignature){
        reportedActivitySignature=signature;

@@ -214,14 +214,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
    const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
    button.innerText='Share';
-   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning',nestedTree:'Worked for 35s'}[publicActivity];
-   const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{'aria-expanded':'false',...(publicActivity==='github'?{role:'button'}:{})}):null;
+   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning',nestedTree:'Worked for 35s',toolDisclosure:'Searched 2 websites'}[publicActivity];
+   const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{...(publicActivity==='toolDisclosure'?{}:{'aria-expanded':'false'}),...(publicActivity==='github'?{role:'button'}:{})}):null;
    if(header){header.innerText=headerText;header.click=()=>assert.fail('Public activity control must not be activated');}
    const nestedContent=publicActivity==='nestedButton'&&header?new FixtureNode('div',{class:'markdown'},[header]):null;
    let activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
    if(publicActivity==='nestedTree'&&header){
     const websitePanel=new FixtureNode('div',{class:'activity-panel'},[
-     new FixtureNode('button',{'aria-expanded':'false'},[new FixtureNode('span')]),
+     new FixtureNode('button',{},[new FixtureNode('span')]),
      new FixtureNode('div',{class:'nested-panel'},[new FixtureNode('div')])
     ]);
     websitePanel.children[0].innerText='Searched 10 websites';
@@ -597,6 +597,18 @@ test('nested activity disclosures remain nested instead of flattening their sibl
  const nested=outer.children.find(node=>node.kind==='control'&&node.label==='Searched 10 websites');
  assert.ok(nested,'website disclosure should remain nested beneath the elapsed-time disclosure');
  assert.ok(nested.children.some(node=>node.kind==='text'&&node.label.includes('example.com')));
+});
+test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
+ const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
+ const activity=direct.reports.find(report=>report.phase==='activity');
+ assert.ok(activity,'allowlisted tool disclosure should be remotely toggleable without ARIA metadata');
+ assert.equal(activity.label,'Searched 2 websites');
+ assert.equal(activity.disclosureEvidence,true);
+ const nested=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'nestedTree'});
+ const tree=nested.reports.find(report=>report.phase==='activity-tree')?.tree;
+ const website=tree?.children.find(node=>node.kind==='control'&&node.label==='Searched 10 websites');
+ assert.ok(website,'nested tool disclosure should be serialized as a control');
+ assert.ok(website.children.some(node=>node.kind==='text'&&node.label.includes('example.com')),'the expanded sibling panel content should be attached to its control');
 });
 test('activity disclosure target reports native control metadata without activating it',async()=>{
  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'button'});
