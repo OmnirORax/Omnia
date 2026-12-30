@@ -1,7 +1,8 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle} from './fileArtifacts.ts';
-import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue} from './webBuilder.ts';
+import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption} from './webBuilder.ts';
+import {bindDropdown} from '../ui/dropdown.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField,Transaction} from '@codemirror/state';
@@ -87,14 +88,53 @@ const documentLinkTheme=EditorView.theme({
 });
 
 class DocumentResponseWidget extends WidgetType {
+ private dropdowns=new WeakMap<HTMLElement,()=>void>();
  constructor(readonly snapshot:ResponseWidget){super();}
  eq(other:DocumentResponseWidget){return JSON.stringify(this.snapshot)===JSON.stringify(other.snapshot);}
  toDOM(view:EditorView){
   const w=this.snapshot;
   const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
-  const interactive=(w.kind==='choice'||w.kind==='slider')&&!w.disabled;
+  const interactive=!w.disabled;
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
+  if(w.kind==='dropdown'&&interactive){
+   const trigger=document.createElement('button'),select=document.createElement('select'),status=document.createElement('span');
+   trigger.type='button';trigger.textContent=w.label+' · '+responseWidgetValue(w)+' ▾';trigger.setAttribute('aria-label',w.label+': '+responseWidgetValue(w));
+   trigger.style.cssText='display:inline-flex;align-items:center;color:inherit;font:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left';
+   status.setAttribute('aria-live','polite');span.append(trigger,select,status);
+   const dropdown=bindDropdown(span,select,trigger);this.dropdowns.set(span,dropdown.dispose);
+   const documentId=view.dom.dataset.builderDocumentId||'';
+   let busy=false;
+   const report=(error:unknown)=>{status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);};
+   trigger.addEventListener('mousedown',event=>event.stopPropagation());
+   trigger.addEventListener('click',async event=>{
+    event.preventDefault();event.stopPropagation();if(busy)return;
+    if(trigger.getAttribute('aria-expanded')==='true'){dropdown.close();return;}
+    busy=true;status.textContent=' · …';
+    try{
+     const states=await openBuilderWidgetOptions(w.id,documentId),state=states.find(item=>item.id===w.id);
+     if(state?.kind!=='dropdown'||!state.optionsKnown||!state.options.length)throw Error('ChatGPT did not expose dropdown options.');
+     if(!span.isConnected)return;
+     const options=state.options.map((option,i)=>{const item=new Option(option.label,String(i));item.disabled=option.disabled;item.selected=option.selected;return item;});
+     select.replaceChildren(...options);
+     const selected=state.options.findIndex(option=>option.selected);select.selectedIndex=selected;
+     select.onchange=async()=>{
+      const option=state.options[Number(select.value)];if(!option||option.disabled||busy)return;
+      busy=true;status.textContent=' · …';
+      try{
+       const states=await chooseBuilderWidgetOption(w.id,option.value,documentId),confirmed=states.find(item=>item.id===w.id);
+       if(confirmed?.kind!=='dropdown')throw Error('ChatGPT did not confirm the dropdown selection.');
+       trigger.textContent=w.label+' · '+responseWidgetValue(confirmed)+' ▾';status.textContent='';
+       if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
+      }catch(error){select.selectedIndex=selected;dropdown.sync();report(error);}
+      finally{busy=false;}
+     };
+     dropdown.sync();status.textContent='';trigger.focus({preventScroll:true});dropdown.open();
+    }catch(error){report(error);}
+    finally{busy=false;}
+   });
+   return span;
+  }
   const content=interactive&&w.kind==='choice'?document.createElement('button'):document.createElement('span');
   content.style.cssText='display:inline-flex;align-items:center;gap:0.4em;color:inherit;font:inherit;background:none;border:0;padding:0;text-align:left';
   span.append(content);
@@ -144,7 +184,8 @@ class DocumentResponseWidget extends WidgetType {
   }else span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
   return span;
  }
- ignoreEvent(){return (this.snapshot.kind==='choice'||this.snapshot.kind==='slider')&&!this.snapshot.disabled;}
+ destroy(dom:HTMLElement){this.dropdowns.get(dom)?.();this.dropdowns.delete(dom);}
+ ignoreEvent(){return !this.snapshot.disabled;}
 }
 
 class DocumentMediaWidget extends WidgetType {

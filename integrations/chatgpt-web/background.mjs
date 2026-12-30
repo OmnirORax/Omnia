@@ -238,7 +238,7 @@ function connectSync(port){
   if(message?.type==='widget-action'){
    const {requestId,widgetId,action,checked,value}=message;
    try{
-    const validAction=action==='select'&&typeof checked==='boolean'||action==='set-value'&&typeof value==='number'&&Number.isFinite(value);
+    const validAction=action==='select'&&typeof checked==='boolean'||action==='set-value'&&typeof value==='number'&&Number.isFinite(value)||action==='open-options'||action==='choose-option'&&typeof value==='string'&&value.length<=240;
     if(!link||!currentBinding(link)||!link.ready||link.suspended||typeof requestId!=='string'||requestId.length>100||typeof widgetId!=='string'||!/^widget-[a-z0-9-]{1,100}$/.test(widgetId)||!validAction)throw Error('Link the original reply to ChatGPT before using this widget.');
     const reply=await sendToChatGPT(link.target,{type:'omnium-widget-action',binding:link.id,path:link.path,widgetId,action,checked,value});
     if(!currentBinding(link))throw Error('The linked reply changed.');

@@ -702,13 +702,91 @@
   }
   return current;
  }
+ // Dropdowns can render their options in a portal outside the reply.
+ // Only use a popup referenced by this trigger, or a uniquely newly opened
+ // popup; never select from another visible menu or an unrelated reply.
+ const dropdownPopupSelector='[role="listbox"],[role="dialog"],[role="menu"]';
+ const dropdownOptionSelector='[role="option"],[role="menuitemradio"],[role="radio"]';
+ const dropdownPopups=()=>visibleMatches(document,dropdownPopupSelector);
+ function linkedDropdownPopup(node,previous){
+  const ids=(node.getAttribute('aria-controls')||node.getAttribute('aria-owns')||'').split(/\s+/).filter(Boolean);
+  const controlled=unique(ids.map(id=>document.getElementById?.(id)).filter(visible));
+  if(controlled.length===1)return controlled[0];
+  if(controlled.length>1)return;
+  const candidates=dropdownPopups().filter(popup=>!previous.has(popup)||node.contains(popup));
+  const outer=candidates.filter(popup=>!candidates.some(other=>other!==popup&&other.contains(popup)));
+  return outer.length===1?outer[0]:undefined;
+ }
+ function dropdownRows(root,before,native=false){
+  let nodes=Array.from(root.querySelectorAll(native?'option':dropdownOptionSelector)).filter(node=>native||visible(node));
+  // Some custom dialog selectors expose plain buttons rather than options.
+  // Require a uniquely identifiable current option before accepting that set.
+  if(!native&&!nodes.length){
+   const buttons=visibleMatches(root,'button,[role="button"]').filter(node=>!node.getAttribute('aria-haspopup')&&!node.getAttribute('aria-expanded')&&widgetString(node.textContent)&&!/^(close|cancel|back|done|search|clear)$/i.test(widgetString(node.textContent)));
+   if(buttons.filter(node=>widgetString(node.textContent)===before.value).length===1)nodes=buttons;
+  }
+  if(!nodes.length||nodes.length>40)return [];
+  const rows=nodes.map(node=>{
+   const label=widgetString(node.textContent||node.getAttribute('aria-label'));
+   const value=widgetString(native?node.value??node.getAttribute('value')??label:node.getAttribute('data-value')??node.getAttribute('value')??label);
+   return {node,option:{label,value,selected:native?(typeof node.selected==='boolean'?node.selected:node.getAttribute('selected')!==null):node.getAttribute('aria-selected')==='true'||node.getAttribute('aria-checked')==='true'||label===before.value,disabled:disabledWidget(node)}};
+  });
+  if(rows.some(row=>!row.option.label)||new Set(rows.map(row=>row.option.value)).size!==rows.length)return [];
+  return rows;
+ }
+ async function dropdownWidgetAction(entry,id,before,message,stillCurrent){
+  const native=entry.node.tagName==='SELECT',opening=message.action==='open-options';
+  let popup,opened=false,rows=[];
+  const fail=(error,diagnostic={})=>({accepted:false,error,diagnostic:{kind:'dropdown',action:message.action,...diagnostic}});
+  try{
+   if(native)rows=dropdownRows(entry.node,before,true);
+   else{
+    const previous=new Set(dropdownPopups()),alreadyOpen=entry.node.getAttribute('aria-expanded')==='true';
+    if(!alreadyOpen){entry.node.click();opened=true;}
+    for(let i=0;i<20&&stillCurrent();i++){
+     popup=linkedDropdownPopup(entry.node,previous);
+     if(popup){rows=dropdownRows(popup,before);if(rows.length)break;}
+     await pause(75);
+    }
+   }
+   if(!stillCurrent())return fail('The linked reply changed while opening the dropdown.');
+   if(!rows.length)return fail('Could not uniquely discover this dropdown’s options.',{expanded:entry.node.getAttribute('aria-expanded'),popup:popup?.getAttribute('role'),candidates:popup?unique([...popup.querySelectorAll('button,[role],[data-value]')]).filter(visible).slice(0,20).map(node=>({tag:node.tagName,role:node.getAttribute('role'),label:widgetString(node.textContent),state:node.getAttribute('data-state')})):[]});
+   if(opening)return {accepted:true,states:[{...before,options:rows.map(row=>row.option),optionsKnown:true}]};
+   const row=rows.find(item=>item.option.value===message.value);
+   if(!row||row.option.disabled)return fail('The requested dropdown option is unavailable.');
+   if(native){
+    if(!row.option.selected){
+     const setter=typeof HTMLSelectElement!=='undefined'&&Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set;
+     if(setter)setter.call(entry.node,row.option.value);else entry.node.value=row.option.value;
+     entry.node.dispatchEvent(new Event('input',{bubbles:true}));entry.node.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+   }else if(!row.option.selected)row.node.click();
+   if(!native&&opened&&stillCurrent()&&entry.node.isConnected&&entry.node.getAttribute('aria-expanded')==='true'){await pause(100);if(entry.node.getAttribute('aria-expanded')==='true')entry.node.click();opened=false;}
+   let confirmations=0;
+   for(let i=0;i<16&&stillCurrent();i++){
+    const current=liveWidgetState(id,entry);
+    const correct=current?.kind==='dropdown'&&current.value===row.option.label;
+    confirmations=correct?confirmations+1:0;
+    if(confirmations>=3){
+     const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
+     return {accepted:true,states:widgetStates(ids),diagnostic:widgetActionDiagnostic(entry,before,message.value,current)};
+    }
+    await pause(100);
+   }
+   return fail('ChatGPT did not confirm the requested dropdown selection.',widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)));
+  }finally{
+   // Restore the source popup after our read, without touching unrelated UI.
+   if(opened&&stillCurrent()&&entry.node.isConnected&&entry.node.getAttribute('aria-expanded')==='true')entry.node.click();
+  }
+ }
  async function activateResponseWidget(message){
   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning)return {accepted:false,error:'The original linked reply must be idle and available.'};
   const id=message.widgetId;if(typeof id!=='string'||!widgetIdPattern.test(id))return {accepted:false,error:'Invalid widget identity.'};
   const entry=liveWidgets.get(id),before=liveWidgetState(id,entry);
   const choice=before?.kind==='choice'&&message.action==='select'&&typeof message.checked==='boolean'&&!(before.variant==='radio'&&!message.checked);
   const slider=before?.kind==='slider'&&message.action==='set-value'&&typeof message.value==='number'&&Number.isFinite(message.value)&&message.value>=before.min&&message.value<=before.max;
-  if(!before||before.disabled||(!choice&&!slider)){
+  const dropdown=before?.kind==='dropdown'&&(message.action==='open-options'||message.action==='choose-option'&&typeof message.value==='string'&&message.value.length<=240);
+  if(!before||before.disabled||(!choice&&!slider&&!dropdown)){
    const reason=!entry?'not-registered':!before?'stale-node':before.disabled?'source-disabled':'unsupported-action';
    return {accepted:false,error:'Widget '+reason+'.',diagnostic:{reason,requestedId:id,session:responseWidgetSession,registry:liveWidgets.size,entry:!!entry,rootConnected:!!entry?.root?.isConnected,nodeConnected:!!entry?.node?.isConnected,rebound:entry?.rebound,kind:before?.kind,action:message.action}};
   }
@@ -716,6 +794,7 @@
   const stillCurrent=()=>sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating();
   let current=before;widgetActionRunning=true;
   try{
+   if(dropdown)return await dropdownWidgetAction(entry,id,before,message,stillCurrent);
    if(choice&&before.checked!==message.checked)entry.node.click();
    if(slider&&!sliderEqual(before.value,message.value)){
     current=await moveResponseSlider(entry,id,before,message.value,stillCurrent);

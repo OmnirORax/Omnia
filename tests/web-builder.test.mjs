@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
@@ -1436,4 +1436,40 @@ test('two document links and outbound tasks remain isolated across selected Chat
  assert.equal(reopened.messages.at(-1).type,'ready');assert.equal(reopened.messages.at(-1).connectionLabel,aLabel);assert.equal(sent.at(-1).id,2);
  await handlers.updated.fire(2,{url:'https://chatgpt.com/c/other'});
  assert.equal(reopened.messages.at(-1).type,'error');assert.equal(b.messages.at(-1).type,'picker-result');
+});
+
+test('dropdown options are discovered from the linked popup and selection is confirmed on the original trigger',async()=>{
+ const trigger=new FixtureNode('span',{role:'button',type:'button','aria-haspopup':'dialog','aria-expanded':'false','data-state':'closed','aria-controls':'menu-1'});trigger.innerText='Water';
+ const water=new FixtureNode('button',{role:'option','aria-selected':'true'});water.innerText='Water';
+ const fire=new FixtureNode('button',{role:'option','aria-selected':'false'});fire.innerText='Fire';
+ const disabled=new FixtureNode('button',{role:'option','aria-disabled':'true'});disabled.innerText='Air';
+ const popup=new FixtureNode('div',{role:'dialog',id:'menu-1'},[water,fire,disabled]);popup.hidden=true;
+ const other=new FixtureNode('button',{role:'option'});other.innerText='Fire';other.click=()=>assert.fail('Unrelated popup must never be clicked');
+ const unrelated=new FixtureNode('div',{role:'dialog'},[other]);
+ const root=new FixtureNode('div',{},[trigger]);const page=new FixtureNode('main',{},[root,popup,unrelated]);
+ let opened=0,selected=0;
+ trigger.click=()=>{popup.hidden=!popup.hidden;trigger.attrs['aria-expanded']=String(!popup.hidden);trigger.attrs['data-state']=popup.hidden?'closed':'open';if(!popup.hidden)opened++;};
+ fire.click=()=>{selected++;trigger.innerText='Fire';water.attrs['aria-selected']='false';fire.attrs['aria-selected']='true';popup.hidden=true;trigger.attrs['aria-expanded']='false';trigger.attrs['data-state']='closed';};
+ disabled.click=()=>assert.fail('Disabled option must never be clicked');
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:s=>page.querySelectorAll(s),getElementById:id=>id==='menu-1'?popup:null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();
+ const text=api.replyContentText(root),[id]=responseWidgetIds(text);assert.ok(id);api.rememberReplyWidgets({id:'job'},text,[root]);
+ const action={binding:'link',path:'/c/test',widgetId:id};
+ const options=await api.activateResponseWidget({...action,action:'open-options'});
+ assert.equal(options.accepted,true,options.error);assert.deepEqual(Array.from(options.states[0].options,o=>o.value),['Water','Fire','Air']);
+ assert.equal(options.states[0].options[2].disabled,true);assert.equal(popup.hidden,true);assert.equal(selected,0);
+ const refused=await api.activateResponseWidget({...action,action:'choose-option',value:'Air'});assert.equal(refused.accepted,false);assert.equal(popup.hidden,true);
+ const result=await api.activateResponseWidget({...action,action:'choose-option',value:'Fire'});assert.equal(result.accepted,true,result.error);assert.equal(result.states[0].value,'Fire');assert.equal(selected,1);assert.equal(opened,3);
+});
+test('dropdown adapter routes option discovery and selection over the document widget action port',async()=>{
+ const fake=fakeRuntime(SYNC_PORT_NAME);let close;
+ const state={version:1,id:'widget-session-2',kind:'dropdown',label:'Element',disabled:false,value:'Water',optionsKnown:true,options:[{label:'Fire',value:'fire',selected:false,disabled:false}]};
+ try{
+  close=subscribeBuilder(()=>{});await Promise.resolve();fake.receive({type:'ready'});
+  const options=openBuilderWidgetOptions(state.id);let sent=fake.sent.at(-1);assert.equal(sent.action,'open-options');
+  fake.receive({type:'widget-action-result',requestId:sent.requestId,accepted:true,states:[state]});assert.equal((await options)[0].optionsKnown,true);
+  const choice=chooseBuilderWidgetOption(state.id,'fire');sent=fake.sent.at(-1);assert.equal(sent.action,'choose-option');assert.equal(sent.value,'fire');
+  fake.receive({type:'widget-action-result',requestId:sent.requestId,accepted:true,states:[{...state,value:'Fire'}]});assert.equal((await choice)[0].value,'Fire');
+ }finally{close?.();delete globalThis.chrome;}
 });

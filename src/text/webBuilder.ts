@@ -99,7 +99,9 @@ function finishWidgetRequest(id:string,error?:Error,states:ResponseWidget[]=[]){
 }
 export function selectBuilderWidget(widgetId:string,checked:boolean,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'select',checked},documentId);}
 export function setBuilderWidgetValue(widgetId:string,value:number,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'set-value',value},documentId);}
-function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number},documentId:string):Promise<ResponseWidget[]>{
+export function openBuilderWidgetOptions(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'open-options'},documentId);}
+export function chooseBuilderWidgetOption(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'choose-option',value},documentId);}
+function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string},documentId:string):Promise<ResponseWidget[]>{
  const port=syncPorts.get(documentId);
  if(!port||taskPorts.has(documentId)||widgetBusy(port))return Promise.reject(Error('Link the original ChatGPT reply and wait until generation finishes.'));
  return new Promise((resolve,reject)=>{
