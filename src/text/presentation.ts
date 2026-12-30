@@ -1,4 +1,5 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
+import {parseFileArtifactTitle} from './fileArtifacts.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
@@ -36,9 +37,9 @@ function documentLink(doc:Text,node:SyntaxNode){
  if(from>=to)return;
  const titleNode=node.getChild('LinkTitle');
  const title=titleNode?doc.sliceString(titleNode.from+1,titleNode.to-1).replace(/\\(["\\])/g,'$1'):href;
- const citation=title.startsWith('omnium-citation:');
- return {from,to,citation,attributes:{href,target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
-  title:citation?title.slice('omnium-citation:'.length):title}};
+ const citation=title.startsWith('omnium-citation:'),file=parseFileArtifactTitle(title);
+ return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
+  title:citation?title.slice('omnium-citation:'.length):file?file.name:title}};
 }
 
 function documentLinkElement(target:EventTarget|null){
@@ -55,6 +56,7 @@ const documentLinkEvents=EditorView.domEventHandlers({
  click(event){
   const anchor=documentLinkElement(event.target);
   if(!anchor)return false;
+  if(anchor.dataset.documentFile==='true')return false;
   event.preventDefault();
   if(!event.altKey&&!event.shiftKey)window.open(anchor.href,'_blank','noopener,noreferrer');
   return true;
@@ -63,6 +65,8 @@ const documentLinkEvents=EditorView.domEventHandlers({
 });
 const documentLinkTheme=EditorView.theme({
  '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(3px, 0.19em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.26em',cursor:'pointer'},
+ '.document-external-link.document-file-artifact':{display:'inline-flex',alignItems:'center',gap:'0.4em',padding:'0.22em 0.55em',marginInline:'0.12em',border:'1px solid currentColor',borderRadius:'0.45em',textDecoration:'none',fontWeight:'600',maxWidth:'100%',overflowWrap:'anywhere'},
+ '.document-external-link.document-file-artifact::before':{content:'"↧"',fontWeight:'700'},
  '.document-external-link.document-citation':{
   border:'2px solid '+UI_DECORATION.color,borderRadius:'0.55em',boxShadow:UI_DECORATION.shadow,
   paddingInline:'0.32em',marginInline:'0.12em',textDecoration:'none',boxDecorationBreak:'clone',
@@ -275,7 +279,7 @@ export function documentPresentation(read: () => World) {
               const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
               const link=editing?undefined:documentLink(doc,node.node);
               if(link){
-                ranges.push(Decoration.mark({tagName:'a',class:link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact':link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
                 if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
                 if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
                 for(const escape of node.node.getChildren('Escape')){
