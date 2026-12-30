@@ -29,7 +29,7 @@ import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/vi
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
-import { HighlightStyle, syntaxHighlighting, syntaxTree, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
+import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
@@ -801,21 +801,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function renderActivityTree(node:ActivityTreeNode,source:'manual'|'outbound'):HTMLElement{
     if(node.kind==='control'){const details=document.createElement('details');details.className='document-builder-activity-node';details.open=Boolean(node.expanded);const summary=document.createElement('summary');summary.textContent=node.label;details.append(summary);summary.addEventListener('click',event=>{event.preventDefault();if(node.id&&liveActivityControls.has(node.id)){const toggle=source==='manual'?toggleBuilderActivity:toggleBuilderTaskActivity;toggle(node.id);}});for(const child of node.children||[])details.append(renderActivityTree(child,source));return details;}
-    if(node.kind==='code'){
-      const block=document.createElement('div');block.className='document-builder-activity-code';
-      const header=document.createElement('div');header.style.display='flex';header.style.justifyContent='space-between';
-      const language=document.createElement('span');language.textContent=(node.language||'Code')+(node.truncated?' · truncated':'');
-      const copy=makeButton('Copy code');copy.onclick=async()=>{try{await navigator.clipboard.writeText(node.code||'');copy.textContent='Copied';}catch{feedback('Could not copy code.');}};
-      header.append(language,copy);
-      const pre=document.createElement('pre');pre.style.whiteSpace='pre';pre.style.overflowX='auto';pre.style.maxWidth='100%';pre.style.margin='0';pre.style.fontFamily='monospace';
-      const code=document.createElement('code');code.textContent=node.code||'';pre.append(code);block.append(header,pre);return block;
-    }
-    if(node.kind==='link'){
-      const item=document.createElement('div');item.className='document-builder-activity-link';
-      const label=node.host&&node.host!==node.label?node.label+' · '+node.host:node.label;
-      if(node.href&&/^(https?:\/\/|mailto:)/i.test(node.href)){const link=document.createElement('a');link.href=node.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=label;item.append(link);}else item.textContent=label;
-      return item;
-    }
+    if(node.kind==='link'){const item=document.createElement('div');item.className='document-builder-activity-link';item.textContent=node.host?node.label+' · '+node.host:node.label;return item;}
     if(node.kind==='group'){const group=document.createElement('div');group.className='document-builder-activity-group';for(const child of node.children||[])group.append(renderActivityTree(child,source));return group;}
     const text=document.createElement('div');text.className='document-builder-activity-text-node';text.textContent=node.label;return text;
   }
@@ -1269,24 +1255,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
     markdown({extensions:[Strikethrough,TaskList,Table],addKeymap:false}),documentTablePresentation(read),
-    EditorView.domEventHandlers({click(event,view){
-      // A modifier click opens a Markdown link without taking normal editing
-      // clicks away from the document or executing arbitrary URL schemes.
-      if(!(event.ctrlKey||event.metaKey)||event.button!==0)return false;
-      const pos=view.posAtCoords({x:event.clientX,y:event.clientY});if(pos===null)return false;
-      for(let node=syntaxTree(view.state).resolveInner(pos,-1);node;){
-        if(node.name==='Link'||node.name==='Autolink'){
-          const url=node.getChild('URL');const href=url&&view.state.sliceDoc(url.from,url.to);
-          if(href&&/^(https?:\/\/|mailto:)/i.test(href)){window.open(href,'_blank','noopener,noreferrer');event.preventDefault();return true;}return false;
-        }
-        const parent=node.parent;if(!parent)break;node=parent;
-      }
-      return false;
-    }}),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
-      { tag:tags.link,textDecoration:'underline' }, { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
+      { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
       { tag:tags.heading1,fontSize:'calc(1.7em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading2,fontSize:'calc(1.5em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading3,fontSize:'calc(1.3em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'calc(1.15em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading5,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading6,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.processingInstruction,color:'var(--document-text-color)',textShadow:'var(--document-text-shadow)' },

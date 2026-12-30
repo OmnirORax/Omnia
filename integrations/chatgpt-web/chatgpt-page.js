@@ -258,27 +258,6 @@
   if(node.tagName==='SUMMARY'&&node.parentElement?.tagName==='DETAILS')return Boolean(node.parentElement.open);
   return panels.length>0;
  }
- // Capture only publicly rendered code surfaces, not editor state, hidden
- // model data, or the surrounding tool card's controls.
- const codeSurfaceSelector='pre,.cm-editor,.cm-content';
- function publicCodeBlock(node){
-  if(!node.matches(codeSurfaceSelector))return null;
-  const surface=node.matches('.cm-editor')?node.querySelector('.cm-content'):node;
-  if(!surface||!layoutVisible(surface)||surface.closest('[hidden],[inert],[aria-hidden="true"]'))return null;
-  const code=surface.tagName==='PRE'?(surface.querySelector('code')||surface):surface;
-  if(!layoutVisible(code)||code.closest('[hidden],[inert],[aria-hidden="true"]'))return null;
-  const lines=code.matches('.cm-content')?[...code.querySelectorAll('.cm-line')].filter(layoutVisible):[];
-  // innerText preserves rendered code; CodeMirror line nodes need explicit
-  // newlines (including blank lines) rather than generic prose normalization.
-  const body=(lines.length?lines.map(line=>line.innerText||'').join('\n'):code!==surface&&typeof code.innerText==='string'&&code.innerText?code.innerText:rawText(code)).replace(/\r\n/g,'\n');
-  if(!body.trim())return null;
-  const language=[code,surface,node].map(el=>el.getAttribute('data-language')||(el.getAttribute('class')||'').match(/(?:^|\s)language-([\w+-]+)/)?.[1]).find(value=>value&&/^[\w+-]{1,40}$/.test(value))||'';
-  return {body,language};
- }
- function publicLink(node){
-  const href=node.getAttribute('href')||'';
-  try{const parsed=new URL(href,typeof location!=='undefined'?location.href:undefined);return /^(https?:|mailto:)$/.test(parsed.protocol)&&href?parsed.href:'';}catch{return '';}
- }
  function serializeActivityTree(root,activityAnchor){
    // The discovery/control path is unchanged. Bound only serialization:
    // a shared turn wrapper can gain prompt and reply rows while it is live.
@@ -303,7 +282,7 @@
     if(element===answerBoundary||answerBoundary.contains(element))return true;
     return after(answerBoundary,node.nodeType===3&&node.compareDocumentPosition?node:element);
    };
-   let count=0,codeBudget=24000;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
+   let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
    const rendered=node=>{
     if(!node?.isConnected||node.closest('[inert],[aria-hidden="true"],[hidden]'))return false;
@@ -387,11 +366,8 @@
    function walk(node,depth){
     if(!node||depth>16||count>=480||consumedPanels.has(node)||excludedMessage(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
-    if(node.nodeType!==1||!rendered(node))return null;
+    if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
     const element=node;
-    const code=publicCodeBlock(element);
-    if(code){count++;const body=code.body.slice(0,Math.min(20000,codeBudget));codeBudget-=body.length;return {kind:'code',label:code.language||'Code',language:code.language,code:body,truncated:code.body.length>body.length};}
-    if(node.matches(excluded))return null;
     // Message boundaries are applied recursively rather than dropping an
     // entire wrapper which also contains legitimate activity. never serialize that answer as part of activity.
     const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
@@ -415,7 +391,7 @@
      for(const panel of panels)consumedPanels.add(panel);
      return {kind:'control',id,label,expanded,children};
     }
-    if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host,href:publicLink(element)};}}
+    if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
     // Never restore a filtered subtree through aggregate innerText/textContent.
     if(!children.length)return null;
@@ -551,7 +527,7 @@
  // Serialize the selected response's semantic DOM, not the entire page.
  // Block boundaries and inline whitespace are handled independently; code
  // whitespace stays untouched. Plain layouts retain the existing fallback.
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex,.cm-editor,.cm-content';
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex';
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -559,13 +535,7 @@
  const tick='\x60';
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
-  if(node.nodeType!==1)return '';
-  const block=publicCodeBlock(node);
-  if(block){
-   const fence=tick.repeat(Math.max(3,...(block.body.match(/`+/g)||[]).map(run=>run.length+1)));
-   return fence+block.language+'\n'+block.body+(block.body.endsWith('\n')?'':'\n')+fence;
-  }
-  if(excluded(node))return '';
+  if(node.nodeType!==1||excluded(node))return '';
   const tag=node.tagName.toUpperCase();
   const children=()=>[...node.childNodes].map(markdown).join('');
   const blocks=()=>{

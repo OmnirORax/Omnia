@@ -68,7 +68,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 let builderSyncPort:BridgePort|undefined;
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 
-export type ActivityTreeNode={kind:'control'|'link'|'group'|'text'|'code';id?:string;label:string;host?:string;href?:string;code?:string;language?:string;truncated?:boolean;expanded?:boolean;children?:ActivityTreeNode[]};
+export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
 export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,next:ActivityTreeNode):ActivityTreeNode{
  // A native snapshot replaces the previous snapshot, including removed controls and children.
  return next;
