@@ -176,6 +176,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Usage:['M4 20V4','M4 20h16','M8 16v-5','M13 16V7','M18 16V3'],
     Diagnostics:['M2 12h5l3-8 4 16 3-8h5'],
     Builder:[builderIconPath],
+    Actor:['M13 2 4 14h7l-1 8 10-12h-7z'],
     'Builder link':['M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2','M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2'],
     'Workspace tools':['M3 7h18v13H3z','M7 7V4h10v3','M8 12h8','M12 8v8'],
     'Reasoning summary':['M9 18h6','M10 22h4','M8 14c-1.5-1.1-2.5-2.8-2.5-4.8a6.5 6.5 0 0 1 13 0c0 2-1 3.7-2.5 4.8-.8.6-1 1.1-1 2H9c0-.9-.2-1.4-1-2z'],
@@ -863,8 +864,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
-    modeButton.textContent=isBuilder()?'Builder':'Actor';modeButton.hidden=!builderAvailable;modeButton.disabled=chatting||loading||voiceActive||voicePending;
-    modeButton.setAttribute('aria-label','AI mode: '+modeButton.textContent+' (switch mode)');
+    const modeLabel=isBuilder()?'Builder':'Actor';setIcon(modeButton,modeLabel,'AI mode: '+modeLabel+' (switch mode)');modeButton.hidden=!builderAvailable;modeButton.disabled=chatting||loading||voiceActive||voicePending;
+
     for(const mode of ['actor','builder'] as const)for(const item of modeCapabilities[mode])item.style.display=mode===aiMode?(modeDisplays.get(item)??''):'none';
     for(const tab of categoryTabs){const applicable=[...tab.body.children].some(item=>!modeCapabilities[isBuilder()?'actor':'builder'].includes(item as HTMLElement));tab.heading.hidden=!applicable;if(!applicable){tab.body.hidden=true;tab.heading.setAttribute('aria-expanded','false');}}
   }
