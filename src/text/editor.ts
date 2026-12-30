@@ -28,7 +28,7 @@ import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorView, drawSelection, keymap, scrollPastEnd, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -123,12 +123,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   releaseDraftDrop=localChat?bindFileDrop(view.root,files=>{void addAttachmentFiles(files);}):undefined;
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
   let lastDocumentPaint:ResolvedPaint|undefined;
-  let draftHint=true;
-  const draftText=()=>draftHint?'':draftEditor?.state.doc.toString()??'';
+  const draftText=()=>draftEditor?.state.doc.toString()??'';
   function clearDraft(){
     if(!draftEditor?.state.doc.length)return;
-    draftHint=!draftEditor.hasFocus;
-    draftEditor.setState(createDraftState());
+    draftEditor.dispatch({changes:{from:0,to:draftEditor.state.doc.length},selection:{anchor:0},annotations:Transaction.addToHistory.of(false)});
     refreshDraftPaint();
     updateControls();
   }
@@ -1215,8 +1213,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       if(result.limited)feedback('API output limit reached. Partial response saved.');
-      draftEditor?.focus();
-     }catch(error){
+       }catch(error){
       restore();
       if(view.root.isConnected){
         if(preview){feedback(controller.signal.aborted?'Estimate cancelled.':error instanceof Error?error.message:String(error));}
@@ -1257,7 +1254,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const documentEditing=[
     history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
-    markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax],addKeymap:false}),documentTablePresentation(read),
+    markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax],addKeymap:false}),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
@@ -1275,20 +1272,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     ...remapDocumentBindings(editingBindings),
   ]));
   function createDraftState(){
-    return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
-      ...documentEditing,glyphField,documentPalette,
+    return EditorState.create({doc:'',extensions:[
+      ...documentEditing,documentTablePresentation(read),glyphField,documentPalette,placeholder('Prompt...'),
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
-        focus:(_event,v)=>{
-          if(draftHint&&!v.state.readOnly){draftHint=false;v.dispatch({changes:{from:0,to:v.state.doc.length},annotations:Transaction.addToHistory.of(false)});}
-          return false;
-        },
-        blur:(_event,v)=>{
-          if(!draftHint&&!v.state.doc.length&&!v.state.readOnly){draftHint=true;v.dispatch({changes:{from:0,insert:'Prompt...'},annotations:Transaction.addToHistory.of(false)});}
-          return false;
-        },
         paste:event=>{
           const clipboard=event.clipboardData;
           if(!clipboard)return false;
@@ -1308,7 +1297,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
