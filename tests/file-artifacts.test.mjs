@@ -65,7 +65,7 @@ test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });
 
-test('Builder inspects file cards on both marked and plain correlated response paths',()=>{
+test('Builder keeps role-based file links in the correlated assistant response path',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes('function fileDomDiagnostics(root)'));
  assert.ok(!page.includes('function plainFileDiagnosticRoot(promptLeaf)'));
@@ -75,8 +75,13 @@ test('Builder inspects file cards on both marked and plain correlated response p
  assert.ok(page.includes('parentOuter:parent?.outerHTML.slice(0,900)'));
  assert.ok(page.includes('/download|file|artifact/i.test(text+'));
  assert.ok(page.includes("destination=url.origin+url.pathname"));
- assert.ok(page.includes("message:'LIVE DIAG file-dom '"));
+ assert.ok(page.includes("message:'LIVE DIAG file-dom response '"));
  assert.ok(!page.includes("message:'LIVE DIAG file-dom plain '"));
+ assert.ok(page.includes('a,[role="link"],[data-file-id],[data-file-name]'));
+ const contentText=page.slice(page.indexOf('function contentText'),page.indexOf('function streamingAssistantTextAfter'));
+ assert.ok(contentText.includes('node.querySelector(semanticSelector)'));
+ const markdown=page.slice(page.indexOf('function markdown(node)'),page.indexOf('function contentText'));
+ assert.ok(markdown.includes("node.matches('[role="link"]')"));
 assert.ok(page.includes('if(root.matches?.(selector)&&!candidates.includes(root))candidates.unshift(root)'));
  assert.ok(page.includes('JSON.stringify(fileDiagnostics).slice(0,12000)'));
 });
