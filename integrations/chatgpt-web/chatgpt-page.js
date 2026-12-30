@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='widget-actions-20261231-v3';
+ const PAGE_BRIDGE_REVISION='widget-actions-20261231-v4';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1564,7 +1564,7 @@
      result=[...parts,...(result?[result]:[])].join('\n\n');
     }
     adjacentRows++;
-    if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
+    if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result,mediaRoots:[...gap,reply]});
     else {emptyRows++;emptyActions.push(copy);}
     break;
    }
@@ -1968,7 +1968,7 @@
      void report(job,'progress',{message:'ChatGPT turn identified; waiting for reply…',phase:'identified'});
     }
     if(!ourUser&&allowPlainFallback&&messages.length===0){
-     if(!plainUser||!visible(plainUser)){
+     if(!plainUser){
       const leaves=plainPromptLeaves(prompt);plainCount=leaves.length;
       const fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
       if(leaves.length>beforePlain.length&&fresh.length&&fresh.at(-1)===leaves.at(-1)){
@@ -2079,9 +2079,9 @@
      const result=replyBody(match.answer?.text||(!busy&&match.newCopies>=3&&preview&&preview===streamed?preview:''));
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     const snapshot=result||preview;
-     publishWidgetDiagnostics(job,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode],snapshot,match.answer?'plain-final':'plain-stream');
-     if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
+     const replySnapshot=result||preview;
+     publishWidgetDiagnostics(job,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode],replySnapshot,match.answer?'plain-final':'plain-stream');
+     if(replySnapshot&&replySnapshot!==streamed){streamed=replySnapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:replySnapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
@@ -2096,11 +2096,17 @@
      if(result&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
       if(result!==stable){stable=result;stableAt=now;}
       else if(now-stableAt>=1500){
-       // Recheck the exact prompt before returning, guarding duplicate/replaced
-       // prompt leaves and unrelated adjacent controls.
-       const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
-       if(snapshot.retryLeaf?leaves.at(-1)!==plainUser:(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser))throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       const bindingSummary=rememberReplyWidgets(job,result,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode]);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
+       // Keep the exact user leaf pinned when the submitted turn first appears.
+       // Reply content can echo a short prompt, including inside widgets.
+       // Ignore matches in the independently action-correlated reply, but
+       // reject a removed/changed prompt or later matching leaf outside it.
+       const replyRoots=(match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode]).filter(Boolean);
+       const leaves=plainPromptLeaves(prompt).filter(node=>!replyRoots.some(root=>root===node||root.contains(node)));
+       if(!visible(plainUser)||normalized(textOf(plainUser))!==normalized(prompt)||(!snapshot.retryLeaf&&plainBeforeNodes.has(plainUser))||leaves.at(-1)!==plainUser){
+        void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-correlation '+JSON.stringify({pinned:visible(plainUser),exact:normalized(textOf(plainUser))===normalized(prompt),latest:leaves.at(-1)===plainUser,remaining:leaves.length,roots:replyRoots.length})});
+        throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
+       }
+       const bindingSummary=rememberReplyWidgets(job,result,replyRoots);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
