@@ -1232,7 +1232,7 @@
    });
    job.publishActivityTree=publishActivityTree;
    let composerActionSignature='';
-   const reportComposerAction=()=>{const nodes=[...document.querySelectorAll('button#composer-submit-button,button[data-testid="composer-submit-button"],button[data-testid="send-button"],button[data-testid="stop-button"],button[aria-label*="Pause" i],button[aria-label*="Resume" i],button[aria-label^="Stop" i],button[aria-label^="Send" i]')].filter(visible);const signature=JSON.stringify(nodes.map(node=>({id:node.id,testid:node.getAttribute('data-testid'),label:node.getAttribute('aria-label'),title:node.title,disabled:node.disabled,state:node.getAttribute('data-state'),pressed:node.getAttribute('aria-pressed')})));if(signature!==composerActionSignature){composerActionSignature=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG composer action '+signature});}};
+   const reportComposerAction=()=>{const box=composer(),region=box?.closest(composerRegion)||box?.closest('form')||box?.parentElement?.parentElement;const nodes=[...new Set([...(region?.querySelectorAll('button,[role="button"]')||[]),...document.querySelectorAll(stopSelector+', '+sendSelector+', [aria-label*="Pause" i],[aria-label*="Resume" i],[title*="Pause" i],[title*="Resume" i]')])].filter(visible);const signature=JSON.stringify(nodes.map(node=>({id:node.id,testid:node.getAttribute('data-testid'),label:node.getAttribute('aria-label'),title:node.title,text:normalized(node.textContent).slice(0,80),disabled:node.disabled,state:node.getAttribute('data-state'),pressed:node.getAttribute('aria-pressed'),svg:node.querySelector('svg')?.outerHTML.slice(0,350)})));if(signature!==composerActionSignature){composerActionSignature=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG composer action '+signature});}};
    reportComposerAction();
    const scheduleActivityTree=()=>{if(activityCaptureFailed||activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
    const inResponseContent=node=>{
@@ -1273,6 +1273,7 @@
     observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-expanded','aria-hidden','data-state','hidden','open','class','style']});job.observer=observer;
    }
    while(active===job&&Date.now()-start<20*60_000){
+    reportComposerAction();
     if(job.binding){
      // The first native prompt creates a conversation URL asynchronously;
      // the page can observe it before the worker's tab update arrives.
