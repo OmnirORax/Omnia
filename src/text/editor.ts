@@ -1,3 +1,4 @@
+import 'katex/dist/katex.min.css';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
