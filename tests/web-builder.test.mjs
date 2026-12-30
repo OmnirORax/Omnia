@@ -63,6 +63,20 @@ test('outbound activity expansion uses the persistent document link after respon
   assert.equal(task.sent.some(message=>message.type==='activity-toggle'),false);
  }finally{release?.();delete globalThis.chrome;}
 });
+test('completed elapsed-time summary retains the last detailed live activity tree',()=>{
+ const previous={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:true,children:[{kind:'link',label:'agentry.news',host:'agentry.news'},{kind:'link',label:'aibriefing.dev',host:'aibriefing.dev'}]};
+ const completed={kind:'control',id:'activity-worked',label:'Worked for 26s',expanded:false,children:[]};
+ const retained=retainBuilderActivityTree(previous,completed);
+ assert.equal(retained.label,'Worked for 26s');
+ assert.equal(retained.children[0].label,'Searched 13 websites');
+ assert.deepEqual(retained.children[0].children.map(node=>node.host),['agentry.news','aibriefing.dev']);
+});
+test('same activity tree updates keep previously captured details',()=>{
+ const previous={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:true,children:[{kind:'link',label:'agentry.news',host:'agentry.news'}]};
+ const refreshed={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:false,children:[]};
+ const retained=retainBuilderActivityTree(previous,refreshed);
+ assert.equal(retained.children[0].host,'agentry.news');
+});
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
  try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}

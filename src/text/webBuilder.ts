@@ -69,6 +69,25 @@ let builderSyncPort:BridgePort|undefined;
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 
 export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
+export function retainBuilderActivityTree(previous:ActivityTreeNode|undefined,next:ActivityTreeNode):ActivityTreeNode{
+ if(!previous)return next;
+ const clean=(value:string)=>value.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+ const detailCount=(node:ActivityTreeNode):number=>(node.kind==='text'||node.kind==='link'?1:0)+(node.children||[]).reduce((sum,child)=>sum+detailCount(child),0);
+ const merge=(older:ActivityTreeNode,newer:ActivityTreeNode):ActivityTreeNode=>{
+  const children=[...(newer.children||[])],keys=new Set(children.map(child=>child.kind+'|'+clean(child.label)));
+  for(const child of older.children||[]){const key=child.kind+'|'+clean(child.label);if(!keys.has(key)){children.push(child);keys.add(key);}}
+  return {...newer,children};
+ };
+ if(clean(previous.label)===clean(next.label)&&previous.kind===next.kind)return merge(previous,next);
+ // ChatGPT replaces its detailed live activity panel with a compact elapsed-time
+ // disclosure at completion. Keep the last detailed panel nested under that summary.
+ if(next.kind==='control'&&/^worked for \d{1,4}[sm]$/i.test(next.label)&&detailCount(previous)>0){
+  const children=[...(next.children||[])];
+  if(!children.some(child=>child.kind===previous.kind&&clean(child.label)===clean(previous.label)))children.push(previous);
+  return {...next,children};
+ }
+ return next;
+}
 export type BuilderSyncEvent=
  | {type:'ready'}
  | {type:'pending'}

@@ -1,6 +1,6 @@
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type BuilderActivityEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,type BuilderSyncEvent,type BuilderActivityEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -769,6 +769,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const activitySummary=document.createElement('summary');activitySummary.textContent='ChatGPT activity details';
   const activityText=document.createElement('pre');activityText.className='document-builder-activity-text';
   const activityTreeHost=document.createElement('div');activityTreeHost.className='document-builder-activity-tree';
+  let builderActivityTree:ActivityTreeNode|undefined;
   activityOutput.append(activitySummary,activityText,activityTreeHost);
   function findActivityControl(node:ActivityTreeNode,label:string):ActivityTreeNode|undefined{
     const clean=(value:string)=>Array.from(value).filter(char=>{const code=char.charCodeAt(0);return !((code>=0x200e&&code<=0x200f)||(code>=0x202a&&code<=0x202e)||(code>=0x2066&&code<=0x2069));}).join('').replace(/\s+/g,' ').trim().toLowerCase();
@@ -1038,7 +1039,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'),setBuilderDisclosure);
-    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;builderActivity=undefined;updateControls();renderAttachments();
+    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;builderActivity=undefined;builderActivityTree=undefined;activityTreeHost.replaceChildren();activityOutput.hidden=true;activityOutput.open=false;updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
     feedback('Connecting to paired ChatGPT Web using its selected model…');
@@ -1055,7 +1056,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
          if(!view.root.isConnected)return;
          if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
-         else if(event.type==='activity-tree'){const shouldOpen=activityOutput.hidden;activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(event.tree,'outbound'));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;const control=findActivityControl(event.tree,event.label);if(control?.id){builderActivity={type:'activity',activityId:control.id,label:event.label,expanded:Boolean(control.expanded),toggleable:true,source:'outbound'};transcript.setActivityDisclosure(true);recordBuilderDiagnostic('APP activity control derived from tree; label='+event.label+'; controlId='+control.id+'; source=omnium');}else recordBuilderDiagnostic('APP activity tree has no matching disclosure control; label='+event.label);recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}
+         else if(event.type==='activity-tree'){const shouldOpen=activityOutput.hidden;builderActivityTree=retainBuilderActivityTree(builderActivityTree,event.tree);activitySummary.textContent='ChatGPT activity · '+event.label;activityTreeHost.replaceChildren(renderActivityTree(builderActivityTree,'outbound'));activityTreeHost.hidden=false;activityText.hidden=true;activityOutput.hidden=false;if(shouldOpen)activityOutput.open=true;const control=findActivityControl(event.tree,event.label);if(control?.id){builderActivity={type:'activity',activityId:control.id,label:event.label,expanded:Boolean(control.expanded),toggleable:true,source:'outbound'};transcript.setActivityDisclosure(true);recordBuilderDiagnostic('APP activity control derived from tree; label='+event.label+'; controlId='+control.id+'; source=omnium');}else recordBuilderDiagnostic('APP activity tree has no matching disclosure control; label='+event.label);recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}
          else if(event.type==='activity-clear'){recordBuilderDiagnostic('APP activity status disappeared; retained outbound activity control and tree; source=omnium');}
        });
       if(controller.signal.aborted||!view.root.isConnected)return;
