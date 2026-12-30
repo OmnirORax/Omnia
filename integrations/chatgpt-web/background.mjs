@@ -134,6 +134,9 @@ function connectSync(port){
   if(message?.type==='model-picker'){
    try{if(!link||binding!==link||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
   }
+  if(message?.type==='start-voice'){
+   try{if(!link||binding!==link||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice'});if(reply?.accepted!==true)throw Error(reply?.error||'Start Voice unavailable.');notify(port,{type:'start-voice-result',message:'Start Voice activated in ChatGPT.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
+  }
   if(message?.type==='read-aloud'){
    try{if(!link||binding!==link||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud'});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
   }

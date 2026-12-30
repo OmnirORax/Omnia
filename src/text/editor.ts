@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,requestBuilderPicker,readBuilderAloud,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -157,6 +157,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const icons:Record<string,string[]>={
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
+    'Start Voice':['M3 10v4','M7 6v12','M12 3v18','M17 6v12','M21 10v4'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
     Attach:['M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L15 3.5a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8'],
@@ -239,7 +240,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=!chatting&&(builderLinked?(busy||(!draftText().trim()&&!attachments.length)):(loading||!model.value));
+    send.disabled=!chatting&&(builderLinked?busy:(loading||!model.value));
     builderButton.style.display=builderLinked||builderRunning?'none':'';
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
@@ -259,7 +260,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     diagnosticRun.disabled=!diagnosticsAbort&&(busy||!selectedAccount()?.connected||!model.value);
     diagnosticScenario.disabled=busy;
-    setIcon(send,chatting?'Stop':'Send');
+    setIcon(send,chatting?'Stop':builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
   }
   function selectModel(preferred=''){
     const selected=models.find(m=>m.slug===model.value);
@@ -869,7 +870,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}if(builderLinked)void buildWithWeb();else void sendChat();};
+  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}if(builderLinked){if(!draftText().trim()&&!attachments.length){if(!startBuilderVoice())feedback('Link Builder to ChatGPT first.');}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
@@ -1058,7 +1059,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.effort){builderPower={...event.effort,label:event.effort.label.replace(/^usage\s+/i,'')};builderEffort.title=builderPower.label;builderPowerControl.sync();}
       return;
     }
-    if(event.type==='read-aloud-result'){feedback(event.message);return;}
+    if(event.type==='read-aloud-result'||event.type==='start-voice-result'){feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
