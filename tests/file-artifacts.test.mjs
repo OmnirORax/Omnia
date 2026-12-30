@@ -65,11 +65,13 @@ test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });
 
-test('Builder emits bounded file-link and attachment-card DOM diagnostics without signed query strings',()=>{
+test('Builder inspects file cards on both marked and plain correlated response paths',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes('function fileDomDiagnostics(root)'));
+ assert.ok(page.includes('function plainFileDiagnosticRoot(promptLeaf)'));
  assert.ok(page.includes("const selector='a[href],button,[role=\"button\"],[data-file-id]"));
  assert.ok(page.includes("destination=url.origin+url.pathname"));
  assert.ok(page.includes("message:'LIVE DIAG file-dom '"));
+ assert.ok(page.includes("message:'LIVE DIAG file-dom plain '"));
  assert.ok(page.includes('JSON.stringify(fileDiagnostics).slice(0,12000)'));
 });
