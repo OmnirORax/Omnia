@@ -144,6 +144,7 @@ class DocumentResponseWidget extends WidgetType {
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
   if(w.kind==='dropdown'){
+   span.classList.add('scene-content');
    const select=document.createElement('select'),status=document.createElement('span');
    select.setAttribute('aria-label',w.label);select.disabled=w.disabled;
    select.append(new Option(responseWidgetValue(w),'',true,true));
@@ -184,7 +185,7 @@ class DocumentResponseWidget extends WidgetType {
   }
   if(w.kind==='slider'){
    const row=document.createElement('label'),button=document.createElement('input'),status=document.createElement('span');
-   row.className='scene-slider scene-value-box';button.type='button';button.disabled=w.disabled;button.setAttribute('aria-label',w.label);
+   span.classList.add('scene-content');row.className='scene-slider scene-value-box';button.type='button';button.disabled=w.disabled;button.setAttribute('aria-label',w.label);
    row.append(w.label,button);status.setAttribute('aria-live','polite');span.append(row,status);
    span.style.cssText='display:inline-flex;align-items:center;gap:0.3em;max-width:100%;vertical-align:middle';
    let confirmedValue=w.value,displayValue=w.value,pending=false,releaseRefresh:(()=>void)|undefined;
@@ -209,7 +210,7 @@ class DocumentResponseWidget extends WidgetType {
    this.dropdowns.set(span,()=>{control();release();});
    return span;
   }
-  const content=interactive&&w.kind==='choice'?document.createElement('button'):document.createElement('span');
+  const content=document.createElement('span');
   content.style.cssText='display:inline-flex;align-items:center;gap:0.5em;color:inherit;font:inherit;background:none;border:0;box-shadow:none;padding:0;text-align:left';
   span.append(content);
   const label=document.createElement('span');label.textContent=w.label;
@@ -225,13 +226,14 @@ class DocumentResponseWidget extends WidgetType {
    content.append(label);
    const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
   }
-  if(content instanceof HTMLButtonElement&&w.kind==='choice'){
-   content.type='button';content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
+  if(interactive&&w.kind==='choice'){
+   let busy=false;content.tabIndex=0;content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
    const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
    content.addEventListener('mousedown',event=>event.stopPropagation());
+   content.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter'){event.preventDefault();event.stopPropagation();content.click();}});
    content.addEventListener('click',async event=>{
-    event.preventDefault();event.stopPropagation();if(content.disabled)return;
-    content.disabled=true;status.textContent=' · …';
+    event.preventDefault();event.stopPropagation();if(busy)return;
+    busy=true;status.textContent=' · …';
     try{
      const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true,builderDocumentId(view));
      if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this choice.');
@@ -240,7 +242,7 @@ class DocumentResponseWidget extends WidgetType {
      if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});
      status.textContent='';span.title='Change this choice in the linked ChatGPT reply';
     }catch(error){status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'select',error);content.setAttribute('aria-label',w.label+'; '+span.title);}
-    finally{content.disabled=false;}
+    finally{busy=false;}
    });
   }else span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
   return span;
