@@ -195,7 +195,30 @@
    if(text.length>label.length+2&&text.length<=50000)return region;
   }
  }
- function serializeActivityTree(root){
+ function serializeActivityTree(root,activityAnchor){
+   // The discovery/control path is unchanged. Bound only serialization:
+   // a shared turn wrapper can gain prompt and reply rows while it is live.
+   if(!root)return null;
+   const controlSelector='button,[role="button"],summary,[aria-expanded],[aria-controls]';
+   const anchor=activityAnchor&&root.contains(activityAnchor)?activityAnchor:
+    [root,...root.querySelectorAll(controlSelector)].find(node=>visible(node)&&isActivityDisclosure(node)&&Boolean(knownPublicActivity(node.innerText||node.textContent)));
+   if(!anchor)return null;
+   const begins=(node,pattern)=>pattern.test(normalized(node.innerText))||pattern.test(normalized(node.textContent));
+   const after=(left,right)=>left!==right&&!left.contains?.(right)&&!right.contains?.(left)&&Boolean(left.compareDocumentPosition?.(right)&4);
+   const answerPrefix=/^(chatgpt said|assistant response)\s*:/i,promptPrefix=/^(you said|your message)\s*:/i;
+   const headingSelector='h4,h5,h6,[role="heading"]';
+   const answerBoundary=[...root.querySelectorAll(headingSelector+',div,article,section')].find(node=>after(anchor,node)&&
+    (begins(node,answerPrefix)||node.matches(headingSelector)&&/^(chatgpt said|assistant response):?$/i.test(normalized(node.textContent||node.innerText))));
+   const excludedMessage=node=>{
+    const element=node.nodeType===3?node.parentElement:node;
+    if(!element)return false;
+    if(element!==root&&!element.contains(anchor)&&begins(element,promptPrefix))return true;
+    if(!answerBoundary)return false;
+    // Do not discard an ancestor also containing activity. Descend into it
+    // and stop at the heading or the following answer branches instead.
+    if(element===answerBoundary||answerBoundary.contains(element))return true;
+    return after(answerBoundary,node.nodeType===3&&node.compareDocumentPosition?node:element);
+   };
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
    const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
@@ -209,7 +232,7 @@
     for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
-     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded));
+     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded)&&!excludedMessage(branch));
      if(!following.length)continue;
      // A panel can itself contain nested disclosure controls. Counting every
      // descendant button made the old "exactly one control" test reject that
@@ -228,15 +251,12 @@
     return [];
    }
    function walk(node,depth){
-    if(!node||depth>16||count>=480||consumedPanels.has(node))return null;
+    if(!node||depth>16||count>=480||consumedPanels.has(node)||excludedMessage(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
     if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
     const element=node;
-    // The activity root can be captured before ChatGPT inserts its final
-    // assistant heading. On completion the response becomes a sibling of the
-    // activity transcript; never serialize that answer as part of activity.
-    if(element!==root&&[...element.querySelectorAll('h4,h5,h6,[role="heading"]')].some(heading=>
-     /^(chatgpt said|assistant response):?$/i.test(normalized(heading.textContent||heading.innerText))))return null;
+    // Message boundaries are applied recursively rather than dropping an
+    // entire wrapper which also contains legitimate activity. never serialize that answer as part of activity.
     const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
@@ -249,7 +269,8 @@
     }
     if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
-    if(!children.length){const value=normalized(element.innerText||element.textContent);if(value){count++;return {kind:'text',label:value.slice(0,2000)};}return null;}
+    // Never restore a filtered subtree through aggregate innerText/textContent.
+    if(!children.length)return null;
     if(children.length===1)return children[0];
     count++;return {kind:'group',label:'',children};
    }
@@ -817,7 +838,7 @@
    const renderedActivityRoot=root=>Boolean(root?.isConnected&&root.getClientRects().length&&getComputedStyle(root).display!=='none'&&getComputedStyle(root).visibility!=='hidden');
    const publishActivityTree=()=>{
     const root=job.activityRoot;if(!renderedActivityRoot(root))return;
-    const tree=serializeActivityTree(root);if(!tree)return;
+    const tree=serializeActivityTree(root,activityControlById.get(job.activityId));if(!tree)return;
     const signature=JSON.stringify(tree);
     if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
@@ -927,7 +948,7 @@
       if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
       job.activityId=activity.id||'activity-status';job.activityLabel=job.activityLabel||status;
       const treeRoot=job.activityRoot;
-      const tree=serializeActivityTree(treeRoot),signature=tree?JSON.stringify(tree):'';
+      const tree=serializeActivityTree(treeRoot,activity.node),signature=tree?JSON.stringify(tree):'';
       if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
        reportedActivityTreeSignature=signature;
        void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
@@ -1079,7 +1100,7 @@
      (job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion);
     if(treeRoot){job.activityRoot=treeRoot;activityControlRootsById.set(message.activityId,treeRoot);}
     job.activityId=message.activityId;job.activityLabel=activityLabel;
-    if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
+    if(treeRoot){const tree=serializeActivityTree(treeRoot,currentNode);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
    },250);
    return;
   }

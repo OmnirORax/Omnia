@@ -640,6 +640,28 @@ test('nested activity disclosures remain nested instead of flattening their sibl
  assert.ok(nested,'website disclosure should remain nested beneath the elapsed-time disclosure');
  assert.ok(nested.children.some(node=>node.kind==='text'&&node.label.includes('example.com')));
 });
+test('shared activity wrapper excludes prompt, assistant heading and following reply while retaining live controls',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Worked for 6s',{'aria-expanded':'true'});
+ const search=make('button','Searched 12 websites');
+ const publicGroup=search;
+ const prompt=make('div','You said: PROMPT_MARKER');
+ const header=make('div','',{},[anchor]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','ANSWER_MARKER');
+ const root=make('div','',{},[prompt,header,publicGroup,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const serialized=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(serialized.includes('Worked for 6s'));
+ assert.ok(serialized.includes('Searched 12 websites'));
+ assert.ok(!serialized.includes('PROMPT_MARKER'));assert.ok(!serialized.includes('ANSWER_MARKER'));assert.ok(!serialized.includes('ChatGPT said:'));
+ // A filtered child must not be reintroduced by the parent aggregate-text fallback.
+ const wrapper=make('div','',{},[heading,answer]);wrapper.parent=root;root.children=[prompt,header,publicGroup,wrapper];
+ const nested=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(nested.includes('Searched 12 websites'));assert.ok(!nested.includes('ANSWER_MARKER'));
+});
 test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
  const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
  const activity=direct.reports.find(report=>report.phase==='activity');
