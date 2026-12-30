@@ -1,6 +1,6 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
-export type DocumentPaintShape={x:number;y:number;width:number;height:number};
+export type DocumentPaintShape={element:HTMLElement;x:number;y:number;width:number;height:number};
 export type PixelLayout={
  point:{left:number;top:number};
  wrapped:boolean;
@@ -14,7 +14,7 @@ export function readDocumentTableBorders(root:ParentNode,left:number,top:number)
  const shapes=new Map<string,DocumentPaintShape>();
  const add=(x:number,y:number,width:number,height:number)=>{
   if(width<=0||height<=0)return;
-  const shape={x:x-left,y:y-top,width,height};
+  const shape={element:cell,x:x-left,y:y-top,width,height};
   const key=[shape.x,shape.y,shape.width,shape.height].map(value=>Math.round(value*64)/64).join(':');
   shapes.set(key,shape);
  };
