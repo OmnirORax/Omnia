@@ -262,7 +262,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   }
   if(widgets){
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
-   const answer=turn.children[0];answer.innerText='';
+   const answer=turnLayout==='plainBoundary'?user.children[1]:turn.children[0];answer.innerText='';
    const checkbox=el('button','',{'role':'checkbox','aria-label':'Enable option','aria-checked':'true'});
    const slider=el('div','',{'role':'slider','aria-label':'Amount','aria-valuemin':'0','aria-valuemax':'10','aria-valuenow':'4','aria-valuetext':'Four','aria-disabled':'true'});
    const select=el('select','',{'aria-label':'Choice'},[el('option','Alpha',{value:'a'}),el('option','Beta',{value:'b',selected:''})]);
@@ -1242,4 +1242,21 @@ test('response widget snapshots reject unknown versions, forged ids and out-of-r
  assert.equal(parseResponseWidget(destination,title({...snapshot,value:20})),undefined);
  assert.equal(parseResponseWidget(destination,title({...snapshot,step:0})),undefined);
  assert.equal(parseResponseWidget(destination,'omnium-widget:%'),undefined);
+});
+
+test('unmarked response interval captures widget state and diagnoses the actual body, not the Copy button',async()=>{
+ for(const turnLayout of ['plain','plainBoundary']){
+  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,widgets:true});
+  assert.equal(result.type,'complete',result.message);
+  const snapshots=[...result.text.matchAll(/<((?:omnium-widget:)[a-z0-9-]+)> "(omnium-widget:[^"]+)"/g)].map(match=>parseResponseWidget(match[1],match[2]));
+  assert.deepEqual(snapshots.map(w=>w?.kind),['choice','slider','dropdown'],result.text);
+  assert.ok(result.text.startsWith('Before')&&result.text.endsWith('After'));
+  const diagnostics=reports.filter(r=>r.message?.startsWith('LIVE DIAG widget-dom ')).map(r=>JSON.parse(r.message.slice('LIVE DIAG widget-dom '.length)));
+  const final=diagnostics.findLast(d=>d.route==='plain-final');
+  assert.ok(final,JSON.stringify(diagnostics));
+  assert.equal(final.serialized,3);
+  assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Amount'&&c.recognized==='slider'));
+  assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Chrome'&&c.recognized===null));
+  assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Hidden'&&!c.visible));
+ }
 });

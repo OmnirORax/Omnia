@@ -432,7 +432,7 @@
   return body||scope;
  }
  function turnText(record,role){
-  let value=role==='assistant'?contentText(record.content):textOf(record.content);
+  let value=role==='assistant'?replyContentText(record.content):textOf(record.content);
   return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
  }
  function readTurns(prompt){
@@ -533,7 +533,13 @@
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
- const responseWidgetSelector='input[type="checkbox"],input[type="radio"],input[type="range"],select,[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
+ const responseWidgetSelector='input[type="checkbox"],input[type="radio"],input[type="range"],select,button[aria-haspopup="listbox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
+ // Synchronous scope, set only while serializing an already correlated reply branch.
+ let responseWidgetScope;
+ function replyContentText(node){
+  const previous=responseWidgetScope;responseWidgetScope=node.nodeType===1?node:undefined;
+  try{return contentText(node);}finally{responseWidgetScope=previous;}
+ }
  const responseWidgetIds=new WeakMap();let responseWidgetSequence=0;
  const responseWidgetSession=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
  const widgetString=value=>normalized(String(value??'')).slice(0,240);
@@ -561,7 +567,7 @@
    if(value===undefined||min>max||value<min||value>max)return;
    return {min,max,value,...(step!==undefined&&step>0?{step}:{}),...(node.getAttribute('aria-valuetext')?{valueText:widgetString(node.getAttribute('aria-valuetext'))}:{})};
   }},
-  {kind:'dropdown',selector:'select,[role="combobox"]',read(node){
+  {kind:'dropdown',selector:'select,[role="combobox"],button[aria-haspopup="listbox"]',read(node){
    if(node.multiple||node.getAttribute('aria-multiselectable')==='true'||node.matches('input,textarea,[contenteditable="true"]'))return;
    const native=node.tagName==='SELECT';
    const options=[...node.querySelectorAll(native?'option':'[role="option"]')].filter(option=>native||visible(option)).slice(0,40).map(option=>({
@@ -578,8 +584,9 @@
   if(!node.matches(responseWidgetSelector)||!visible(node))return;
   // Only controls in a recognizable reply body; never conversation chrome,
   // composer inputs, source/file controls, activity controls or Markdown tasks.
-  const body=node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
-  if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',li,[data-file-id],[data-file-name]'))return;
+  const body=responseWidgetScope?.contains(node)||node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
+  if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',[data-file-id],[data-file-name]'))return;
+  if(node.matches('input[type="checkbox"]')&&node.closest('li')&&(node.parentElement===node.closest('li')||node.closest('.task-list-item')))return;
   const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
   const state=adapter?.read(node);if(!adapter||!state)return;
   let id=responseWidgetIds.get(node);
@@ -591,6 +598,30 @@
   const value=widget.kind==='choice'?(widget.checked==='mixed'?'Mixed':widget.checked?'On':'Off'):widget.kind==='slider'?(widget.valueText||String(widget.value)):(widget.value||'No selection');
   const label=mdEscape(widget.label+' · '+value).replace(/[\[\]]/g,'\\$&');
   return '['+label+'](<omnium-widget:'+widget.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(widget)).replace(/"/g,'%22')+'")';
+ }
+ // Report the same narrow reply roots used by the serializer, including
+ // public semantics of controls we cannot yet recognize. No clicks, private
+ // component state, input text, HTML dumps, or whole-page scans.
+ const widgetDiagnosticSelector='button,input,select,textarea,iframe,[role],[aria-checked],[aria-valuenow],[aria-haspopup],[data-state],[tabindex]';
+ function publishWidgetDiagnostics(job,roots,text,route){
+  const valid=unique(roots.filter(root=>root?.nodeType===1&&layoutVisible(root)));
+  if(!valid.length)return;
+  const nodes=unique(valid.flatMap(root=>[...(root.matches(widgetDiagnosticSelector)?[root]:[]),...root.querySelectorAll(widgetDiagnosticSelector)]));
+  const candidates=nodes.filter(node=>visible(node)||node.matches(responseWidgetSelector)).slice(0,40);
+  const fields=['role','type','aria-label','aria-labelledby','aria-haspopup','aria-expanded','aria-checked','aria-pressed','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-disabled','aria-selected','data-state','data-testid','tabindex','min','max','step','disabled'];
+  const controls=candidates.map(node=>{
+   const attrs={};for(const name of fields){const value=node.getAttribute(name);if(value!==null)attrs[name]=String(value).slice(0,100);}
+   const root=valid.find(root=>root.contains(node));
+   const previous=responseWidgetScope;responseWidgetScope=root;
+   let recognized;try{recognized=responseWidget(node)?.kind||null;}finally{responseWidgetScope=previous;}
+   return {tag:node.tagName,attrs,visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
+    text:node.matches('input,textarea')?'':widgetString(node.textContent).slice(0,90),
+    className:String(node.className||'').slice(0,120),parent:node.parentElement?.tagName,parentClass:String(node.parentElement?.className||'').slice(0,120),shadow:!!node.shadowRoot};
+  });
+  const snapshot=JSON.stringify({route,roots:valid.slice(0,8).map(root=>({tag:root.tagName,className:String(root.className||'').slice(0,120),shadow:!!root.shadowRoot})),candidates:nodes.length,matched:nodes.filter(node=>node.matches(responseWidgetSelector)).length,serialized:(text.match(/<omnium-widget:/g)||[]).length,controls});
+  if(snapshot===job.widgetDiagnostic)return;
+  job.widgetDiagnostic=snapshot;
+  void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-dom '+snapshot.slice(0,16000)});
  }
  const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
@@ -892,7 +923,7 @@
     }
     flush();
     const check=item.querySelector('input[type="checkbox"]');
-    const body=(check?(check.checked||check.getAttribute('checked')!==null?'[x] ':'[ ] '):'')+parts.join('\n');
+    const body=(check&&!responseWidget(check)?(check.checked||check.getAttribute('checked')!==null?'[x] ':'[ ] '):'')+parts.join('\n');
     return marker+body.replace(/\n/g,'\n'+' '.repeat(marker.length));
    }).join('\n');
   }
@@ -934,7 +965,7 @@
   const candidates=visibleMatches(document,contentSelector).filter(node=>
    afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
   for(const content of candidates){
-   const value=contentText(content).trim();
+   const value=replyContentText(content).trim();
    if(value)return value;
   }
   // Alternate layouts may expose the message body only inside a turn wrapper.
@@ -943,7 +974,7 @@
   for(const node of following){
    const content=node.matches(contentSelector)?node:node.querySelector(contentSelector);
    if(!content||content.contains(userRecord.node))continue;
-   const value=contentText(content).trim();
+   const value=replyContentText(content).trim();
    if(value)return value;
   }
   return '';
@@ -956,7 +987,7 @@
    // Direct text children matter as much as preceding element siblings.
    const siblings=[...container.childNodes],earlier=siblings.slice(0,siblings.indexOf(child));
    if(container.matches('[role="toolbar"]'))continue;
-   const text=earlier.map(child=>contentText(child)).filter(t=>t.trim()).join('\n\n');
+   const text=earlier.map(child=>replyContentText(child)).filter(t=>t.trim()).join('\n\n');
    if(text)parts.unshift(text);
   }
   return parts.join('\n\n').trim();
@@ -988,10 +1019,10 @@
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
     if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
-    if(branch.matches(chromeOnly))continue;
+    if(branch.matches(chromeOnly)&&!(mediaRoots&&branch.matches(responseWidgetSelector)))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
-   const text=contentText(branch).trim();
+   const text=(mediaRoots?replyContentText(branch):contentText(branch)).trim();
    if(text)parts.push(text);
   }
   return parts;
@@ -1028,7 +1059,7 @@
     if(gap.length){
      const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
      if(gap.length!==1||result||!specific||visibleMatches(gap[0],editable).length||visibleMatches(gap[0],copySelector).some(node=>!node.closest('pre,code'))){gapBlocked++;break;}
-     result=contentText(gap[0]).trim();
+     result=replyContentText(gap[0]).trim();
     }
     adjacentRows++;
     if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
@@ -1075,12 +1106,12 @@
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>128)return '';
     if(branch.nodeType===1){
-     if(!layoutVisible(branch)||branch.matches(chromeOnly))continue;
+     if(!layoutVisible(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector))continue;
      // Never capture the composer or anything beyond it.
      if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
      if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
     }
-    const value=contentText(branch).trim();
+    const value=replyContentText(branch).trim();
     if(value){parts.push(value);plainStreamNode=branch.nodeType===1?branch:branch.parentElement;}
     if(parts.length>1)return '';
    }
@@ -1478,6 +1509,7 @@
        if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media '+signature});}
       }
       const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
+      if(answer)publishWidgetDiagnostics(job,[answer.content],result,'marked');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
@@ -1515,6 +1547,7 @@
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const snapshot=result||preview;
+     publishWidgetDiagnostics(job,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode],snapshot,match.answer?'plain-final':'plain-stream');
      if(snapshot&&snapshot!==streamed){streamed=snapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:snapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
