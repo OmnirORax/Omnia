@@ -568,6 +568,9 @@
    const text=normalized(node.innerText||node.textContent);
    return node.matches('a[href],[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
     /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(text)||/download|file|artifact/i.test(text+' '+(node.getAttribute('aria-label')||'')+' '+(node.getAttribute('title')||''));
+  }).sort((a,b)=>{
+   const rank=node=>node.matches('a[href],[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?0:node.matches('button,[role="button"]')?1:2;
+   return rank(a)-rank(b);
   }).slice(0,32);
   const describe=node=>{
    const href=node.getAttribute('href')||'';
