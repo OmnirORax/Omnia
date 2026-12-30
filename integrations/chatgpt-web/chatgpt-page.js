@@ -988,7 +988,7 @@
    if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
    fileActionNodes.set(id,node);
    while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
-   url=new URL('omnium-file-action:'+encodeURIComponent(id));action=true;
+   url=new URL('#',location.href);action=true;
   }
   if(!action&&!url&&!fileId&&node.matches('[role="link"]')){
    if(nativeDownloadAction){
@@ -996,12 +996,12 @@
     if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
     fileActionNodes.set(id,node);
     while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
-    url=new URL('omnium-file-action:'+encodeURIComponent(id));action=true;
+    url=new URL('#',location.href);action=true;
    }
   }
   if(!url||(url.protocol!=='https:'&&url.protocol!=='sandbox:'&&!(action&&url.protocol==='omnium-file-action:')))return '';
   if(url.protocol==='sandbox:'&&(url.search||url.hash||!url.pathname.startsWith('/mnt/data/')))return '';
-  if(action&&decodeURIComponent(url.pathname)!==fileActionIds.get(node))return '';
+  if(action&&!fileActionIds.get(node))return '';
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
@@ -1023,8 +1023,8 @@
   const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
   const metadata={id:action?fileActionIds.get(node):id,name,kind,...(action?{action:true}:{}),...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
-  const label=mdEscape(name).replace(/[\[\]]/g,ch=>'\\'+ch);
-  return '['+label+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
+  const label=mdEscape(name).replace(/\\_/g,'_').replace(/[\[\]]/g,ch=>'\\'+ch);
+  return '['+label+'](<'+(action?'#':url.href).replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
  }
  function citationMarkdown(node){
   const anchors=node.matches('a[href]')?[node]:[...node.querySelectorAll('a[href]')];

@@ -1361,8 +1361,10 @@ test('native generated-file resource cards serialize all filenames and actionabl
  const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',fileCards:true});
  assert.equal(result.type,'complete',result.message);
  for(const name of ['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'])assert.ok(result.text.includes(name),result.text);
- assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,3,result.text);
+ assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,0,result.text);
  assert.equal((result.text.match(/omnium-file:/g)||[]).length,3,result.text);
+ assert.equal(result.text.includes('\\_'),false,result.text);
+ assert.equal(result.text.split('(<#> "omnium-file:').length-1,3,result.text);
 });
 
 test('two document links and outbound tasks remain isolated across selected ChatGPT tabs',async()=>{
