@@ -823,10 +823,13 @@
   job.widgetDiagnostic=snapshot;
   void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-dom '+snapshot.slice(0,16000)});
  }
+ // Exact resource row tokens exclude descendant hover/focus variants.
+ const resourceRowSelector='[class~="group/resource-row"],[class~="group/resource-card"]';
  const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
+ const emphasisMarker=node=>node?.nodeType===1?({STRONG:'**',B:'**',EM:'*',I:'*',S:'~~',DEL:'~~',STRIKE:'~~'}[node.tagName]||''):'';
  const rawText=node=>node.nodeType===3?String(node.nodeValue??''):node.nodeType===1&&!excluded(node)?[...node.childNodes].map(rawText).join(''):'';
  const tick='\x60';
  const codeCopySelector='button[aria-label="Copy code"],button[title="Copy code"],button[data-testid="copy-code-button"],button[aria-label="Copy"],button[title="Copy"]';
@@ -855,48 +858,10 @@
  }
 
  function fileDomDiagnostics(root){
-  const describe=node=>{
-   const attrs={};
-   for(const name of [...node.attributes].map(item=>item.name).slice(0,50))attrs[name]=node.getAttribute(name)?.slice(0,500);
-   const propsFor=target=>{
-    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
-    const props=key&&target[key]&&typeof target[key]==='object'?target[key]:null;
-    const react={};
-    if(props)for(const name of Object.keys(props).slice(0,60)){
-     const value=props[name];
-     if(/file|artifact|download|mime|size|filename|href|url|id|name|data|attachment|children/i.test(name))
-      react[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,500):value&&typeof value==='object'?Object.keys(value).slice(0,40):typeof value;
-    }
-    return {keys:props?Object.keys(props).slice(0,60):[],values:react};
-   };
-   const ancestors=[];
-   for(let parent=node.parentElement,depth=0;parent&&depth<4;parent=parent.parentElement,depth++)ancestors.push({tag:parent.tagName,attrs:[...parent.attributes].slice(0,24).map(x=>[x.name,x.value.slice(0,200)]),react:propsFor(parent),outer:parent.outerHTML.slice(0,1600)});
-   return {tag:node.tagName,attrs,react:propsFor(node),text:normalized(node.innerText||node.textContent).slice(0,400),outer:node.outerHTML.slice(0,2600),ancestors};
-  };
-  const nodes=[...(root.matches?.('*')?[root]:[]),...root.querySelectorAll('*')].filter(node=>{
-   const label=normalized(node.innerText||node.textContent);
-   return /download\s+(?:pdf|docx|xlsx|excel)/i.test(label)||node.matches('[role="link"],a[href],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
-  }).filter(node=>node.children.length===0||node.matches('a,[role="link"],[data-d-href],[data-href],[data-url],[data-file-id],[data-file-name]')).slice(0,40);
-  const fileLinks=[...(root.matches?.('a[href],[role="link"]')?[root]:[]),...root.querySelectorAll('a[href],[role="link"]')].slice(0,20).map(node=>{
-   const row=node.closest('tr,[role="row"]');
-   const href=node.getAttribute('href')||node.getAttribute('data-href')||node.getAttribute('data-d-href')||'';
-   const serialized=fileArtifactMarkdown(node);
-   const propsFor=target=>{
-    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
-    const props=key&&target[key]&&typeof target[key]==='object'?target[key]:null;
-    const values={};
-    if(props)for(const name of Object.keys(props).slice(0,80)){
-     const value=props[name];
-     if(/href|url|link|file|download|children|action|target|data/i.test(name))
-      values[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,700):value&&typeof value==='object'?Object.keys(value).slice(0,50):typeof value;
-    }
-    return {keys:props?Object.keys(props).slice(0,80):[],values};
-   };
-   const ancestors=[];
-   for(let parent=node,depth=0;parent&&depth<5;parent=parent.parentElement,depth++)ancestors.push({tag:parent.tagName,attrs:[...parent.attributes].map(x=>[x.name,x.value.slice(0,700)]),react:propsFor(parent),outer:parent.outerHTML.slice(0,1800)});
-   return {tag:node.tagName,role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,160),href:href.slice(0,700),protocol:/^[a-z][a-z0-9+.-]*:/i.exec(href)?.[0]||'',download:node.getAttribute('download')||'',row:normalized(row?.innerText||'').slice(0,320),attrs:[...node.attributes].map(x=>[x.name,x.value.slice(0,700)]),react:propsFor(node),ancestors,fileDetected:!!serialized,fileMarkdown:serialized?.slice(0,900)};
-  });
-  return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800)},fileLinks,interactive:nodes.map(describe)};
+  const selector='[role="link"],button[aria-label="Download file"],button[aria-label^="Open preview of "]';
+  const nodes=[...(root.matches(selector)?[root]:[]),...root.querySelectorAll(selector)].slice(0,20);
+  return nodes.map(node=>({tag:node.tagName,label:normalized(node.getAttribute('aria-label')||node.textContent).slice(0,150),
+   row:!!node.closest(resourceRowSelector),visible:layoutVisible(node)}));
  }
  function fileArtifactMarkdown(node){
   const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
@@ -904,7 +869,7 @@
   const row=node.closest('tr,[role="row"]');
   // Native resource cards keep the filename on the preview control and the
   // download action on a separate button within the same resource row.
-  const resourceRow=node.closest('[class*="resource-row"],[class*="resource-card"]');
+  const resourceRow=node.closest(resourceRowSelector);
   const context=node.closest('p,[role="listitem"],li');
   const rowText=normalized((row||resourceRow||context)?.innerText||(row||resourceRow||context)?.textContent||'');
   const rowName=String(row?.querySelector('td,[role="cell"]')?.innerText||'').trim();
@@ -965,7 +930,7 @@
     url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
   }catch{return '';}
   let action=false;
-  const preview=node.closest('[class*="resource-row"],[class*="resource-card"]')?.querySelector('button[aria-label^="Open preview of "]');
+  const preview=node.closest(resourceRowSelector)?.querySelector('button[aria-label^="Open preview of "]');
   const previewName=preview?.getAttribute('aria-label')?.replace(/^Open preview of\s+/i,'')||'';
   const actionName=rowName||previewName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
   const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
@@ -1005,7 +970,7 @@
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
-   propValue(['fileName','file_name','filename','name'])||rowName||actionName||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
+   rowName||previewName||actionName||propValue(['fileName','file_name','filename','name'])||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
   const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   let decodedPath=fromPath;
   try{decodedPath=decodeURIComponent(fromPath);}catch{}
@@ -1045,9 +1010,9 @@
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
-  if(node.matches('[class*="resource-row"],[class*="resource-card"]')){
+  if(node.matches(resourceRowSelector)){
    const files=[...node.querySelectorAll('button[aria-label="Download file"]')].map(fileArtifactMarkdown).filter(Boolean);
-   if(files.length)return files.join('\n\n');
+   if(files.length)return '\n\n'+files.join('\n\n')+'\n\n';
   }
   if(node.nodeType===1&&node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')){
    const file=fileArtifactMarkdown(node);
@@ -1094,12 +1059,21 @@
       }
      }
     }
-    if(child.nodeType===1&&(blockTag.test(child.tagName.toUpperCase())||child.matches('.katex-display')||child.matches('math[display="block"]'))){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
+    if(child.nodeType===1&&(blockTag.test(child.tagName.toUpperCase())||child.matches(resourceRowSelector)||child.matches('.katex-display')||child.matches('math[display="block"]'))){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
     else inline+=markdown(child);
    }
    flush();return out.join('\n\n');
   };
-  const wrap=marker=>{const value=children(),body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;};
+  const wrap=marker=>{
+   // Adjacent equivalent spans are one formatting run.
+   const previous=node.previousSibling;
+   if(emphasisMarker(previous)===marker&&!excluded(previous))return '';
+   let value=children();
+   for(let next=node.nextSibling;emphasisMarker(next)===marker&&!excluded(next);next=next.nextSibling)
+    value+=[...next.childNodes].map(markdown).join('');
+   value=value.replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_');
+   const body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;
+  };
   if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
   if(tag==='STRONG'||tag==='B')return wrap('**');
   if(tag==='EM'||tag==='I')return wrap('*');
@@ -1736,8 +1710,8 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       if(answer){
-       const fileDiagnostics=fileDomDiagnostics(answer.node);
-       void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+JSON.stringify(fileDiagnostics).slice(0,12000)});
+       const fileDiagnostics=JSON.stringify(fileDomDiagnostics(answer.node));
+       if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+fileDiagnostics});}
        const media=[...answer.node.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')].slice(0,20).map(node=>{
         const source=node.currentSrc||node.getAttribute('src')||'';
         return {tag:node.tagName,source:source?(/^[a-z][a-z0-9+.-]*:/i.exec(source)?.[0]||'relative'):'missing',srcset:!!node.getAttribute('srcset'),lazy:!!node.getAttribute('data-src'),visible:visible(node),inBody:answer.content.contains(node),button:!!node.closest('button,[role="button"]'),width:node.naturalWidth||node.clientWidth||0};

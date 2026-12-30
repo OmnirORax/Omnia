@@ -1255,7 +1255,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
-    }catch(error){if(view.root.isConnected){markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(error instanceof Error?error.message:String(error));}}
+    }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP error: '+message);markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(message);}}
     finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){

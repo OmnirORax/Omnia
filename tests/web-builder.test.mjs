@@ -115,12 +115,15 @@ const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
  get parentElement(){return this.parent??null;}
+ get previousSibling(){const siblings=this.parent?.childNodes||[],at=siblings.indexOf(this);return at>0?siblings[at-1]:null;}
+ get nextSibling(){const siblings=this.parent?.childNodes||[],at=siblings.indexOf(this);return at>=0?siblings[at+1]??null:null;}
  get textContent(){return this.innerText+this.children.map(child=>child.textContent).join('');}
  set textContent(value){this.innerText=String(value??'');this.children=[];}
  get childNodes(){return [...(this.innerText?[{nodeType:3,nodeValue:this.innerText,parentElement:this}]:[]),...this.children];}
  get nodeType(){return 1;}
  compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
  getAttribute(name){return this.attrs[name]??null;}
+ hasAttribute(name){return Object.hasOwn(this.attrs,name);}
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  matches(selector){return selector.split(',').some(part=>{
   let rule=part.trim(),excluded=[];
@@ -129,7 +132,7 @@ class FixtureNode {
   const tag=rule.match(/^[a-z][a-z0-9-]*/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
   const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
   const cls=rule.match(/\.([\w-]+)/)?.[1];if(cls&&!(this.attrs.class||'').split(/\s+/).includes(cls))return false;
-  return [...rule.matchAll(/\[([\w-]+)(?:([\^*]?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):op==='*='?this.getAttribute(name)?.includes(value):this.getAttribute(name)!==null);
+  return [...rule.matchAll(/\[([\w-]+)(?:([\^*~]?=)"([^"]*)"(?:\s+i)?)?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):op==='*='?this.getAttribute(name)?.includes(value):op==='~='?this.getAttribute(name)?.split(/\s+/).includes(value):this.getAttribute(name)!==null);
  });}
  closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
  querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
@@ -144,7 +147,7 @@ class FixtureTextarea extends FixtureNode{
  set value(value){this._value=value;}
 }
 async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false}){
- let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
+ let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
  const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
@@ -261,17 +264,22 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    ];for(const child of answer.children)child.parent=answer;
   }
   if(fileCards){
-   const answer=turn.children[0];
+   const answer=turnLayout==='plainBoundary'?user.children[1]:turn.children[0];
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
    const files=['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'];
    const cards=files.map(name=>{
     const preview=el('button','',{'aria-label':'Open preview of '+name});
     const download=el('button','',{'aria-label':'Download file'});
     const filename=el('span',name);
-    const row=el('span','',{class:'group/resource-row relative'},[preview,filename,download]);
+    const wrapper=el('span','',{class:'pointer-events-none group-focus-within/resource-row:pointer-events-auto group-hover/resource-row:opacity-100'},[download]);
+    const row=el('span','',{class:'group/resource-card group/resource-row relative'},[preview,filename,wrapper]);
     return el('span','',{class:'group/resource-card'},[row]);
    });
-   answer.children.push(...cards);for(const card of cards)card.parent=answer;
+   const inline=files.map((name,i)=>{
+    const label=['Download PDF','Download Excel','Download DOCX'][i];
+    return el('p','',{},[el('strong','empty'),el('strong','_'),el('strong',name.slice(6)),el('span',' · Empty report'),el('br'),el('span',label,{role:'link','aria-label':label})]);
+   });
+   answer.children.push(...inline,...cards);for(const child of answer.children)child.parent=answer;
   }
   if(widgets){
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
@@ -1362,9 +1370,19 @@ test('native generated-file resource cards serialize all filenames and actionabl
  assert.equal(result.type,'complete',result.message);
  for(const name of ['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'])assert.ok(result.text.includes(name),result.text);
  assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,0,result.text);
- assert.equal((result.text.match(/omnium-file:/g)||[]).length,3,result.text);
- assert.equal(result.text.includes('\\_'),false,result.text);
- assert.equal(result.text.split('(<#> "omnium-file:').length-1,3,result.text);
+ assert.equal((result.text.match(/omnium-file:/g)||[]).length,6,result.text);
+ assert.ok(result.text.includes('**empty_report.pdf**'),result.text);
+ assert.ok(!result.text.includes('****'),result.text);
+ assert.ok(!result.text.includes('empty_report.pdfempty_dataset.xlsx'),result.text);
+ assert.equal(result.text.split('(<#> "omnium-file:').length-1,6,result.text);
+});
+
+test('plain correlated reply preserves native cards with hover wrappers and inline download',async()=>{
+ const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',fileCards:true});
+ assert.equal(result.type,'complete',result.message);
+ assert.equal((result.text.match(/omnium-file:/g)||[]).length,6,result.text);
+ assert.ok(result.text.includes('**empty_report.pdf**'),result.text);
+ assert.ok(!result.text.includes('empty_report.pdfempty_dataset.xlsx'),result.text);
 });
 
 test('two document links and outbound tasks remain isolated across selected ChatGPT tabs',async()=>{

@@ -294,7 +294,9 @@ export function documentPresentation(read: () => World) {
       if(!anchor||!this.view.dom.contains(anchor))return;
       event.preventDefault();
       event.stopPropagation();
-      window.open(anchor.href,'_blank','noopener,noreferrer');
+      if(anchor.dataset.fileAction==='true')activateBuilderFile(anchor.dataset.fileId||'',this.view.dom.dataset.builderDocumentId||'');
+      else if(anchor.dataset.documentFile==='true')anchor.click();
+      else window.open(anchor.href,'_blank','noopener,noreferrer');
     };
     readonly view:EditorView;
     constructor(view:EditorView){
@@ -359,7 +361,9 @@ export function documentPresentation(read: () => World) {
                   return false;
                 }
               }
-              const link=editing?undefined:documentLink(doc,node.node);
+              const parsedLink=documentLink(doc,node.node);
+              // File markers are opaque transport metadata, not visible source.
+              const link=editing&&!parsedLink?.file?undefined:parsedLink;
               if(link){
                 ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact':link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
                 if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));

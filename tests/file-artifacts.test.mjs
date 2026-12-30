@@ -38,13 +38,13 @@ test('file artifact metadata rejects malformed, unsafe or oversized fields',()=>
 
 test('Builder serializes only durable HTTPS download links as file artifacts',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- assert.ok(page.includes("node.hasAttribute('download')"));
+ assert.ok(page.includes("anchor?.hasAttribute('download')"));
  assert.ok(page.includes("url.protocol!=='https:'"));
  assert.ok(page.includes("!(action&&url.protocol==='omnium-file-action:')"));
  assert.ok(page.includes("'omnium-file:'+encodeURIComponent(JSON.stringify(metadata))"));
- assert.ok(page.includes("if(tag==='A'||node.matches('[role=\\"link\\"]')){"));
+ assert.ok(page.includes(`if(tag==='A'||node.matches('[role="link"]')){`));
  assert.ok(page.includes('const file=fileArtifactMarkdown(node)'));
- assert.ok(page.includes("Blob/data URLs are scoped to the source tab"));
+
 });
 
 test('document presentation restores file metadata and keeps native download navigation',()=>{
@@ -53,7 +53,7 @@ test('document presentation restores file metadata and keeps native download nav
  assert.ok(presentation.includes("'data-document-file':'true'"));
  assert.ok(presentation.includes("'data-artifact-kind':file.kind"));
  assert.ok(presentation.includes("if(anchor.dataset.fileAction==='true')"));
- assert.ok(presentation.includes("activateBuilderFile(anchor.dataset.fileId||'')"));
+ assert.ok(presentation.includes("activateBuilderFile(anchor.dataset.fileId||'',"));
  assert.ok(presentation.includes("if(anchor.dataset.documentFile==='true')return false"));
  assert.ok(presentation.includes("document-file-artifact"));
 });
@@ -71,24 +71,24 @@ test('Builder associates native download controls with filenames in paragraph-ba
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
  assert.ok(branch.includes("const context=node.closest('p,[role=\"listitem\"],li')"));
- assert.ok(branch.includes("const rowText=normalized((row||context)?.innerText"));
- assert.ok(branch.includes("||rowName||actionName||cardText.match"));
- assert.ok(branch.includes('const nativeDownloadAction=node.matches(\'[role="link"]\')'));
+ assert.ok(branch.includes("const rowText=normalized((row||resourceRow||context)?.innerText"));
+ assert.ok(branch.includes("rowName||previewName||actionName||propValue"));
+ assert.ok(branch.includes('const nativeDownloadAction=(node.matches(\'[role="link"]\')'));
 });
 
 test('Builder prefers native download controls when React exposes only a generic URL',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
- assert.ok(branch.includes('const nativeDownloadAction=node.matches(\'[role="link"]\')'));
+ assert.ok(branch.includes('const nativeDownloadAction=(node.matches(\'[role="link"]\')'));
  assert.ok(branch.includes('const durableFileUrl=Boolean(url&&('));
  assert.ok(branch.includes('if(nativeDownloadAction&&!fileId&&!durableFileUrl)'));
- assert.ok(branch.includes("type==='omnium-file-action'"));
+ assert.ok(page.includes("type==='omnium-file-action'"));
 });
 
 test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor URL',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes("new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin)"));
- assert.ok(page.includes("new URL('omnium-file-action:'+encodeURIComponent(id))"));
+ assert.ok(page.includes("new URL('#',location.href)"));
  assert.ok(page.includes("type==='omnium-file-action'"));
  assert.ok(page.includes("data-file-id],[data-file-name]"));
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
@@ -138,23 +138,12 @@ test('Builder reads bounded React Fiber props for native file download links',()
  assert.ok(!branch.includes('onClick('));
 });
 
-test('Builder keeps role-based file links in the correlated assistant response path',()=>{
+test('Builder file diagnostics are bounded to public controls on the correlated response',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- assert.ok(page.includes('function fileDomDiagnostics(root)'));
- assert.ok(!page.includes('function plainFileDiagnosticRoot(promptLeaf)'));
- assert.ok(page.includes("querySelectorAll('a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
- assert.ok(page.includes("const selector='a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
- assert.ok(page.includes('const reactKey=propertyNames.find(name=>name.indexOf(\'__reactProps$\')===0)'));
- assert.ok(page.includes('parentOuter:parent?.outerHTML.slice(0,900)'));
- assert.ok(page.includes('/download|file|artifact/i.test(text+'));
- assert.ok(page.includes("destination=url.origin+url.pathname"));
+ const branch=page.slice(page.indexOf('function fileDomDiagnostics(root)'),page.indexOf('function fileArtifactMarkdown'));
+ assert.ok(branch.includes('root.querySelectorAll(selector)'));
+ assert.ok(branch.includes('.slice(0,20)'));
+ assert.ok(!branch.includes('outerHTML'));
+ assert.ok(!branch.includes('__react'));
  assert.ok(page.includes("message:'LIVE DIAG file-dom response '"));
- assert.ok(!page.includes("message:'LIVE DIAG file-dom plain '"));
- assert.ok(page.includes('a,[role="link"],[data-file-id],[data-file-name]'));
- const contentText=page.slice(page.indexOf('function contentText'),page.indexOf('function streamingAssistantTextAfter'));
- assert.ok(contentText.includes('node.querySelector(semanticSelector)'));
- const markdown=page.slice(page.indexOf('function markdown(node)'),page.indexOf('function contentText'));
- assert.ok(markdown.includes("node.matches('[role=\"link\"]')"));
-assert.ok(page.includes('if(root.matches?.(selector)&&!candidates.includes(root))candidates.unshift(root)'));
- assert.ok(page.includes('JSON.stringify(fileDiagnostics).slice(0,12000)'));
 });

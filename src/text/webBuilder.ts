@@ -72,7 +72,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
      if(message.phase==='identified'&&turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}
      onStatus(message.message);
     }
-    else if(message?.type==='delta'&&submitted&&typeof message.text==='string'&&message.text.length<=200000){try{onDelta(message.text);}catch(error){finish(error instanceof Error?error:Error('Could not stream Builder text.'));}}
+    else if(message?.type==='delta'&&submitted&&typeof message.text==='string'&&message.text.length<=200000){if(turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}try{onDelta(message.text);}catch(error){finish(error instanceof Error?error:Error('Could not stream Builder text.'));}}
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
