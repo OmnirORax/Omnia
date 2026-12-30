@@ -463,9 +463,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
      if(outerEffect>0.0){effectCoverage=acEdgeStrength*clamp(outerEffect,0.0,1.0);lit=mix(lit,vec3(0.0),effectCoverage);}
     }
-    // Preserve the established fill/halo output. At covered edges blend the
-    // corresponding independently opaque contour result by its share of coverage.
+    // Sharp ink uses the glyph mask as display-space opacity. Applying the
+    // display curve to a coverage-weighted linear mix lifts partial pixels
+    // and gives the letter a heavier edge when the emission pass is active.
     float a=sharpInk?fillCoverage:0.0;
+    vec3 sharpDisplay=vec3(0.0);
     if(a>0.0){
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
      if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
@@ -478,7 +480,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      if(acTextColorLimit.x>=0.0)ink=linearColour(limitTextColor(displayColour(ink)));
-     lit=mix(lit,ink,a);
+     sharpDisplay=displayColour(ink);
     }else if(textEffect>=2&&fillCoverage>0.0){
      // With pure emission selected, shade only the boundary rather than
      // reinstating a solid glyph fill.
@@ -489,9 +491,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      // Directly publish the black-background emission and glyph result.
      // The optional texture/local-background layer retains its own original
      // destination reconstruction underneath the independent text layer.
-     outColor=acEmissionLayer(displayColour(lit),max(a,effectCoverage));
+     outColor=over(vec4(sharpDisplay*a,a),acEmissionLayer(displayColour(lit),effectCoverage));
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
-    }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
+    }else outColor=acOverlay(displayColour(reference),mix(displayColour(lit),sharpDisplay,a),a);
     outColor*=acPaintOpacity;
     return;
    }
