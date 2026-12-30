@@ -576,7 +576,8 @@
   const visibleName=node.getAttribute('title')||node.getAttribute('aria-label')||rawText(node);
   let fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   try{fromPath=decodeURIComponent(fromPath);}catch{}
-  const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open|file)$/i.test(visibleName)?'':visibleName)||fromPath;
+  const cardName=card?rawText(card).split(/\\r?\\n/).map(value=>value.trim()).find(value=>/\\.[a-z0-9]{1,12}$/i.test(value)):'';
+  const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open(?: file| in (?:canvas|excel|word))?|file|view|preview)$/i.test(visibleName)?'':visibleName)||cardName||fromPath;
   let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
   if(!name||name==='.')name='download';
   const extension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
@@ -585,7 +586,8 @@
   const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes');
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
   const id=attr('data-file-id')||url.origin+url.pathname;
-  const metadata={id,name,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
+  const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
+  const metadata={id,name,kind,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
   const label=mdEscape(name).replace(/[\[\]]/g,ch=>'\\'+ch);
   return '['+label+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
