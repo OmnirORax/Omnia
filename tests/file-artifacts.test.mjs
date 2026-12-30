@@ -42,7 +42,8 @@ test('Builder serializes only durable HTTPS download links as file artifacts',()
  assert.ok(page.includes("url.protocol!=='https:'"));
  assert.ok(page.includes("!(action&&url.protocol==='omnium-file-action:')"));
  assert.ok(page.includes("'omnium-file:'+encodeURIComponent(JSON.stringify(metadata))"));
- assert.ok(page.includes("if(tag==='A'){\\n   const file=fileArtifactMarkdown(node);"));
+ assert.ok(page.includes("if(tag==='A'||node.matches('[role=\\"link\\"]')){"));
+ assert.ok(page.includes('const file=fileArtifactMarkdown(node)'));
  assert.ok(page.includes("Blob/data URLs are scoped to the source tab"));
 });
 
