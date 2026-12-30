@@ -29,7 +29,7 @@ import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
 import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
@@ -1138,8 +1138,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     function restore(){
       if(timer!==undefined)clearTimeout(timer);
-      if(shown&&view.root.isConnected){dispatchStreamPreview({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}
-      setStreaming(false);shown=false;
+      try{if(shown&&view.root.isConnected){dispatchStreamPreview({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}}
+      finally{setStreaming(false);shown=false;}
     }
     let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined,requestCitations:{url:string;title:string}[]=[];
     if(!preview)lastCacheUsage='Cache reuse: pending';
@@ -1271,7 +1271,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const draftBindings=()=>Prec.highest(keymap.of([
     {key:'Mod-Enter',run:()=>{if(!chatting){if(builderLinked)void buildWithWeb();else void sendChat();}return true;}},
     {key:'Escape',run:v=>{if(headingMenu){headingMenu.remove();headingMenu=undefined;return true;}return closeSearchPanel(v)||singleCursor(v);}},
-    ...remapDocumentBindings(editingBindings),
+    ...remapDocumentBindings(editingBindings.map(binding=>{
+      const route=(run:typeof binding.run):typeof binding.run=>run===undo||run===redo?v=>{
+        if(draftText())return run(v);
+        if(!streaming)travelGlobalHistory(run===undo?'undo':'redo');
+        return true;
+      }:run;
+      return {...binding,run:route(binding.run),...(binding.shift?{shift:route(binding.shift)}:{})};
+    })),
   ]));
   function createDraftState(){
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
