@@ -619,15 +619,27 @@
   // Native file cards may keep metadata in React props instead of DOM attributes.
   // Read only bounded named fields; never inspect or invoke event handlers.
   const reactProps=target=>{
-   if(!target)return null;
+   if(!target)return [];
+   const sources=[];
    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
    const value=key&&target[key];
-   return value&&typeof value==='object'?value:null;
+   if(value&&typeof value==='object')sources.push(value);
+   // React 19 may keep host props on the Fiber rather than the DOM expando.
+   // Read bounded memoized/pending props only; never inspect or invoke handlers.
+   const fiberKey=Object.keys(target).find(name=>name.indexOf('__reactFiber')===0||name.indexOf('__reactInternalInstance')===0);
+   let fiber=fiberKey&&target[fiberKey];
+   for(let depth=0;fiber&&depth<6;depth++,fiber=fiber.return){
+    for(const candidate of [fiber.memoizedProps,fiber.pendingProps]){
+     if(candidate&&typeof candidate==='object'&&!sources.includes(candidate))sources.push(candidate);
+    }
+   }
+   return sources;
   };
-  const props=reactProps(node)||reactProps(card)||reactProps(root);
-  const nested=props&&Object.entries(props).filter(([key,value])=>
-   /file|artifact|attachment|document/i.test(key)&&value&&typeof value==='object').map(([,value])=>value);
-  const metadataSources=[...(nested||[]),props].filter(Boolean);
+  const propTargets=[node,card,root].filter(Boolean);
+  for(let parent=node.parentElement,depth=0;parent&&depth<4;parent=parent.parentElement,depth++)propTargets.push(parent);
+  const metadataSources=propTargets.flatMap(reactProps);
+  for(const source of [...metadataSources])for(const [key,value] of Object.entries(source))
+   if(/file|artifact|attachment|document/i.test(key)&&value&&typeof value==='object')metadataSources.push(value);
   const propValue=names=>{
    for(const source of metadataSources)for(const name of names){
     const value=source[name];
