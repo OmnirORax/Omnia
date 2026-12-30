@@ -100,26 +100,30 @@ export const documentBlockPresentation=[
   '.cm-line:is(.document-code-line,.document-quote-line)':{position:'relative',paddingInline:'0.8em'},
   '.cm-line.document-quote-line.document-code-line':{paddingInline:'1.4em'},
   '.cm-line.document-code-line':{fontFamily:'ui-monospace, monospace',fontSize:'0.92em'},
-  // Each visible line paints a slice of the same transparent contour. Clip its
-  // halo at internal seams so wrapping and viewport virtualization need no DOM measurement.
+  // Extend the straight sides past each internal seam before clipping.
+  // This keeps the shadow from falling off and restarting at every line.
   '.cm-line.document-code-line::after, .cm-line.document-quote-line::before':{
-   content:'""',position:'absolute',inset:'0',pointerEvents:'none',boxSizing:'border-box',
+   content:'""',position:'absolute',insetInline:'0',pointerEvents:'none',boxSizing:'border-box',
+   '--document-contour-bleed':'3rem','--document-contour-above':'var(--document-contour-bleed)','--document-contour-below':'var(--document-contour-bleed)',
+   insetBlockStart:'calc(-1 * var(--document-contour-above))',insetBlockEnd:'calc(-1 * var(--document-contour-below))',
    border:'1px solid '+UI_DECORATION.color,borderBlockWidth:'0',boxShadow:UI_DECORATION.shadow,
-   clipPath:'inset(0 -3rem)',
+   clipPath:'inset(var(--document-contour-above) calc(-1 * var(--document-contour-bleed)) var(--document-contour-below))',
   },
   '.cm-line.document-quote-line.document-code-line::after':{insetInline:'0.45em'},
   '.cm-line.document-code-top::after, .cm-line.document-quote-top::before':{
-   borderBlockStartWidth:'1px',borderStartStartRadius:'8px',borderStartEndRadius:'8px',
-   clipPath:'inset(-3rem -3rem 0)',
+   '--document-contour-above':'0px',borderBlockStartWidth:'1px',borderStartStartRadius:'8px',borderStartEndRadius:'8px',
+   clipPath:'inset(calc(-1 * var(--document-contour-bleed)) calc(-1 * var(--document-contour-bleed)) var(--document-contour-below))',
   },
   '.cm-line.document-code-bottom::after, .cm-line.document-quote-bottom::before':{
-   borderBlockEndWidth:'1px',borderEndStartRadius:'8px',borderEndEndRadius:'8px',
-   clipPath:'inset(0 -3rem -3rem)',
+   '--document-contour-below':'0px',borderBlockEndWidth:'1px',borderEndStartRadius:'8px',borderEndEndRadius:'8px',
+   clipPath:'inset(var(--document-contour-above) calc(-1 * var(--document-contour-bleed)) calc(-1 * var(--document-contour-bleed)))',
   },
   '.cm-line.document-code-top.document-code-bottom::after, .cm-line.document-quote-top.document-quote-bottom::before':{clipPath:'none'},
+  '.cm-line.document-code-line span':{backgroundColor:'transparent'},
   '.cm-line:is(.document-code-top,.document-quote-top)':{paddingBlockStart:'0.3em'},
   '.cm-line:is(.document-code-bottom,.document-quote-bottom)':{paddingBlockEnd:'0.3em'},
   '.cm-document-code-controls':{display:'inline-flex',width:'100%',boxSizing:'border-box',alignItems:'center',gap:'0.55em',fontFamily:'system-ui, sans-serif',paddingBottom:'0.35em'},
+  '.cm-document-code-controls > span':{color:'var(--visual-text-color,currentColor)',textShadow:'var(--visual-text-textShadow,none)'},
   '.cm-document-code-controls button':{marginInlineStart:'auto',font:'inherit',color:'inherit',cursor:'pointer',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'0.1em 0.45em'},
  }),
 ];
