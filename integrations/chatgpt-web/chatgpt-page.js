@@ -80,7 +80,7 @@
  const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
  const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
  const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
- const normalized=value=>String(value??'').replace(/\s+/g,' ').trim();
+ const normalized=value=>String(value??'').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim();
  // Report only a small vocabulary of public, rendered service statuses.
  // Never inspect expandable panels, hidden text, or invoke native controls.
  const publicStatusLabels=new Map([
