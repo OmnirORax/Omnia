@@ -531,7 +531,7 @@
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector;
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -589,23 +589,12 @@
    const parent=node.parentElement;
    return {tag:node.tagName,role:node.getAttribute('role')||'',testid:node.getAttribute('data-testid')||'',aria:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',download:node.getAttribute('download')||'',href:destination||(href?href.slice(0,24):''),attrs,react,text:normalized(node.innerText||node.textContent).slice(0,180),outer:node.outerHTML.slice(0,700),parentOuter:parent?.outerHTML.slice(0,900)||''};
   };
+  if(root.matches?.(selector)&&!candidates.includes(root))candidates.unshift(root);
   const links=candidates.map(describe);
-  const tables=[...root.querySelectorAll('table')].slice(0,4).map(table=>[...table.querySelectorAll('tr')].slice(0,8).map(row=>
+  const tables=[...(root.matches?.('table')?[root]:[]),...root.querySelectorAll('table')].slice(0,4).map(table=>[...table.querySelectorAll('tr')].slice(0,8).map(row=>
    [...row.children].map(cell=>({tag:cell.tagName,text:normalized(cell.innerText||cell.textContent).slice(0,100),children:[...cell.querySelectorAll('a,button,[role="button"],[role="link"],[data-file-id],[data-testid*="file" i]')].slice(0,5).map(describe)}))
   ));
   return {candidates:links,tables};
- }
- function plainFileDiagnosticRoot(promptLeaf){
-  let node=promptLeaf?.nodeType===1?promptLeaf:promptLeaf?.parentElement;
-  for(let depth=0;node&&depth<32;depth++,node=node.parentElement){
-   if(node.matches('html,body,main,[role="main"],nav,aside'))break;
-   const candidates=[...node.querySelectorAll('a[href],button,[role="button"],[role="link"],div,span,[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')];
-   if(candidates.some(item=>{
-    const value=normalized(item.innerText||item.textContent)+' '+(item.getAttribute('aria-label')||'')+' '+(item.getAttribute('title')||'');
-    return /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(value)||/download description/i.test(value)||item.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
-   }))return node;
-  }
-  return null;
  }
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
