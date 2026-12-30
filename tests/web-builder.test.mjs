@@ -238,6 +238,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
      ])
     ]),
     el('p','',{},[el('a','Docs',{href:'https://example.com/a'})]),
+    el('p','The claim. ',{},[el('span','',{'data-testid':'webpage-citation'},[
+     el('a','Source [A]',{href:'https://example.com/fact_(a)',title:'The "source"'}),
+     el('button','Open citations',{'aria-label':'Open citations'}),
+     el('a','Unsafe',{href:'javascript:alert(1)'})
+    ]),el('span',' Next sentence.')]),
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
   }
@@ -279,7 +284,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const done=new Promise(resolve=>{
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   location,crypto:{randomUUID:()=> 'manual-job'},
+   location,URL,crypto:{randomUUID:()=> 'manual-job'},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}},clearTimeout(){}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
@@ -1122,7 +1127,7 @@ test('page readiness is acknowledged once even when the script is injected twice
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
  const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
- const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)'].join('\n\n');
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)','The claim. [Source \\[A\\]](<https://example.com/fact_(a)> "omnium-citation:The \\"source\\"") Next sentence.'].join('\n\n');
  for(const turnLayout of ['turn','plain']){
   for(const manualMode of [undefined,'enter']){
    const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});

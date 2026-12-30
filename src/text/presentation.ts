@@ -1,3 +1,4 @@
+import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
@@ -32,9 +33,11 @@ function documentLink(doc:Text,node:SyntaxNode){
   from=open.to;to=close.from;
  }
  if(from>=to)return;
- const title=node.getChild('LinkTitle');
- return {from,to,attributes:{href,target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
-  title:title?doc.sliceString(title.from+1,title.to-1):href}};
+ const titleNode=node.getChild('LinkTitle');
+ const title=titleNode?doc.sliceString(titleNode.from+1,titleNode.to-1).replace(/\\(["\\])/g,'$1'):href;
+ const citation=title.startsWith('omnium-citation:');
+ return {from,to,citation,attributes:{href,target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
+  title:citation?title.slice('omnium-citation:'.length):title}};
 }
 
 function documentLinkElement(target:EventTarget|null){
@@ -59,6 +62,10 @@ const documentLinkEvents=EditorView.domEventHandlers({
 });
 const documentLinkTheme=EditorView.theme({
  '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textUnderlineOffset:'0.17em',cursor:'pointer'},
+ '.document-external-link.document-citation':{
+  border:'1px solid '+UI_DECORATION.color,borderRadius:'0.55em',boxShadow:UI_DECORATION.shadow,
+  paddingInline:'0.32em',marginInline:'0.12em',textDecoration:'none',boxDecorationBreak:'clone',
+ },
 });
 
 class ChatRoleWidget extends WidgetType {
@@ -227,9 +234,12 @@ export function documentPresentation(read: () => World) {
               const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
               const link=editing?undefined:documentLink(doc,node.node);
               if(link){
-                ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                ranges.push(Decoration.mark({tagName:'a',class:link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
                 if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
                 if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
+                for(const escape of node.node.getChildren('Escape')){
+                  if(escape.from>=link.from&&escape.to<=link.to)ranges.push(Decoration.replace({}).range(escape.from,escape.from+1));
+                }
               }
             }
           }

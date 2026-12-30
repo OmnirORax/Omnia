@@ -527,7 +527,8 @@
  // Serialize the selected response's semantic DOM, not the entire page.
  // Block boundaries and inline whitespace are handled independently; code
  // whitespace stays untouched. Plain layouts retain the existing fallback.
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex';
+ const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,.katex,'+citationSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -558,9 +559,29 @@
   return fence+(/^[\w+#.-]+$/.test(language||'')?language.toLowerCase():'')+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
  }
 
+ function citationMarkdown(node){
+  const anchors=node.matches('a[href]')?[node]:[...node.querySelectorAll('a[href]')];
+  const links=[];
+  for(const anchor of anchors){
+   if(excluded(anchor))continue;
+   let url;
+   try{url=new URL(anchor.getAttribute('href'));}catch{continue;}
+   if(url.protocol!=='https:'&&url.protocol!=='http:')continue;
+   const label=normalized(rawText(anchor))||url.hostname;
+   const title=normalized(anchor.getAttribute('title')||anchor.getAttribute('aria-label')||label);
+   const safeLabel=mdEscape(label).replace(/[\[\]]/g,'\\$&');
+   const safeTitle=title.slice(0,240).replace(/[\\"]/g,'\\$&');
+   links.push('['+safeLabel+'](<'+url.href.replace(/[<>\s]/g,char=>encodeURIComponent(char))+'> "omnium-citation:'+safeTitle+'")');
+  }
+  return links.join(' ');
+ }
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1||excluded(node))return '';
+  if(node.matches(citationSelector)){
+   const citation=citationMarkdown(node);
+   if(citation)return citation;
+  }
   const tag=node.tagName.toUpperCase();
   const children=()=>[...node.childNodes].map(markdown).join('');
   const blocks=()=>{
