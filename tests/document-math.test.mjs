@@ -6,6 +6,8 @@ import {markdown} from '@codemirror/lang-markdown';
 import katex from 'katex';
 import {documentMathSyntax,mathAt} from '../src/text/mathSyntax.ts';
 import {documentMathPresentation,enrollDocumentMath,refreshDocumentMath,documentMathPaintReady} from '../src/text/mathPresentation.ts';
+import {buildDocumentPaletteDecorations} from '../src/text/palettePresentation.ts';
+import {glyphField} from '../src/text/source.ts';
 
 const extensions=[markdown({extensions:[documentMathSyntax]}),documentMathPresentation];
 const widgets=state=>{
@@ -98,4 +100,25 @@ test('math presentation enrolls visible ordinary glyphs while preserving special
 test('legacy standalone formulas use display layout without changing inline math',()=>{
  const state=EditorState.create({doc:'Heading\n$x^2$\n\nInside $y^2$ prose.',extensions});
  assert.deepEqual(widgets(state).map(({source,display})=>[source,display]),[['x^2',true],['y^2',false]]);
+});
+
+test('adjacent prose masks never contain short inline math widgets or their annotations',()=>{
+ const doc='**Inline:** The Pythagorean theorem states that $a^2+b^2=c^2$, while Euler\'s identity is $e^{i\\pi}+1=0$.';
+ let state=EditorState.create({doc,extensions:[...extensions,glyphField]});
+ const paint=(from=0,to=doc.length)=>{
+  const runs=[];
+  buildDocumentPaletteDecorations(state,[{from,to}]).between(from,to,(a,b,mark)=>{
+   if(mark.spec.class==='cm-image-palette')runs.push([a,b,state.sliceDoc(a,b)]);
+  });
+  return runs;
+ };
+ const [first,second]=widgets(state);
+ assert.deepEqual(paint().map(r=>r[2]),['**Inline:** The Pythagorean theorem states that ',", while Euler's identity is ",'.']);
+ assert.deepEqual(paint(first.from+1,second.from+1).map(r=>r[2]),[", while Euler's identity is "]);
+ state=state.update({selection:{anchor:first.from+1}}).state;
+ assert.deepEqual(paint().map(r=>r[2]),[doc.slice(0,second.from),'.']);
+ state=state.update({selection:{anchor:0}}).state;
+ assert.deepEqual(paint().map(r=>r[2]),['**Inline:** The Pythagorean theorem states that ',", while Euler's identity is ",'.']);
+ const plain=EditorState.create({doc:'Plain text',extensions:[glyphField]});
+ assert.equal(buildDocumentPaletteDecorations(plain,[{from:0,to:10}]).size,1);
 });

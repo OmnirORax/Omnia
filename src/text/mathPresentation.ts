@@ -122,6 +122,10 @@ const mathField=StateField.define<{values:Formula[];decorations:DecorationSet}>(
   return value;
  },
 });
+// The same replacement set drives both the widget and surrounding text ink.
+export function documentMathReplacements(state:EditorState):DecorationSet{
+ return state.field(mathField,false)?.decorations??Decoration.none;
+}
 export const documentMathPresentation=[
  mathField,EditorView.decorations.from(mathField,value=>value.decorations),
  EditorView.theme({
