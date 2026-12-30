@@ -1044,13 +1044,21 @@
     if(matches.length===1&&controls.length>=3)menu=matches[0];
    }
    if(!menu)throw Error('Could not uniquely locate the latest response More menu.');
-   menu.click();
-   let retry;
-   for(let i=0;i<20&&active===job;i++){
-    const matches=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(node=>visible(node)&&/^retry$/i.test(normalized(node.innerText||node.textContent)));
+   const diag=message=>report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry '+message});
+   await diag('More actions selected');
+   menu.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
+   await pause(150);
+   if(menu.getAttribute('data-state')!=='open'&&menu.getAttribute('aria-expanded')!=='true')menu.click();
+   let retry,lastMenu='';
+   for(let i=0;i<30&&active===job;i++){
+    const items=[...document.querySelectorAll('[role="menuitem"],[role="menu"] button')].filter(visible);
+    const signature=JSON.stringify({state:menu.getAttribute('data-state'),expanded:menu.getAttribute('aria-expanded'),items:items.map(node=>({text:normalized(node.innerText||node.textContent),label:node.getAttribute('aria-label')}))});
+    if(signature!==lastMenu){lastMenu=signature;await diag('menu '+signature);}
+    const matches=items.filter(node=>/^retry$/i.test(normalized(node.innerText||node.textContent))||/^retry$/i.test(node.getAttribute('aria-label')||''));
     if(matches.length===1){retry=matches[0];break;}await pause(100);
    }
-   if(!retry||active!==job)throw Error('Native Retry menu item unavailable.');
+   if(!retry||active!==job){await diag('Retry item unavailable');throw Error('Native Retry menu item unavailable.');}
+   await diag('Retry item selected');
    snapshot.retryUser=user;snapshot.retryLeaf=user?undefined:leaf;snapshot.retryOld=old;
    retry.click();
    void report(job,'progress',{phase:'identified',message:'Native ChatGPT Retry clicked; waiting for replacement…'});
