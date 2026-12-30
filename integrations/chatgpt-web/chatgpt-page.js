@@ -7,6 +7,7 @@
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
  const activityControlLabelsById=new Map();
+ const activityControlRootsById=new Map();
  const editable='textarea,[contenteditable="true"],[contenteditable="plaintext-only"]';
  const explicitComposer='#prompt-textarea,[data-testid="prompt-textarea"],[data-testid="composer-input"],#composer-input';
  const composerRegion='form,[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]';
@@ -159,24 +160,30 @@
 
  function findActivityRegion(node,label){
   const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-  let region=node.parentElement;
+  const assistantBoundary='h4,h5,h6,[role="heading"]';
+  let region=node;
   for(let depth=0;region&&depth<10;depth++,region=region.parentElement){
    if(!visible(region)||region.closest(excluded))continue;
+   // Never climb through the assistant response boundary. Activity controls
+   // and the normal answer are siblings inside the outer message container.
+   const heading=[...region.querySelectorAll(assistantBoundary)].find(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText)));
+   if(heading)continue;
    const text=normalized(region.innerText||region.textContent);
    if(text.length>50000)continue;
-   // The activity may be a non-interactive role=status span. Its expandable
-   // website controls live elsewhere in the same assistant turn, so choose
-   // the nearest structural ancestor that actually contains sibling controls.
-   const controls=[...region.querySelectorAll('button,[role="button"]')].filter(visible);
+   // Include the control itself. querySelectorAll alone missed it, forcing
+   // the old search to climb into the whole message and capture the answer.
+   const controls=[...(region.matches('button,[role="button"]')?[region]:[]),...region.querySelectorAll('button,[role="button"]')].filter(visible);
    if(controls.length>=2)return region;
   }
-  // Fall back only to a meaningful status-containing region, never the
-  // duplicate status span itself.
-  let fallback=node.parentElement;
-  for(let depth=0;fallback&&depth<6;depth++,fallback=fallback.parentElement){
-   if(!visible(fallback)||fallback.closest(excluded))continue;
-   const text=normalized(fallback.innerText||fallback.textContent);
-   if(text.length>label.length+2&&text.length<=50000&&!text.toLowerCase().startsWith(normalized(label).toLowerCase()))return fallback;
+  // A single-control activity still gets a tight local root, never the
+  // surrounding assistant turn or response body.
+  region=node;
+  for(let depth=0;region&&depth<4;depth++,region=region.parentElement){
+   if(!visible(region)||region.closest(excluded))continue;
+   const heading=[...region.querySelectorAll(assistantBoundary)].find(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText)));
+   if(heading)continue;
+   const text=normalized(region.innerText||region.textContent);
+   if(text.length>label.length+2&&text.length<=50000)return region;
   }
  }
  function serializeActivityTree(root){
@@ -190,7 +197,7 @@
     const element=node,control=element.matches(disclosureSelector),anchor=element.matches('a[href]');
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
-     let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);count++;
+     let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
      const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
      const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
      return {kind:'control',id,label,expanded,children};
@@ -993,11 +1000,15 @@
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
   if(message?.type==='omnium-activity-toggle'){
    const job=active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined;let node=activityControlById.get(message.activityId);
+   // Each disclosure retains its own narrow DOM root. Do not resolve a
+   // website control inside the unrelated top-level "Worked for..." panel.
+   let controlRoot=activityControlRootsById.get(message.activityId);
+   if(!controlRoot?.isConnected)controlRoot=job?.activityRoot;
    // React can replace the nested disclosure button between tree capture and
-   // the user's click. Resolve its current counterpart inside this activity.
-   if((!node||!node.isConnected)&&job?.activityRoot?.isConnected){
+   // the user's click. Resolve it only inside the same activity root.
+   if((!node||!node.isConnected)&&controlRoot?.isConnected){
     const label=activityControlLabelsById.get(message.activityId);
-    if(label)node=[...job.activityRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+    if(label)node=[...controlRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
    }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
    const outbound=Boolean(job&&!job.binding&&job.id===message.jobId);
@@ -1012,12 +1023,12 @@
     let currentNode=node;
     if(!currentNode?.isConnected||!visible(currentNode)){
      const label=activityControlLabelsById.get(message.activityId);
-     if(label&&job.activityRoot?.isConnected)currentNode=[...job.activityRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
+     if(label&&controlRoot?.isConnected)currentNode=[...controlRoot.querySelectorAll(activityDisclosureSelector)].find(candidate=>visible(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
     }
     const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
     const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
     const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
-    if(activityRegion){job.activityRoot=activityRegion;job.activityLabel=activityLabel;}
+    if(activityRegion){job.activityRoot=activityRegion;activityControlRootsById.set(message.activityId,activityRegion);}
     job.activityId=message.activityId;job.activityLabel=activityLabel;
     const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
     if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
