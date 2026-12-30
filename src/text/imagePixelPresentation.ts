@@ -1,11 +1,13 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
 export type DocumentPaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
+export type DocumentVectorPath={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
 export type PixelLayout={
  point:{left:number;top:number};
  wrapped:boolean;
  runs:{element:HTMLElement;x:number;y:number;width:number;height:number;wrapped:boolean;}[];
  shapes:DocumentPaintShape[];
+ vectors:DocumentVectorPath[];
 };
 
 /** CSS table borders are geometry, not text glyphs, so collect their visible
@@ -32,6 +34,19 @@ export function readDocumentTableBorders(root:ParentNode,left:number,top:number)
  return [...shapes.values()];
 }
 
+/** Collect KaTeX's SVG-rendered tall matrix fences as vector paths. */
+export function readDocumentMathVectors(root:ParentNode,left:number,top:number):DocumentVectorPath[]{
+ const vectors:DocumentVectorPath[]=[];
+ for(const path of root.querySelectorAll<SVGPathElement>('.document-math .katex-html .mopen svg path, .document-math .katex-html .mclose svg path')){
+  const d=path.getAttribute('d'),matrix=path.getScreenCTM(),owner=path.closest<HTMLElement>('.mopen, .mclose');
+  if(!d||!matrix||!owner)continue;
+  const rect=owner.getBoundingClientRect();
+  vectors.push({owner,d,a:matrix.a,b:matrix.b,c:matrix.c,dY:matrix.d,e:matrix.e-left,f:matrix.f-top,
+   x:rect.left-left,y:rect.top-top,width:rect.width,height:rect.height});
+ }
+ return vectors;
+}
+
 export function createDocumentPixelPainter(){
  let activeView:EditorView|undefined,stopPosition:(()=>void)|undefined;
  return {
@@ -48,7 +63,7 @@ export function createDocumentPixelPainter(){
     const rect=multiple?element.getBoundingClientRect():rects[0];
     if(rect)runs.push({element,x:left-rect.left,y:top-rect.top,width:rect.width,height:rect.height,wrapped:multiple});
    }
-   return {point:{left,top},runs,wrapped,shapes:readDocumentTableBorders(view.contentDOM,left,top)};
+   return {point:{left,top},runs,wrapped,shapes:readDocumentTableBorders(view.contentDOM,left,top),vectors:readDocumentMathVectors(view.contentDOM,left,top)};
   },
   clear(){stopPosition?.();stopPosition=undefined;activeView=undefined;},
  };
