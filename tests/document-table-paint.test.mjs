@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readDocumentTableBorders} from '../src/text/imagePixelPresentation.ts';
+import {readDocumentTableBorders,readDocumentMathVectors} from '../src/text/imagePixelPresentation.ts';
 
 test('document table borders are collected as AC coverage rectangles',()=>{
  const original=globalThis.getComputedStyle;
@@ -35,4 +35,16 @@ test('shared table cell edges are deduplicated in the AC mask geometry',()=>{
   assert.equal(shapes.length,4);
   assert.ok(shapes.every(shape=>shape.elements.length===2));
  }finally{globalThis.getComputedStyle=original;}
+});
+
+test('KaTeX SVG matrix fences are collected with viewport-to-document transforms',()=>{
+ const owner={getBoundingClientRect:()=>({left:110,top:220,width:3,height:40})};
+ const path={getAttribute:name=>name==='d'?'M0 0 L3 0 L3 40 Z':null,
+  getScreenCTM:()=>({a:2,b:0,c:0,d:2,e:112,f:225}),closest:()=>owner};
+ const root={querySelectorAll:()=>[path]};
+ const vectors=readDocumentMathVectors(root,100,200);
+ assert.equal(vectors.length,1);
+ const {owner:source,d,a,b,c:skewX,dY,e,f,x,y,width,height}=vectors[0];
+ assert.equal(source,owner);assert.equal(d,'M0 0 L3 0 L3 40 Z');
+ assert.deepEqual([a,b,skewX,dY,e,f,x,y,width,height],[2,0,0,2,12,25,10,20,3,40]);
 });
