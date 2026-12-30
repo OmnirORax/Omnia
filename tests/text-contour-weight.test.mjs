@@ -30,6 +30,16 @@ test('glyph masks keep the native fill and additional bold in separate channels'
 
 });
 
+test('table border geometry enters the shared document glyph coverage mask',()=>{
+ const rectangles=[];
+ const context={scale(){},fillRect(...rect){rectangles.push(rect);}};
+ const canvas={getContext:()=>context};
+ const layout={x:2,y:3,width:40,height:20,runs:[],shapes:[{elements:[],x:7,y:9,width:1,height:12}]};
+ assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[]);
+ assert.deepEqual(rectangles,[[5,6,1,12]]);
+ assert.equal(canvas.width,80);assert.equal(canvas.height,40);
+});
+
 test('both contour passes use the same radius and restore renderer state',()=>{
  const original={},calls=[];
  const renderer={getRenderTarget:()=>original,setRenderTarget(target){this.target=target;},render(mesh){
