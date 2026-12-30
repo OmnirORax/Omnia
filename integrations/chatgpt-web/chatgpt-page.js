@@ -188,10 +188,27 @@
  }
  function serializeActivityTree(root){
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
-   const disclosureSelector=activityDisclosureSelector;
+   const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
    const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
+   // ChatGPT's disclosure button and its revealed panel are often sibling
+   // branches, not descendants of the button and not connected by aria-controls.
+   // Associate only the nearest wrapper containing exactly one disclosure,
+   // so nested activity stays nested and unrelated turn text stays outside.
+   function controlledPanels(control){
+    const targetId=control.getAttribute('aria-controls');
+    if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target))return [target];}
+    for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
+     const controls=[...(parent.matches(disclosureSelector)?[parent]:[]),...parent.querySelectorAll(disclosureSelector)].filter(rendered);
+     if(controls.length!==1||controls[0]!==control)continue;
+     const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
+     if(index<0)continue;
+     const panels=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded));
+     if(panels.length)return panels;
+    }
+    return [];
+   }
    function walk(node,depth){
-    if(!node||depth>16||count>=480)return null;
+    if(!node||depth>16||count>=480||consumedPanels.has(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
     if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return null;
     const element=node,control=element.matches(disclosureSelector),anchor=element.matches('a[href]');
@@ -199,7 +216,9 @@
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
      const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
+     const panels=controlledPanels(element);
      const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
+     for(const panel of panels){consumedPanels.add(panel);const content=walk(panel,depth+1);if(content)children.push(content);}
      return {kind:'control',id,label,expanded,children};
     }
     if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
@@ -1028,9 +1047,12 @@
     const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
     const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
     const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
-    if(activityRegion){job.activityRoot=activityRegion;activityControlRootsById.set(message.activityId,activityRegion);}
+    // Keep the original full activity root when a nested disclosure is toggled;
+    // narrowing it to the clicked row would discard its parent/neighbor groups.
+    const treeRoot=controlRoot?.isConnected&&visible(controlRoot)?controlRoot:
+     (job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion);
+    if(treeRoot){job.activityRoot=treeRoot;activityControlRootsById.set(message.activityId,treeRoot);}
     job.activityId=message.activityId;job.activityLabel=activityLabel;
-    const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
     if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
    },250);
    return;
