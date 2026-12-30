@@ -140,6 +140,16 @@ function connectSync(port){
   if(message?.type==='read-aloud'){
    try{if(!link||binding!==link||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud'});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
   }
+  if(message?.type==='widget-action'){
+   const {requestId,widgetId,action,checked}=message;
+   try{
+    if(!link||binding!==link||!link.ready||link.suspended||typeof requestId!=='string'||requestId.length>100||typeof widgetId!=='string'||!/^widget-[a-z0-9-]{1,100}$/.test(widgetId)||action!=='select'||typeof checked!=='boolean')throw Error('Link the original reply to ChatGPT before using this widget.');
+    const reply=await sendToChatGPT(link.target,{type:'omnium-widget-action',binding:link.id,path:link.path,widgetId,action,checked});
+    if(binding!==link||reply?.accepted!==true)throw Error(reply?.error||'ChatGPT did not confirm the requested choice.');
+    notify(port,{type:'widget-action-result',requestId,accepted:true,states:reply.states});
+   }catch(error){notify(port,{type:'widget-action-result',requestId,accepted:false,message:error?.message||'Widget action unavailable.'});}
+   return;
+  }
   if(message?.type==='file-action'){
    const fileId=message.fileId;
    try{

@@ -1,10 +1,10 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
-import {parseResponseWidget,responseWidgetValue,type ResponseWidget} from './responseWidgets.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle} from './fileArtifacts.ts';
-import {activateBuilderFile} from './webBuilder.ts';
+import {activateBuilderFile,selectBuilderWidget} from './webBuilder.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {StateEffect,StateField} from '@codemirror/state';
+import {StateEffect,StateField,Transaction} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type {SyntaxNode} from '@lezer/common';
@@ -86,23 +86,44 @@ const documentLinkTheme=EditorView.theme({
 class DocumentResponseWidget extends WidgetType {
  constructor(readonly snapshot:ResponseWidget){super();}
  eq(other:DocumentResponseWidget){return JSON.stringify(this.snapshot)===JSON.stringify(other.snapshot);}
- toDOM(){
+ toDOM(view:EditorView){
   const w=this.snapshot;
   const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
-  span.title='Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
-  span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
+  const interactive=w.kind==='choice'&&!w.disabled;
+  span.title=interactive?'Change this choice in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
-  const label=document.createElement('span');label.textContent=w.label;span.append(label);
+  const content=interactive?document.createElement('button'):document.createElement('span');
+  content.style.cssText='display:inline-flex;align-items:center;gap:0.4em;color:inherit;font:inherit;background:none;border:0;padding:0;text-align:left';
+  span.append(content);
+  const label=document.createElement('span');label.textContent=w.label;content.append(label);
   if(w.kind==='choice'){
-   const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');span.append(indicator);
+   const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');content.append(indicator);
   }
   if(w.kind==='slider'){
-   const meter=document.createElement('meter');meter.min=w.min;meter.max=w.max;meter.value=w.value;meter.style.width='4em';meter.setAttribute('aria-hidden','true');span.append(meter);
+   const meter=document.createElement('meter');meter.min=w.min;meter.max=w.max;meter.value=w.value;meter.style.width='4em';meter.setAttribute('aria-hidden','true');content.append(meter);
   }
-  const value=document.createElement('span');value.textContent=responseWidgetValue(w);span.append(value);
+  const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
+  if(content instanceof HTMLButtonElement&&w.kind==='choice'){
+   content.type='button';content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
+   const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
+   content.addEventListener('mousedown',event=>event.stopPropagation());
+   content.addEventListener('click',async event=>{
+    event.preventDefault();event.stopPropagation();if(content.disabled)return;
+    content.disabled=true;status.textContent=' · …';
+    try{
+     const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true);
+     if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this choice.');
+     if(!view.dom.isConnected)return;
+     const changes=responseWidgetChanges(view.state.doc.toString(),states);
+     if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});
+     status.textContent='';span.title='Change this choice in the linked ChatGPT reply';
+    }catch(error){status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);content.setAttribute('aria-label',w.label+'; '+span.title);}
+    finally{content.disabled=false;}
+   });
+  }else span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
   return span;
  }
- ignoreEvent(){return false;}
+ ignoreEvent(){return this.snapshot.kind==='choice'&&!this.snapshot.disabled;}
 }
 
 class DocumentMediaWidget extends WidgetType {

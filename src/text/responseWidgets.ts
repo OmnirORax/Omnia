@@ -31,3 +31,18 @@ export function parseResponseWidget(destination:string,title:string):ResponseWid
 export function responseWidgetValue(w:ResponseWidget):string{
  return w.kind==='choice'?(w.checked==='mixed'?'Mixed':w.checked?'On':'Off'):w.kind==='slider'?(w.valueText||String(w.value)):(w.value||'No selection');
 }
+
+/** Rewrite only valid markers already present in this document. Keep remote
+ * changes outside undo history at the caller; never insert a new marker. */
+export function responseWidgetChanges(source:string,states:ResponseWidget[]):{from:number;to:number;insert:string}[]{
+ const byId=new Map(states.map(state=>[state.id,state]));
+ const changes:{from:number;to:number;insert:string}[]=[];
+ const pattern=/\[(?:\\.|[^\]\\])*\]\(<(omnium-widget:widget-[a-z0-9-]+)> "(omnium-widget:[^"\r\n]+)"\)/g;
+ for(const match of source.matchAll(pattern)){
+  const old=parseResponseWidget(match[1],match[2]),next=old&&byId.get(old.id);
+  if(!old||!next||old.kind!==next.kind||JSON.stringify(old)===JSON.stringify(next))continue;
+  const label=(next.label+' · '+responseWidgetValue(next)).replace(/[\\*_~\x60\[\]]/g,'\\$&');
+  changes.push({from:match.index!,to:match.index!+match[0].length,insert:'['+label+'](<omnium-widget:'+next.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(next))+'")'});
+ }
+ return changes;
+}

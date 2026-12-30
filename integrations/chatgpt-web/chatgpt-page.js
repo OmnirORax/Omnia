@@ -533,7 +533,8 @@
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
- const responseWidgetSelector='input[type="checkbox"],input[type="radio"],input[type="range"],select,button[aria-haspopup="listbox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
+ const popupWidgetSelector='span[role="button"][type="button"][aria-haspopup="dialog"][aria-expanded][data-state]';
+ const responseWidgetSelector=popupWidgetSelector+',input[type="checkbox"],input[type="radio"],input[type="range"],select,button[aria-haspopup="listbox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
  // Synchronous scope, set only while serializing an already correlated reply branch.
  let responseWidgetScope;
  function replyContentText(node){
@@ -541,6 +542,49 @@
   try{return contentText(node);}finally{responseWidgetScope=previous;}
  }
  const responseWidgetIds=new WeakMap();let responseWidgetSequence=0;
+ const capturedWidgets=new Map(),liveWidgets=new Map();let widgetActionRunning=false;
+ const widgetIdPattern=/^widget-[a-z0-9-]{1,100}$/;
+ function disabledWidget(node){
+  return node.disabled===true||Boolean(node.closest('[disabled],[aria-disabled="true"],[data-disabled],[inert]'))||
+   node.matches('[role="slider"]')&&node.tagName!=='INPUT'&&(node.getAttribute('tabindex')===null||Number(node.getAttribute('tabindex'))<0);
+ }
+ function rememberReplyWidgets(job,text){
+  const ids=new Set([...text.matchAll(/<omnium-widget:(widget-[a-z0-9-]+)>/g)].map(match=>match[1]));
+  for(const [id,entry] of capturedWidgets)if(ids.has(id)&&entry.node.isConnected&&entry.root?.isConnected&&entry.root.contains(entry.node))
+   liveWidgets.set(id,{...entry,path:conversation(),jobId:job.id});
+  capturedWidgets.clear();
+  for(const [id,entry] of liveWidgets)if(!entry.node.isConnected||entry.path!==conversation())liveWidgets.delete(id);
+  while(liveWidgets.size>300)liveWidgets.delete(liveWidgets.keys().next().value);
+ }
+ function liveWidgetState(id,entry){
+  if(!entry||entry.path!==conversation()||!entry.root?.isConnected||!entry.node.isConnected||!entry.root.contains(entry.node))return;
+  const previous=responseWidgetScope;responseWidgetScope=entry.root;
+  try{const state=responseWidget(entry.node);return state?.id===id?state:undefined;}finally{responseWidgetScope=previous;}
+ }
+ async function activateResponseWidget(message){
+  if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning)return {accepted:false,error:'The original linked reply must be idle and available.'};
+  const id=message.widgetId;if(typeof id!=='string'||!widgetIdPattern.test(id))return {accepted:false,error:'Invalid widget identity.'};
+  const entry=liveWidgets.get(id),before=liveWidgetState(id,entry);
+  if(!before||before.disabled||before.kind!=='choice'||message.action!=='select'||typeof message.checked!=='boolean'||before.variant==='radio'&&!message.checked)return {accepted:false,error:'This choice is disabled, stale, or unsupported.'};
+  widgetActionRunning=true;
+  try{
+   if(before.checked!==message.checked)entry.node.click();
+   for(let i=0;i<20;i++){
+    if(sync?.id!==message.binding||conversation()!==entry.path||active||generating())return {accepted:false,error:'The reply changed during the widget action.'};
+    const current=liveWidgetState(id,entry);
+    if(current?.kind==='choice'&&current.checked===message.checked){
+     // Return sibling choice states too, since selecting a radio can clear another.
+     const states=[];
+     for(const [otherId,other] of liveWidgets)if(other.jobId===entry.jobId){
+      const state=liveWidgetState(otherId,other);if(state?.kind==='choice')states.push(state);
+     }
+     return {accepted:true,states};
+    }
+    await pause(75);
+   }
+   return {accepted:false,error:'ChatGPT did not confirm the requested choice state.'};
+  }finally{widgetActionRunning=false;}
+ }
  const responseWidgetSession=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
  const widgetString=value=>normalized(String(value??'')).slice(0,240);
  const widgetNumber=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):undefined;
@@ -567,7 +611,7 @@
    if(value===undefined||min>max||value<min||value>max)return;
    return {min,max,value,...(step!==undefined&&step>0?{step}:{}),...(node.getAttribute('aria-valuetext')?{valueText:widgetString(node.getAttribute('aria-valuetext'))}:{})};
   }},
-  {kind:'dropdown',selector:'select,[role="combobox"],button[aria-haspopup="listbox"]',read(node){
+  {kind:'dropdown',selector:popupWidgetSelector+',select,[role="combobox"],button[aria-haspopup="listbox"]',read(node){
    if(node.multiple||node.getAttribute('aria-multiselectable')==='true'||node.matches('input,textarea,[contenteditable="true"]'))return;
    const native=node.tagName==='SELECT';
    const options=[...node.querySelectorAll(native?'option':'[role="option"]')].filter(option=>native||visible(option)).slice(0,40).map(option=>({
@@ -584,14 +628,15 @@
   if(!node.matches(responseWidgetSelector)||!visible(node))return;
   // Only controls in a recognizable reply body; never conversation chrome,
   // composer inputs, source/file controls, activity controls or Markdown tasks.
-  const body=responseWidgetScope?.contains(node)||node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
+  const body=responseWidgetScope?.contains(node)?responseWidgetScope:node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
   if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',[data-file-id],[data-file-name]'))return;
   if(node.matches('input[type="checkbox"]')&&node.closest('li')&&(node.parentElement===node.closest('li')||node.closest('.task-list-item')))return;
   const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
   const state=adapter?.read(node);if(!adapter||!state)return;
   let id=responseWidgetIds.get(node);
   if(!id){id='widget-'+responseWidgetSession+'-'+(++responseWidgetSequence);responseWidgetIds.set(node,id);}
-  return {version:1,id,kind:adapter.kind,label:widgetLabel(node,adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':'Dropdown'),disabled:node.disabled===true||node.getAttribute('disabled')!==null||node.getAttribute('aria-disabled')==='true',...state};
+  if(responseWidgetScope?.contains(node)){capturedWidgets.set(id,{node,root:body});while(capturedWidgets.size>400)capturedWidgets.delete(capturedWidgets.keys().next().value);}
+  return {version:1,id,kind:adapter.kind,label:widgetLabel(node,adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':'Dropdown'),disabled:disabledWidget(node),...state};
  }
  function responseWidgetMarkdown(node){
   const widget=responseWidget(node);if(!widget)return;
@@ -848,6 +893,12 @@
    if(file)return file;
   }
   const widget=responseWidgetMarkdown(node);if(widget)return widget;
+  if(node.tagName==='LABEL'){
+   const linked=node.control;
+   if(linked&&!node.contains(linked)&&responseWidgetScope?.contains(linked)){const state=responseWidget(linked);if(state?.kind==='choice'&&widgetString(node.textContent)===state.label)return '';}
+   const choices=[...node.querySelectorAll('input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"],[role="switch"]')];
+   if(choices.length===1){const state=responseWidget(choices[0]);if(state&&widgetString(node.textContent)===state.label)return responseWidgetMarkdown(choices[0]);}
+  }
   if(excluded(node)){
    if(node.matches('button,[role="button"]')&&layoutVisible(node)){
     const file=fileArtifactMarkdown(node);
@@ -1543,7 +1594,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){rememberReplyWidgets(job,result);job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -1592,7 +1643,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(snapshot.retryLeaf?leaves.at(-1)!==plainUser:(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser))throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
+       rememberReplyWidgets(job,result);job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
@@ -1726,6 +1777,9 @@
     if(matches.length===1){matches[0].click();respond({accepted:true});return;}
    }
    respond({accepted:false,error:'Could not uniquely locate Read aloud on the latest ChatGPT response.'});return;
+  }
+  if(message?.type==='omnium-widget-action'){
+   void activateResponseWidget(message).then(respond,error=>respond({accepted:false,error:String(error)}));return true;
   }
   if(message?.type==='omnium-file-action'){
    const id=message.fileId,node=typeof id==='string'?fileActionNodes.get(id):undefined;

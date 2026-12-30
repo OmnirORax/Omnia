@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
-import {parseResponseWidget,responseWidgetValue} from '../src/text/responseWidgets.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -1259,4 +1259,40 @@ test('unmarked response interval captures widget state and diagnoses the actual 
   assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Chrome'&&c.recognized===null));
   assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Hidden'&&!c.visible));
  }
+});
+
+test('choice action uses the live link and only acknowledged states change document markers',async()=>{
+ const fake=fakeRuntime(SYNC_PORT_NAME);let close;
+ try{
+  close=subscribeBuilder(()=>{});await Promise.resolve();fake.receive({type:'ready'});
+  const before={version:1,id:'widget-session-5',kind:'choice',variant:'checkbox',label:'Enabled',disabled:false,checked:false};
+  const source='[Enabled · Off](<omnium-widget:'+before.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(before))+'")';
+  const action=selectBuilderWidget(before.id,true);
+  const request=fake.sent.at(-1);assert.equal(request.type,'widget-action');assert.equal(request.checked,true);
+  fake.receive({type:'widget-action-result',requestId:request.requestId,accepted:true,states:[{...before,checked:true}]});
+  const changes=responseWidgetChanges(source,await action);
+  assert.equal(changes.length,1);assert.equal(changes[0].from,0);assert.equal(changes[0].to,source.length);assert.ok(changes[0].insert.includes('Enabled · On'));
+  const failed=selectBuilderWidget(before.id,false);fake.receive({type:'widget-action-result',requestId:fake.sent.at(-1).requestId,accepted:false,message:'stale'});
+  await assert.rejects(failed,/stale/);
+ }finally{close?.();delete globalThis.chrome;}
+});
+test('captured choice may be activated only in its original completed reply and linked conversation',async()=>{
+ const first=new FixtureNode('button',{role:'radio','aria-checked':'true','aria-label':'First'});
+ const second=new FixtureNode('button',{role:'radio','aria-checked':'false','aria-label':'Second'});
+ const popup=new FixtureNode('span',{role:'button',type:'button','aria-haspopup':'dialog','aria-expanded':'false','data-state':'closed','aria-disabled':'true'});popup.innerText='Water';
+ const slider=new FixtureNode('span',{role:'slider','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':'50'});
+ const root=new FixtureNode('div',{},[first,second,popup,slider]);let clicks=0;
+ second.click=()=>{clicks++;first.attrs['aria-checked']='false';second.attrs['aria-checked']='true';};
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();
+ const text=api.replyContentText(root),widgets=[...text.matchAll(/<((?:omnium-widget:)[a-z0-9-]+)> "(omnium-widget:[^"]+)"/g)].map(match=>parseResponseWidget(match[1],match[2]));
+ assert.deepEqual(widgets.map(w=>w.kind),['choice','choice','dropdown','slider']);assert.equal(widgets[2].value,'Water');assert.equal(widgets[2].disabled,true);assert.equal(widgets[3].disabled,true);
+ const message={binding:'link',path:'/c/test',widgetId:widgets[1].id,action:'select',checked:true};
+ assert.equal((await api.activateResponseWidget(message)).accepted,false,'uncommitted capture is inert');
+ api.rememberReplyWidgets({id:'job'},text);
+ assert.equal((await api.activateResponseWidget({...message,binding:'wrong'})).accepted,false);
+ const result=await api.activateResponseWidget(message);assert.equal(result.accepted,true);assert.equal(clicks,1);
+ assert.equal(result.states.find(w=>w.id===widgets[0].id).checked,false);assert.equal(result.states.find(w=>w.id===widgets[1].id).checked,true);
+ second.isConnected=false;assert.equal((await api.activateResponseWidget(message)).accepted,false);assert.equal(clicks,1);
 });

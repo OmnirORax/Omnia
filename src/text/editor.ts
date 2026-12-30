@@ -762,7 +762,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   let diagnosticProgressIndex=-1,diagnosticProgressKey='',diagnosticProgressCount=0,diagnosticDropped=0;
+  // Temporary widget-focused diagnostic view; other bridge features still run.
+  const widgetFocusedDiagnostics=true;
   function recordBuilderDiagnostic(sample:string){
+    if(widgetFocusedDiagnostics&&/^APP (waiting;|(?:native |retained )?activity |retained activity )/.test(sample))return;
     builderDiagnostics.hidden=chatPanel.hidden;
     const limit=150000;
     const key=(value:string)=>value.replace(/; appReceivedAt=\d+ms$/,'');
@@ -798,6 +801,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function showBuilderDiagnostic(message:string){
     if(!isBuilderDiagnosticProgress(message))return false;
+    if(widgetFocusedDiagnostics){
+      if(!message.startsWith('LIVE DIAG widget-')&&!message.startsWith('LIVE DIAG page=turn-match')&&!/error=|failure|failed/i.test(message))return true;
+      if(message.startsWith('LIVE DIAG widget-dom ')){
+        // Keep only the newest structural sample; a final snapshot supersedes streaming samples.
+        builderDiagnosticSamples=builderDiagnosticSamples.filter(sample=>!sample.startsWith('widget-dom '));
+        diagnosticProgressIndex=-1;
+      }
+    }
     const sample=(message.startsWith('LIVE DIAG ')?message.slice('LIVE DIAG '.length):message)+'; appReceivedAt='+Math.round(performance.now())+'ms';
     recordBuilderDiagnostic(sample);
     return true;
