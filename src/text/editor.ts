@@ -798,6 +798,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function toggleBuilderProgress(){
     const activity=builderActivity;
     if(!activity?.toggleable)return;
+    activityOutput.open=!activityOutput.open;
     recordBuilderDiagnostic('APP activity toggle requested label='+activity.label+'; expanded='+activity.expanded+'; source='+activity.source);
     const sent=activity.source==='manual'?toggleBuilderActivity(activity.activityId):toggleBuilderTaskActivity(activity.activityId);
     if(!sent)feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');
