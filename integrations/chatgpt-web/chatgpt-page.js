@@ -761,10 +761,32 @@
     url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
   }catch{return '';}
   let action=false;
-  if(!url&&!fileId&&node.matches('[role="link"]')){
-   const actionName=rowName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
-   const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
-   if(/^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&/\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName)){
+  const actionName=rowName||rowText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||'';
+  const actionLabel=normalized(node.getAttribute('aria-label')||node.innerText||node.textContent);
+  const nativeDownloadAction=node.matches('[role="link"]')&&
+   /^download(?:\s+(?:pdf|excel|xlsx|docx|word))?$/i.test(actionLabel)&&
+   /\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(actionName);
+  // A generic React URL prop can point at the conversation, not the download.
+  // Prefer the live native control unless the URL is a durable file destination.
+  const durableFileUrl=Boolean(url&&(
+   url.protocol==='sandbox:'||
+   (url.protocol==='https:'&&(
+    url.hostname==='files.oaiusercontent.com'||
+    /\/backend-api\/files\//i.test(url.pathname)||
+    /\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)$/i.test(url.pathname)||
+    anchor?.hasAttribute('download')
+   ))
+  ));
+  if(nativeDownloadAction&&!fileId&&!durableFileUrl){
+   url=undefined;
+   let id=fileActionIds.get(node);
+   if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
+   fileActionNodes.set(id,node);
+   while(fileActionNodes.size>200)fileActionNodes.delete(fileActionNodes.keys().next().value);
+   url=new URL('omnium-file-action:'+encodeURIComponent(id));action=true;
+  }
+  if(!action&&!url&&!fileId&&node.matches('[role="link"]')){
+   if(nativeDownloadAction){
     let id=fileActionIds.get(node);
     if(!id){id=crypto.randomUUID();fileActionIds.set(node,id);}
     fileActionNodes.set(id,node);

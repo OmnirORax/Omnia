@@ -67,6 +67,15 @@ test('Builder checks file metadata on attachment controls before filtering ordin
  assert.ok(page.includes("String(root.innerText||root.textContent||'')"));
 });
 
+test('Builder prefers native download controls when React exposes only a generic URL',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
+ assert.ok(branch.includes('const nativeDownloadAction=node.matches(\'[role="link"]\')'));
+ assert.ok(branch.includes('const durableFileUrl=Boolean(url&&('));
+ assert.ok(branch.includes('if(nativeDownloadAction&&!fileId&&!durableFileUrl)'));
+ assert.ok(branch.includes("type==='omnium-file-action'"));
+});
+
 test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor URL',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes("new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin)"));
