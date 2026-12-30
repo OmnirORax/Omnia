@@ -692,7 +692,9 @@
    if(current?.kind!=='slider'||current.disabled)return;
    if(sliderEqual(previous.value,current.value))return i?current:undefined;
    if(up?current.value>=target:current.value<=target){
-    if(Math.abs(previous.value-target)<Math.abs(current.value-target)){
+    // A nonzero request must move at least one actual source step. Only
+    // round back when doing so would not erase the entire gesture.
+    if(Math.abs(previous.value-target)<Math.abs(current.value-target)&&!sliderEqual(previous.value,before.value)){
      sendSliderKey(entry.node,up?'ArrowLeft':'ArrowRight');await pause(60);
      current=liveWidgetState(id,entry);
     }
@@ -786,20 +788,84 @@
   entry.node.click();
   await pause(75);
  }
+ function observedDropdownValue(entry,id){
+  const current=liveWidgetState(id,entry);
+  if(current?.kind==='dropdown')return current.value;
+  // Some modal portals hide the trigger from accessibility while open.
+  // Read only the original, still connected trigger's visible public value.
+  if(entry.node?.isConnected&&entry.root?.contains(entry.node)){
+   const adapter=responseWidgetAdapters.find(candidate=>candidate.kind==='dropdown');
+   return adapter?.read(entry.node)?.value;
+  }
+ }
+ function dispatchDropdownOptionPointer(node,mouseOnly=false){
+  const rect=node.getBoundingClientRect?.(),coords={clientX:rect?rect.left+rect.width/2:0,clientY:rect?rect.top+rect.height/2:0};
+  const hit=rect&&document.elementFromPoint?.(coords.clientX,coords.clientY);
+  const target=hit&&node.contains(hit)?hit:node;
+  const common={...coords,button:0,bubbles:true,cancelable:true,composed:true,detail:1};
+  if(mouseOnly&&typeof MouseEvent==='function'){
+   target.dispatchEvent(new MouseEvent('mousedown',{...common,buttons:1}));
+   if(target.isConnected)target.dispatchEvent(new MouseEvent('mouseup',{...common,buttons:0}));
+   if(target.isConnected)target.dispatchEvent(new MouseEvent('click',{...common,buttons:0}));
+   return true;
+  }
+  if(!mouseOnly&&typeof PointerEvent==='function'){
+   target.dispatchEvent(new PointerEvent('pointerdown',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}));
+   if(target.isConnected)target.dispatchEvent(new PointerEvent('pointerup',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0}));
+   return true;
+  }
+  return false;
+ }
+ async function waitDropdownRows(entry,before,previous,stillCurrent){
+  let popup,rows=[];
+  for(let i=0;i<20&&stillCurrent();i++){
+   popup=linkedDropdownPopup(entry.node,previous);
+   if(popup){rows=dropdownRows(popup,before);if(rows.length)break;}
+   await pause(75);
+  }
+  return {popup,rows};
+ }
+ async function chooseResponseDropdownOption(entry,id,before,value,popup,previous,stillCurrent,attempts){
+  let lastPopup=popup,lastPrevious=previous;
+  for(const method of ['click','key:Enter','pointer','mouse','key:Space']){
+   if(!stillCurrent())break;
+   // If a non-selecting activation dismissed the popup, reopen the same
+   // registered control and resolve the same option anew, never reuse a stale node.
+   if(!dropdownOpenState(entry.node,lastPrevious)||!visible(lastPopup)){
+    lastPrevious=new Set(dropdownPopups());
+    if(!await openResponseDropdown(entry,lastPrevious,stillCurrent,[]))break;
+    const discovered=await waitDropdownRows(entry,before,lastPrevious,stillCurrent);
+    lastPopup=discovered.popup;if(!lastPopup)break;
+   }
+   const row=dropdownRows(lastPopup,before).find(candidate=>candidate.option.value===value);
+   if(!row||row.option.disabled)break;
+   if(observedDropdownValue(entry,id)===row.option.label)return {confirmed:true,popup:lastPopup,previous:lastPrevious};
+   let dispatched=true;
+   if(method==='click')row.node.click();
+   else if(method.startsWith('key:'))dispatched=dispatchDropdownKey(row.node,method==='key:Space'?' ':'Enter');
+   else dispatched=dispatchDropdownOptionPointer(row.node,method==='mouse');
+   if(!dispatched)continue;
+   let current;
+   for(let i=0;i<5&&stillCurrent();i++){
+    await pause(100);current=observedDropdownValue(entry,id);
+    if(current===row.option.label){attempts.push({method,value:current,open:dropdownOpenState(entry.node,lastPrevious)});return {confirmed:true,popup:lastPopup,previous:lastPrevious};}
+    if(current!==undefined&&current!==before.value)break;
+   }
+   attempts.push({method,value:current,open:dropdownOpenState(entry.node,lastPrevious),tag:row.node.tagName,role:row.node.getAttribute('role')});
+   if(current!==undefined&&current!==before.value)break;
+  }
+  return {confirmed:false,popup:lastPopup,previous:lastPrevious};
+ }
  async function dropdownWidgetAction(entry,id,before,message,stillCurrent){
   const native=entry.node.tagName==='SELECT',opening=message.action==='open-options';
-  let popup,opened=false,rows=[],previous=new Set(),attempts=[];
+  let popup,opened=false,rows=[],previous=new Set(),attempts=[],selectionAttempts=[];
   const fail=(error,diagnostic={})=>({accepted:false,error,diagnostic:{kind:'dropdown',action:message.action,...diagnostic}});
   try{
    if(native)rows=dropdownRows(entry.node,before,true);
    else{
     previous=new Set(dropdownPopups());const alreadyOpen=dropdownOpenState(entry.node,previous);
     if(!alreadyOpen){opened=true;await openResponseDropdown(entry,previous,stillCurrent,attempts);}
-    for(let i=0;i<20&&stillCurrent();i++){
-     popup=linkedDropdownPopup(entry.node,previous);
-     if(popup){rows=dropdownRows(popup,before);if(rows.length)break;}
-     await pause(75);
-    }
+    ({popup,rows}=await waitDropdownRows(entry,before,previous,stillCurrent));
    }
    if(!stillCurrent())return fail('The linked reply changed while opening the dropdown.');
    if(!rows.length)return fail('Could not uniquely discover this dropdown’s options.',{expanded:entry.node.getAttribute('aria-expanded'),state:entry.node.getAttribute('data-state'),controls:entry.node.getAttribute('aria-controls'),attempts,popup:popup?.getAttribute('role'),candidates:popup?unique([...popup.querySelectorAll('button,[role],[data-value]')]).filter(visible).slice(0,20).map(node=>({tag:node.tagName,role:node.getAttribute('role'),label:widgetString(node.textContent),state:node.getAttribute('data-state')})):[]});
@@ -812,8 +878,12 @@
      if(setter)setter.call(entry.node,row.option.value);else entry.node.value=row.option.value;
      entry.node.dispatchEvent(new Event('input',{bubbles:true}));entry.node.dispatchEvent(new Event('change',{bubbles:true}));
     }
-   }else if(!row.option.selected)row.node.click();
-   if(!native&&opened){await pause(100);await closeResponseDropdown(entry,popup,previous,stillCurrent);opened=false;}
+   }else if(before.value!==row.option.label){
+    const result=await chooseResponseDropdownOption(entry,id,before,message.value,popup,previous,stillCurrent,selectionAttempts);
+    popup=result.popup;previous=result.previous;
+    if(!result.confirmed)return fail('ChatGPT did not confirm the requested dropdown selection.',{...widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)),selectionAttempts});
+   }
+   if(!native&&opened){await closeResponseDropdown(entry,popup,previous,stillCurrent);opened=false;}
    let confirmations=0;
    for(let i=0;i<16&&stillCurrent();i++){
     const current=liveWidgetState(id,entry);
@@ -825,7 +895,7 @@
     }
     await pause(100);
    }
-   return fail('ChatGPT did not confirm the requested dropdown selection.',widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)));
+   return fail('ChatGPT did not confirm the requested dropdown selection.',{...widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)),selectionAttempts});
   }finally{
    // Restore the source popup after our read, without touching unrelated UI.
    if(opened)await closeResponseDropdown(entry,popup,previous,stillCurrent);

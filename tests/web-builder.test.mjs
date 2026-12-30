@@ -1334,6 +1334,8 @@ test('live accessible slider uses public keyboard changes and confirms the snapp
  const response=await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'set-value',value:47});
  assert.equal(response.accepted,true,response.error);assert.equal(response.states[0].value,45);assert.equal(response.diagnostic.confirmed,45);assert.ok(events>=2);
  slider.attrs['aria-valuenow']='70';assert.equal(api.widgetStates([id])[0].value,70);
+ const tap=await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'set-value',value:71});
+ assert.equal(tap.accepted,true,tap.error);assert.equal(tap.states[0].value,75,'a nonzero tap advances one genuine source step rather than undoing it');
  slider.attrs['aria-disabled']='true';assert.equal((await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'set-value',value:90})).accepted,false);
 });
 test('slider requests relay a numeric value and reject unknown marker metadata',async()=>{
@@ -1531,7 +1533,8 @@ test('dropdown opens through its public pointer handler when synthetic click and
  trigger.click=()=>{attempts++;};
  trigger.onDispatch=event=>{if(event.type==='pointerdown'){assert.equal(event.pointerType,'mouse');opens++;setOpen(true);}};
  popup.onDispatch=event=>{if(event.type==='keydown'&&event.key==='Escape')setOpen(false);};
- second.click=()=>{trigger.innerText='Fire';first.attrs['aria-selected']='false';second.attrs['aria-selected']='true';setOpen(false);};
+ second.click=()=>setOpen(false); // click dismisses but does not select
+ second.onDispatch=event=>{if(event.type==='pointerup'){trigger.innerText='Fire';first.attrs['aria-selected']='false';second.attrs['aria-selected']='true';setOpen(false);}};
  const SyntheticEvent=class{constructor(type,attrs){this.type=type;Object.assign(this,attrs);}};
  const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:s=>page.querySelectorAll(s),getElementById:id=>id==='pointer-popup'?popup:null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,KeyboardEvent:SyntheticEvent,PointerEvent:SyntheticEvent,MouseEvent:SyntheticEvent,setTimeout,clearTimeout};
  runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
@@ -1540,7 +1543,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
  const discovered=await api.activateResponseWidget({...action,action:'open-options'});
  assert.equal(discovered.accepted,true,discovered.error);assert.deepEqual(Array.from(discovered.states[0].options,o=>o.value),['Water','Fire']);assert.equal(popup.hidden,true);
  const selected=await api.activateResponseWidget({...action,action:'choose-option',value:'Fire'});
- assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,2);assert.equal(attempts,2);assert.equal(popup.hidden,true);
+ assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,3);assert.equal(attempts,3);assert.equal(popup.hidden,true);
 });
 
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
