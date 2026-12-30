@@ -1399,6 +1399,26 @@
    respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-model-picker'){
+   void (async()=>{
+    const label=node=>normalized(node.innerText||node.getAttribute('aria-label')||node.textContent||'');
+    const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');
+    const candidates=[...(region||document).querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(instant|thinking|medium|high|extra high|pro|auto|default|gpt[- ]|[0-9]+\.[0-9]+ (sol|astra|terra|luna))/i.test(label(node)));
+    const trigger=candidates.length===1?candidates[0]:undefined;
+    const items=()=>[...document.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"],[role="menu"] button,button')].filter(node=>visible(node)&&node!==trigger&&(/^(select model|older models|default|gpt[- ]|instant|medium|high|extra high|pro|thinking)$/i.test(label(node))||/^GPT-/i.test(label(node))));
+    const activate=async node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));await pause(100);if(node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();await pause(180);};
+    if(message.action==='open'){
+     if(!trigger)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(candidates.map(label)));
+     await activate(trigger);
+    }else{
+     const matches=items().filter(node=>label(node)===message.label);
+     if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label);
+     await activate(matches[0]);
+    }
+    const choices=[...new Set(items().map(label))];
+    respond({accepted:true,current:trigger?label(trigger):undefined,items:choices,error:choices.length?undefined:'Native picker opened; no labeled model items detected.'});
+   })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;
+  }
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
    const last=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')).at(-1);
