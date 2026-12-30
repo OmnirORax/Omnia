@@ -348,6 +348,21 @@
     }
     return [];
    }
+   // Some completed search panels expose their visible source-chip labels via
+   // innerText even when their deeply wrapped chip nodes are not serializable.
+   // Read only the associated native website panel, never the outer turn.
+   function websitePanelLabels(control,panel,label){
+    if(!/^(?:Searching|Searched) \d+ websites?$/.test(label)||excludedMessage(panel)||!rendered(panel))return [];
+    const group=control.closest('.chatgpt-dil-tool-group');
+    if(!control.parentElement?.contains(panel)&&!group?.contains(panel))return [];
+    const text=normalized(panel.innerText);
+    if(!text)return [];
+    const hosts=[...text.matchAll(/(?:^|\s)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63})(?=\s|$)/gi)].map(match=>match[1]);
+    const result=[...new Set(hosts)].slice(0,100).map(host=>({kind:'text',label:host}));
+    const more=text.match(/(?:^|\s)(\d{1,4} more)$/i);
+    if(result.length&&more)result.push({kind:'text',label:more[1]});
+    return result;
+   }
    function walk(node,depth){
     if(!node||depth>16||count>=480||consumedPanels.has(node)||excludedMessage(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
@@ -363,7 +378,16 @@
      const panels=nativeRows.length?nativeRows.map(entry=>entry.row):controlledPanels(element);
      const expanded=nativeActivityExpansion(element,panels);
      const children=[];
-     if(expanded){for(const panel of panels){const content=walk(panel,depth+1);if(content){if(content.kind==='group')children.push(...content.children);else children.push(content);}else{const entry=nativeRows.find(item=>item.row===panel);if(entry)children.push({kind:'text',label:entry.label});}}}
+     if(expanded){for(const panel of panels){
+      const content=walk(panel,depth+1);
+      if(content){if(content.kind==='group')children.push(...content.children);else children.push(content);}
+      else{const entry=nativeRows.find(item=>item.row===panel);if(entry)children.push({kind:'text',label:entry.label});}
+      // Do not infer sources from the header or previous snapshots. Fill only
+      // labels actually displayed in this local, expanded native panel.
+      const sources=websitePanelLabels(element,panel,label);
+      const current=JSON.stringify(children).toLowerCase();
+      for(const source of sources)if(!current.includes(source.label.toLowerCase()))children.push(source);
+     }}
      for(const panel of panels)consumedPanels.add(panel);
      return {kind:'control',id,label,expanded,children};
     }
@@ -965,7 +989,8 @@
     if(signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
      void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'public-status',label:activity.label,tree});
-     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-tree-shape root='+tree.kind+'; expanded='+Boolean(tree.expanded)+'; children='+(tree.children?.length||0)+'; chars='+signature.length});
+     const controls=[];const countControls=node=>{if(node.kind==='control')controls.push({label:node.label,expanded:Boolean(node.expanded),children:node.children?.length||0});for(const child of node.children||[])countControls(child);};countControls(tree);
+     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-tree-shape root='+tree.kind+'; expanded='+Boolean(tree.expanded)+'; children='+(tree.children?.length||0)+'; chars='+signature.length+'; controls='+JSON.stringify(controls.slice(0,12))});
     }
    });
    job.publishActivityTree=publishActivityTree;

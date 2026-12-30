@@ -696,6 +696,25 @@ test('public live tool status is delivered without fabricating a native disclosu
  assert.ok(live);assert.equal(live.tree.kind,'text');assert.equal(live.tree.label,'Inspecting MinIO Repository Information');
  assert.equal(fixture.reports.some(report=>report.phase==='activity'&&report.label===live.label),false);
 });
+test('nested completed website disclosure mirrors visible source chips even when child serialization is empty',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;node.className=attrs.class||'';return node;};
+ const worked=make('button','Worked for 26s',{'aria-expanded':'true'});
+ const header=make('div','',{class:'native-row'},[worked]);
+ const search=make('button','Searched 32 websites');
+ const panel=make('div','git-scm.com www.semanticjuice.com 25 more');
+ // A visible native chip wrapper can expose text while its nested nodes have no own visible boxes.
+ Object.defineProperty(panel,'childNodes',{get(){return [];}});
+ const website=make('div','Searched 32 websites git-scm.com www.semanticjuice.com 25 more',{},[search,panel]);Object.defineProperty(website,'childNodes',{get(){return this.children;}});
+ const row=make('div','Searched 32 websites git-scm.com www.semanticjuice.com 25 more',{class:'native-row'},[website]);Object.defineProperty(row,'childNodes',{get(){return this.children;}});
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','UNRELATED.com');const root=make('div','',{},[header,row,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const open=serializeActivityTree(root,worked);const nested=open.children.find(node=>node.kind==='control'&&node.label==='Searched 32 websites');
+ assert.ok(nested);assert.equal(nested.expanded,true);assert.ok(nested.children.some(node=>node.label==='git-scm.com'));assert.ok(nested.children.some(node=>node.label==='www.semanticjuice.com'));assert.ok(!JSON.stringify(open).includes('UNRELATED.com'));
+ panel.hidden=true;const closed=serializeActivityTree(root,worked).children.find(node=>node.kind==='control'&&node.label==='Searched 32 websites');assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
+});
 test('expanded elapsed disclosure captures visible sibling tool rows even through accessibility-hidden wrappers',()=>{
  const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;node.className=attrs.class||'';return node;};
  const worked=make('button','Worked for 15s',{'aria-expanded':'true'});
