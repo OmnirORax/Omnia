@@ -615,9 +615,9 @@
   const props=reactProps(node)||reactProps(card)||reactProps(root);
   const nested=props&&Object.entries(props).filter(([key,value])=>
    /file|artifact|attachment|document/i.test(key)&&value&&typeof value==='object').map(([,value])=>value);
-  const metadata=[...(nested||[]),props].filter(Boolean);
+  const metadataSources=[...(nested||[]),props].filter(Boolean);
   const propValue=names=>{
-   for(const source of metadata)for(const name of names){
+   for(const source of metadataSources)for(const name of names){
     const value=source[name];
     if(typeof value==='string'&&value.trim())return value.trim();
     if(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0)return String(value);
