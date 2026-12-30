@@ -1142,8 +1142,8 @@
      if(!plainUser||!visible(plainUser)){
       const leaves=plainPromptLeaves(prompt);plainCount=leaves.length;
       const fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
-      if(leaves.length>beforePlain.length&&fresh.length===1){
-       plainUser=fresh[0];plainEvidenceAt=now;
+      if(leaves.length>beforePlain.length&&fresh.length&&fresh.at(-1)===leaves.at(-1)){
+       plainUser=fresh.at(-1);plainEvidenceAt=now;
        void report(job,'progress',{message:'Exact submitted prompt located; waiting for reply…',phase:'identified'});
       }
      }
@@ -1252,7 +1252,7 @@
        // Recheck the exact prompt before returning, guarding duplicate/replaced
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
-       if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
+       if(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
        job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
