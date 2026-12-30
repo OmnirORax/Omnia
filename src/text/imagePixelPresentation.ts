@@ -37,9 +37,12 @@ export function readDocumentTableBorders(root:ParentNode,left:number,top:number)
 /** Collect KaTeX's SVG-rendered tall matrix fences as vector paths. */
 export function readDocumentMathVectors(root:ParentNode,left:number,top:number):DocumentVectorPath[]{
  const vectors:DocumentVectorPath[]=[];
- for(const path of root.querySelectorAll<SVGPathElement>('.document-math .katex-html .mopen svg path, .document-math .katex-html .mclose svg path')){
-  const d=path.getAttribute('d'),matrix=path.getScreenCTM(),owner=path.closest<HTMLElement>('.mopen, .mclose');
-  if(!d||!matrix||!owner)continue;
+ // KaTeX uses SVG paths for tall fences AND radicals. Capture every path
+ // within the visible HTML math tree, not just matrix parentheses.
+ for(const path of root.querySelectorAll<SVGPathElement>('.document-math .katex-html svg path')){
+  const d=path.getAttribute('d'),matrix=path.getScreenCTM(),svg=path.closest('svg');
+  const owner=path.closest<HTMLElement>('.mopen, .mclose, .hide-tail')??svg?.parentElement as HTMLElement|undefined;
+  if(!d||!matrix||!svg||!owner)continue;
   const rect=owner.getBoundingClientRect();
   vectors.push({owner,d,a:matrix.a,b:matrix.b,c:matrix.c,dY:matrix.d,e:matrix.e-left,f:matrix.f-top,
    x:rect.left-left,y:rect.top-top,width:rect.width,height:rect.height});
