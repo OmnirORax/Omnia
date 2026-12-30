@@ -6,12 +6,12 @@ import {parseFileArtifactTitle} from '../src/text/fileArtifacts.ts';
 const encode=value=>'omnium-file:'+encodeURIComponent(JSON.stringify(value));
 
 test('file artifact metadata round-trips identity, filename, MIME type and size',()=>{
- const value={id:'/backend-api/files/file-123/download',name:'analysis report.pdf',mimeType:'application/pdf',size:2048};
+ const value={id:'/backend-api/files/file-123/download',name:'analysis report.pdf',kind:'file',mimeType:'application/pdf',size:2048};
  assert.deepEqual(parseFileArtifactTitle(encode(value)),value);
 });
 
 test('file artifact metadata permits unknown MIME and unknown size without inventing values',()=>{
- assert.deepEqual(parseFileArtifactTitle(encode({id:'file-1',name:'output.bin'})),{id:'file-1',name:'output.bin'});
+ assert.deepEqual(parseFileArtifactTitle(encode({id:'file-1',name:'output.bin',kind:'artifact'})),{id:'file-1',name:'output.bin',kind:'artifact'});
 });
 
 test('file artifact metadata rejects malformed, unsafe or oversized fields',()=>{
@@ -22,6 +22,7 @@ test('file artifact metadata rejects malformed, unsafe or oversized fields',()=>
   {id:'file',name:'file.pdf',mimeType:'application/pdf\\\\n<script>'},
   {id:'file',name:'file.pdf',size:-1},
   {id:'file',name:'file.pdf',size:1.5},
+  {id:'file',name:'file.pdf',kind:'unknown'},
   {id:'x'.repeat(2049),name:'file.pdf'},
   {id:'file',name:'x'.repeat(256)},
  ])assert.equal(parseFileArtifactTitle(encode(value)),undefined);
@@ -43,6 +44,7 @@ test('document presentation restores file metadata and keeps native download nav
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
  assert.ok(presentation.includes("parseFileArtifactTitle(title)"));
  assert.ok(presentation.includes("'data-document-file':'true'"));
+ assert.ok(presentation.includes("'data-artifact-kind':file.kind"));
  assert.ok(presentation.includes("if(anchor.dataset.documentFile==='true')return false"));
  assert.ok(presentation.includes("document-file-artifact"));
 });
