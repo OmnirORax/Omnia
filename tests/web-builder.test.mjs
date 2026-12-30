@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -68,42 +68,13 @@ test('completed tool-group headers are recognized without ARIA or injected wrapp
  assert.ok(page.includes('/^searched the web(?:,| and ) used\\b/i.test(label)'));
  assert.ok(page.includes('never serialize that answer as part of activity'));
 });
-test('completed elapsed-time summary retains the last detailed live activity tree',()=>{
- const previous={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:true,children:[{kind:'link',label:'agentry.news',host:'agentry.news'},{kind:'link',label:'aibriefing.dev',host:'aibriefing.dev'}]};
- const completed={kind:'control',id:'activity-worked',label:'Worked for 26s',expanded:false,children:[]};
- const retained=retainBuilderActivityTree(previous,completed);
- assert.equal(retained.label,'Worked for 26s');
- assert.equal(retained.children[0].label,'Searched 13 websites');
- assert.deepEqual(retained.children[0].children.map(node=>node.host),['agentry.news','aibriefing.dev']);
-});
-test('same activity tree updates keep previously captured details',()=>{
- const previous={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:true,children:[{kind:'link',label:'agentry.news',host:'agentry.news'}]};
- const refreshed={kind:'control',id:'activity-search',label:'Searched 13 websites',expanded:false,children:[]};
- const retained=retainBuilderActivityTree(previous,refreshed);
- assert.equal(retained.children[0].host,'agentry.news');
-});
-test('retained completion snapshots preserve nested website groups and independent expansion states',()=>{
- const site={kind:'link',label:'Example',host:'example.com'};
- const searching={kind:'control',id:'search-live',label:'Searching 10 websites',expanded:true,children:[site]};
- const tools={kind:'control',id:'tool',label:'Searched 2 websites',expanded:false,children:[{kind:'link',label:'Other',host:'other.example'}]};
- const live={kind:'group',label:'',children:[searching,tools]};
- const summary={kind:'control',id:'worked',label:'Worked for 8s',expanded:false,children:[]};
- const retained=retainBuilderActivityTree(live,summary);
- assert.equal(retained.children[0].children.length,2);
- const expanded={...summary,expanded:true,children:[{kind:'group',label:'',children:[{...searching,id:'search-finished',label:'Searched 10 websites',expanded:false,children:[]},{...tools,expanded:true,children:[]}]}]};
- const merged=retainBuilderActivityTree(retained,expanded);
- const children=merged.children[0].children;
- assert.equal(merged.expanded,true);assert.equal(children.length,2);
- assert.equal(children[0].id,'search-finished');assert.equal(children[0].expanded,false);assert.equal(children[0].children[0].host,'example.com');
- assert.equal(children[1].expanded,true);assert.equal(children[1].children[0].host,'other.example');
- const closed=retainBuilderActivityTree(merged,summary);
- assert.equal(closed.expanded,false);assert.equal(closed.children[0].children[1].expanded,true);
-});
-test('both live and completed activity snapshots use the same tree presentation',()=>{
+test('activity UI mirrors native snapshots without retaining disappeared children or opening optimistically',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  assert.equal((editor.match(/presentBuilderActivityTree\(event\.tree,event\.label,/g)||[]).length,4);
- assert.ok(editor.includes('node.expanded=details.open;if(node.id&&liveActivityControls.has(node.id))'));
- assert.ok(!editor.includes("renderActivityTree(event.tree,"));
+ assert.ok(editor.includes('builderActivityTree=tree;'));
+ assert.ok(!editor.includes('retainBuilderActivityTree'));
+ assert.ok(!editor.includes('details.open=!details.open'));
+ assert.ok(editor.includes("if(event.type==='outbound-activity-clear'){clearBuilderActivity();"));
 });
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
@@ -683,6 +654,21 @@ test('elapsed header finds a public tool row past an intermediate live status wi
  const scope=findActivityRegion(anchor,'Worked for 7s'),tree=serializeActivityTree(scope,anchor),json=JSON.stringify(tree);
  assert.equal(tree.label,'Worked for 7s');assert.ok(json.includes('Used Github and Supabase'));assert.ok(json.includes('Searched 12 websites'));assert.ok(json.includes('example.com'));assert.ok(!json.includes('Unrelated status'));assert.ok(!json.includes('ANSWER_MARKER'));
 });
+test('website disclosure with no ARIA state mirrors its own visible result panel and not neighboring searches',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Searched 21 websites'),panel=make('div','example.com · public result');
+ const own=make('div','',{class:'chatgpt-dil-tool-group'},[anchor,panel]);
+ const other=make('button','Searched 35 websites'),peer=make('div','',{class:'chatgpt-dil-tool-group'},[other,make('div','peer.example · public result')]);
+ const root=make('div','',{},[own,peer,make('div','ChatGPT said: ANSWER_MARKER')]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree,findActivityRegion};})();'),context);
+ const {serializeActivityTree,findActivityRegion}=context.activityTest;
+ let tree=serializeActivityTree(findActivityRegion(anchor,'Searched 21 websites'),anchor);
+ assert.equal(tree.expanded,true);assert.ok(JSON.stringify(tree).includes('example.com'));assert.ok(!JSON.stringify(tree).includes('peer.example'));
+ panel.hidden=true;
+ tree=serializeActivityTree(root,anchor);
+ assert.equal(tree.expanded,false);assert.equal(tree.children.length,0);
+});
 test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
  const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
  const activity=direct.reports.find(report=>report.phase==='activity');
@@ -837,6 +823,8 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(outboundMessages.find(m=>m.type==='complete').text,'Final answer');
  await handlers.report({...outbound,phase:'activity-tree',activityId:'search',label:tree.label,tree},outboundSender);
  assert.equal(messages.at(-1).type,'outbound-activity-tree');
+ await handlers.report({...outbound,phase:'activity-clear'},outboundSender);
+ assert.equal(messages.at(-1).type,'outbound-activity-clear');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
  handlers.report({...job,phase:'manual-start'},{...sender,url:'https://chatgpt.com/'});
  targetTab.url=sender.url;

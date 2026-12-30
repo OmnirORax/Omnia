@@ -187,7 +187,8 @@
   return isActivityDisclosure(node)&&(/^(?:searching|searched|visited|opened)\b/i.test(label)||publicToolHistoryLabel(label));
  }
  function eligibleActivityPanel(control,branch,parent){
-  if(!visible(branch)||branch.matches(activityExcluded)||activityMessageBranch(branch))return false;
+  if(!visible(branch)||branch.closest('[hidden],[aria-hidden="true"]')||branch.matches(activityExcluded)||activityMessageBranch(branch))return false;
+  const rect=branch.getBoundingClientRect?.();if(rect&&rect.height<=0)return false;
   const label=normalized(control.innerText||control.textContent);
   const toolGroup=branch.matches(publicToolGroup)||Boolean(branch.querySelector(publicToolGroup));
   const nestedTool=publicToolDisclosure(branch)||[...branch.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls]')].some(item=>visible(item)&&publicToolDisclosure(item));
@@ -197,8 +198,9 @@
   // Search result chips are siblings of their own tool header; the direct
   // panel can contain links/domains even if it has no disclosure attributes.
   if(/^(?:searching|searched|visited|opened)\b/i.test(label)){
-   if(toolGroup||nestedTool)return true;
    const ownGroup=control.closest(publicToolGroup);
+   // A neighboring search disclosure is not this search's results panel.
+   if(nestedTool||toolGroup&&(!ownGroup||!ownGroup.contains(branch)))return false;
    const nearby=parent===control.parentElement&&!parent.matches('main,body,html,[role="main"]');
    return Boolean((nearby||ownGroup&&ownGroup.contains(branch))&&
     (branch.querySelector('a[href]')||[branch,...branch.querySelectorAll('div,span,button,a')].some(item=>visible(item)&&!activityMessageBranch(item)&&/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\s|$)/i.test(normalized(item.innerText||item.textContent)))));
@@ -280,10 +282,11 @@
      if(onlyTool&&!publicToolDisclosure(element))return null;
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
-     const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
      const children=[];
      const toolRowsOnly=/^worked for\b/i.test(label)||publicToolHistoryLabel(label);
      for(const panel of controlledPanels(element)){const content=walk(panel,depth+1,toolRowsOnly);consumedPanels.add(panel);if(content)children.push(content);}
+     const aria=element.getAttribute('aria-expanded'),state=element.getAttribute('data-state');
+     const expanded=aria==='true'||aria==='false'?aria==='true':state==='open'||state==='closed'?state==='open':element.tagName==='DETAILS'?Boolean(element.open):children.length>0;
      return {kind:'control',id,label,expanded,children};
     }
     if(link&&!onlyTool){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
@@ -857,14 +860,32 @@
    let activitySnapshotTimer;
    const renderedActivityRoot=root=>Boolean(root?.isConnected&&root.getClientRects().length&&getComputedStyle(root).display!=='none'&&getComputedStyle(root).visibility!=='hidden');
    const publishActivityTree=()=>{
-    const root=job.activityRoot;if(!renderedActivityRoot(root))return;
-    const tree=serializeActivityTree(root,job.activityNode);if(!tree)return;
+    if(active!==job&&activityJob!==job)return;
+    const clearActivity=()=>{if(reportedActivityTreeSignature){reportedActivityTreeSignature='';reportedActivitySignature='';job.activityIds=new Set();job.activityRoot=undefined;job.activityNode=undefined;void report(job,'progress',{phase:'activity-clear'});}};
+    const promptNode=ourUser?.node||plainUser;
+    if(!visible(promptNode)){clearActivity();return;}
+    if(job.completed&&job.activityPath!==conversation()){clearActivity();job.observer?.disconnect();return;}
+    const detected=publicActivityStatus(promptNode,beforeActivity);
+    // A temporarily ambiguous detector is not evidence that a connected,
+    // visible disclosure vanished. Recheck that exact native node instead.
+    const previous=job.activityNode;
+    const fallback=visible(previous)&&!beforeActivity.has(previous)&&Boolean(promptNode.compareDocumentPosition(previous)&4)&&isActivityDisclosure(previous);
+    const anchor=detected?.control?detected.node:fallback?previous:undefined;
+    const label=detected?.control?detected.label:anchor?knownPublicActivity(anchor.innerText||anchor.textContent)||job.activityLabel:'';
+    const root=anchor?findActivityRegion(anchor,label):undefined;
+    const tree=root?serializeActivityTree(root,anchor):null;
+    if(!tree){clearActivity();return;}
+    job.activityRoot=root;job.activityNode=anchor;job.activityLabel=label;job.activityId=tree.id;
+    const ids=new Set();const register=node=>{if(node.kind==='control'&&node.id)ids.add(node.id);for(const child of node.children||[])register(child);};register(tree);job.activityIds=ids;
     const signature=JSON.stringify(tree);
-    if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
+    if(signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
-     void report(job,'progress',{phase:'activity-tree',activityId:job.activityId||'activity-status',label:job.activityLabel||'ChatGPT activity',tree});
+     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity snapshot label='+JSON.stringify(label)+'; expanded='+Boolean(tree.expanded)+'; treeChars='+signature.length});
+     void report(job,'progress',{phase:'activity',activityId:tree.id,label,expanded:Boolean(tree.expanded),toggleable:true,disclosureEvidence:true});
+     void report(job,'progress',{phase:'activity-tree',activityId:tree.id,label,tree});
     }
    };
+   job.refreshActivity=publishActivityTree;
    const scheduleActivityTree=()=>{clearTimeout(activitySnapshotTimer);activitySnapshotTimer=setTimeout(publishActivityTree,120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
@@ -892,7 +913,7 @@
       else if(plainUser)streamBranchChanged=true;
      }
      const activityRoot=job.activityRoot;
-     if(activityRoot&&records.some(record=>{const target=record.target?.nodeType===1?record.target:record.target?.parentElement;return target&&(activityRoot===target||activityRoot.contains(target)||target.contains?.(activityRoot)||[...record.addedNodes].some(node=>node===activityRoot||activityRoot.contains(node)||node.contains?.(activityRoot)));}))scheduleActivityTree();
+     if(job.completed||activityRoot&&records.some(record=>{const target=record.target?.nodeType===1?record.target:record.target?.parentElement;return target&&(activityRoot===target||activityRoot.contains(target)||target.contains?.(activityRoot)||[...record.addedNodes].some(node=>node===activityRoot||activityRoot.contains(node)||node.contains?.(activityRoot)));}))scheduleActivityTree();
      if(!job.completed&&streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
       const preview=plainStreamingText(plainUser,beforeCopies);
       if(preview&&preview!==streamed&&preview.length<=200_000){
@@ -901,7 +922,7 @@
       }
      }
     });
-    observer.observe(document.body,{subtree:true,childList:true,characterData:true});job.observer=observer;
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-expanded','data-state','aria-hidden','hidden','open','class','style']});job.observer=observer;
    }
    while(active===job&&Date.now()-start<20*60_000){
     if(job.binding){
@@ -951,7 +972,7 @@
        const nestedControls=node.querySelectorAll('button,[role="button"]').length;
        const diagnostic='LIVE DIAG activity-control tag='+node.tagName.toLowerCase()+'; role='+attr('role')+'; aria-expanded='+(attr('aria-expanded')||'missing')+'; aria-controls='+(attr('aria-controls')||'missing')+'; data-state='+(attr('data-state')||'missing')+'; aria-label='+(attr('aria-label')||'missing')+'; testid='+(attr('data-testid')||'missing')+'; nestedControls='+nestedControls+'; disclosureEvidence='+(disclosureEvidence?'yes':'no');
        void report(job,'progress',{phase:'diagnostic',message:diagnostic});
-       if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
+
       }
      }
      const activityRegion=activity?findActivityRegion(activity.node,status):undefined;
@@ -965,18 +986,8 @@
       }
       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct,ancestors});
       if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
-      if(activity.control){job.activityRoot=activityRegion;job.activityNode=activity.node;job.activityLabel=status;job.activityId=activity.id;}
-      const treeRoot=job.activityRoot;
-      const tree=activity.control?serializeActivityTree(treeRoot,job.activityNode):null,signature=tree?JSON.stringify(tree):'';
-      if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
-       reportedActivityTreeSignature=signature;
-       void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
-      }
-     }else if(!activity){
-      if(reportedActivitySignature){reportedActivitySignature='';if(job!==activityJob){activityControlById.clear();activityControlLabelsById.clear();job.activityRoot=undefined;}void report(job,'progress',{phase:'activity-clear'});}
-      reportedActivityRegionSignature='';
-      reportedActivityTreeSignature='';
      }
+     publishActivityTree();
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
     if(ourUser){
@@ -994,7 +1005,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){active=undefined;job.completed=true;activityJob=job;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){job.completed=true;job.activityPath=conversation();activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -1028,7 +1039,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;
+       job.completed=true;job.activityPath=conversation();activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
@@ -1097,34 +1108,15 @@
    }
    const manual=Boolean(sync&&sync.id===message.binding&&job&&job.id===message.jobId&&job.binding===sync.id);
    const outbound=Boolean(job&&!job.binding&&job.id===message.jobId);
-   if((!manual&&!outbound)||!node||!visible(node)||!isActivityDisclosure(node)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
+   if((!manual&&!outbound)||!job?.activityIds?.has(message.activityId)||!node||!visible(node)||!isActivityDisclosure(node)){respond({accepted:false,error:'The matching ChatGPT activity control is no longer available. Wait for the activity to reappear.'});return;}
    const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle clicked='+JSON.stringify(clickedLabel)+'; connected='+node.isConnected});
-   setTimeout(()=>{
-    // Clicking a React disclosure can replace the button itself. Re-find the
-    // same control in the still-connected activity root instead of abandoning
-    // the post-click snapshot when the original node was detached.
-    let currentNode=node;
-    if(!currentNode?.isConnected||!visible(currentNode)){
-     const label=activityControlLabelsById.get(message.activityId);
-     if(label&&controlRoot?.isConnected)currentNode=[...controlRoot.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(candidate=>visible(candidate)&&isActivityDisclosure(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
-    }
-    const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
-    const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
-    const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
-    // Keep the original full activity root when a nested disclosure is toggled;
-    // narrowing it to the clicked row would discard its parent/neighbor groups.
-    const anchor=job.activityNode===node||!visible(job.activityNode)?currentNode:job.activityNode;
-    const treeRoot=anchor?findActivityRegion(anchor,knownPublicActivity(anchor.innerText||anchor.textContent)||activityLabel):activityRegion;
-    if(treeRoot&&anchor){job.activityRoot=treeRoot;job.activityNode=anchor;activityControlRootsById.set(message.activityId,treeRoot);}
-    if(anchor===currentNode){job.activityId=message.activityId;job.activityLabel=activityLabel;}
-    if(treeRoot){const tree=serializeActivityTree(treeRoot,anchor);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; scope='+activityScopeDiagnostic(anchor)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
-   },250);
+   setTimeout(()=>{if(active===job||activityJob===job)job.refreshActivity?.();},250);
    return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
-  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id)activityJob=undefined;return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if(message?.type==='omnium-send-start'){
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
