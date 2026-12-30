@@ -648,6 +648,8 @@ test('activity serialization is anchored to the disclosure, not the shared promp
  const searchGroup=make('div','',{class:'chatgpt-dil-tool-group'},[search,site]);
  const toolHeader=make('button','Searched the web, used Github',{'aria-expanded':'true'});
  const toolGroup=make('div','',{class:'chatgpt-dil-tool-group'},[toolHeader,searchGroup]);
+ // Actual public tool rows can carry generic message-body markers too.
+ toolGroup.attrs['data-message-id']='public-tool-row';searchGroup.attrs.class+=' markdown';
  const prompt=make('div','You said: PROMPT_MARKER');
  const answer=make('div','ANSWER_MARKER');
  const root=make('div');
@@ -665,6 +667,21 @@ test('activity serialization is anchored to the disclosure, not the shared promp
  const mixed=make('div','',{},[toolGroup,make('div','UNMARKED_ANSWER_MARKER')]);mixed.parent=root;root.children[2]=mixed;
  const third=JSON.stringify(serializeActivityTree(root,anchor));
  assert.ok(third.includes('example.com'));assert.ok(!third.includes('UNMARKED_ANSWER_MARKER'));
+});
+test('elapsed header finds a public tool row past an intermediate live status without scanning prose',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Worked for 7s',{'aria-expanded':'true'});
+ const search=make('button','Searched 12 websites',{'aria-expanded':'true'});
+ const site=make('div','example.com · public result');
+ const searchGroup=make('div','',{class:'chatgpt-dil-tool-group markdown'},[search,site]);
+ const summary=make('button','Used Github and Supabase',{'aria-expanded':'true'});
+ const toolGroup=make('div','',{'data-message-id':'tool'},[summary,searchGroup]);
+ const root=make('div','',{},[make('div','You said: prompt'),make('div','',{},[anchor]),make('div','Unrelated status'),toolGroup,make('div','ChatGPT said: ANSWER_MARKER')]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree,findActivityRegion};})();'),context);
+ const {serializeActivityTree,findActivityRegion}=context.activityTest;
+ const scope=findActivityRegion(anchor,'Worked for 7s'),tree=serializeActivityTree(scope,anchor),json=JSON.stringify(tree);
+ assert.equal(tree.label,'Worked for 7s');assert.ok(json.includes('Used Github and Supabase'));assert.ok(json.includes('Searched 12 websites'));assert.ok(json.includes('example.com'));assert.ok(!json.includes('Unrelated status'));assert.ok(!json.includes('ANSWER_MARKER'));
 });
 test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
  const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
