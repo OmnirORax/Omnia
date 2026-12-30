@@ -1,3 +1,4 @@
+import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {syntaxTree} from '@codemirror/language';
 import type {Range} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,WidgetType,type ViewUpdate} from '@codemirror/view';
@@ -34,64 +35,91 @@ class CodeBlockControls extends WidgetType {
  }
 }
 
-function visibleCodeControls(view:EditorView){
+function visibleDocumentBlocks(view:EditorView){
  const ranges:Range<Decoration>[]=[];
  const tree=syntaxTree(view.state);
  const doc=view.state.doc;
  const editing=view.state.selection.ranges.map(range=>({
   from:doc.lineAt(range.from).number,to:doc.lineAt(range.to).number,
  }));
- const seen=new Set<number>();
+ const seen=new Set<string>();
+ const active=(number:number)=>view.hasFocus&&editing.some(range=>range.from<=number&&range.to>=number);
  for(const {from,to} of view.visibleRanges)tree.iterate({from,to,enter(ref){
-  if(ref.name!=='FencedCode')return;
+  if(ref.name==='QuoteMark'){
+   const line=doc.lineAt(ref.from);
+   const key='mark:'+ref.from;
+   if(!active(line.number)&&!seen.has(key)){
+    seen.add(key);
+    const space=view.state.sliceDoc(ref.to,Math.min(ref.to+1,line.to))===' '?1:0;
+    ranges.push(Decoration.replace({}).range(ref.from,ref.to+space));
+   }
+   return;
+  }
+  if(ref.name!=='FencedCode'&&ref.name!=='Blockquote')return;
   const node=ref.node;
-  const [start,end]=node.getChildren('CodeMark');
-  if(!start||!end)return false;
-  const opening=doc.lineAt(start.from),closing=doc.lineAt(end.from);
+  const code=ref.name==='FencedCode';
+  if(!code){
+   for(let parent=node.parent;parent;parent=parent.parent)if(parent.name==='Blockquote')return;
+  }
+  const [start,end]=code?node.getChildren('CodeMark'):[node,node];
+  if(!start||!end)return;
+  const opening=doc.lineAt(start.from),closing=doc.lineAt(end.to);
   const first=Math.max(opening.number,doc.lineAt(from).number);
   const last=Math.min(closing.number,doc.lineAt(to).number);
-  const quotes=new Map(node.getChildren('QuoteMark').map(mark=>[doc.lineAt(mark.from).number,mark.to]));
-  // The opening quote mark belongs to the surrounding blockquote, not the fence.
+  const block=code?'code':'quote';
   for(let number=first;number<=last;number++){
-   if(seen.has(number))continue;
-   seen.add(number);
+   const key=block+':'+number;
+   if(seen.has(key))continue;
+   seen.add(key);
    const line=doc.line(number);
-   const active=editing.some(range=>range.from<=number&&range.to>=number);
-   const edge=number===opening.number?' document-code-top':number===closing.number?' document-code-bottom':'';
-   ranges.push(Decoration.line({class:'document-code-line'+edge}).range(line.from));
-   if(number===opening.number){
+   const edge=(number===opening.number?' document-'+block+'-top':'')+(number===closing.number?' document-'+block+'-bottom':'');
+   ranges.push(Decoration.line({class:'document-'+block+'-line'+edge}).range(line.from));
+   if(code&&number===opening.number){
     const info=node.getChild('CodeInfo');
     const language=info?view.state.sliceDoc(info.from,info.to).split(/\s/,1)[0]:'';
     const widget=new CodeBlockControls(language==='text'?'Plain text':language==='javascript'?'JavaScript':language);
-    if(!active&&info)ranges.push(Decoration.replace({}).range(info.from,info.to));
+    if(!active(number)&&info)ranges.push(Decoration.replace({}).range(info.from,info.to));
     ranges.push(Decoration.widget({widget,side:1}).range(line.to));
    }
-   const quoteEnd=number===opening.number?start.from:quotes.get(number);
-   if(!active&&quoteEnd!==undefined&&quoteEnd>line.from){
-    const prefixEnd=number===opening.number?quoteEnd:quoteEnd+(view.state.sliceDoc(quoteEnd,quoteEnd+1)===' '?1:0);
-    ranges.push(Decoration.replace({}).range(line.from,prefixEnd));
-   }
   }
-  return false;
  }});
  return Decoration.set(ranges,true);
 }
 
-export const documentCodeBlockControls=[
+export const documentBlockPresentation=[
  ViewPlugin.fromClass(class{
   decorations;
-  constructor(view:EditorView){this.decorations=visibleCodeControls(view);}
+  constructor(view:EditorView){this.decorations=visibleDocumentBlocks(view);}
   update(update:ViewUpdate){
-   if(update.docChanged||update.selectionSet||update.viewportChanged||syntaxTree(update.startState)!==syntaxTree(update.state)){
-    this.decorations=visibleCodeControls(update.view);
+   if(update.docChanged||update.selectionSet||update.focusChanged||update.viewportChanged||syntaxTree(update.startState)!==syntaxTree(update.state)){
+    this.decorations=visibleDocumentBlocks(update.view);
    }
   }
  },{decorations:plugin=>plugin.decorations}),
  EditorView.theme({
-  '.cm-line.document-code-line':{background:'#20262f',color:'#f0f3f8','--document-text-color':'#f0f3f8','--document-text-shadow':'none',textShadow:'none',fontFamily:'ui-monospace, monospace',fontSize:'0.92em',paddingInline:'0.8em'},
-  '.cm-line.document-code-top':{borderRadius:'8px 8px 0 0',paddingTop:'0.35em'},
-  '.cm-line.document-code-bottom':{borderRadius:'0 0 8px 8px'},
+  '.cm-line:is(.document-code-line,.document-quote-line)':{position:'relative',paddingInline:'0.8em'},
+  '.cm-line.document-quote-line.document-code-line':{paddingInline:'1.4em'},
+  '.cm-line.document-code-line':{fontFamily:'ui-monospace, monospace',fontSize:'0.92em'},
+  // Each visible line paints a slice of the same transparent contour. Clip its
+  // halo at internal seams so wrapping and viewport virtualization need no DOM measurement.
+  '.cm-line.document-code-line::after, .cm-line.document-quote-line::before':{
+   content:'""',position:'absolute',inset:'0',pointerEvents:'none',boxSizing:'border-box',
+   border:'1px solid '+UI_DECORATION.color,borderBlockWidth:'0',boxShadow:UI_DECORATION.shadow,
+   clipPath:'inset(0 -3rem)',
+  },
+  '.cm-line.document-quote-line.document-code-line::after':{insetInline:'0.45em'},
+  '.cm-line.document-code-top::after, .cm-line.document-quote-top::before':{
+   borderBlockStartWidth:'1px',borderStartStartRadius:'8px',borderStartEndRadius:'8px',
+   clipPath:'inset(-3rem -3rem 0)',
+  },
+  '.cm-line.document-code-bottom::after, .cm-line.document-quote-bottom::before':{
+   borderBlockEndWidth:'1px',borderEndStartRadius:'8px',borderEndEndRadius:'8px',
+   clipPath:'inset(0 -3rem -3rem)',
+  },
+  '.cm-line.document-code-top.document-code-bottom::after, .cm-line.document-quote-top.document-quote-bottom::before':{clipPath:'none'},
+  '.cm-line:is(.document-code-top,.document-quote-top)':{paddingBlockStart:'0.3em'},
+  '.cm-line:is(.document-code-bottom,.document-quote-bottom)':{paddingBlockEnd:'0.3em'},
   '.cm-document-code-controls':{display:'inline-flex',width:'100%',boxSizing:'border-box',alignItems:'center',gap:'0.55em',fontFamily:'system-ui, sans-serif',paddingBottom:'0.35em'},
-  '.cm-document-code-controls button':{marginInlineStart:'auto',font:'inherit',color:'inherit',cursor:'pointer',background:'#303a48',border:'1px solid #667386',borderRadius:'4px',padding:'0.1em 0.45em'},
+  '.cm-document-code-controls button':{marginInlineStart:'auto',font:'inherit',color:'inherit',cursor:'pointer',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'0.1em 0.45em'},
  }),
 ];
