@@ -1,7 +1,7 @@
 import 'katex/dist/katex.min.css';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,readBuilderAloud,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -154,6 +154,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','Native Actor model');model.title='Native Actor model (not Builder)';effort.setAttribute('aria-label','Native Actor thinking effort');effort.title='Native Actor thinking effort (not Builder)';
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
   const icons:Record<string,string[]>={
+    'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
@@ -230,6 +231,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
+    readAloud.hidden=!builderLinked;readAloud.disabled=busy||!builderLinked;
     regenerate.disabled=busy||(!builderLinked&&(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -371,6 +373,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){diagnosticResult.textContent=controller.signal.aborted?'Diagnostics cancelled.':error instanceof Error?error.message:String(error);}
     finally{diagnosticsAbort=undefined;loading=false;diagnosticRun.textContent='Run';updateControls();}
   };
+  const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud())feedback('Link Builder to ChatGPT first.');};
   const regenerate=makeButton('Regenerate');setIcon(regenerate,'Regenerate');
   function visibleMessages(source:string){
     const markers=[...source.matchAll(/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/gm)];
@@ -419,7 +422,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,readAloud,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -822,7 +825,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(billingLabel,model,effort,regenerate);
+  controls.replaceChildren(billingLabel,model,effort,regenerate,readAloud);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
@@ -1019,6 +1022,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     });
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
+    if(event.type==='read-aloud-result'){feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='pending'){builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}

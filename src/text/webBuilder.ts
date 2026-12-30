@@ -66,6 +66,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
 }
 
 let builderSyncPort:BridgePort|undefined;
+export function readBuilderAloud():boolean{try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud'});return true;}catch{return false;}}
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 
 export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
@@ -74,6 +75,7 @@ export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,n
  return next;
 }
 export type BuilderSyncEvent=
+ | {type:'read-aloud-result';message:string}
  | {type:'ready'}
  | {type:'pending'}
  | {type:'error';message:string}
@@ -113,6 +115,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
      if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
      onEvent({type:'ready'});return;
     }
+    if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}
     const id=event.id;if(typeof id!=='string')return;
     if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});

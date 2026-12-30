@@ -1399,6 +1399,17 @@
    respond({accepted:true});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-read-aloud'){
+   if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
+   const last=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')).at(-1);
+   for(let root=last?.parentElement,depth=0;root&&depth<6;root=root.parentElement,depth++){
+    const controls=[...root.querySelectorAll('button,[role="button"]')].filter(visible);
+    if(controls.filter(node=>node.matches(copySelector)).length!==1)break;
+    const matches=controls.filter(node=>/^(read aloud|stop reading|stop read aloud)$/i.test(node.getAttribute('aria-label')||''));
+    if(matches.length===1){matches[0].click();respond({accepted:true});return;}
+   }
+   respond({accepted:false,error:'Could not uniquely locate Read aloud on the latest ChatGPT response.'});return;
+  }
   if(message?.type==='omnium-activity-toggle'){
    const job=active?.id===message.jobId?active:activityJob?.id===message.jobId?activityJob:undefined;let node=activityControlById.get(message.activityId);
    // Each disclosure retains its own narrow DOM root. Do not resolve a
