@@ -844,11 +844,13 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  const {Transaction}=await import('@codemirror/state');
  let value='',persisted='',nextId=0,streaming=false,syncing=false;const changes=[],timers=new Map(),saves=[];
  const makeDoc=text=>({length:text.length,eq(other){return other===this;}});
- const editor={state:{doc:makeDoc(value)},dispatch({changes:change}){
-  changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
+ let presentationRefreshes=0,measureRequests=0;
+ const editor={state:{doc:makeDoc(value)},dispatch(spec){
+  if(spec.effects){presentationRefreshes++;return;}
+  const change=spec.changes;changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
   this.state={doc:makeDoc(value)};
   if(!streaming&&!syncing){persisted=value;saves.push(value);}
- }};
+ },requestMeasure(){measureRequests++;}};
  class TestMessageChannel{
   constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
  }
@@ -856,6 +858,7 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
   inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,savedDocument:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
   createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
+  refreshDocumentGlyphs:{of:()=>({type:'refresh-document-glyphs'})},
   dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
   setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
  const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
@@ -873,6 +876,8 @@ test('Builder inserts actual newlines, respects paced chunks, reconciles final t
  assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
  assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
  assert.deepEqual(saves,[value]);assert.equal(streaming,false);
+ assert.equal(presentationRefreshes,1,'completion explicitly rebuilds committed document presentation');
+ assert.equal(measureRequests,1,'completion requests a CodeMirror layout refresh');
  assert.equal(disclosurePositions.at(-1),null);
  const next=create(editor,'cancel me',position=>disclosurePositions.push(position));next.submit();next.update('Incomplete');tick();next.cancel();
  assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));assert.equal(disclosurePositions.at(-1),null);

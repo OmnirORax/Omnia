@@ -913,7 +913,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const finalText=prefix+responseText+'\n\n';
         restore();
         isolatedSave=true;
-        try{target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});}finally{isolatedSave=false;}
+        try{
+          target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});
+          // Builder text is committed to the workspace during this dispatch.
+          // Rebuild custom Markdown/glyph decorations from that committed world
+          // immediately, rather than relying on a later window reload to repaint.
+          target.dispatch({effects:refreshDocumentGlyphs.of()});
+          target.requestMeasure();
+        }finally{isolatedSave=false;}
         if(!failed)disclosure(responseFrom-1);
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);
