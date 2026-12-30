@@ -290,7 +290,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
  let regionContrast:ReturnType<typeof createGlyphRegionContrast>|undefined;
  let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
- let viewportWidth=0,viewportHeight=0,glyphCoverage=false;
+ let viewportWidth=0,viewportHeight=0;
  function uploadCoverage(){
   regionContrast?.dispose();regionContrast=undefined;
   const next=coverage.upload();
@@ -298,13 +298,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  }
  return {renderer,canvas,output,composite:composite.uniforms,
   rasterizeCoverage(draw:(canvas:HTMLCanvasElement)=>void){
-   glyphCoverage=false;
    filledCoverage?.dispose();filledCoverage=undefined;filledCanvas=undefined;
    composite.uniforms.filledMask.value=null;composite.uniforms.hasFilledMask.value=false;
    draw(canvas);uploadCoverage();
   },
   rasterize(layout:MaskLayout,ratio:number,appendCoverage?:(canvas:HTMLCanvasElement)=>void){
-   glyphCoverage=true;
    if(layout.runs.some(run=>run.stroke>0)){
     filledCanvas??=document.createElement('canvas');
     filledCoverage??=createSpatialCoverageMask(filledCanvas);
@@ -328,7 +326,6 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth,textFontScale=1){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
-    composite.uniforms.acSharpGlyphHalo.value=glyphCoverage;
     const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,edge=!!ac&&u.acTextEdge.value;
     const edgeWidth=u.acTextEdgeWidth.value;
     // Only the independent B/W contour needs the cached erosion mask.
