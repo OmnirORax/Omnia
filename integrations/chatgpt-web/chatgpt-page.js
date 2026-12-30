@@ -579,7 +579,7 @@
   const visibleName=node.getAttribute('title')||node.getAttribute('aria-label')||rawText(node);
   let fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   try{fromPath=decodeURIComponent(fromPath);}catch{}
-  const cardName=card?rawText(card).split(/\r?\n/).map(value=>value.trim()).find(value=>/\.[a-z0-9]{1,12}$/i.test(value)):'';
+  const cardName=card?String(card.innerText||card.textContent||'').split(/\r?\n/).map(value=>normalized(value)).find(value=>/\.[a-z0-9]{1,12}$/i.test(value)):'';
   const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open(?: file| in (?:canvas|excel|word))?|file|view|preview)$/i.test(visibleName)?'':visibleName)||cardName||fromPath;
   let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
   if(!name||name==='.')name='download';
@@ -615,7 +615,15 @@
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
   if(excluded(node)){
-   if(node.matches('button,[role="button"]')&&layoutVisible(node))return [...node.querySelectorAll('img,audio,video')].map(markdown).filter(Boolean).join('\n\n');
+   if(node.matches('button,[role="button"]')&&layoutVisible(node)){
+    // File cards are commonly exposed as a button-like wrapper. The normal
+    // chrome filter intentionally excludes controls, so recover durable file
+    // links before dropping that wrapper or the filenames survive only as
+    // detached plain text elsewhere in the message.
+    const files=[...node.querySelectorAll('a[href]')].map(fileArtifactMarkdown).filter(Boolean);
+    if(files.length)return files.join('\n');
+    return [...node.querySelectorAll('img,audio,video')].map(markdown).filter(Boolean).join('\n\n');
+   }
    return '';
   }
   if(node.matches(citationSelector)){
