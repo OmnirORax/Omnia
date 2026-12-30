@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseFileArtifactTitle} from '../src/text/fileArtifacts.ts';
+import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon} from '../src/text/fileArtifacts.ts';
 
 const encode=value=>'omnium-file:'+encodeURIComponent(JSON.stringify(value));
 
@@ -148,4 +148,22 @@ test('Builder file diagnostics are bounded to public controls on the correlated 
  assert.ok(!branch.includes('outerHTML'));
  assert.ok(!branch.includes('__react'));
  assert.ok(page.includes("message:'LIVE DIAG file-dom response '"));
+});
+
+test('file outputs preserve inline/card presentation and safe file-type accents',()=>{
+ const file={id:'a',name:'report.pdf',action:true,presentation:'card',iconColor:'rgb(220, 30, 50)'};
+ assert.deepEqual(parseFileArtifactTitle(encode(file)),file);
+ assert.deepEqual(fileArtifactIcon(file),{label:'PDF',color:file.iconColor});
+ assert.equal(fileArtifactIcon({id:'b',name:'dataset.xlsx'}).label,'XLS');
+ assert.equal(fileArtifactIcon({id:'c',name:'document.docx'}).label,'DOC');
+ assert.equal(parseFileArtifactTitle(encode({...file,iconColor:'red;position:fixed'})),undefined);
+ assert.equal(parseFileArtifactTitle(encode({...file,presentation:'unknown'})),undefined);
+});
+test('semantic appearance marker accepts only bounded colors and no arbitrary styles',()=>{
+ const style=value=>'omnium-style:'+encodeURIComponent(JSON.stringify(value));
+ const value={color:'rgb(34, 197, 94)',background:'rgba(34, 197, 94, 0.15)',badge:true};
+ assert.deepEqual(parseResponseTextAppearance(style(value)),value);
+ assert.equal(parseResponseTextAppearance(style({color:'red;position:fixed'})),undefined);
+ assert.equal(parseResponseTextAppearance(style({background:'url(https://example.com)'})),undefined);
+ assert.equal(parseResponseTextAppearance(style({badge:true})),undefined);
 });

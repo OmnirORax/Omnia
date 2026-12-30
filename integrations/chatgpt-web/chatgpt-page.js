@@ -1025,8 +1025,33 @@
   void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-dom '+snapshot.slice(0,16000)});
  }
  // Exact resource row tokens exclude descendant hover/focus variants.
+ // Preserve explicit semantic color without importing the source application's CSS.
+ const colorValue=value=>{
+  const color=String(value||'').trim();
+  return /^(?:#[0-9a-f]{3,8}|(?:rgba?|oklch|oklab|color)\([a-z0-9.%+\-\s,/]+\))$/i.test(color)&&color.length<=100?color:'';
+ };
+ function chromaticColor(color){
+  if(/^rgba?\(/i.test(color)){const nums=color.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];return nums.length>=3&&Math.max(...nums.slice(0,3))-Math.min(...nums.slice(0,3))>=12&&(nums[3]===undefined||nums[3]>0);}
+  if(/^oklch\(/i.test(color)){const nums=color.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];return nums[1]>=0.025;}
+  if(/^oklab\(/i.test(color)){const nums=color.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];return Math.hypot(nums[1]||0,nums[2]||0)>=0.025;}
+  if(/^color\(/i.test(color)){const nums=color.replace(/^color\([a-z0-9-]+\s+/i,'').match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];return nums.length>=3&&Math.max(...nums.slice(0,3))-Math.min(...nums.slice(0,3))>=0.045;}
+  if(/^#[0-9a-f]{6}$/i.test(color)){const nums=color.slice(1).match(/../g).map(s=>parseInt(s,16));return Math.max(...nums)-Math.min(...nums)>=12;}
+  return false;
+ }
+ function coloredTextMarkdown(node,value){
+  // Restrict markers to leaf inline text, never nest a link or other control.
+  if(!node.matches('span,strong,b,em,i,small,mark,p')||node.querySelector('a,button,input,[role="link"],[role="button"],pre,code,img,svg,strong,b,em,i')||value.includes('omnium-style:')||!value.trim()||value.length>1000)return value;
+  const style=getComputedStyle(node),parent=node.parentElement&&getComputedStyle(node.parentElement);
+  const color=colorValue(style.color),background=colorValue(style.backgroundColor);
+  const badge=chromaticColor(background)||Boolean(chromaticColor(color)&&background&&background!=='rgba(0, 0, 0, 0)'&&background!=='rgb(0 0 0 / 0)'&&parseFloat(style.borderRadius)>0);
+  const explicit=chromaticColor(color)&&color!==colorValue(parent?.color);
+  if(!badge&&!explicit)return value;
+  const body=value.trim().replace(/(?<!\\)[\[\]]/g,ch=>'\\'+ch);
+  const metadata={...(color?{color}:{}),...(badge&&background?{background}:{}),...(badge?{badge:true}:{})};
+  return value.slice(0,value.indexOf(value.trim()))+'['+body+'](<#> "omnium-style:'+encodeURIComponent(JSON.stringify(metadata))+'")'+value.slice(value.indexOf(value.trim())+value.trim().length);
+ }
  const resourceRowSelector='[class~="group/resource-row"],[class~="group/resource-card"]';
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
+ const semanticSelector='span[style],span[class],mark,small,[data-testid*="badge" i],h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -1222,9 +1247,13 @@
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
   const id=fileId||url.origin+url.pathname;
   const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
-  const metadata={id:action?fileActionIds.get(node):id,name,kind,...(action?{action:true}:{}),...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
+  const presentation=resourceRow?'card':node.matches('[role="link"],a')?'inline':undefined;
+  const icon=resourceRow&&preview?.querySelector('svg');
+  const iconColor=icon?colorValue(getComputedStyle(icon).color):'';
+  const metadata={id:action?fileActionIds.get(node):id,name,kind,...(presentation?{presentation}:{}),...(chromaticColor(iconColor)?{iconColor}:{}),...(action?{action:true}:{}),...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
-  const label=mdEscape(name).replace(/\\_/g,'_').replace(/[\[\]]/g,ch=>'\\'+ch);
+  const displayName=presentation==='inline'?(normalized(node.innerText||node.textContent)||actionLabel||name):name;
+  const label=mdEscape(displayName).replace(/\\_/g,'_').replace(/[\[\]]/g,ch=>'\\'+ch);
   return '['+label+'](<'+(action?'#':url.href).replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+marker+'")';
  }
  function citationMarkdown(node){
@@ -1243,12 +1272,16 @@
   }
   return links.join(' ');
  }
+ function joinResponseBlocks(parts){
+  const cardBlock=part=>part.trim().split('\n').every(line=>/\]\(<[^>]+> "omnium-file:[^"]*%22presentation%22%3A%22card%22[^"]*"\)$/.test(line));
+  return parts.reduce((out,part,index)=>out+(index?(cardBlock(parts[index-1])&&cardBlock(part)?'\n':'\n\n'):'')+part,'');
+ }
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
   if(node.matches(resourceRowSelector)){
    const files=[...node.querySelectorAll('button[aria-label="Download file"]')].map(fileArtifactMarkdown).filter(Boolean);
-   if(files.length)return '\n\n'+files.join('\n\n')+'\n\n';
+   if(files.length)return '\n\n'+files.join('\n')+'\n\n';
   }
   if(node.nodeType===1&&node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')){
    const file=fileArtifactMarkdown(node);
@@ -1298,10 +1331,10 @@
     if(child.nodeType===1&&(blockTag.test(child.tagName.toUpperCase())||child.matches(resourceRowSelector)||child.matches('.katex-display')||child.matches('math[display="block"]'))){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
     else inline=appendInline(inline,markdown(child));
    }
-   flush();return out.join('\n\n');
+   flush();return joinResponseBlocks(out);
   };
   const wrap=marker=>{
-   const value=children().replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_');
+   const value=coloredTextMarkdown(node,children().replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_'));
    const body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;
   };
   if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
@@ -1377,8 +1410,8 @@
    const line=row=>'| '+Array.from({length:width},(_,i)=>row[i]||'').join(' | ')+' |';
    return [line(rows[0]),line(Array(width).fill('---')),...rows.slice(1).map(line)].join('\n');
   }
-  if(blockTag.test(tag))return blocks();
-  return children();
+  if(blockTag.test(tag))return coloredTextMarkdown(node,blocks());
+  return coloredTextMarkdown(node,children());
  }
  function childrenForCell(cell){return markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n+/g,' ');}
  function contentText(node,formatted=true){
@@ -1428,10 +1461,10 @@
    // Direct text children matter as much as preceding element siblings.
    const siblings=[...container.childNodes],earlier=siblings.slice(0,siblings.indexOf(child));
    if(container.matches('[role="toolbar"]'))continue;
-   const text=earlier.map(child=>replyContentText(child)).filter(t=>t.trim()).join('\n\n');
+   const text=joinResponseBlocks(earlier.map(child=>replyContentText(child)).filter(t=>t.trim()));
    if(text)parts.unshift(text);
   }
-  return parts.join('\n\n').trim();
+  return joinResponseBlocks(parts).trim();
  }
 
  // Some layouts put the rendered response in a shared presentation branch

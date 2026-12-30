@@ -281,7 +281,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     const control=el('span',label,{role:'link','aria-label':label});control.click=()=>fileClicks.push(name);
     return el('p','',{},[el('strong',first),el('span','',{},[el('strong','_')]),el('span','',{},[el('strong',second)]),el('strong','_'),el('span','',{},[el('strong',last)]),el('span',' · Empty report'),el('br'),control]);
    });
-   answer.children.push(...inline);for(const child of answer.children)child.parent=answer;
+   // A colored status badge, a neutral prose lookalike and separate link labels.
+   const badge=el('span','3 files recreated ✓',{class:'status-badge'});
+   badge.fixtureStyle={color:'rgb(34, 197, 94)',backgroundColor:'rgba(34, 197, 94, 0.15)',borderRadius:'6px'};
+   const status=el('p','',{},[badge]);
+   const emphasis=el('span','Warning',{class:'colored-text'});emphasis.fixtureStyle={color:'rgb(245, 158, 11)'};
+   const neutral=el('span',' plain text',{class:'neutral-text'});neutral.fixtureStyle={color:'rgb(220, 220, 220)'};
+   const colors=el('p','',{},[emphasis,neutral]);
+   answer.children.push(status,colors,...inline);for(const child of answer.children)child.parent=answer;
    if(turnLayout==='plainBoundary'){
     const group=el('div','',{},cards);user.children.push(group);group.parent=user;
    }else{answer.children.push(...cards);for(const card of cards)card.parent=answer;}
@@ -341,7 +348,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
-   HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
+   HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
    Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
  });
@@ -1382,6 +1389,13 @@ test('native generated-file resource cards serialize all filenames and actionabl
  assert.ok(!result.text.includes('****'),result.text);
  assert.ok(!result.text.includes('empty_report_again.pdfempty_dataset_again.xlsx'),result.text);
  assert.equal(result.text.split('(<#> "omnium-file:').length-1,6,result.text);
+ const markers=[...result.text.matchAll(/omnium-file:([^"]+)"/g)].map(match=>JSON.parse(decodeURIComponent(match[1])));
+ assert.deepEqual(markers.map(marker=>marker.presentation),['inline','inline','inline','card','card','card']);
+ for(const label of ['Download PDF','Download Excel','Download DOCX'])assert.ok(result.text.includes('['+label+']'),result.text);
+ const colors=[...result.text.matchAll(/omnium-style:([^"]+)"/g)].map(match=>JSON.parse(decodeURIComponent(match[1])));
+ assert.deepEqual(colors,[{color:'rgb(34, 197, 94)',background:'rgba(34, 197, 94, 0.15)',badge:true},{color:'rgb(245, 158, 11)'}]);
+ const cardLines=result.text.split('\n').filter(line=>line.includes('%22presentation%22%3A%22card%22'));
+ assert.equal(cardLines.length,3);assert.ok(result.text.includes(cardLines.join('\n')),result.text);
 });
 
 test('plain correlated reply preserves native cards with hover wrappers and inline download',async()=>{

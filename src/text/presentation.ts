@@ -1,6 +1,6 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseSliderPointerValue,type ResponseWidget} from './responseWidgets.ts';
-import {parseFileArtifactTitle} from './fileArtifacts.ts';
+import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
@@ -48,7 +48,7 @@ function documentLink(doc:Text,node:SyntaxNode){
  if(from>=to)return;
  const titleNode=node.getChild('LinkTitle');
  const title=titleNode?doc.sliceString(titleNode.from+1,titleNode.to-1).replace(/\\(["\\])/g,'$1'):destination;
- const citation=title.startsWith('omnium-citation:'),file=parseFileArtifactTitle(title);
+ const citation=title.startsWith('omnium-citation:'),file=parseFileArtifactTitle(title),icon=file?.presentation==='card'?fileArtifactIcon(file):undefined;
  let href:string;
  const fileAction=Boolean(file?.action)&&raw==='#';
  try{
@@ -61,7 +61,7 @@ function documentLink(doc:Text,node:SyntaxNode){
    href=parsed.href;
   }
  }catch{return;}
- return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.action?{'data-file-action':'true'}:{}),...(file.kind?{'data-artifact-kind':file.kind}:{}),...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
+ return {from,to,citation,file,attributes:{href,...(file?{download:file.name,'data-document-file':'true','data-file-id':file.id,'data-file-name':file.name,...(file.presentation?{'data-file-presentation':file.presentation}:{}),...(icon?{'data-file-icon':icon.label,style:'--document-file-accent:'+icon.color}:{}),...(file.action?{'data-file-action':'true'}:{}),...(file.kind?{'data-artifact-kind':file.kind}:{}),...(file.mimeType?{'data-file-type':file.mimeType}:{}),...(file.size!==undefined?{'data-file-size':String(file.size)}:{}),'aria-label':'Open or download '+file.name}:{}),target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
   title:citation?title.slice('omnium-citation:'.length):file?file.name:title}};
 }
 
@@ -101,8 +101,15 @@ const documentLinkEvents=EditorView.domEventHandlers({
 });
 const documentLinkTheme=EditorView.theme({
  '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(3px, 0.19em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.26em',cursor:'pointer'},
- '.document-external-link.document-file-artifact':{display:'inline-flex',alignItems:'center',gap:'0.4em',padding:'0.22em 0.55em',marginInline:'0.12em',border:'1px solid currentColor',borderRadius:'0.45em',textDecoration:'none',fontWeight:'600',maxWidth:'100%',overflowWrap:'anywhere'},
- '.document-external-link.document-file-artifact::before':{content:'"↧"',fontWeight:'700'},
+ '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)':{display:'inline-flex',alignItems:'center',gap:'0.4em',padding:'0.22em 0.55em',marginInline:'0.12em',border:'1px solid currentColor',borderRadius:'0.45em',textDecoration:'none',fontWeight:'600',maxWidth:'100%',overflowWrap:'anywhere'},
+ '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)::before':{content:'"↧"',fontWeight:'700'},
+ '.document-external-link.document-file-inline':{fontWeight:'inherit',padding:'0',margin:'0',border:'none'},
+ '.document-external-link.document-file-card':{display:'flex',gap:'0.7em',boxSizing:'border-box',width:'100%',maxWidth:'100%',margin:'0',padding:'0.48em 0.65em',border:'none',borderInlineStart:'3px solid var(--document-file-accent)',borderRadius:'0.2em',background:'color-mix(in srgb, currentColor 5%, transparent)',textDecoration:'none',fontWeight:'600',overflowWrap:'anywhere'},
+ '.document-external-link.document-file-card::before':{content:'attr(data-file-icon)',fontFamily:'system-ui,sans-serif',fontSize:'0.72em',fontWeight:'700',letterSpacing:'0.025em',color:'var(--document-file-accent)',border:'1px solid var(--document-file-accent)',borderRadius:'0.24em',padding:'0.15em 0.25em',minWidth:'2.7em',textAlign:'center',flexShrink:'0'},
+ '.document-external-link.document-file-card:hover':{background:'color-mix(in srgb, currentColor 12%, transparent)'},
+ '.cm-line.document-file-card-line':{paddingBlock:'1px'},
+ '.document-response-color':{boxDecorationBreak:'clone'},
+ '.document-response-badge':{borderRadius:'0.35em',padding:'0.12em 0.44em',fontSize:'0.9em',fontWeight:'600',boxDecorationBreak:'clone'},
  '.document-external-link.document-citation':{
   border:'2px solid '+UI_DECORATION.color,borderRadius:'0.55em',boxShadow:UI_DECORATION.shadow,
   paddingInline:'0.32em',marginInline:'0.12em',textDecoration:'none',boxDecorationBreak:'clone',
@@ -464,11 +471,28 @@ export function documentPresentation(read: () => World) {
                   return false;
                 }
               }
+              if(node.name==='Link'){
+                const url=node.node.getChild('URL'),title=node.node.getChild('LinkTitle');
+                const appearance=url&&title&&doc.sliceString(url.from,url.to).replace(/^<|>$/g,'')==='#'?parseResponseTextAppearance(doc.sliceString(title.from+1,title.to-1)):undefined;
+                const marks=node.node.getChildren('LinkMark');
+                if(appearance&&marks.length>=2&&marks[0].to<marks[1].from){
+                  const from=marks[0].to,to=marks[1].from;
+                  const style=[appearance.color?'color:'+appearance.color:'',appearance.background?'background-color:'+appearance.background:''].filter(Boolean).join(';');
+                  ranges.push(Decoration.mark({tagName:'span',class:appearance.badge?'document-response-color document-response-badge':'document-response-color',attributes:{style}}).range(from,to));
+                  ranges.push(Decoration.replace({}).range(node.from,from),Decoration.replace({}).range(to,node.to));
+                  for(const escape of node.node.getChildren('Escape'))if(escape.from>=from&&escape.to<=to)ranges.push(Decoration.replace({}).range(escape.from,escape.from+1));
+                  return false;
+                }
+              }
               const parsedLink=documentLink(doc,node.node);
               // File markers are opaque transport metadata, not visible source.
               const link=editing&&!parsedLink?.file?undefined:parsedLink;
               if(link){
-                ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact':link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact'+(link.file.presentation?' document-file-'+link.file.presentation:''):link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                if(link.file?.presentation==='card'){
+                  const line=doc.lineAt(node.from);
+                  if(line.from===node.from&&line.to===node.to)ranges.push(Decoration.line({class:'document-file-card-line'}).range(line.from));
+                }
                 if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
                 if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
                 for(const escape of node.node.getChildren('Escape')){
