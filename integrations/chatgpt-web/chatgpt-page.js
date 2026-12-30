@@ -529,7 +529,7 @@
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,'+mathSelector+','+citationSelector;
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -621,7 +621,16 @@
    const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
   }
-  if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');
+  if(['IMG','AUDIO','VIDEO'].includes(tag)){
+   const kind=tag==='IMG'?'image':tag.toLowerCase();
+   const label=node.getAttribute('alt')||node.getAttribute('aria-label')||kind;
+   const source=node.currentSrc||node.getAttribute('src')||node.querySelector('source[src]')?.getAttribute('src');
+   try{
+    const url=new URL(source,location.href);
+    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,'\\if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');')+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
+   }catch{}
+   return mdEscape(label);
+  }
   if(node.matches(mathSelector)){
    const annotation=node.querySelector('annotation[encoding="application/x-tex"]');
    const tex=annotation?.textContent??(annotation?rawText(annotation):'');
