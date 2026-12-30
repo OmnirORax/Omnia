@@ -1,4 +1,5 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
+import {parseResponseWidget,responseWidgetValue,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle} from './fileArtifacts.ts';
 import {activateBuilderFile} from './webBuilder.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
@@ -81,6 +82,28 @@ const documentLinkTheme=EditorView.theme({
   paddingInline:'0.32em',marginInline:'0.12em',textDecoration:'none',boxDecorationBreak:'clone',
  },
 });
+
+class DocumentResponseWidget extends WidgetType {
+ constructor(readonly snapshot:ResponseWidget){super();}
+ eq(other:DocumentResponseWidget){return JSON.stringify(this.snapshot)===JSON.stringify(other.snapshot);}
+ toDOM(){
+  const w=this.snapshot;
+  const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
+  span.title='Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
+  span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
+  span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
+  const label=document.createElement('span');label.textContent=w.label;span.append(label);
+  if(w.kind==='choice'){
+   const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');span.append(indicator);
+  }
+  if(w.kind==='slider'){
+   const meter=document.createElement('meter');meter.min=w.min;meter.max=w.max;meter.value=w.value;meter.style.width='4em';meter.setAttribute('aria-hidden','true');span.append(meter);
+  }
+  const value=document.createElement('span');value.textContent=responseWidgetValue(w);span.append(value);
+  return span;
+ }
+ ignoreEvent(){return false;}
+}
 
 class DocumentMediaWidget extends WidgetType {
  readonly kind:string;readonly url:string;readonly label:string;
@@ -286,6 +309,14 @@ export function documentPresentation(read: () => World) {
             if(!linksSeen.has(node.from)){
               linksSeen.add(node.from);
               const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
+              if(!editing&&node.name==='Link'){
+                const url=node.node.getChild('URL'),title=node.node.getChild('LinkTitle');
+                const snapshot=url&&title?parseResponseWidget(doc.sliceString(url.from,url.to).replace(/^<|>$/g,''),doc.sliceString(title.from+1,title.to-1)):undefined;
+                if(snapshot){
+                  ranges.push(Decoration.replace({widget:new DocumentResponseWidget(snapshot)}).range(node.from,node.to));
+                  return false;
+                }
+              }
               const link=editing?undefined:documentLink(doc,node.node);
               if(link){
                 ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact':link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));

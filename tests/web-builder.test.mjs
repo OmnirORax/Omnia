@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {parseResponseWidget,responseWidgetValue} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -142,7 +143,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false}){
  let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -258,6 +259,17 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     el('p','After formula.'),
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
+  }
+  if(widgets){
+   const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
+   const answer=turn.children[0];answer.innerText='';
+   const checkbox=el('button','',{'role':'checkbox','aria-label':'Enable option','aria-checked':'true'});
+   const slider=el('div','',{'role':'slider','aria-label':'Amount','aria-valuemin':'0','aria-valuemax':'10','aria-valuenow':'4','aria-valuetext':'Four','aria-disabled':'true'});
+   const select=el('select','',{'aria-label':'Choice'},[el('option','Alpha',{value:'a'}),el('option','Beta',{value:'b',selected:''})]);
+   const hidden=el('input','',{type:'range','aria-label':'Hidden','value':'2'});hidden.hidden=true;
+   const toolbar=el('div','',{role:'toolbar'},[el('button','',{'role':'switch','aria-label':'Chrome','aria-checked':'true'})]);
+   answer.children=[el('p','Before'),checkbox,slider,select,hidden,toolbar,el('p','After')];
+   for(const child of answer.children)child.parent=answer;
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
@@ -1202,4 +1214,32 @@ test('Builder prompt recovers dropped files from DataTransfer items when files i
  const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
  handlers.get('drop')(event);
  assert.deepEqual(received,[[file]]);
+});
+
+test('response widget adapters persist ordered typed snapshots without capturing chrome',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',widgets:true});
+ assert.equal(result.type,'complete',result.message);
+ const extract=text=>[...text.matchAll(/<((?:omnium-widget:)[a-z0-9-]+)> "(omnium-widget:[^"]+)"/g)].map(match=>parseResponseWidget(match[1],match[2]));
+ const widgets=extract(result.text);
+ assert.equal(widgets.length,3,result.text);
+ assert.ok(widgets.every(Boolean));
+ assert.deepEqual(widgets.map(w=>[w.kind,w.label,responseWidgetValue(w)]),[['choice','Enable option','On'],['slider','Amount','Four'],['dropdown','Choice','Beta']]);
+ assert.equal(widgets[1].disabled,true);assert.equal(widgets[1].max,10);assert.equal(widgets[1].value,4);
+ assert.equal(widgets[2].optionsKnown,true);assert.equal(widgets[2].options.length,2);
+ assert.ok(result.text.startsWith('Before'));assert.ok(result.text.endsWith('After'));
+ assert.ok(!result.text.includes('Hidden'));assert.ok(!result.text.includes('Chrome'));
+ for(const report of reports.filter(r=>typeof r.text==='string')){
+  for(const widget of extract(report.text))assert.equal(widget.id,widgets.find(w=>w.label===widget.label).id);
+ }
+});
+test('response widget snapshots reject unknown versions, forged ids and out-of-range values',()=>{
+ const snapshot={version:1,id:'widget-session-1',kind:'slider',label:'Amount',disabled:false,min:0,max:10,value:5};
+ const title=w=>'omnium-widget:'+encodeURIComponent(JSON.stringify(w));
+ const destination='omnium-widget:'+snapshot.id;
+ assert.deepEqual(parseResponseWidget(destination,title(snapshot)),snapshot);
+ assert.equal(parseResponseWidget(destination,title({...snapshot,version:2})),undefined);
+ assert.equal(parseResponseWidget('omnium-widget:widget-other',title(snapshot)),undefined);
+ assert.equal(parseResponseWidget(destination,title({...snapshot,value:20})),undefined);
+ assert.equal(parseResponseWidget(destination,title({...snapshot,step:0})),undefined);
+ assert.equal(parseResponseWidget(destination,'omnium-widget:%'),undefined);
 });

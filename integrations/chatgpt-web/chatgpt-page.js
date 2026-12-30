@@ -533,7 +533,66 @@
  // whitespace stays untouched. Plain layouts retain the existing fallback.
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
- const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector;
+ const responseWidgetSelector='input[type="checkbox"],input[type="radio"],input[type="range"],select,[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
+ const responseWidgetIds=new WeakMap();let responseWidgetSequence=0;
+ const responseWidgetSession=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+ const widgetString=value=>normalized(String(value??'')).slice(0,240);
+ const widgetNumber=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):undefined;
+ function widgetLabel(node,fallback){
+  const labelledBy=(node.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById?.(id)).filter(visible).map(label=>label.textContent).join(' ');
+  const htmlLabel=[...(node.labels||[])].filter(visible).map(label=>label.textContent).join(' ');
+  return widgetString(node.getAttribute('aria-label')||labelledBy||htmlLabel||node.closest('label')?.textContent||node.getAttribute('title')||fallback)||fallback;
+ }
+ const responseWidgetAdapters=[
+  {kind:'choice',selector:'input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"],[role="switch"]',read(node){
+   const variant=node.getAttribute('role')||node.getAttribute('type');
+   if(!['checkbox','radio','switch'].includes(variant))return;
+   const aria=node.getAttribute('aria-checked');
+   if(node.tagName!=='INPUT'&&!['true','false','mixed'].includes(aria))return;
+   const checked=node.indeterminate===true||aria==='mixed'?'mixed':aria==='true'?true:aria==='false'?false:typeof node.checked==='boolean'?node.checked:node.getAttribute('checked')!==null;
+   return {variant,checked};
+  }},
+  {kind:'slider',selector:'input[type="range"],[role="slider"]',read(node){
+   const native=node.tagName==='INPUT';
+   const min=widgetNumber(node.getAttribute('aria-valuemin')??node.getAttribute('min'))??0;
+   const max=widgetNumber(node.getAttribute('aria-valuemax')??node.getAttribute('max'))??100;
+   const value=widgetNumber(node.getAttribute('aria-valuenow')??(native?(node.value??node.getAttribute('value')):null));
+   const step=widgetNumber(node.getAttribute('step'))??(native&&node.getAttribute('step')!=='any'?1:undefined);
+   if(value===undefined||min>max||value<min||value>max)return;
+   return {min,max,value,...(step!==undefined&&step>0?{step}:{}),...(node.getAttribute('aria-valuetext')?{valueText:widgetString(node.getAttribute('aria-valuetext'))}:{})};
+  }},
+  {kind:'dropdown',selector:'select,[role="combobox"]',read(node){
+   if(node.multiple||node.getAttribute('aria-multiselectable')==='true'||node.matches('input,textarea,[contenteditable="true"]'))return;
+   const native=node.tagName==='SELECT';
+   const options=[...node.querySelectorAll(native?'option':'[role="option"]')].filter(option=>native||visible(option)).slice(0,40).map(option=>({
+    label:widgetString(option.textContent),value:widgetString(option.value??option.getAttribute('value')??option.getAttribute('data-value')??option.textContent),
+    selected:typeof option.selected==='boolean'?option.selected:option.getAttribute('aria-selected')==='true'||option.getAttribute('selected')!==null,
+    disabled:option.disabled===true||option.getAttribute('disabled')!==null||option.getAttribute('aria-disabled')==='true'
+   }));
+   const selected=options.find(option=>option.selected)||(native?options.find(option=>option.value===node.value):undefined);
+   const value=widgetString(selected?.label??(native?node.value:node.getAttribute('aria-valuetext')||node.textContent));
+   return {value,options,optionsKnown:native&&node.querySelectorAll('option').length<=40};
+  }}
+ ];
+ function responseWidget(node){
+  if(!node.matches(responseWidgetSelector)||!visible(node))return;
+  // Only controls in a recognizable reply body; never conversation chrome,
+  // composer inputs, source/file controls, activity controls or Markdown tasks.
+  const body=node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
+  if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',li,[data-file-id],[data-file-name]'))return;
+  const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
+  const state=adapter?.read(node);if(!adapter||!state)return;
+  let id=responseWidgetIds.get(node);
+  if(!id){id='widget-'+responseWidgetSession+'-'+(++responseWidgetSequence);responseWidgetIds.set(node,id);}
+  return {version:1,id,kind:adapter.kind,label:widgetLabel(node,adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':'Dropdown'),disabled:node.disabled===true||node.getAttribute('disabled')!==null||node.getAttribute('aria-disabled')==='true',...state};
+ }
+ function responseWidgetMarkdown(node){
+  const widget=responseWidget(node);if(!widget)return;
+  const value=widget.kind==='choice'?(widget.checked==='mixed'?'Mixed':widget.checked?'On':'Off'):widget.kind==='slider'?(widget.valueText||String(widget.value)):(widget.value||'No selection');
+  const label=mdEscape(widget.label+' · '+value).replace(/[\[\]]/g,'\\$&');
+  return '['+label+'](<omnium-widget:'+widget.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(widget)).replace(/"/g,'%22')+'")';
+ }
+ const semanticSelector='h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -732,6 +791,7 @@
    const file=fileArtifactMarkdown(node);
    if(file)return file;
   }
+  const widget=responseWidgetMarkdown(node);if(widget)return widget;
   if(excluded(node)){
    if(node.matches('button,[role="button"]')&&layoutVisible(node)){
     const file=fileArtifactMarkdown(node);
@@ -852,6 +912,7 @@
  function contentText(node,formatted=true){
   if(node.nodeType===3)return String(node.nodeValue??'');
   if(!layoutVisible(node))return '';
+  if(formatted&&node.matches(responseWidgetSelector)){const widget=responseWidgetMarkdown(node);if(widget)return widget;}
   if(node.matches(chromeOnly))return formatted?markdown(node):'';
   if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
   // Fast path: normal rendered prose. Recursion is limited to the small
