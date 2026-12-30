@@ -139,6 +139,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
+  const builderAvailable=!builderButton.hidden;
+  let aiMode:'builder'|'actor'='actor';
+  try{if(builderAvailable&&(sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))==='builder'||(!sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))&&sessionStorage.getItem('omnium.builder-link.1:'+JSON.stringify(origin))==='1')))aiMode='builder';}catch{}
+  const modeButton=makeButton('Actor');
+  const isBuilder=()=>aiMode==='builder';
   const speedLabel=document.createElement('label'),speedSlider=document.createElement('input');
   speedLabel.className='scene-slider scene-value-box';
   speedLabel.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap';
@@ -237,13 +242,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
     readAloud.hidden=!builderLinked;readAloud.disabled=busy||!builderLinked;
-    regenerate.disabled=busy||(!builderLinked&&(!selectedAccount()?.connected||!model.value));
+    regenerate.disabled=busy||(isBuilder()?!builderLinked:(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=voicePending||(!chatting&&(builderLinked?busy&&!voiceActive:(loading||!model.value)));
-    builderButton.style.display=builderLinked||builderRunning?'none':'';
+    send.disabled=voicePending||(!chatting&&(isBuilder()?(busy&&!voiceActive||(!builderLinked&&!draftText().trim()&&!attachments.length)):(loading||!model.value)));
+    builderButton.style.display='none';
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
@@ -262,7 +267,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     diagnosticRun.disabled=!diagnosticsAbort&&(busy||!selectedAccount()?.connected||!model.value);
     diagnosticScenario.disabled=busy;
-    setIcon(send,builderLinked&&voiceActive?'End Voice':chatting?'Stop':builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
+    setIcon(send,isBuilder()&&builderLinked&&voiceActive?'End Voice':chatting?'Stop':isBuilder()&&builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
+    syncModeControls();
   }
   function selectModel(preferred=''){
     const selected=models.find(m=>m.slug===model.value);
@@ -404,7 +410,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   regenerate.onclick=()=>{
     if(!editor||chatting||loading)return;
-    if(builderLinked||builderLinkWanted||visibleMessages(editor.state.doc.toString()).at(-1)?.role==='assistant'&&/\*\*Builder\*\*/.test(editor.state.doc.toString().slice(visibleMessages(editor.state.doc.toString()).at(-1)!.from))){void retryBuilder();return;}
+    if(isBuilder()){void retryBuilder();return;}
     const messages=visibleMessages(editor.state.doc.toString());
     const cursor=editor.state.selection.main.head;
     let p=messages.length-1;while(p>=0&&messages[p].from>cursor)p--;
@@ -845,13 +851,23 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
+  controls.replaceChildren(modeButton,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,builderDiagnostics,builderSyncButton]};
+  const modeDisplays=new Map<HTMLElement,string>();
+  for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
+  function syncModeControls(){
+    modeButton.textContent=isBuilder()?'Builder':'Actor';modeButton.hidden=!builderAvailable;modeButton.disabled=chatting||loading||voiceActive||voicePending;
+    modeButton.setAttribute('aria-label','AI mode: '+modeButton.textContent+' (switch mode)');
+    for(const mode of ['actor','builder'] as const)for(const item of modeCapabilities[mode])item.style.display=mode===aiMode?(modeDisplays.get(item)??''):'none';
+    for(const tab of categoryTabs){const applicable=[...tab.body.children].some(item=>!modeCapabilities[isBuilder()?'actor':'builder'].includes(item as HTMLElement));tab.heading.hidden=!applicable;if(!applicable){tab.body.hidden=true;tab.heading.setAttribute('aria-expanded','false');}}
+  }
+  modeButton.onclick=()=>{if(modeButton.disabled)return;aiMode=isBuilder()?'actor':'builder';try{sessionStorage.setItem('omnium.ai-mode:'+JSON.stringify(origin),aiMode);}catch{}updateControls();};
   let builderActivity:({type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean;source:'manual'|'outbound'})|undefined;
   function toggleBuilderProgress(){
     const activity=builderActivity;
@@ -872,7 +888,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(builderLinked&&voiceActive){voicePending=startBuilderVoice(true);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(builderLinked){if(!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice();if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
+  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice();if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
@@ -1333,7 +1349,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   ];
   const draftShortcuts=new Compartment();
   const draftBindings=()=>Prec.highest(keymap.of([
-    {key:'Mod-Enter',run:()=>{if(!chatting){if(builderLinked)void buildWithWeb();else void sendChat();}return true;}},
+    {key:'Mod-Enter',run:()=>{if(!chatting&&(draftText().trim()||attachments.length)){if(isBuilder())void buildWithWeb();else void sendChat();}return true;}},
     {key:'Escape',run:v=>{if(headingMenu){headingMenu.remove();headingMenu=undefined;return true;}return closeSearchPanel(v)||singleCursor(v);}},
     ...remapDocumentBindings(editingBindings.map(binding=>{
       const route=(run:typeof binding.run):typeof binding.run=>run===undo||run===redo?v=>{
