@@ -1,4 +1,6 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
+const BRIDGE_REVISION='widget-actions-20261231-v2';
+const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
 // A short display identity belongs to the target tab, not the current selection.
@@ -37,7 +39,7 @@ async function listBuilderTabs(sender,documentId){
 }
 const conversationTitle=tab=>typeof tab?.title==='string'?tab.title.trim().slice(0,200):'';
 const connectionInfo=link=>({connectionLabel:link.connectionLabel,conversationTitle:link.conversationTitle});
-const readyEvent=link=>({type:'ready',...(link.documentId?connectionInfo(link):{})});
+const readyEvent=link=>({type:'ready',...(link.documentId?{...connectionInfo(link),...bridgeInfo()}: {})});
 const currentBinding=link=>Boolean(link&&bindings.get(link.target)===link);
 const currentJob=job=>Boolean(job&&documentJobs.get(job.key)===job);
 const docKey=(source,documentId)=>source+':'+documentId;
@@ -120,6 +122,7 @@ const bridgeProbes=new Map(),lastRecovery=new Map();
 async function probePage(tabId){
  const reply=await chrome.tabs.sendMessage(tabId,{type:'omnium-page-ready'},{frameId:0});
  if(reply?.bridge!==true)throw Error('ChatGPT page bridge did not acknowledge readiness. Reload the paired ChatGPT tab.');
+ if(reply.bridgeRevision!==BRIDGE_REVISION)throw Error('Stale ChatGPT page bridge ('+(reply.bridgeRevision||'unversioned')+'). Reload this ChatGPT tab after updating the Builder extension. No prompt was sent.');
  return reply;
 }
 async function ensurePageBridge(tabId){
@@ -271,6 +274,7 @@ function connectSync(port){
    }
    return;
   }
+  if(message?.type==='bridge-info'){notify(port,{type:'bridge-info',...bridgeInfo()});return;}
   if(message?.type==='list-tabs'){
    try{notify(port,{type:'tabs-result',tabs:await listBuilderTabs(port.sender,documentIdOf(message))});}catch(error){notify(port,{type:'tabs-result',tabs:[],message:error?.message||'Cannot list ChatGPT tabs.'});}return;
   }
@@ -392,6 +396,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  let used=false,job;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(job)release(job,true);});
  port.onMessage.addListener(async message=>{
+  if(!used&&message?.type==='bridge-info'){notify(port,{type:'bridge-info',...bridgeInfo()});return;}
   if(!used){used=true;
    if(!['send','native-retry'].includes(message?.type)||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    const source=port.sender.tab?.id,documentId=documentIdOf(message),key=docKey(source,documentId);

@@ -975,7 +975,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'widget-actions-20261231-v2',binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1187,7 +1187,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'widget-actions-20261231-v2');assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -1431,7 +1431,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'widget-actions-20261231-v2',accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -1527,7 +1527,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'widget-actions-20261231-v2',extensionVersion:'0.1.63'}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -1586,11 +1586,33 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'widget-actions-20261231-v2',extensionVersion:'0.1.63'}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
   release();await new Promise(resolve=>setTimeout(resolve,950));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),true);
  }finally{release?.();closeA?.();closeB?.();delete globalThis.chrome;}
+});
+
+test('document task refuses an outdated extension before transmitting any prompt',async()=>{
+ const fake=fakeRuntime(),controller=new AbortController();
+ try{
+  const result=sendBuilder('do not submit',controller.signal,()=>{},()=>{},()=>{},[],()=>{},false,'doc-a');
+  assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
+  fake.receive({type:'error',message:'Invalid Builder prompt'});
+  await assert.rejects(result,/Outdated Builder extension/);
+  assert.equal(fake.sent.some(message=>message.type==='send'),false);
+ }finally{controller.abort();delete globalThis.chrome;}
+});
+test('document task waits for the current extension version before sending',async()=>{
+ const fake=fakeRuntime(),controller=new AbortController(),diagnostics=[];
+ try{
+  const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
+  assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
+  fake.receive({type:'bridge-info',bridgeRevision:'widget-actions-20261231-v2',extensionVersion:'0.1.63'});
+  assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
+  fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
+  assert.match(diagnostics[0],/widget-bridge.*0\.1\.63/);
+ }finally{controller.abort();delete globalThis.chrome;}
 });

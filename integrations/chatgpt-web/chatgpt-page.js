@@ -3,6 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
+ const PAGE_BRIDGE_REVISION='widget-actions-20261231-v2';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -605,7 +606,7 @@
   capturedWidgets.clear();
   for(const [id,entry] of liveWidgets)if(entry.path!==conversation())liveWidgets.delete(id);
   while(liveWidgets.size>300)liveWidgets.delete(liveWidgets.keys().next().value);
-  return {serialized:snapshots.size,bound:[...snapshots.keys()].filter(id=>liveWidgets.has(id)).length,registry:liveWidgets.size,roots:records.length,session:responseWidgetSession};
+  return {serialized:snapshots.size,bound:[...snapshots.keys()].filter(id=>liveWidgets.has(id)).length,registry:liveWidgets.size,roots:records.length,session:responseWidgetSession,bridgeRevision:PAGE_BRIDGE_REVISION};
  }
  function sameWidgetKeys(widgets,keys){return widgets.length===keys.length&&widgets.every((widget,i)=>widget.key===keys[i]);}
  function recoverWidgetRoot(entry){
@@ -2094,7 +2095,7 @@
  function voiceExit(){return one(visibleMatches(document,'button[aria-label="End voice" i],button[aria-label="End voice mode" i],button[aria-label="Exit voice mode" i],button[aria-label="End conversation" i],button[aria-label="End call" i],button[title="End voice" i],button[title="Exit voice mode" i]'));}
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
-  if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation(),voiceActive:Boolean(voiceExit())});return;}
+  if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),voiceActive:Boolean(voiceExit())});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
    stopSync();sync={id:message.id,path:message.path};

@@ -1134,6 +1134,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.type==='ready')connectedOnce=true;
       handleBuilderEvent(event,announce);
       if(event.type==='error'&&builderLinkWanted){
+        if(/Outdated Builder extension|Stale ChatGPT page bridge/i.test(event.message)){unlinkBuilder(false);return;}
         if(targetId!==undefined&&!connectedOnce){unlinkBuilder(false);return;}
         builderLinked=false;updateControls();
         stopBuilderSync=undefined;
