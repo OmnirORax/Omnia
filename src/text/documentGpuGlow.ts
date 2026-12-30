@@ -81,7 +81,8 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
   }
   if(supported)runs.push(...fragments);
  }
- const shapes=layout.shapes.filter(shape=>shape.x+shape.width>=x&&shape.x<=x+width&&shape.y+shape.height>=y&&shape.y<=y+height);\n return {x,y,width,height,runs,shapes};
+ const shapes=layout.shapes.filter(shape=>shape.x+shape.width>=x&&shape.x<=x+width&&shape.y+shape.height>=y&&shape.y<=y+height);
+ return {x,y,width,height,runs,shapes};
 }
 export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,
  style:CSSStyleDeclaration,left:number,top:number,first:boolean,uiEmbolden?:number):GlyphRun|undefined{
