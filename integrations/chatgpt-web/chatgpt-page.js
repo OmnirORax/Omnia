@@ -1037,7 +1037,8 @@
     if(controls.filter(node=>node.matches(copySelector)).length!==1)break;
     const describe=node=>({label:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',testid:node.getAttribute('data-testid')||'',popup:node.getAttribute('aria-haspopup')||'',state:node.getAttribute('data-state')||''});
     if(controls.length>=3)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry toolbar '+JSON.stringify(controls.map(describe))});
-    const matches=controls.filter(node=>node!==last&&(/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' '))||node.getAttribute('aria-haspopup')==='menu'));
+    const exact=controls.filter(node=>node!==last&&/^more actions$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
+    const matches=exact.length?exact:controls.filter(node=>node!==last&&/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' ')));
     if(matches.length===1&&controls.length>=3)menu=matches[0];
    }
    if(!menu)throw Error('Could not uniquely locate the latest response More menu.');
