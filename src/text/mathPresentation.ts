@@ -1,3 +1,4 @@
+import 'katex/dist/katex.min.css';
 import {syntaxTree} from '@codemirror/language';
 import {StateEffect,StateField,type EditorState,type Range} from '@codemirror/state';
 import {Decoration,EditorView,WidgetType,type DecorationSet} from '@codemirror/view';
@@ -136,6 +137,7 @@ export const documentMathPresentation=[
   // structural glyphs use the native AC approximation supplied by the editor.
   '.document-math math':{fontFamily:'math',fontSize:'inherit',color:'var(--document-text-color, inherit)',textShadow:'var(--document-text-shadow, none)'},
   '.document-math math .document-math-native':{color:'var(--document-math-color, var(--document-text-color, inherit))',textShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math .katex-html':{color:'var(--document-text-color, inherit)',textShadow:'var(--document-text-shadow, none)'},
   '.document-math .katex-html .cm-image-palette':{color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
   '.document-math .katex-html .frac-line':{borderBottomColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
   '.document-math .katex-html .rule':{borderTopColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
