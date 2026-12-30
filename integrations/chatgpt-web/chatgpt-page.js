@@ -1441,12 +1441,15 @@
     }else if(message.action==='open'){
      await ensureOpen();
     }else{
-     const matches=items().filter(node=>label(node)===message.label).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)));
+     if(message.label==='Select model')await ensureOpen();
+     let matches=items().filter(node=>label(node)===message.label).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)));
+     if(message.label==='Select model'&&!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&(/^Select model$/i.test(node.getAttribute('aria-label')||'')||/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(label(node))));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
      if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label);
      await activate(actionable(matches[0]));
      if(!/^(select model|older models)$/i.test(message.label))await ensureOpen();
     }
     const choices=[...new Set(items().map(label))];
+    if(effortState()&&!choices.includes('Select model'))choices.unshift('Select model');
     const diagnostic=[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
     respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState(),error:choices.length||effortState()?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
    })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;

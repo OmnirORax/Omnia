@@ -379,7 +379,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderEffort=document.createElement('input');builderEffort.type='range';builderEffort.step='1';builderEffort.hidden=true;builderEffort.setAttribute('aria-label','Builder reasoning effort');
   const builderEffortLabel=document.createElement('span');builderEffortLabel.hidden=true;
   builderEffort.onchange=()=>{requestBuilderPicker('effort',builderEffort.value);};
-  builderPicker.onclick=()=>{if(!requestBuilderPicker('open'))feedback('Link Builder first.');};
+  builderPicker.onclick=()=>{if(!requestBuilderPicker(builderEffort.hidden?'open':'choose',builderEffort.hidden?undefined:'Select model'))feedback('Link Builder first.');};
   builderChoices.onchange=()=>{if(builderChoices.value)requestBuilderPicker('choose',builderChoices.value);};
   const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud())feedback('Link Builder to ChatGPT first.');};
   const regenerate=makeButton('Regenerate');setIcon(regenerate,'Regenerate');
@@ -1035,7 +1035,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.current)builderPicker.textContent=event.current;else builderPicker.textContent='Model';
       builderChoices.replaceChildren(new Option('Choose model',''),...event.items.map(item=>new Option(item,item)));
       builderChoices.hidden=!event.items.length;
-      builderEffort.hidden=builderEffortLabel.hidden=!event.effort;
+      if(event.effort){builderEffort.hidden=builderEffortLabel.hidden=false;}
       if(event.effort){builderEffort.min=String(event.effort.min);builderEffort.max=String(event.effort.max);builderEffort.value=String(event.effort.value);builderEffortLabel.textContent=event.effort.label;builderEffort.title=event.effort.label;}
       return;
     }
