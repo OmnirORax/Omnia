@@ -239,7 +239,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=!chatting&&(loading||!model.value);
+    send.disabled=!chatting&&(builderLinked?(busy||(!draftText().trim()&&!attachments.length)):(loading||!model.value));
+    builderButton.style.display=builderLinked||builderRunning?'none':'';
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
@@ -864,7 +865,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
+  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}if(builderLinked)void buildWithWeb();else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
