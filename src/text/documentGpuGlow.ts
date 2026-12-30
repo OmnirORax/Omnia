@@ -41,7 +41,8 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
 type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-export type MaskLayout=Bounds&{runs:GlyphRun[]};
+type PaintShape={x:number;y:number;width:number;height:number};
+export type MaskLayout=Bounds&{runs:GlyphRun[];shapes:PaintShape[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
 function readPosition(view:EditorView,point:PixelLayout['point']):Position|undefined{
@@ -80,7 +81,7 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
   }
   if(supported)runs.push(...fragments);
  }
- return {x,y,width,height,runs};
+ const shapes=layout.shapes.filter(shape=>shape.x+shape.width>=x&&shape.x<=x+width&&shape.y+shape.height>=y&&shape.y<=y+height);\n return {x,y,width,height,runs,shapes};
 }
 export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,
  style:CSSStyleDeclaration,left:number,top:number,first:boolean,uiEmbolden?:number):GlyphRun|undefined{
@@ -108,7 +109,7 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
 }
 export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
- return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
+ return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.shapes.length===b.shapes.length&&a.shapes.every((old,i)=>{const next=b.shapes[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
   return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
@@ -191,6 +192,15 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   if(supported)pending.push({run,baseline:metrics.fontBoundingBoxAscent});
  }
  flush();
+ // Table borders are CSS geometry rather than text. Rasterize their measured
+ // rectangles into the same coverage channels so AC glow, contour and edge
+ // contrast treat grid lines exactly like enrolled document ink.
+ ctx.fillStyle='#f00';
+ for(const shape of layout.shapes){
+  const x=shape.x-layout.x,y=shape.y-layout.y;
+  ctx.fillRect(x,y,shape.width,shape.height);
+  filled?.fillRect(x,y,shape.width,shape.height);
+ }
  return drawn;
 }
 /** Resolve fixed glyph emission identically for UI and document paint. */
