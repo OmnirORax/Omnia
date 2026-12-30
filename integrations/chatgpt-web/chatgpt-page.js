@@ -568,7 +568,7 @@
   const root=card||node;
   const anchor=node.matches('a[href]')?node:root.querySelector('a[href]');
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
-   root.querySelector('[data-'+name+']')?.getAttribute('data-'+name)||'';
+   root.querySelector('['+name+']')?.getAttribute(name)||'';
   const raw=anchor?.getAttribute('href')||attr('data-download-url')||attr('data-url')||attr('data-href')||'';
   const fileId=attr('data-file-id')||attr('data-id');
   let url;
