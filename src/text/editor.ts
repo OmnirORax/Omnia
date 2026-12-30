@@ -764,7 +764,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let diagnosticProgressIndex=-1,diagnosticProgressKey='',diagnosticProgressCount=0,diagnosticDropped=0;
   function recordBuilderDiagnostic(sample:string){
     builderDiagnostics.hidden=chatPanel.hidden;
-    const limit=40000;
+    const limit=150000;
     const key=(value:string)=>value.replace(/; appReceivedAt=\d+ms$/,'');
     const progress=/^t=\d+ms; generating=/.test(sample);
     const state=progress?sample.split('; ').filter(part=>/^(generating|userMatched|plainStream)=/.test(part)).join('; '):'';
