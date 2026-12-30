@@ -8,6 +8,7 @@ import {documentMathSyntax,mathAt} from '../src/text/mathSyntax.ts';
 import {documentMathPresentation,enrollDocumentMath,refreshDocumentMath,documentMathPaintReady} from '../src/text/mathPresentation.ts';
 import {buildDocumentPaletteDecorations} from '../src/text/palettePresentation.ts';
 import {glyphField} from '../src/text/source.ts';
+import {markdownHTML} from '../src/text/markdown.ts';
 
 const extensions=[markdown({extensions:[documentMathSyntax]}),documentMathPresentation];
 const widgets=state=>{
@@ -49,8 +50,8 @@ c&=d\end{aligned}`,true],
 test('native MathML retains semantics and invalid or unfinished TeX can remain source',()=>{
  const formula=String.raw`\frac{\partial f}{\partial x}=\sqrt{x^2+1}`;
  assert.equal(mathAt('$'+formula+'$',0).source,formula);
- const html=katex.renderToString(formula,{output:'mathml',trust:false});
- assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);
+ const html=katex.renderToString(formula,{output:'htmlAndMathml',trust:false});
+ assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);assert.match(html,/class="frac-line"/);assert.match(html,/class="sqrt-sign"/);
  assert.match(html,/application\/x-tex/);
  assert.equal(mathAt('$unfinished',0),undefined);
 });
@@ -71,7 +72,7 @@ test('legacy Builder single-dollar matrices and alignments retain all rows',()=>
  assert.deepEqual(widgets(state).map(({source,display})=>[source,display]),[
   [matrix.slice(1,-1),true],[aligned.slice(1,-1),true],
  ]);
- for(const {source} of widgets(state))assert.match(katex.renderToString(source,{output:'mathml',displayMode:true}),/<mtable/);
+ for(const {source} of widgets(state)){const rendered=katex.renderToString(source,{output:'htmlAndMathml',displayMode:true});assert.match(rendered,/<mtable/);assert.match(rendered,/katex-html/);}
  assert.equal(state.doc.toString(),doc);
  assert.equal(mathAt('$5\nthen $10',0),undefined);
  assert.equal(mathAt('$x\n\nordinary text$',0),undefined);
@@ -121,4 +122,19 @@ test('adjacent prose masks never contain short inline math widgets or their anno
  assert.deepEqual(paint().map(r=>r[2]),['**Inline:** The Pythagorean theorem states that ',", while Euler's identity is ",'.']);
  const plain=EditorState.create({doc:'Plain text',extensions:[glyphField]});
  assert.equal(buildDocumentPaletteDecorations(plain,[{from:0,to:10}]).size,1);
+});
+
+test('visible KaTeX leaf glyphs enroll in document ink',()=>{
+ const leaf=text=>({textContent:text,children:[],classes:new Set(),classList:{add(name){this.classes.add(name);}}});
+ const x=leaf('x'),numerator=leaf('2'),radical=leaf('√'),html={querySelectorAll:()=>[x,numerator,radical]};
+ enrollDocumentMath({querySelector:selector=>selector==='.katex-html'?html:null});
+ for(const token of [x,numerator,radical])assert.ok(token.classes.has('cm-image-palette'));
+});
+
+test('table-cell math is emitted for the shared native math renderer',()=>{
+ const table=['| Concept | Expression |','| --- | --- |','| Derivative | $\\\\frac{d}{dx}x^n=nx^{n-1}$ |','| Field | $\\\\nabla\\\\times\\\\mathbf{E}$ |'].join('\\n');
+ const source={version:1,content:[table]};
+ const html=markdownHTML(source,()=>'',0,true);
+ assert.equal((html.match(/data-document-math=/g)||[]).length,2);
+ assert.match(html,/node-md-table/);
 });
