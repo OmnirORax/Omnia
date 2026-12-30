@@ -1005,8 +1005,12 @@
    const last=copies.at(-1);
    let menu;
    for(let root=last?.parentElement,depth=0;root&&depth<6&&!menu;root=root.parentElement,depth++){
-    const matches=[...root.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(more|more actions|more options|open menu|more response actions)$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
-    if(matches.length===1)menu=matches[0];
+    const controls=[...root.querySelectorAll('button,[role="button"]')].filter(visible);
+    if(controls.filter(node=>node.matches(copySelector)).length!==1)break;
+    const describe=node=>({label:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',testid:node.getAttribute('data-testid')||'',popup:node.getAttribute('aria-haspopup')||'',state:node.getAttribute('data-state')||''});
+    if(controls.length>=3)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry toolbar '+JSON.stringify(controls.map(describe))});
+    const matches=controls.filter(node=>node!==last&&(/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' '))||node.getAttribute('aria-haspopup')==='menu'));
+    if(matches.length===1&&controls.length>=3)menu=matches[0];
    }
    if(!menu)throw Error('Could not uniquely locate the latest response More menu.');
    menu.click();
@@ -1373,11 +1377,11 @@
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
-  if(message?.type==='omnium-send-start'){
+  if((message?.type==='omnium-send-start'||message?.type==='omnium-native-retry-start')){
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    activityJob?.observer?.disconnect();activityJob=undefined;
-   const job={id:message.id,prompt:message.prompt,retry:message.retry===true,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
+   const job={id:message.id,prompt:message.prompt,retry:message.type==='omnium-native-retry-start',attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
   }
   if(message?.type==='omnium-attachment-chunk'){
    const job=active;if(!job||job.id!==message.id||!Number.isInteger(message.index)||!job.attachments?.[message.index]||typeof message.chunk!=='string'||!message.chunk.length||message.chunk.length>256*1024)return;

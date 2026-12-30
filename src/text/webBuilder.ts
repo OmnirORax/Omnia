@@ -53,7 +53,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
-   port.postMessage({type:'send',prompt,retry,attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
+   port.postMessage({type:retry?'native-retry':'send',prompt,retry,attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
     void (async()=>{
      for(let index=0;index<validParsed.length;index++){
       const encoded=validParsed[index].encoded;

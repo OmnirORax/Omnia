@@ -385,7 +385,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   regenerate.onclick=()=>{
     if(!editor||chatting||loading)return;
-    if(builderLinked){void retryBuilder();return;}
+    if(builderLinked||builderLinkWanted||visibleMessages(editor.state.doc.toString()).at(-1)?.role==='assistant'&&/\*\*Builder\*\*/.test(editor.state.doc.toString().slice(visibleMessages(editor.state.doc.toString()).at(-1)!.from))){void retryBuilder();return;}
     const messages=visibleMessages(editor.state.doc.toString());
     const cursor=editor.state.selection.main.head;
     let p=messages.length-1;while(p>=0&&messages[p].from>cursor)p--;
