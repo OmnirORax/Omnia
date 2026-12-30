@@ -747,7 +747,7 @@
  // Some layouts put the rendered response in a shared presentation branch
  // with the prompt, then render the response's toolbar separately. Use the
  // two newly observed empty action rows as boundaries, not a whole-page read.
- function contentBetween(from,to){
+ function contentBetween(from,to,mediaRoots){
   if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
   const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
   const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
@@ -772,6 +772,7 @@
     if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
     if(branch.matches(chromeOnly))continue;
    }
+   if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
    const text=contentText(branch).trim();
    if(text)parts.push(text);
   }
@@ -823,9 +824,9 @@
   // the second must follow a single, distinct visible body.
   if(!candidates.length&&newCopies===2&&emptyActions.length===2){
    const [first,second]=emptyActions;
-   const before=contentBetween(promptLeaf,first),body=contentBetween(first,second);
+   const mediaRoots=[];const before=contentBetween(promptLeaf,first),body=contentBetween(first,second,mediaRoots);
    between=body?.length??0;
-   if(before?.length===0&&body?.length===1&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body[0]});
+   if(before?.length===0&&body?.length===1&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body[0],mediaRoots});
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
@@ -1225,6 +1226,15 @@
     }else if(plainUser&&users.length===0){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
+     if(match.answer){
+      const roots=match.answer.mediaRoots||[match.answer.node];
+      const media=roots.flatMap(root=>[...(root.matches('img,audio,video,iframe,[role="img"],canvas')?[root]:[]),...root.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')]).slice(0,20).map(node=>{
+       const source=node.currentSrc||node.getAttribute('src')||'';
+       return {tag:node.tagName,source:source?(/^[a-z][a-z0-9+.-]*:/i.exec(source)?.[0]||'relative'):'missing',srcset:!!node.getAttribute('srcset'),lazy:!!node.getAttribute('data-src'),visible:visible(node),button:!!node.closest('button,[role="button"]'),width:node.naturalWidth||node.clientWidth||0};
+      });
+      const signature=JSON.stringify(media);
+      if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media plain '+signature+'; serialized='+match.answer.text.includes('omnium-media:')});}
+     }
      const busy=generating();
      // When ChatGPT's plain layout never yields a uniquely associated Copy
      // action, the exact-prompt-anchored body may still be finalized after it
