@@ -81,14 +81,20 @@ test('math presentation enrolls visible ordinary glyphs while preserving special
   const classes=new Set();
   return {localName,textContent,classes,classList:{add:name=>classes.add(name)},getAttribute:name=>attrs[name]??null,closest:()=>hidden?{}:null};
  };
- const variable=token('mi','x'),number=token('mn','2'),operator=token('mo','+'),fence=token('mo','(',{fence:'true'}),large=token('mo','∫'),special=token('mi','R',{mathvariant:'double-struck'}),hidden=token('mi','x',{},true);
- enrollDocumentMath({querySelectorAll:()=>[variable,number,operator,fence,large,special,hidden]});
+ const variable=token('mi','x'),number=token('mn','2'),operator=token('mo','+'),paren=token('mo','(',{stretchy:'false'}),bold=token('mi','E',{mathvariant:'bold'}),fence=token('mo','(',{fence:'true'}),large=token('mo','∫'),special=token('mi','R',{mathvariant:'double-struck'}),hidden=token('mi','x',{},true);
+ enrollDocumentMath({querySelectorAll:()=>[variable,number,operator,paren,bold,fence,large,special,hidden]});
  assert.deepEqual([...variable.classes],['document-math-variable','cm-image-palette']);
- for(const item of [number,operator])assert.ok(item.classes.has('cm-image-palette'));
+ for(const item of [number,operator,paren,bold])assert.ok(item.classes.has('cm-image-palette'));
+ assert.ok(bold.classes.has('document-math-bold'));
  for(const item of [fence,large,special,hidden])assert.equal(item.classes.size,0);
  let dispatches=0,measures=0;
  const view={dom:{isConnected:true},dispatch:({effects})=>{assert.ok(effects.is(documentMathPaintReady));dispatches++;},requestMeasure:()=>measures++};
  refreshDocumentMath(view);refreshDocumentMath(view);
  await Promise.resolve();
  assert.equal(dispatches,1);assert.equal(measures,1);
+});
+
+test('legacy standalone formulas use display layout without changing inline math',()=>{
+ const state=EditorState.create({doc:'Heading\n$x^2$\n\nInside $y^2$ prose.',extensions});
+ assert.deepEqual(widgets(state).map(({source,display})=>[source,display]),[['x^2',true],['y^2',false]]);
 });

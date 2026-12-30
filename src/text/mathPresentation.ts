@@ -25,9 +25,10 @@ export function enrollDocumentMath(element:HTMLElement){
  for(const token of element.querySelectorAll('math :is(mi,mn,mo,mtext)')){
   if(token.closest('annotation,annotation-xml'))continue;
   const variant=token.getAttribute('mathvariant');
-  if(variant&&variant!=='normal')continue;
-  if(token.localName==='mo'&&(token.getAttribute('fence')==='true'||token.getAttribute('stretchy')==='true'||token.getAttribute('largeop')==='true'||!/^[+=−×÷±<>≤≥≠∓·,:;!|∈∉∩∪∖]+$/u.test(token.textContent??'')))continue;
-  if(token.localName==='mi'&&!variant&&Array.from(token.textContent??'').length===1)token.classList.add('document-math-variable');
+  if(variant&&!['normal','bold','italic','bold-italic'].includes(variant))continue;
+  if(token.localName==='mo'&&(token.getAttribute('fence')==='true'||token.getAttribute('stretchy')==='true'||token.getAttribute('largeop')==='true'||(token.getAttribute('stretchy')!=='false'&&!/^[+=−×÷±<>≤≥≠∓·,:;!|∈∉∩∪∖]+$/u.test(token.textContent??''))))continue;
+  if(variant==='italic'||variant==='bold-italic'||(token.localName==='mi'&&!variant&&Array.from(token.textContent??'').length===1))token.classList.add('document-math-variable');
+  if(variant==='bold'||variant==='bold-italic')token.classList.add('document-math-bold');
   token.classList.add('cm-image-palette');
  }
 }
@@ -78,7 +79,11 @@ function formulas(state:EditorState){
   if(node.name==='Table'||node.name==='FencedCode'||node.name==='CodeBlock'||node.name==='InlineCode')return false;
   if(node.name!=='InlineMath'&&node.name!=='DisplayMath')return;
   const raw=state.sliceDoc(node.from,node.to),match=mathAt(raw,0);
-  if(match&&match.end===raw.length)found.push({from:node.from,to:node.to,source:match.source,display:match.display});
+  if(match&&match.end===raw.length){
+   // Older imports used single dollars even around standalone display math.
+   const standalone=state.doc.lineAt(node.from).from===node.from&&state.doc.lineAt(node.to).to===node.to;
+   found.push({from:node.from,to:node.to,source:match.source,display:match.display||standalone});
+  }
   return false;
  }});
  return found;
@@ -108,9 +113,12 @@ export const documentMathPresentation=[
  mathField,EditorView.decorations.from(mathField,value=>value.decorations),
  EditorView.theme({
   '.document-math':{color:'var(--document-text-color, inherit)',fontFamily:'inherit',fontSize:'inherit',textShadow:'var(--document-text-shadow, none)',verticalAlign:'baseline'},
-  '.document-math math':{fontFamily:'inherit',fontSize:'inherit',color:'inherit',textShadow:'inherit'},
-  '.document-math math .cm-image-palette':{fontFamily:'inherit',textTransform:'none'},
+  // Keep the math layout font for construction of radicals, bars and stretched
+  // operators. Ordinary enrolled tokens alone use the user's document font.
+  '.document-math math':{fontFamily:'math',fontSize:'inherit',color:'var(--document-math-color, var(--document-text-color, inherit))',textShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math math .cm-image-palette':{fontFamily:'var(--document-math-font, inherit)',textTransform:'none',color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
   '.document-math math .document-math-variable':{fontStyle:'italic'},
+  '.document-math math .document-math-bold':{fontWeight:'var(--document-bold-weight, bold)',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)', '--document-run-bold-scale':'var(--document-bold-scale, 1)'},
   '.document-math-display':{display:'block',textAlign:'center',maxWidth:'100%',overflowX:'auto',paddingBlock:'0.3em'},
  }),
 ];

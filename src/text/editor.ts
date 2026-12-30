@@ -38,7 +38,7 @@ import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import { readPaint } from '../core/appearance.ts';
-import { setDOMTextPaint } from '../ui/appearance.ts';
+import { nativeDocumentTextPaint,setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
 import { isImportedFont } from '../properties/importedFont.ts';
 import { panel, placeDocumentPanel, revealDocumentPanel, scheduleWindowPlacement} from '../ui/panel.ts';
@@ -1373,11 +1373,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function applyDocumentPaint(paint:ResolvedPaint){
     lastDocumentPaint=paint;
     const size=documentFontPixels(paint,fontSizeOffset);
+    const nativeMath=nativeDocumentTextPaint(paint);
+    const nativeMathColor=paintColor({color:nativeMath.color,opacity:nativeMath.opacity});
+    const nativeMathShadow=textGlowShadow(nativeMath.glow,paintColor({color:nativeMath.glowColor}),nativeMath.glowSpread);
     for(const surface of [host,draftHost]){
       setDOMTextPaint(surface.style,paint);
       surface.style.fontSize=`${size}px`;
       surface.style.setProperty('--document-text-color',surface.style.color);
       surface.style.setProperty('--document-text-shadow',surface.style.textShadow);
+      surface.style.setProperty('--document-math-font',surface.style.fontFamily);
+      surface.style.setProperty('--document-math-color',nativeMathColor);
+      surface.style.setProperty('--document-math-shadow',nativeMathShadow);
       const singleFace=!!paint.font&&isImportedFont(paint.font);
       surface.style.setProperty('--document-bold-scale',String(documentBoldScale(paint.embolden,singleFace)));
       surface.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
