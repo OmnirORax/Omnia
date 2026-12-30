@@ -1231,6 +1231,9 @@
     }
    });
    job.publishActivityTree=publishActivityTree;
+   let composerActionSignature='';
+   const reportComposerAction=()=>{const nodes=[...document.querySelectorAll('button#composer-submit-button,button[data-testid="composer-submit-button"],button[data-testid="send-button"],button[data-testid="stop-button"],button[aria-label*="Pause" i],button[aria-label*="Resume" i],button[aria-label^="Stop" i],button[aria-label^="Send" i]')].filter(visible);const signature=JSON.stringify(nodes.map(node=>({id:node.id,testid:node.getAttribute('data-testid'),label:node.getAttribute('aria-label'),title:node.title,disabled:node.disabled,state:node.getAttribute('data-state'),pressed:node.getAttribute('aria-pressed')})));if(signature!==composerActionSignature){composerActionSignature=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG composer action '+signature});}};
+   reportComposerAction();
    const scheduleActivityTree=()=>{if(activityCaptureFailed||activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
@@ -1421,6 +1424,7 @@
      lastDiagnosticAt=now;
      const candidates=visibleMatches(document,contentSelector);
      const candidateChars=candidates.reduce((n,node)=>n+textOf(node).length,0);
+     reportComposerAction();
      const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?textOf(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
