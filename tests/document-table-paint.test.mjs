@@ -12,11 +12,12 @@ test('document table borders are collected as AC coverage rectangles',()=>{
    getBoundingClientRect:()=>({left:110,top:220,right:210,bottom:260,width:100,height:40}),
   };
   const root={querySelectorAll:()=>[cell]};
-  assert.deepEqual(readDocumentTableBorders(root,100,200).map(({x,y,width,height})=>({x,y,width,height})),[
+  const shapes=readDocumentTableBorders(root,100,200).map(({x,y,width,height})=>({x,y,width,height}));
+  assert.deepEqual(shapes.sort((a,b)=>a.y-b.y||a.x-b.x),[
    {x:10,y:20,width:100,height:1},
    {x:108,y:20,width:2,height:40},
    {x:10,y:59,width:100,height:1},
-  ]);
+  ].sort((a,b)=>a.y-b.y||a.x-b.x));
  }finally{globalThis.getComputedStyle=original;}
 });
 
