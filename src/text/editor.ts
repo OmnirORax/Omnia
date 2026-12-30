@@ -1000,11 +1000,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       setActivityDisclosure(active:boolean){const changed=active!==hasActivity;hasActivity=active;if(recorded&&(!invalidated||committed&&changed))disclosure(active?responseFrom-1:null);},
       cancel(){
         if(invalidated)return;
-        // Preserve the submitted prompt on a normal cancellation, but never a partial answer.
-        const retainPrompt=recorded&&currentDocumentMatches();
+        // A stopped turn retains every received character, including paced output.
+        const retain=recorded&&currentDocumentMatches();
+        const finalText=prefix+(receivedText?receivedText+'\n\n':'');
         restore();
-        if(retainPrompt){isolatedSave=true;generatedSave={from:at,insert:prefix};try{target.dispatch({changes:{from:at,insert:prefix},selection:{anchor:at+prefix.length},scrollIntoView:true});}finally{isolatedSave=false;}}
-        stop();
+        if(retain){
+          isolatedSave=true;generatedSave={from:at,insert:finalText};
+          try{
+            target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:[Transaction.userEvent.of('input.complete'),Transaction.addToHistory.of(false)]});
+            target.dispatch({effects:refreshDocumentGlyphs.of()});
+            target.requestMeasure();
+          }finally{isolatedSave=false;generatedSave=undefined;}
+          if(!failed)committed=true;
+        }
+        stop(!failed&&retain);
+        if(committed)disclosure(hasActivity?responseFrom-1:null);
       }
     };
   }
