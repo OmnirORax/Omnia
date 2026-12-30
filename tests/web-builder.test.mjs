@@ -80,7 +80,7 @@ test('both live and completed activity snapshots use the same tree presentation'
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  assert.equal((editor.match(/presentBuilderActivityTree\(event\.tree,event\.label,/g)||[]).length,4);
  assert.ok(editor.includes('details.open=Boolean(node.expanded)'));
- assert.ok(editor.includes('if(!control?.id){clearBuilderActivity();return;}'));
+ assert.ok(editor.includes('if(!control?.id){'));
  assert.ok(!editor.includes('node.expanded=details.open')); 
  assert.ok(!editor.includes("renderActivityTree(event.tree,"));
 });
@@ -233,13 +233,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
 
   if(publicActivity){
    const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
-   const publicStatus=status('Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
+   const publicStatus=status(publicActivity==='toolStatus'?'Inspecting MinIO Repository Information':'Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
    button.innerText='Share';
    const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning',nestedTree:'Worked for 35s',toolDisclosure:'Searched 2 websites'}[publicActivity];
    const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{...(publicActivity==='toolDisclosure'?{}:{'aria-expanded':publicActivity==='nestedTree'?'true':'false'}),...(publicActivity==='github'?{role:'button'}:{})}):null;
    if(header){header.innerText=headerText;header.click=()=>assert.fail('Public activity control must not be activated');}
    const nestedContent=publicActivity==='nestedButton'&&header?new FixtureNode('div',{class:'markdown'},[header]):null;
    let activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
+   if(publicActivity==='toolStatus')activityNodes=[new FixtureNode('div',{class:'chatgpt-dil-tool-group'},[publicStatus]),unknown,hidden,toolbar];
    if(publicActivity==='nestedTree'&&header){
     const websitePanel=new FixtureNode('div',{class:'activity-panel'},[
      new FixtureNode('button',{},[new FixtureNode('span')]),
@@ -672,6 +673,28 @@ test('unannotated native disclosure follows rendered panel through open and clos
  assert.equal(closed.kind,'control');assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
  panel.hidden=false;
  assert.equal(serializeActivityTree(root,control).expanded,true);
+});
+test('public live tool status is delivered without fabricating a native disclosure',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolStatus'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const live=fixture.reports.find(report=>report.phase==='activity-tree'&&report.label==='Inspecting MinIO Repository Information');
+ assert.ok(live);assert.equal(live.tree.kind,'text');assert.equal(live.tree.label,'Inspecting MinIO Repository Information');
+ assert.equal(fixture.reports.some(report=>report.phase==='activity'&&report.label===live.label),false);
+});
+test('expanded elapsed disclosure captures visible sibling tool rows even through accessibility-hidden wrappers',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;node.className=attrs.class||'';return node;};
+ const worked=make('button','Worked for 15s',{'aria-expanded':'true'});
+ const header=make('div','',{class:'native-row'},[worked,make('div')]);
+ const first=make('div','Inspecting MinIO Repository Information',{class:'native-row','aria-hidden':'true'});
+ const second=make('div','Fetching Motrix Repository Details',{class:'native-row','aria-hidden':'true'});
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','ANSWER_MARKER',{class:'native-row'});
+ const root=make('div','',{},[header,first,second,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const tree=context.activityTest.serializeActivityTree(root,worked);
+ assert.equal(tree.kind,'control');assert.equal(tree.expanded,true);assert.equal(tree.children.length,2);
+ assert.ok(JSON.stringify(tree.children).includes(first.innerText));assert.ok(JSON.stringify(tree.children).includes(second.innerText));assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));
 });
 test('activity capture exceptions do not interrupt reply deltas or completion',async()=>{
  for(const turnLayout of ['turn','plain']){

@@ -776,9 +776,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function presentBuilderActivityTree(tree:ActivityTreeNode,label:string,source:'manual'|'outbound'){
     const control=findActivityControl(tree,label);
-    if(!control?.id){clearBuilderActivity();return;}
-    builderActivity={type:'activity',activityId:control.id,label,expanded:Boolean(control.expanded),toggleable:true,source};
-    lastBuilderTranscript?.setActivityDisclosure(true);
+    if(!control?.id){
+      builderActivity=undefined;lastBuilderTranscript?.setActivityDisclosure(false);setBuilderDisclosure(null);
+      if(tree.kind!=='text'){resetBuilderActivityTree();return;}
+    }else{
+      builderActivity={type:'activity',activityId:control.id,label,expanded:Boolean(control.expanded),toggleable:true,source};
+      lastBuilderTranscript?.setActivityDisclosure(true);
+    }
     liveActivityControls.clear();
     const register=(node:ActivityTreeNode)=>{if(node.kind==='control'&&node.id)liveActivityControls.add(node.id);for(const child of node.children||[])register(child);};
     register(tree);

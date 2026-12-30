@@ -97,6 +97,10 @@
   return exact||(elapsed?'Worked for '+elapsed[1]+elapsed[2]:websiteCount?(key.startsWith('searching ')?'Searching ':'Searched ')+websiteCount[1]+' websites':
    /^inspecting pull request \d{1,9} commit history(?:$|\s)/.test(key)?'Inspecting pull request commit history':'');
  }
+ function publicToolSummary(value){
+  const label=normalized(value);
+  return knownPublicActivity(label)||(label.length<=180&&/^(?:inspect(?:ing|ed)|fetch(?:ing|ed)|review(?:ing|ed)|search(?:ing|ed)|read(?:ing)?|retriev(?:ing|ed)|list(?:ing|ed)|check(?:ing|ed)|summariz(?:ing|ed)|quer(?:ying|ied))\b/i.test(label)&&/\b(?:repository|repositories|pull request|github|supabase|browser tabs?|websites?|files?|commit|database|security issues?)\b/i.test(label)?label:'');
+ }
  const publicActivityControlSelector='button,[role="button"]';
  const activityDisclosureSelector='summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
  function isActivityDisclosure(node){
@@ -146,6 +150,11 @@
    if(!label||candidates.some(item=>item.node===node))continue;
    candidates.push({node,label,control:false,id:''});
   }
+  for(const node of [...root.querySelectorAll('[role="status"],[class*="group/activity-header"]')].slice(-100)){
+   if(!visible(node)||node.closest(excludedRegion)||node.closest(contentSelector)||!node.closest('.chatgpt-dil-tool-group')||node.closest(publicActivityControlSelector)||node.querySelector(publicActivityControlSelector))continue;
+   const label=publicToolSummary(node.innerText);
+   if(label&&!candidates.some(item=>item.label===label&&item.node.contains(node)||item.node===node))candidates.push({node,label,control:false,id:''});
+  }
   return candidates;
  }
  function publicActivityStatus(promptNode,beforeActivity){
@@ -160,6 +169,10 @@
    (control?headers:statuses).push(candidate);
   }
   const matches=headers.length?headers:statuses;
+  if(!headers.length&&statuses.length>1){
+   const toolStatuses=statuses.filter(item=>item.node.closest('.chatgpt-dil-tool-group'));
+   if(toolStatuses.length)return toolStatuses.at(-1);
+  }
   if(matches.length===1)return matches[0];
   if(matches.length>1){
    const ranked=matches.map(candidate=>{
@@ -291,6 +304,23 @@
     }
     return [];
    }
+   function elapsedRows(control){
+    if(!answerBoundary||control.getAttribute('aria-expanded')!=='true'||!/^Worked for \d{1,4}[sm]$/.test(knownPublicActivity(control.innerText)))return [];
+    for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
+     const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control)),header=branches[index];
+     if(!header||typeof header.className!=='string'||!header.className.trim())continue;
+     const rows=[];
+     for(const row of branches.slice(index+1)){
+      if(excludedMessage(row))break;
+      if(row.className!==header.className)continue;
+      const label=publicToolSummary(row.innerText);
+      if(!label||!row.isConnected||[...row.getClientRects()].every(rect=>rect.width===0||rect.height===0)||getComputedStyle(row).visibility==='hidden'||getComputedStyle(row).display==='none')continue;
+      rows.push({row,label});
+     }
+     if(rows.length)return rows;
+    }
+    return [];
+   }
    function walk(node,depth){
     if(!node||depth>16||count>=480||consumedPanels.has(node)||excludedMessage(node))return null;
     if(node.nodeType===3){const value=(node.nodeValue||'').replace(/\s+/g,' ').trim();if(!value)return null;count++;return {kind:'text',label:value.slice(0,2000)};}
@@ -302,10 +332,11 @@
     if(control){
      const label=(knownPublicActivity(element.innerText||element.textContent)||knownPublicActivity(element.getAttribute('aria-label'))||normalized(element.innerText||element.textContent)).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
-     const panels=controlledPanels(element);
+     const nativeRows=elapsedRows(element);
+     const panels=nativeRows.length?nativeRows.map(entry=>entry.row):controlledPanels(element);
      const expanded=nativeActivityExpansion(element,panels);
      const children=[];
-     if(expanded){for(const panel of panels){const content=walk(panel,depth+1);if(content){if(content.kind==='group')children.push(...content.children);else children.push(content);}}}
+     if(expanded){for(const panel of panels){const content=walk(panel,depth+1);if(content){if(content.kind==='group')children.push(...content.children);else children.push(content);}else{const entry=nativeRows.find(item=>item.row===panel);if(entry)children.push({kind:'text',label:entry.label});}}}
      for(const panel of panels)consumedPanels.add(panel);
      return {kind:'control',id,label,expanded,children};
     }
@@ -898,15 +929,16 @@
    const publishActivityTree=()=>guardActivity(()=>{
     if(active!==job&&activityJob!==job)return;
     const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity);
-    const root=activity&&findActivityRegion(activity.node,activity.label);
-    if(!root||!visible(root)||!activity.control){clearActivityTree();return;}
-    const tree=serializeActivityTree(root,activity.node);
+    const root=activity&&(activity.control?findActivityRegion(activity.node,activity.label):activity.node);
+    if(!root||!visible(root)||job.completed&&!activity.control){clearActivityTree();return;}
+    const tree=activity.control?serializeActivityTree(root,activity.node):{kind:'text',label:activity.label};
     if(!tree){clearActivityTree();return;}
     job.activityRoot=root;job.activityId=activity.id;job.activityLabel=activity.label;
     const signature=JSON.stringify(tree);
     if(signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
-     void report(job,'progress',{phase:'activity-tree',activityId:activity.id,label:activity.label,tree});
+     void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'public-status',label:activity.label,tree});
+     void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-tree-shape root='+tree.kind+'; expanded='+Boolean(tree.expanded)+'; children='+(tree.children?.length||0)+'; chars='+signature.length});
     }
    });
    job.publishActivityTree=publishActivityTree;
@@ -1002,7 +1034,7 @@
        if(disclosureEvidence)void report(job,'progress',{phase:'activity',activityId:activity.id,label:status,expanded,toggleable:true,disclosureEvidence});
       }
      }
-     const activityRegion=activity?findActivityRegion(activity.node,status):undefined;
+     const activityRegion=activity?(activity.control?findActivityRegion(activity.node,status):activity.node):undefined;
      if(activityRegion){
       const controls=[...activityRegion.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[data-state],[tabindex]')].filter(visible).slice(0,24).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',expanded:node.getAttribute('aria-expanded')||'',controls:node.getAttribute('aria-controls')||'',state:node.getAttribute('data-state')||'',tabindex:node.getAttribute('tabindex')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
       const direct=[...activityRegion.children].slice(0,12).map(node=>({tag:node.tagName.toLowerCase(),role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,180),className:String(node.className||'').slice(0,160)}));
