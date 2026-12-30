@@ -608,7 +608,25 @@
   // never inspect or invoke event handlers.
   const reactProps=target=>{
    if(!target)return null;
-   const key=Object.keys(target).find(name=>name.startsWith('__reactProps
+   const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
+   const value=key&&target[key];
+   return value&&typeof value==='object'?value:null;
+  };
+  const props=reactProps(node)||reactProps(card)||reactProps(root);
+  const nested=props&&Object.entries(props).filter(([key,value])=>
+   /file|artifact|attachment|document/i.test(key)&&value&&typeof value==='object').map(([,value])=>value);
+  const metadata=[...(nested||[]),props].filter(Boolean);
+  const propValue=names=>{
+   for(const source of metadata)for(const name of names){
+    const value=source[name];
+    if(typeof value==='string'&&value.trim())return value.trim();
+    if(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0)return String(value);
+   }
+   return '';
+  };
+  const raw=anchor?.getAttribute('href')||attr('data-download-url')||attr('data-url')||attr('data-href')||
+   propValue(['downloadUrl','download_url','url','href','fileUrl','file_url'])||'';
+  const fileId=attr('data-file-id')||attr('data-id')||propValue(['fileId','file_id','attachmentId','attachment_id','artifactId','artifact_id']);
   let url;
   try{
    if(raw)url=new URL(raw,location.href);
