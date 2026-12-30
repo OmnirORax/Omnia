@@ -139,6 +139,8 @@ export const documentMathPresentation=[
   '.document-math .katex-html .cm-image-palette':{color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
   '.document-math .katex-html .frac-line':{borderBottomColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
   '.document-math .katex-html .rule':{borderTopColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math .katex-html .sqrt .root':{color:'var(--document-math-color, var(--document-text-color, inherit))',borderTopColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math .katex-html .sqrt .root:before':{borderTopColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
   '.document-math math .cm-image-palette':{fontFamily:'var(--document-math-font, inherit)',textTransform:'none',color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
   '.document-math math .document-math-variable':{fontStyle:'italic'},
   '.document-math math .document-math-bold':{fontWeight:'var(--document-bold-weight, bold)',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)', '--document-run-bold-scale':'var(--document-bold-scale, 1)'},
