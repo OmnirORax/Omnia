@@ -98,6 +98,17 @@ test('Builder recovers native attachment URLs and metadata from React props',()=
  assert.ok(!branch.includes('onClick('));
 });
 
+test('Builder reads bounded React Fiber props for native file download links',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
+ assert.ok(branch.includes("indexOf('__reactFiber')===0"));
+ assert.ok(branch.includes('fiber.memoizedProps'));
+ assert.ok(branch.includes('fiber.pendingProps'));
+ assert.ok(branch.includes('fiber.return'));
+ assert.ok(branch.includes('depth<6'));
+ assert.ok(!branch.includes('onClick('));
+});
+
 test('Builder keeps role-based file links in the correlated assistant response path',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes('function fileDomDiagnostics(root)'));
