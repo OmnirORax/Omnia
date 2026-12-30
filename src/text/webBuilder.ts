@@ -15,7 +15,7 @@ type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastE
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 let builderTaskPort:BridgePort|undefined;
 export function toggleBuilderTaskActivity(activityId:string):boolean{if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{}):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -53,7 +53,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
-   port.postMessage({type:'send',prompt,attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
+   port.postMessage({type:'send',prompt,retry,attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
     void (async()=>{
      for(let index=0;index<validParsed.length;index++){
       const encoded=validParsed[index].encoded;

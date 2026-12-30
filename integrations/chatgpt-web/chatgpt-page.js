@@ -991,6 +991,37 @@
   if(active!==job)return;
   throw Error(filesReady?'ChatGPT did not retain the complete text and attachments in a stable, sendable draft. Nothing was submitted; check the paired tab.':'Prompt inserted, but no unique enabled ChatGPT Send control was found for the complete text draft. Nothing was submitted; check the paired tab.');
  }
+ async function retryNative(job,prompt){
+  try{
+   if(generating())throw Error('ChatGPT is still generating.');
+   const turns=readTurns(prompt),user=turns.filter(t=>t.role==='user').at(-1);
+   const leaf=user?.node||plainPromptLeaves(prompt).at(-1);
+   if(!leaf||user&&!matchesPrompt(user,prompt,[]))throw Error('Latest paired prompt does not match the document.');
+   const copies=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')&&(leaf.compareDocumentPosition(node)&4));
+   const snapshot=beforeTurn(prompt);
+   for(const copy of copies)snapshot.beforeCopies.delete(copy);
+   const old= user?turnText(turns.filter(t=>t.role==='assistant').at(-1),'assistant'):adjacentReply(leaf,snapshot.beforeCopies).answer?.text;
+   if(!old)throw Error('Could not identify the existing response to retry.');
+   const last=copies.at(-1);
+   let menu;
+   for(let root=last?.parentElement,depth=0;root&&depth<6&&!menu;root=root.parentElement,depth++){
+    const matches=[...root.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(more|more actions|more options|open menu|more response actions)$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
+    if(matches.length===1)menu=matches[0];
+   }
+   if(!menu)throw Error('Could not uniquely locate the latest response More menu.');
+   menu.click();
+   let retry;
+   for(let i=0;i<20&&active===job;i++){
+    const matches=[...document.querySelectorAll('[role="menuitem"],button,[role="button"]')].filter(node=>visible(node)&&/^retry$/i.test(normalized(node.innerText||node.textContent)));
+    if(matches.length===1){retry=matches[0];break;}await pause(100);
+   }
+   if(!retry||active!==job)throw Error('Native Retry menu item unavailable.');
+   snapshot.retryUser=user;snapshot.retryLeaf=user?undefined:leaf;snapshot.retryOld=old;
+   retry.click();
+   void report(job,'progress',{phase:'identified',message:'Native ChatGPT Retry clicked; waiting for replacement…'});
+   await waitForReply(job,prompt,snapshot);
+  }catch(error){fail(job,error instanceof Error?error.message:String(error));}
+ }
  async function run(job,prompt,attachments=[]){
   try{
    let box;
@@ -1051,6 +1082,7 @@
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
    const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   ourUser=snapshot.retryUser;plainUser=snapshot.retryLeaf;if(plainUser)plainEvidenceAt=Date.now();
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
    let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityRegionSignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
@@ -1218,7 +1250,7 @@
       // A quiet DOM and a missing Stop button are not completion evidence.
       // Require ChatGPT's response-level actions first, then retain the full
       // stability window to reject transient pauses before the toolbar appears.
-      if(result&&ready&&!busy){
+      if(result&&ready&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
        if(result!==stable){stable=result;stableAt=now;}
        else if(now-stableAt>=2200){job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
@@ -1256,13 +1288,13 @@
      if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      // Require a stable, action-anchored final snapshot and revalidate the prompt.
-     if(result&&!busy){
+     if(result&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
       if(result!==stable){stable=result;stableAt=now;}
       else if(now-stableAt>=1500){
        // Recheck the exact prompt before returning, guarding duplicate/replaced
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
-       if(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
+       if(snapshot.retryLeaf?leaves.at(-1)!==plainUser:(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser))throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
        job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
@@ -1345,7 +1377,7 @@
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    activityJob?.observer?.disconnect();activityJob=undefined;
-   const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
+   const job={id:message.id,prompt:message.prompt,retry:message.retry===true,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
   }
   if(message?.type==='omnium-attachment-chunk'){
    const job=active;if(!job||job.id!==message.id||!Number.isInteger(message.index)||!job.attachments?.[message.index]||typeof message.chunk!=='string'||!message.chunk.length||message.chunk.length>256*1024)return;
@@ -1353,7 +1385,7 @@
   }
   if(message?.type==='omnium-send-finish'){
    const job=active;if(!job||job.id!==message.id)return;
-   respond({accepted:true});void run(job,job.prompt,job.attachments);return;
+   respond({accepted:true});void (job.retry?retryNative(job,job.prompt):run(job,job.prompt,job.attachments));return;
   }
   if(message?.type==='omnium-send'){
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;

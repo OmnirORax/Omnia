@@ -230,7 +230,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
-    regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
+    regenerate.disabled=busy||(!builderLinked&&(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
@@ -385,6 +385,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   regenerate.onclick=()=>{
     if(!editor||chatting||loading)return;
+    if(builderLinked){void retryBuilder();return;}
     const messages=visibleMessages(editor.state.doc.toString());
     const cursor=editor.state.selection.main.head;
     let p=messages.length-1;while(p>=0&&messages[p].from>cursor)p--;
@@ -1068,6 +1069,22 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }
         else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
+  }
+  async function retryBuilder(){
+    if(!editor||chatting||loading)return;
+    const target=editor,source=target.state.doc.toString(),messages=visibleMessages(source);
+    const answer=messages.at(-1),prompt=messages.at(-2);
+    if(!answer||!prompt||prompt.role!=='user'||answer.role!=='assistant'||!source.slice(answer.from).startsWith('**Builder**')){feedback('The latest document turn must be a Builder response.');return;}
+    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();beginBuilderDiagnostic('omnium');
+    try{
+      const reply=await sendBuilder(prompt.content,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true);
+      if(controller.signal.aborted||editor!==target||target.state.doc.toString()!==source)throw Error('Document changed; replacement remains in ChatGPT.');
+      const insert='**Builder**\n'+reply+'\n\n';
+      isolatedSave=true;generatedSave={from:answer.from,insert};
+      try{target.dispatch({changes:{from:answer.from,to:source.length,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;generatedSave=undefined;}
+      markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
+    }catch(error){markBuilderDiagnosticState('failed');feedback(error instanceof Error?error.message:String(error));}
+    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
   async function buildWithWeb(){
     const draft=draftText(),prompt=draft.trim();
