@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='widget-actions-20261231-v2';
+ const PAGE_BRIDGE_REVISION='widget-actions-20261231-v3';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1603,7 +1603,39 @@
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
+ // The correlated response itself is the authority for pairing the inline
+ // download label with its native card. Never search another reply by filename.
+ function prepareFileOutput(text){
+  if(!text.includes('omnium-file:'))return text;
+  const marker=/\]\(<([^>\n]+)> "omnium-file:([^"\n]+)"\)/g;
+  const parse=encoded=>{try{return JSON.parse(decodeURIComponent(encoded));}catch{return undefined;}};
+  const cards=new Map();
+  for(const match of text.matchAll(marker)){
+   const file=parse(match[2]),entry=file&&fileActionNodes.get(file.id);
+   if(file?.presentation!=='card'||!file.action||!entry||entry.path!==conversation()||entry.name!==file.name)continue;
+   const ids=cards.get(file.name)||new Set();ids.add(file.id);cards.set(file.name,ids);
+  }
+  text=text.replace(marker,(original,_href,encoded)=>{
+   const file=parse(encoded),ids=file&&cards.get(file.name);
+   if(file?.presentation!=='inline'||ids?.size!==1)return original;
+   // The native row download is the working action even when the inline
+   // control is a nonfunctional sandbox URL or a synthetic link click.
+   const id=[...ids][0];
+   return '](<#> "omnium-file:'+encodeURIComponent(JSON.stringify({...file,id,action:true}))+'")';
+  });
+  const cardLine=line=>/^\[[^\n]+\]\(<[^>\n]+> "omnium-file:[^"\n]*%22presentation%22%3A%22card%22[^"\n]*"\)$/.test(line.trim());
+  const lines=text.split('\n'),out=[];
+  for(let i=0;i<lines.length;i++){
+   if(!lines[i].trim()&&out.length&&cardLine(out.at(-1))){
+    let next=i+1;while(next<lines.length&&!lines[next].trim())next++;
+    if(next<lines.length&&cardLine(lines[next])){i=next-1;continue;}
+   }
+   out.push(lines[i]);
+  }
+  return out.join('\n');
+ }
  const report=(job,type,data={})=>{
+  if(typeof data.text==='string'&&(type==='complete'||data.phase==='delta'))data={...data,text:prepareFileOutput(data.text)};
   const binding=job.binding;
   if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
   // Extension reloads invalidate existing content-script contexts. The

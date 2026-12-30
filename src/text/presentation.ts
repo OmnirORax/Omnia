@@ -1,6 +1,6 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseSliderPointerValue,type ResponseWidget} from './responseWidgets.ts';
-import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon} from './fileArtifacts.ts';
+import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
@@ -104,9 +104,10 @@ const documentLinkTheme=EditorView.theme({
  '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)':{display:'inline-flex',alignItems:'center',gap:'0.4em',padding:'0.22em 0.55em',marginInline:'0.12em',border:'1px solid currentColor',borderRadius:'0.45em',textDecoration:'none',fontWeight:'600',maxWidth:'100%',overflowWrap:'anywhere'},
  '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)::before':{content:'"↧"',fontWeight:'700'},
  '.document-external-link.document-file-inline':{fontWeight:'inherit',padding:'0',margin:'0',border:'none'},
- '.document-external-link.document-file-card':{display:'flex',gap:'0.7em',boxSizing:'border-box',width:'100%',maxWidth:'100%',margin:'0',padding:'0.48em 0.65em',border:'none',borderInlineStart:'3px solid var(--document-file-accent)',borderRadius:'0.2em',background:'color-mix(in srgb, currentColor 5%, transparent)',textDecoration:'none',fontWeight:'600',overflowWrap:'anywhere'},
- '.document-external-link.document-file-card::before':{content:'attr(data-file-icon)',fontFamily:'system-ui,sans-serif',fontSize:'0.72em',fontWeight:'700',letterSpacing:'0.025em',color:'var(--document-file-accent)',border:'1px solid var(--document-file-accent)',borderRadius:'0.24em',padding:'0.15em 0.25em',minWidth:'2.7em',textAlign:'center',flexShrink:'0'},
+ '.document-external-link.document-file-card':{display:'inline-flex',alignItems:'center',verticalAlign:'middle',gap:'0.65em',boxSizing:'border-box',width:'100%',maxWidth:'100%',margin:'0',padding:'0.32em 0.55em',border:'1px solid color-mix(in srgb, currentColor 24%, transparent)',borderRadius:'0.32em',background:'color-mix(in srgb, currentColor 5%, transparent)',textDecoration:'none',fontWeight:'600',overflowWrap:'anywhere'},
  '.document-external-link.document-file-card:hover':{background:'color-mix(in srgb, currentColor 12%, transparent)'},
+ '.document-file-card-icon':{width:'1.4em',height:'1.4em',display:'inline-block',flexShrink:'0',overflow:'visible'},
+ '.document-file-card-name':{minWidth:'0',overflowWrap:'anywhere'},
  '.cm-line.document-file-card-line':{paddingBlock:'1px'},
  '.document-response-color':{boxDecorationBreak:'clone'},
  '.document-response-badge':{borderRadius:'0.35em',padding:'0.12em 0.44em',fontSize:'0.9em',fontWeight:'600',boxDecorationBreak:'clone'},
@@ -116,6 +117,44 @@ const documentLinkTheme=EditorView.theme({
  },
 });
 
+// Real, independently painted vector symbols rather than generated pseudo-text.
+function fileCardIcon(doc:Document,file:FileArtifactMetadata){
+ const icon=fileArtifactIcon(file),svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','document-file-card-icon');
+ svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke',icon.color);
+ svg.setAttribute('stroke-width','1.75');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
+ const paths=['M5 3h9l5 5v13H5z','M14 3v6h5'];
+ if(icon.label==='PDF')paths.push('M8 16c3-2 5-6 4-6s-1 5 4 6c2 1-4-1-8 1-2 1-2-1 0-1Z');
+ else if(icon.label==='XLS')paths.push('M8 12h8v6H8z','M12 12v6M8 15h8');
+ else if(icon.label==='DOC')paths.push('M8 12h8M8 15h8M8 18h5');
+ else if(icon.label==='PPT')paths.push('M8 12h8v6H8z','M10 15l2-2 2 2');
+ else paths.push('M8 13h8M8 16h6');
+ for(const d of paths){const path=doc.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path);}
+ return svg;
+}
+class DocumentFileWidget extends WidgetType {
+ constructor(readonly file:FileArtifactMetadata,readonly label:string,readonly attributes:Record<string,string|undefined>){super();}
+ eq(other:DocumentFileWidget){return this.label===other.label&&JSON.stringify(this.attributes)===JSON.stringify(other.attributes);}
+ toDOM(view:EditorView){
+  const doc=view.dom.ownerDocument,anchor=doc.createElement('a');
+  anchor.className='document-external-link document-file-artifact document-file-'+this.file.presentation;
+  for(const [name,value] of Object.entries(this.attributes))if(value!==undefined)anchor.setAttribute(name,value);
+  anchor.dataset.inputOwner='';anchor.dataset.uiControl='';
+  if(this.file.presentation==='card'){
+   const label=doc.createElement('span');label.className='document-file-card-name';label.textContent=this.file.name;
+   anchor.append(fileCardIcon(doc,this.file),label);
+  }else anchor.textContent=this.label;
+  // The editor's capture handler normally handles native actions. This
+  // listener also works when an editor extension ignores widget events.
+  anchor.addEventListener('click',event=>{
+   if(anchor.dataset.fileAction!=='true')return;
+   event.preventDefault();event.stopPropagation();
+   if(!event.altKey&&!event.shiftKey)activateDocumentFile(view,anchor);
+  });
+  return anchor;
+ }
+ ignoreEvent(){return true;}
+}
 class DocumentResponseWidget extends WidgetType {
  private dropdowns=new WeakMap<HTMLElement,()=>void>();
  constructor(readonly snapshot:ResponseWidget){super();}
@@ -488,6 +527,15 @@ export function documentPresentation(read: () => World) {
               // File markers are opaque transport metadata, not visible source.
               const link=editing&&!parsedLink?.file?undefined:parsedLink;
               if(link){
+                if(link.file?.presentation&&node.name==='Link'){
+                  const label=doc.sliceString(link.from,link.to).replace(/\\([\\\[\]*_~])/g,'$1');
+                  ranges.push(Decoration.replace({widget:new DocumentFileWidget(link.file,label,link.attributes)}).range(node.from,node.to));
+                  if(link.file.presentation==='card'){
+                    const line=doc.lineAt(node.from);
+                    if(line.from===node.from&&line.to===node.to)ranges.push(Decoration.line({class:'document-file-card-line'}).range(line.from));
+                  }
+                  return false;
+                }
                 ranges.push(Decoration.mark({tagName:'a',class:link.file?'document-external-link document-file-artifact'+(link.file.presentation?' document-file-'+link.file.presentation:''):link.citation?'document-external-link document-citation':'document-external-link',attributes:link.attributes}).range(link.from,link.to));
                 if(link.file?.presentation==='card'){
                   const line=doc.lineAt(node.from);

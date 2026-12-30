@@ -167,3 +167,11 @@ test('semantic appearance marker accepts only bounded colors and no arbitrary st
  assert.equal(parseResponseTextAppearance(style({background:'url(https://example.com)'})),undefined);
  assert.equal(parseResponseTextAppearance(style({badge:true})),undefined);
 });
+
+test('native file cards use real vector icons and fully replaced clickable widgets',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.ok(presentation.includes('new DocumentFileWidget(link.file,label,link.attributes)'));
+ assert.ok(presentation.includes("createElementNS('http://www.w3.org/2000/svg','svg')"));
+ assert.ok(presentation.includes("anchor.append(fileCardIcon(doc,this.file),label)"));
+ assert.ok(!presentation.includes("content:'attr(data-file-icon)'"));
+});
