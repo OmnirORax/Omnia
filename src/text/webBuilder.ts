@@ -120,7 +120,8 @@ export type BuilderSyncEvent=
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
  | {type:'start-voice-result';message:string;active?:boolean}
  | {type:'read-aloud-result';message:string}
- | {type:'ready'}
+ | {type:'ready';connectionLabel?:string;conversationTitle?:string}
+ | {type:'link-info';connectionLabel:string;conversationTitle?:string}
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
@@ -163,11 +164,15 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}
-    if(event.type==='ready'){
+    if(event.type==='ready'||event.type==='link-info'){
+     const info=value as {connectionLabel?:unknown;conversationTitle?:unknown};
+     const connectionLabel=typeof info.connectionLabel==='string'&&/^[0-9A-Z]{1,4}$/.test(info.connectionLabel)?info.connectionLabel:undefined;
+     const conversationTitle=typeof info.conversationTitle==='string'?info.conversationTitle.slice(0,200):undefined;
+     if(event.type==='link-info'){if(ready&&connectionLabel)onEvent({type:'link-info',connectionLabel,conversationTitle});return;}
      clearTimeout(deadline);ready=true;if(readWidgetIds&&widgetPoll===undefined)widgetPoll=setInterval(pollWidgets,900);
      // A live MV3 port alone does not keep its service worker awake.
      if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
-     onEvent({type:'ready'});return;
+     onEvent({type:'ready',...(connectionLabel?{connectionLabel,conversationTitle}:{})});return;
     }
     if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
     if(event.type==='start-voice-result'){onEvent({type:'start-voice-result',message:event.message||'',active:(value as {active?:boolean}).active});return;}

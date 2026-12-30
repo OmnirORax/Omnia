@@ -120,6 +120,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   deltaToggle.onclick=()=>{if(!managedDelta)return;if(!deltaUnlocked&&!confirm('Advanced editing: manual changes can corrupt AI context and invalidate cached input. Unlock this Delta document until it is locked or closed?'))return;deltaUnlocked=!deltaUnlocked;updateDeltaAccess();};
   updateDeltaAccess();
   const builderDocumentId=JSON.stringify(origin);const chat=documentChat(origin);let chatting=false,builderRunning=false;
+  let builderConnectionLabel='',builderConversationTitle='';
   let stopBuilderSync:(()=>void)|undefined,builderLinked=false,builderLinkWanted=false,builderLinkRetry:ReturnType<typeof setTimeout>|undefined;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
@@ -255,10 +256,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
     builderSyncButton.disabled=managedDelta;
-    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
+    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — unlink document':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document');
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
     const linkIcon=builderSyncButton.querySelector('svg');
-    if(linkIcon&&builderLinkWanted&&!linkIcon.querySelector('circle')){
+    if(linkIcon&&builderLinked&&builderConnectionLabel){
+      const identity=linkIcon.querySelector('text')||document.createElementNS('http://www.w3.org/2000/svg','text');
+      identity.setAttribute('x','12');identity.setAttribute('y','12');identity.setAttribute('text-anchor','middle');identity.setAttribute('dominant-baseline','central');
+      identity.style.fill='#22c55e';identity.style.stroke='none';identity.style.fontWeight='700';identity.style.fontSize=builderConnectionLabel.length>2?'10px':'16px';
+      identity.textContent=builderConnectionLabel;if(identity.parentNode!==linkIcon)linkIcon.replaceChildren(identity);
+    }else if(linkIcon&&builderLinkWanted&&!linkIcon.querySelector('circle')){
       const status=document.createElementNS('http://www.w3.org/2000/svg','circle');
       status.setAttribute('cx','12');status.setAttribute('cy','12');status.setAttribute('r','8');
       status.style.stroke='#22c55e';status.style.strokeWidth='2.5';
@@ -1086,7 +1092,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(!preserveIntent){builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   let widgetDocCache:EditorState['doc']|undefined,widgetIdsCache:string[]=[];
@@ -1129,7 +1135,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         return;
       }
       if(event.type==='pending'){voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
-      if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
+      if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';updateControls();return;}
+      if(event.type==='ready'){builderLinked=true;builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
       if(event.type==='outbound-progress'){recordBuilderDiagnostic(event.message);return;}
       if(event.type==='outbound-activity-clear'){clearBuilderActivity();recordBuilderDiagnostic('APP native activity cleared');return;}

@@ -1,6 +1,15 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
+// A short display identity belongs to the target tab, not the current selection.
+const connectionLabels=new Map();let nextConnectionLabel=0;
+function connectionLabel(target){
+ if(!connectionLabels.has(target))connectionLabels.set(target,(++nextConnectionLabel).toString(36).toUpperCase());
+ return connectionLabels.get(target);
+}
+const conversationTitle=tab=>typeof tab?.title==='string'?tab.title.trim().slice(0,200):'';
+const connectionInfo=link=>({connectionLabel:link.connectionLabel,conversationTitle:link.conversationTitle});
+const readyEvent=link=>({type:'ready',...(link.documentId?connectionInfo(link):{})});
 const currentBinding=link=>Boolean(link&&bindings.get(link.target)===link);
 const currentJob=job=>Boolean(job&&documentJobs.get(job.key)===job);
 const docKey=(source,documentId)=>source+':'+documentId;
@@ -35,7 +44,12 @@ async function paintLink(link,state,detail){await Promise.all([link.source,link.
 const pairing=async()=>await chrome.storage.local.get(['source','target','wantSource','wantTarget']);
 const setTabState=async(tabId,state,detail)=>{
  if(!Number.isInteger(tabId))return;
- const text=state==='connected'?'●':state==='pending'?'○':'';
+ const targetLink=bindings.get(tabId);
+ const sourceLinks=[...bindings.values()].filter(link=>link.source===tabId&&link.ready&&link.documentId);
+ const liveTarget=targetLink?.ready&&targetLink.documentId;
+ const text=liveTarget?targetLink.connectionLabel:sourceLinks.length||state==='connected'?'●':state==='pending'?'○':'';
+ if(liveTarget)detail='Linked document '+targetLink.connectionLabel+(targetLink.conversationTitle?' · '+targetLink.conversationTitle:'')+' (match this ID in Omnium)';
+ else if(sourceLinks.length)detail='Linked documents: '+sourceLinks.map(link=>link.connectionLabel).join(', ')+'. Select a ChatGPT tab to link another document.';
  try{
   await chrome.action.setBadgeBackgroundColor({tabId,color:[0,0,0,0]});
   await chrome.action.setBadgeTextColor({tabId,color:'#22c55e'});
@@ -120,6 +134,7 @@ function stopBinding(link,message,updateBadge=true){
  bindings.delete(link.target);
  if(message)notify(link.port,{type:'error',message});
  if(updateBadge){void paintLink(link,'pending',message||'Document unlinked.');if(message)void refreshPairState('pending',message);else void syncDesiredPairing();}
+ else if(link.documentId)void setTabState(link.target,'pending',message||'Document unlinked.');
  if(link.target!==undefined)void chrome.tabs.sendMessage(link.target,{type:'omnium-sync-stop',id:link.id}).catch(()=>{});
  try{link.port.disconnect();}catch{}
 }
@@ -146,10 +161,11 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
     const reply=await sendToChatGPT(id,{type:'omnium-sync-start',id:link.id,path:link.path});
     if(!currentBinding(link))return;
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT page did not restore the document link.');
-    link.ready=true;await paintLink(link,'connected','Document connection live.');
-    notify(link.port,{type:'ready'});
+    link.conversationTitle=conversationTitle(tab);link.ready=true;await paintLink(link,'connected','Document connection live.');
+    notify(link.port,readyEvent(link));
    }catch(error){if(currentBinding(link))stopBinding(link,'Could not restore the ChatGPT document link after reload: '+(error?.message||'unknown error'));}
   }
+  if(link.ready&&typeof change.title==='string'&&currentBinding(link)){const title=conversationTitle({title:change.title});if(title!==link.conversationTitle){link.conversationTitle=title;await paintLink(link,'connected','Document connection live.');if(link.documentId)notify(link.port,{type:'link-info',...connectionInfo(link)});}}
  }
 
  if(change.status==='loading')for(const other of bindings.values())if(other.source===id)stopBinding(other,'The Omnium tab is reloading. Its document connector will automatically retry when the page returns.',false);
@@ -222,20 +238,20 @@ function connectSync(port){
   try{
    const documentId=documentIdOf(message),destination=await resolveDestination(port.sender,documentId,message.chooseCurrent===true);
    if(closed)return;
-   const {path}=await readyChatGPTTab(destination.target);
+   const {path,tab}=await readyChatGPTTab(destination.target);
    if(closed)return;
    if(destination.path&&destination.path!==path&&destination.path!=='/')throw Error('ChatGPT conversation changed before linking.');
    if(bindings.has(destination.target)||linkedDocument(destination.source,documentId))throw Error('This ChatGPT tab or document already has a Builder link. Unlink it first.');
    const running=activeJobs.get(destination.target);
    if(running&&(running.source!==destination.source||running.documentId!==documentId))throw Error('Another document is using this ChatGPT tab.');
-   link={id:crypto.randomUUID(),...destination,documentId,path,port};bindings.set(link.target,link);
+   link={id:crypto.randomUUID(),...destination,documentId,path,port,connectionLabel:connectionLabel(destination.target),conversationTitle:conversationTitle(tab)};bindings.set(link.target,link);
    await saveAssignment(link);
    if(!currentBinding(link))return;
    const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path});
    if(!currentBinding(link))return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    link.ready=true;await paintLink(link,'connected','Document connection live.');
-   notify(port,{type:'ready'});
+   notify(port,readyEvent(link));
   }catch(error){
    if(link&&currentBinding(link))stopBinding(link,error.message);
    else if(!closed){void syncDesiredPairing();notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
@@ -313,7 +329,7 @@ chrome.action.onClicked.addListener(tab=>{
 chrome.runtime.onInstalled.addListener(()=>{void syncDesiredPairing();});
 chrome.runtime.onStartup.addListener(()=>{void syncDesiredPairing();});
 chrome.tabs.onRemoved.addListener(async id=>{
- lastRecovery.delete(id);
+ lastRecovery.delete(id);connectionLabels.delete(id);
  for(const link of bindings.values())if(link.target===id||link.source===id)stopBinding(link,'A linked tab closed.',false);
  const pair=await pairing();
  if(pair.source===id){await chrome.storage.local.remove('source');await clearTabState(id);}
