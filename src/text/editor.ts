@@ -67,7 +67,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    speedControl();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
+    setStreaming(false);speedControl();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   scheduleWindowPlacement(()=>{
@@ -128,7 +128,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function clearDraft(){
     if(!draftEditor?.state.doc.length)return;
     draftHint=!draftEditor.hasFocus;
-    draftEditor.dispatch({changes:{from:0,to:draftEditor.state.doc.length,insert:draftHint?'Prompt...':''},selection:{anchor:0},annotations:Transaction.addToHistory.of(false)});
+    draftEditor.setState(createDraftState());
     refreshDraftPaint();
     updateControls();
   }
@@ -907,14 +907,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         JSON.stringify(inherited(node,world).text??{version:1,content:[]})===(recorded?original:JSON.stringify(documentText));
     }
     function restore(){
-      if(preview){disclosure(null);preview.restore(view.root.isConnected&&editor===target);preview=undefined;}
+      const current=preview;preview=undefined;
+      try{if(current)disclosure(null);}finally{if(current)current.restore(view.root.isConnected&&editor===target);}
     }
     function stop(ok=false){
       restore();invalidated=true;completionPending=false;settle?.(ok);settle=undefined;
       if(renderTimer!==undefined)clearTimeout(renderTimer);
       if(view.root.isConnected&&!ok)refreshAppearance();
     }
-    function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderTimer=setTimeout(()=>{renderScheduled=false;renderNext();},Number.isFinite(outputRate())?16:0);}}
+    function scheduleRender(){if(!renderScheduled&&!invalidated){renderScheduled=true;renderTimer=setTimeout(()=>{renderScheduled=false;try{renderNext();}catch(error){try{stop();}finally{setStreaming(false);settle?.(false);settle=undefined;feedback(error instanceof Error?error.message:String(error));}}},Number.isFinite(outputRate())?16:0);}}
     function renderNext(){
       if(invalidated||!recorded||!preview)return;
       if(!currentDocumentMatches()){
@@ -1096,7 +1097,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
     }catch(error){if(view.root.isConnected){markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(error instanceof Error?error.message:String(error));}}
-    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);}}
+    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}
@@ -1232,7 +1233,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();}
+    finally{setStreaming(false);if(!draftText()&&draftEditor?.hasFocus&&view.root.isConnected)editor?.focus();if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();}
   }
   const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
@@ -1273,7 +1274,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     {key:'Escape',run:v=>{if(headingMenu){headingMenu.remove();headingMenu=undefined;return true;}return closeSearchPanel(v)||singleCursor(v);}},
     ...remapDocumentBindings(editingBindings.map(binding=>{
       const route=(run:typeof binding.run):typeof binding.run=>run===undo||run===redo?v=>{
-        if(draftText())return run(v);
+        if(draftText()&&run(v))return true;
         if(!streaming)travelGlobalHistory(run===undo?'undo':'redo');
         return true;
       }:run;
