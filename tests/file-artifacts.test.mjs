@@ -34,7 +34,7 @@ test('Builder serializes only durable HTTPS download links as file artifacts',()
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  assert.ok(page.includes("node.hasAttribute('download')"));
  assert.ok(page.includes("url.protocol!=='https:'"));
- assert.ok(page.includes("if(url.protocol!=='https:')return ''"));
+ assert.ok(page.includes("if(!url||url.protocol!=='https:')return ''"));
  assert.ok(page.includes("'omnium-file:'+encodeURIComponent(JSON.stringify(metadata))"));
  assert.ok(page.includes("if(tag==='A'){\\n   const file=fileArtifactMarkdown(node);"));
  assert.ok(page.includes("Blob/data URLs are scoped to the source tab"));
@@ -56,4 +56,11 @@ test('Builder preserves file links nested inside button-like ChatGPT attachment 
  assert.ok(branch.includes("[...node.querySelectorAll('a[href]')].map(fileArtifactMarkdown)"));
  assert.ok(branch.includes("if(files.length)return files.join('\\n')"));
  assert.ok(page.includes("String(card.innerText||card.textContent||'')"));
+});
+
+test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor URL',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ assert.ok(page.includes("new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin)"));
+ assert.ok(page.includes("data-file-id],[data-file-name]"));
+ assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });
