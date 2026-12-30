@@ -1,4 +1,3 @@
-import 'katex/dist/katex.min.css';
 import {syntaxTree} from '@codemirror/language';
 import {StateEffect,StateField,type EditorState,type Range} from '@codemirror/state';
 import {Decoration,EditorView,WidgetType,type DecorationSet} from '@codemirror/view';
