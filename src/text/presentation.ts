@@ -196,7 +196,9 @@ export function documentPresentation(read: () => World) {
       event.stopPropagation();
       window.open(anchor.href,'_blank','noopener,noreferrer');
     };
-    constructor(readonly view:EditorView){
+    readonly view:EditorView;
+    constructor(view:EditorView){
+      this.view=view;
       this.decorations=this.build(view);
       // A focused link takes Enter before the editor's newline key binding.
       view.dom.addEventListener('keydown',this.openFocusedLink,true);
