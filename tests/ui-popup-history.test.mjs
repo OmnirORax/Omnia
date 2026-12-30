@@ -34,3 +34,31 @@ test('a saved workspace reconstructs open windows and geometry in a fresh sessio
 });
 
 test('persistent menu ignores outside dismissal while explicit close and ordinary menus still close',()=>{const views=createViewHistory(journal(),()=>{});let rendered;views.menuRenderer(spec=>rendered=spec);views.menu({kind:'origin-directions',dismissOnOutside:false});const before=views.snapshot();views.hideMenu(true);assert.equal(views.state.menu.kind,'origin-directions');assert.equal(rendered.kind,'origin-directions');assert.deepEqual(views.snapshot(),before);views.hideMenu();assert.equal(views.state.menu,null);assert.equal(rendered,null);views.menu({kind:'ordinary'});views.hideMenu(true);assert.equal(views.state.menu,null);});
+
+test('opening a window and its deferred reflow undo and redo together', async () => {
+ const history=journal(),views=createViewHistory(history,fn=>fn());
+ function handle(key){
+  const root=new EventTarget();
+  root.dataset={};root.style={cssText:key};root.isConnected=true;
+  return {root,close(){root.isConnected=false;}};
+ }
+ const first=handle('first'),second=handle('second');
+ views.adopt('first',{kind:'first'},first,undefined,true);
+ views.adopt('second',{kind:'second'},second,undefined,true);
+ let third=handle('third');
+ views.factory('third',spec=>{third=handle('third');views.adopt('third',spec,third,spec);});
+ const action='open-third';
+ views.perform(()=>views.adopt('third',{kind:'third'},third),action);
+ history.transaction(()=>{
+  for(const [index,window] of [first,second,third].entries()){
+   window.root.style.cssText='reflow '+index;
+   window.root.dispatchEvent(new Event('omnium:window-geometry'));
+  }
+ },action);
+ assert.equal(history.travel('undo'),1);
+ assert.equal(third.root.isConnected,false);
+ assert.deepEqual([first,second].map(window=>window.root.style.cssText),['first','second']);
+ assert.equal(history.travel('redo'),1);
+ await Promise.resolve();
+ assert.deepEqual([first,second,third].map(window=>window.root.style.cssText),['reflow 0','reflow 1','reflow 2']);
+});

@@ -10,16 +10,15 @@
   </head>
   <body>
     <main id="world" data-ui-paint-owner="world" aria-label="3D structural workbench"></main>
-    <header>
+    <header hidden>
       <button id="workspace" class="wordmark" aria-label="Workspace">omnium <small>v2</small></button>
     </header>
-      <span id="workspace-clock" style="position:fixed;display:inline-flex;flex-direction:column;align-items:center;gap:2px;transform:translateX(-50%);color:var(--visual-text-color,inherit);text-shadow:var(--visual-text-textShadow,none);white-space:nowrap;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;z-index:10">
+      <span id="workspace-clock" style="position:fixed;display:inline-flex;flex-direction:column;align-items:center;gap:2px;transform:translateX(-50%);color:var(--visual-text-color,inherit);text-shadow:var(--visual-text-textShadow,none);white-space:nowrap;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;z-index:7">
         <time id="clock-date" data-ui-paint-owner="clock-date" style="display:block;text-align:center;line-height:1;color:inherit;text-shadow:none;filter:drop-shadow(0 0 2px currentColor)"></time>
         <svg width="26.8" height="26.8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" style="filter:drop-shadow(0 0 2px currentColor)" aria-hidden="true">
           <circle cx="12" cy="12" r="10"/><g stroke-width=".65"><path d="M12 3.2V4.4" transform="rotate(0 12 12)"/><path d="M12 3.2V4.4" transform="rotate(30 12 12)"/><path d="M12 3.2V4.4" transform="rotate(60 12 12)"/><path d="M12 3.2V4.4" transform="rotate(90 12 12)"/><path d="M12 3.2V4.4" transform="rotate(120 12 12)"/><path d="M12 3.2V4.4" transform="rotate(150 12 12)"/><path d="M12 3.2V4.4" transform="rotate(180 12 12)"/><path d="M12 3.2V4.4" transform="rotate(210 12 12)"/><path d="M12 3.2V4.4" transform="rotate(240 12 12)"/><path d="M12 3.2V4.4" transform="rotate(270 12 12)"/><path d="M12 3.2V4.4" transform="rotate(300 12 12)"/><path d="M12 3.2V4.4" transform="rotate(330 12 12)"/></g><path id="clock-hour" d="M12 12V8"/><path id="clock-minute" d="M12 12V3"/><circle cx="12" cy="12" r="1.28" fill="none" stroke="currentColor" stroke-width=".6"/>
         </svg>
       </span>
-    <div id="empty">Create nodes with <span>W</span></div>
     <output id="status" aria-live="polite"></output>
     <div id="tools" role="dialog" aria-label="Contextual operations" hidden></div>
     <aside id="performance-overlay" aria-label="Performance overlay" hidden>
@@ -52,7 +51,14 @@
         }
         const header = document.getElementById('workspace').closest('header');
         const clock = document.getElementById('workspace-clock');
-        let moved = false;
+        let moved = false, positionDirty = false;
+        const positionKey = 'omnium.ui.clock-position';
+        try {
+          const saved = JSON.parse(localStorage.getItem(positionKey));
+          if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+            clock.style.left = saved.x + 'px'; clock.style.top = saved.y + 'px'; moved = true;
+          }
+        } catch { /* Default placement when storage is unavailable. */ }
         function place() {
           if (moved) return;
           const rect = header.getBoundingClientRect();
@@ -76,17 +82,46 @@
           clock.style.cursor = 'grabbing';
           const x = e.clientX - parseFloat(clock.style.left), y = e.clientY - parseFloat(clock.style.top);
           clock.onpointermove = event => {
-            event.stopPropagation(); moved = true;
+            event.stopPropagation(); moved = true; positionDirty = true;
             clock.style.left = (event.clientX - x) + 'px'; clock.style.top = (event.clientY - y) + 'px';
           };
         });
         clock.addEventListener('lostpointercapture', () => { clock.onpointermove = null; clock.style.cursor = 'grab'; });
-        clock.addEventListener('pointerup', e => e.stopPropagation());
+        clock.addEventListener('pointerup', e => {
+          e.stopPropagation();
+          if (!positionDirty) return;
+          positionDirty = false;
+          try { localStorage.setItem(positionKey, JSON.stringify({x:parseFloat(clock.style.left),y:parseFloat(clock.style.top)})); } catch { /* Session-only placement. */ }
+        });
+        clock.addEventListener('pointercancel', () => { positionDirty = false; });
         clock.addEventListener('click', e => e.stopPropagation());
         clock.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
-        new ResizeObserver(place).observe(header);
-        window.addEventListener('resize', place);
-        place(); tick(); setInterval(tick, 1000);
+        function updateClockOcclusion() {
+          if (!clock.isConnected) return;
+          const clockRect = clock.getBoundingClientRect();
+          let covered = false;
+          for (const windowElement of document.querySelectorAll('[data-registered-window]')) {
+            if (!(windowElement instanceof HTMLElement) || !windowElement.isConnected) continue;
+            const style = getComputedStyle(windowElement);
+            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+            const rect = windowElement.getBoundingClientRect();
+            const left = Math.max(clockRect.left, rect.left), right = Math.min(clockRect.right, rect.right);
+            const top = Math.max(clockRect.top, rect.top), bottom = Math.min(clockRect.bottom, rect.bottom);
+            if (right <= left || bottom <= top) continue;
+            const topmost = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+            if (topmost && windowElement.contains(topmost)) { covered = true; break; }
+          }
+          clock.style.visibility = covered ? 'hidden' : 'visible';
+          clock.style.pointerEvents = covered ? 'none' : 'auto';
+        }
+        const clockOcclusionObserver = new MutationObserver(updateClockOcclusion);
+        clockOcclusionObserver.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['style','class','hidden']});
+        new ResizeObserver(() => { place(); updateClockOcclusion(); }).observe(header);
+        window.addEventListener('resize', () => { place(); updateClockOcclusion(); });
+        window.addEventListener('scroll', updateClockOcclusion, true);
+        place(); tick(); updateClockOcclusion();
+        setInterval(tick, 1000);
+        setInterval(updateClockOcclusion, 100);
       })();
     </script>
     <script type="module" src="/src/main.ts"></script>

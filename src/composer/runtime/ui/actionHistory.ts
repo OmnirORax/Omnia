@@ -14,6 +14,7 @@ export type ActionHistory = {
   getSnapshot: () => number; subscribe: (listener: () => void, filter?: (owners: readonly string[]|undefined)=>boolean) => () => void; set: (value: number) => void;
   activeContext: string; contextPath: string[]; options: HistoryOptions; message: string;
   register: (owner: string, adapter: Adapter) => () => void;
+  suspendTravel: () => () => void;
   readonly grouping: boolean;
   toggleGrouping: () => boolean;
   readonly currentActionId:string|undefined;
@@ -30,6 +31,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
   const store = createTransientStore(0), adapters = new Map<string, Adapter>(),comparison=createStateComparison();
   let entries: Entry[] = [], redoOrder: number[] = [], sequence = 0, replaying = false, transactionDepth=0;
   let actionId:string|undefined,undoRank=0;
+  const travelSuspensions=new Set<symbol>();
   let batch:{entry?:Entry}|undefined;
   let scope:string|null=null;
   const scopes=new Map<string|null,{entries:Entry[];redoOrder:number[]}>();
@@ -62,6 +64,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
     register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch===false?()=>{}:branches.register(owner,adapter.branch??{read:adapter.read,write:adapter.write,validate:adapter.validate??(()=>{}),saveMain:adapter.saveMain});adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
+    suspendTravel(){const token=Symbol('history-travel-suspension');travelSuspensions.add(token);let released=false;return ()=>{if(released)return;released=true;travelSuspensions.delete(token);};},
     configure(patch: Partial<HistoryOptions>) {
       const next = { ...api.options, ...patch };
       next.limit = Math.max(1, Math.min(10, Math.floor(Number(next.limit) || 1)));
@@ -115,7 +118,9 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       return ordered.filter(entry => entry.undone === (direction === "redo") && (options.mode === "recent" || options.mode === "context" && entry.contexts.includes(api.activeContext) || options.mode === "selective" && entry.categories.some(category => options.categories.includes(category))));
     },
     travel(direction: "undo" | "redo", options = api.options) {
-      flushPending();let count = 0; api.message = "";
+      let count = 0; api.message = "";
+      if(travelSuspensions.size){api.message='Undo and redo are paused while a document response is streaming.';return 0;}
+      flushPending();
       if(batch){api.message='Resume undo recording to undo or redo edits.';return 0;}
       const steps = Math.max(options.minimum ?? 1, Math.min(10, options.limit, options.steps));
       for (const entry of api.candidates(direction, options).slice(0, steps)) {

@@ -174,7 +174,16 @@ let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
 // Session-wide diagnostic control, with committed state separate from live preview.
-let smoothing:{enabled:boolean;amount:number}={...WEBSITE_DEFAULTS.editor.glyphSmoothing},smoothingPreview:number|undefined;
+type GlyphSmoothing={enabled:boolean;amount:number};
+const GLYPH_SMOOTHING_STORAGE='omnium.glyph-smoothing.1';
+function readGlyphSmoothing():GlyphSmoothing{
+ try{
+  const value=JSON.parse(localStorage.getItem(GLYPH_SMOOTHING_STORAGE)??'null');
+  if(value&&typeof value.enabled==='boolean'&&Number.isFinite(value.amount)&&value.amount>=0&&value.amount<=99)return {enabled:value.enabled,amount:value.amount};
+ }catch{/* Use the configured default when storage is unavailable or invalid. */}
+ return {...WEBSITE_DEFAULTS.editor.glyphSmoothing};
+}
+let smoothing:GlyphSmoothing=readGlyphSmoothing(),smoothingPreview:number|undefined;
 const glyphSmoothingListeners=new Set<()=>void>();
 export const glyphSmoothing=()=>({...smoothing});
 export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
@@ -186,14 +195,22 @@ export function previewGlyphSmoothing(amount?:number){
  smoothingPreview=amount===undefined?undefined:smoothingAmount(amount);
  if(before!==smoothingStrength())notifyColorFields();
 }
-function writeGlyphSmoothing(next:typeof smoothing){
+function writeGlyphSmoothing(next:GlyphSmoothing){
  const before=smoothingStrength();
  smoothing={...next};smoothingPreview=undefined;
+ // Main workspace state has its own durable slot. Active workspace branches
+ // are persisted by the shared branch adapter instead, never leaking into Main.
+ if(!universalHistory.branches.active&&!universalHistory.branches.transitioning){
+  try{localStorage.setItem(GLYPH_SMOOTHING_STORAGE,JSON.stringify(smoothing));}catch{/* Keep the live value for this tab. */}
+ }
  if(before!==smoothingStrength())notifyColorFields();
  for(const listener of glyphSmoothingListeners)listener();
 }
 const smoothingOwner='appearance.glyphSmoothing';
-universalHistory.register(smoothingOwner,{read:glyphSmoothing,write:writeGlyphSmoothing,branch:false});
+universalHistory.register(smoothingOwner,{
+ read:glyphSmoothing,write:writeGlyphSmoothing,
+ validate(value:GlyphSmoothing){if(!value||typeof value.enabled!=='boolean'||!Number.isFinite(value.amount)||value.amount<0||value.amount>99)throw Error('Invalid glyph smoothing settings.');},
+});
 export function setGlyphSmoothing(enabled:boolean,amount=smoothing.amount){
  const before=glyphSmoothing(),after={enabled,amount:smoothingAmount(amount)};
  writeGlyphSmoothing(after);

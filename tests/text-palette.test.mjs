@@ -20,3 +20,20 @@ test('V2 validates bounded colors, motif settings, Pale and fractional scale wit
  for(const extra of [{paleAmount:-.1},{paleAmount:NaN},{saturation:1},{included:['#ff0000']},{inverseDistribution:true},{pixelVariationMode:'density'}])assert.equal(validPaletteSettings(extra),false);
  assert.equal(paletteInk({}),.25);assert.equal(paletteInk({paleAmount:.5}),.5);assert.equal(paletteInk({paleAmount:0}),1);
 });
+
+test('AC pixel correction smoothness is an enrolled workspace setting',async()=>{
+ const {validPaletteSettings}=await import('../src/properties/textPalette.ts');
+ const {imageV2Palette,motifSourceSettings,validImageV2Settings}=await import('../src/scene/imageV2Settings.ts');
+ const value={pixelCorrectionSmoothness:.73};
+ assert.equal(validPaletteSettings(value),true);
+ assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:1.1}),false);
+ assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:-.1}),false);
+ assert.equal(validPaletteSettings({...value,pixelCorrectionSmoothness:NaN}),false);
+ assert.equal(motifSourceSettings(value).pixelCorrectionSmoothness,.73);
+ assert.equal(imageV2Palette(value).pixelCorrectionSmoothness,.73);
+ assert.equal(validImageV2Settings(value),true);
+ const serialized=JSON.parse(JSON.stringify(value));
+ assert.equal(validImageV2Settings(serialized),true);
+ assert.equal(validImageV2Settings({...value,pixelCorrectionSmoothness:1.1}),false);
+ assert.equal(validImageV2Settings({...value,pixelCorrectionSmoothness:-.1}),false);
+});

@@ -13,7 +13,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {isNativePaintLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,sceneSliderArgs,type SceneNumericRow} from './sceneSlider.ts';
-import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
+import {acBackgroundBrightnessBinding,acTransparencyBinding,acSaturationBinding,acHueBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
 import {glyphSmoothing,setGlyphSmoothing,subscribeGlyphSmoothing,previewGlyphSmoothing} from './documentWallpaper.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -82,15 +82,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const settings={...current(),...delta};
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
- }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'neutralBlackOnly'|'neutralNoGlow'|'edgeExcludeBW'>;
- function numeric(key:NumericKey,label:string,max:number,bitmap:boolean,previewInterval=0){
-  const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
-   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,previewInterval,
-  });
-  if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
-  return row;
  }
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys[0];
  const availableCarrierLeaves=origin?NODE_PAINT_LEAVES:PAINT_LEAVES;
@@ -594,7 +585,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
- const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
+ const backgroundRow=slider(...sceneSliderArgs(acBackgroundBrightnessBinding(()=>current().backgroundBrightness,{commit:update,preview},!origin)));
+ syncs.push(()=>{backgroundRow.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
  const saturationRow=registerMaterialRow('saturation',slider(...sceneSliderArgs(acSaturationBinding(()=>material().saturation,{commit:updateMaterial,preview:previewMaterial,mixed:()=>mixedMaterial('saturation')},!origin))));
  const brightnessRow=tuningSlider('brightness');
  const transparencyRow=tuningSlider('transparency');
@@ -831,7 +823,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
- const hueOffsetRow=materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueOffsetRow=registerMaterialRow('edgeHueGap',slider(...sceneSliderArgs(acHueBinding(()=>material().edgeHueGap,{commit:updateMaterial,preview:previewMaterial,mixed:()=>mixedMaterial('edgeHueGap')},!origin))));
  const hueCoupleRow=checkbox('',()=>!!selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).value,on=>{cancelEdits();updateMaterial({backgroundHueCouple:on});sync();},()=>!materialEditable(),()=>selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).mixed);
  const hueCouple=hueCoupleRow.querySelector('input')!;
  hueCoupleRow.title='Also apply WB hue offset to Spatial AC window contour glow';

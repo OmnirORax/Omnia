@@ -2,7 +2,7 @@ import {DEFAULT_UI_EMISSION} from '../../properties/uiEmission.ts';
 import {AUTO_COLOR_CHANNELS} from '../../scene/autoColorChannels.ts';
 type RecordValue=Record<string,unknown>;
 const record=(value:unknown):value is RecordValue=>!!value&&typeof value==='object'&&!Array.isArray(value);
-const settings=['uiEmission','motifMapping','motifChannels','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','pixelEndpointFlood'];
+const settings=['uiEmission','motifMapping','motifChannels','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','pixelCorrectionSmoothness','pixelEndpointFlood'];
 const derived=['mode','colors','pixelSources','pixelMotifs','weights','strength','dominantColor','dominantChromaticColor','backgroundColorCandidates'];
 export function normalizeImagePalette(paint:unknown){
  if(!record(paint)||!record(paint.palette))return;

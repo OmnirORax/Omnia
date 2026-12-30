@@ -14,7 +14,7 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
  const record=(before:ViewState,group?:string)=>history.record('ui.views',before,state,['ui'],['omnium'],group);
  const change=(next:ViewState,group?:string)=>{const before=state;state=next;if(!writing)record(before,group);};
  const pose=(slot:{spec:ViewSpec;handle:Handle},recorded=false)=>{const key=slot.spec.instance!,value=slot.handle.root.style.cssText;if(poses[key]===value)return;poses={...poses,[key]:value};if(!recorded&&!writing)history.branches.changed('ui.geometry');};
- function closeSlot(key:string){const slot=live.get(key);if(!slot)return;pose(slot);slot.handle.close();if(slot.handle.root.isConnected)throw Error('The window is busy and could not close.');slot.stop();live.delete(key);initializing.delete(slot.spec.instance!);}
+ function closeSlot(key:string){const slot=live.get(key);if(!slot)return;if(!writing)pose(slot);slot.handle.close();if(slot.handle.root.isConnected)throw Error('The window is busy and could not close.');slot.stop();live.delete(key);initializing.delete(slot.spec.instance!);}
  function apply(){
   queued=false;writing=true;applying=true;
   try{
@@ -70,7 +70,7 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
    const spec=restore?wanted:{...requested,instance:requested.instance??++sequence};pending.delete(key);
    live.get(key)?.stop();handle.root.dataset.historyWindow=key;
    if(restore){handle.root.dataset.historyPlacement='restore';const css=poses[spec.instance!];if(css!==undefined)handle.root.style.cssText=css;}
-   const closed=()=>{const slot=live.get(key);if(slot?.handle!==handle)return;pose(slot);if(writing)return;slot.stop();live.delete(key);initializing.delete(spec.instance!);const windows={...state.windows};delete windows[key];change({...state,windows});};
+   const closed=()=>{const slot=live.get(key);if(slot?.handle!==handle||writing)return;pose(slot);slot.stop();live.delete(key);initializing.delete(spec.instance!);const windows={...state.windows};delete windows[key];change({...state,windows});};
    const moved=()=>{const before=poses;pose({spec,handle},true);history.record('ui.geometry',before,poses,['ui'],['omnium',key]);};
    const routed=(event:Event)=>{const slot=live.get(key);if(!slot||writing)return;slot.spec={...slot.spec,args:(event as CustomEvent).detail};change({...state,windows:{...state.windows,[key]:slot.spec}});};
    handle.root.addEventListener(VIEW_CLOSE,closed);handle.root.addEventListener(VIEW_GEOMETRY,moved);handle.root.addEventListener(VIEW_ROUTE,routed);

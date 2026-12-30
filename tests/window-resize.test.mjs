@@ -28,7 +28,7 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   const event={target:new Element(),button:0,buttons:1,pointerId:1,clientX:101,clientY:81,preventDefault(){},stopImmediatePropagation(){}};
   handlers.get('pointerdown')(event);
   fire('pointermove',{...event,clientX:131,clientY:101});
-  assert.equal(root.style.left,'130px');assert.equal(root.style.width,'310px');
+  assert.equal(root.style.left,'130px');assert.equal(root.style.width,'280px');
   root.style.cssText='changed';fire('pointerup',event);fire('pointerdown',event);assert.deepEqual(records,['baseline']);
   handlers.get('pointerdown')(event);root.style.cssText='another';fire('pointercancel',event);assert.equal(root.style.cssText,'changed');assert.equal(records.length,1);
   handlers.get('pointerdown')({...event,target:Object.assign(new Element(),{closest:()=>true})});
@@ -37,12 +37,12 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   const lower={...event,clientX:439,clientY:279,target:Object.assign(new Element(),{closest:()=>true})};
   handlers.get('pointermove')({...lower,buttons:0});assert.equal(attributes.get('data-spatial-resize-cursor'),'nwse');
   handlers.get('pointerdown')(lower);fire('pointermove',{...lower,clientX:459,clientY:299});
-  assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');assert.equal(root.scrollTop,800);
+  assert.equal(root.style.width,'380px');assert.equal(root.style.height,'240px');assert.equal(root.scrollTop,800);
   root.style.cssText='lower resized';fire('pointerup',lower);fire('pointerdown',lower);assert.deepEqual(records,['baseline','control']);
   root.scrollTop=1700;
   const lowerLeft={...event,clientX:101,clientY:279,target:new Element()};
   handlers.get('pointerdown')(lowerLeft);fire('pointermove',{...lowerLeft,clientX:81,clientY:299});
-  assert.equal(root.style.left,'80px');assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');
+  assert.equal(root.style.left,'80px');assert.equal(root.style.width,'380px');assert.equal(root.style.height,'240px');
   assert.equal(root.scrollTop,1700);
   root.style.cssText='lower left resized';fire('pointerup',lowerLeft);fire('pointerdown',lowerLeft);assert.deepEqual(records,['baseline','control','lower resized']);
   handlers.get('pointerdown')(lowerLeft);fire('pointerup',lowerLeft);fire('pointermove',{...lowerLeft,clientX:71,buttons:0});root.style.cssText='exit resized';
@@ -60,4 +60,9 @@ test('straight frame edges resize only their own axis',()=>{
  assert.deepEqual(resizeFromCorner(box,'n',30,20,limits),{left:100,top:100,width:340,height:180});
  assert.deepEqual(resizeFromCorner(box,'s',30,20,limits),{left:100,top:80,width:340,height:220});
  assert.deepEqual(resizeFromCorner(box,'w',999,999,limits),{left:200,top:80,width:240,height:200});
+});
+
+test('straight resize hit strips extend nine pixels inward on every edge',()=>{
+ for(const [x,y,edge] of [[109,180,'w'],[431,180,'e'],[270,89,'n'],[270,271,'s']])assert.equal(resizeEdge(box,x,y),edge);
+ for(const [x,y] of [[110,180],[430,180],[270,90],[270,270]])assert.equal(resizeEdge(box,x,y),undefined);
 });

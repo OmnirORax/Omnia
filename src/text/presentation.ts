@@ -1,3 +1,4 @@
+import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
@@ -11,6 +12,19 @@ export const refreshDocumentGlyphs=StateEffect.define<void>();
 const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 
+class ChatRoleWidget extends WidgetType {
+  readonly role:string;
+  constructor(role:string){super();this.role=role;}
+  eq(other:ChatRoleWidget){return this.role===other.role;}
+  toDOM(){
+    const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox',this.role==='ChatGPT'?'0 0 32 32':'0 0 24 24');svg.setAttribute('aria-hidden','true');
+    const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
+    paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
+    span.append(svg);return span;
+  }
+}
 class GlyphWidget extends WidgetType {
   readonly part:Exclude<TextPart,string>;readonly node:Structure|undefined;readonly asset:import('../graph/assets.ts').VisualAsset|undefined;readonly glyphs:ReturnType<typeof createGlyphPresentation>;
   constructor(part:Exclude<TextPart,string>,node:Structure|undefined,asset:import('../graph/assets.ts').VisualAsset|undefined,glyphs:ReturnType<typeof createGlyphPresentation>){super();this.part=part;this.node=node;this.asset=asset;this.glyphs=glyphs;}
@@ -128,6 +142,13 @@ export function documentPresentation(read: () => World) {
       const allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:view.state.doc.lineAt(r.from).from,to:view.state.doc.lineAt(r.to).to}));
       const ranges: import('@codemirror/state').Range<Decoration>[] = [];
       for (const visible of view.visibleRanges) {
+        const roleLines:{from:number;to:number}[]=[];
+        const doc=view.state.doc;
+        for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
+          const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
+          if(match){roleLines.push(line);ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));}
+          if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+        }
         const renderedTables:{from:number;to:number}[]=[];
         tree.iterate({from:visible.from,to:visible.to,enter:node=>{
           if(node.name!=='Table'||node.to<=node.from)return;
@@ -136,7 +157,7 @@ export function documentPresentation(read: () => World) {
           return false;
         }});
         tree.iterate({ from: visible.from, to: visible.to, enter: node => {
-          if(!formattingMarker.test(node.name)||node.to<=node.from||renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return;
+          if(roleLines.some(line=>node.from>=line.from&&node.to<=line.to)||!formattingMarker.test(node.name)||node.to<=node.from||renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return;
           const active=selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
           if (!active) {
             let to=node.to;

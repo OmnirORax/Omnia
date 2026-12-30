@@ -1,0 +1,1172 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {bindFileDrop} from '../src/text/attachmentDrop.ts';
+const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
+test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
+ assert.equal(manifest.action.default_popup,undefined);
+ const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
+ assert.equal(id,BUILDER_EXTENSION_ID);
+ assert.equal(isOmnium('http://127.0.0.1:5174/?rev=abc'),true);
+ for(const url of ['http://127.0.0.1:5173','https://127.0.0.1:5174','http://localhost:5174','https://omnium.nexus','https://chatgpt.com.evil.example'])assert.equal(isOmnium(url),false);
+ assert.equal(isChatGPT('https://chatgpt.com/c/abc'),true);
+ assert.equal(isChatGPT('https://chatgpt.com.evil.example'),false);
+ assert.equal(isPairedSource({url:'http://127.0.0.1:5174',tab:{id:4}},{source:5}),false);
+ assert.equal(isPairedSource({url:'http://127.0.0.1:5174',tab:{id:5}},{source:5}),true);
+ const job={id:'one',target:6};
+ assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:7}},job,{id:'one',type:'complete'}),false);
+ assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:6}},job,{id:'old',type:'complete'}),false);
+ assert.equal(isPairedResult({url:'https://chatgpt.com',tab:{id:6}},job,{id:'one',type:'complete'}),true);
+ assert.equal(validPrompt(' '),false);assert.equal(validPrompt('a'.repeat(200001)),false);
+ const image={name:'reference.png',type:'image/png',size:20*1024*1024};
+ assert.equal(validRequest('',[image]),true);assert.equal(validRequest('',[]),false);assert.equal(validRequest('text',[]),true);
+ assert.equal(validAttachments([image]),true);assert.equal(validAttachments([]),true);
+ assert.equal(validAttachments([{...image,name:'../secret.png'}]),false);
+ assert.equal(validAttachments([{...image,size:20*1024*1024+1}]),false);
+ assert.equal(validAttachments(Array(12).fill(image)),true);
+ assert.equal(validAttachments([{name:'book.pdf',type:'application/pdf',size:512*1024*1024}]),true);
+ assert.equal(validAttachments([{name:'large.csv',type:'text/csv',size:50*1024*1024+1}]),false);
+});
+function fakeRuntime(portName='omnium-builder-v1'){
+ let receive,disconnect;const sent=[];let closed=0;
+ globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,portName);return {onMessage:{addListener(cb){receive=cb;}},onDisconnect:{addListener(cb){disconnect=cb;}},postMessage(msg){sent.push(msg);if(msg.type==='attachment-chunk')queueMicrotask(()=>receive?.({type:'chunk-ack'}));},disconnect(){closed++;disconnect?.();}};}}};
+ return {sent,receive:msg=>receive(msg),disconnect:()=>disconnect(),closed:()=>closed};
+}
+test('outbound activity expansion uses the persistent document link after response completion',async()=>{
+ const ports=new Map();
+ globalThis.chrome={runtime:{connect(id,options){
+  assert.equal(id,BUILDER_EXTENSION_ID);
+  const state={sent:[],receive:undefined,disconnect:undefined,closed:0};
+  ports.set(options.name,state);
+  return {onMessage:{addListener(cb){state.receive=cb;}},onDisconnect:{addListener(cb){state.disconnect=cb;}},postMessage(message){state.sent.push(message);if(message.type==='attachment-chunk')queueMicrotask(()=>state.receive?.({type:'chunk-ack'}));},disconnect(){state.closed++;state.disconnect?.();}};
+ }}};
+ let release;
+ try{
+  const events=[];
+  release=subscribeBuilder(event=>events.push(event));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const sync=ports.get('omnium-builder-sync-v1');
+  assert.ok(sync);assert.deepEqual(sync.sent,[{type:'bind'}]);
+  sync.receive({type:'ready'});
+  const response=sendBuilder('search websites',new AbortController().signal,()=>{});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const task=ports.get('omnium-builder-v1');
+  assert.ok(task);
+  task.receive({type:'complete',text:'Finished answer'});
+  assert.equal(await response,'Finished answer');
+  assert.equal(task.closed,1,'response transport closes normally');
+  assert.equal(toggleBuilderTaskActivity('activity-website-5'),true);
+  assert.deepEqual(sync.sent.at(-1),{type:'activity-toggle',source:'outbound',activityId:'activity-website-5'});
+  assert.equal(task.sent.some(message=>message.type==='activity-toggle'),false);
+ }finally{release?.();delete globalThis.chrome;}
+});
+test('completed tool-group headers are recognized without ARIA or injected wrapper classes',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ assert.ok(page.includes('/^searched the web(?:,| and ) used\\b/i.test(label)'));
+ assert.ok(page.includes('never serialize that answer as part of activity'));
+});
+test('native snapshots never retain controls or children absent from the website',()=>{
+ const site={kind:'link',label:'Example',host:'example.com'};
+ const live={kind:'control',id:'search-live',label:'Searching 10 websites',expanded:true,children:[site]};
+ const summary={kind:'control',id:'worked',label:'Worked for 8s',expanded:false,children:[]};
+ assert.deepEqual(retainBuilderActivityTree(live,summary),summary);
+ const closed={...live,expanded:false,children:[]};
+ assert.deepEqual(retainBuilderActivityTree(live,closed),closed);
+});
+test('both live and completed activity snapshots use the same tree presentation',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.equal((editor.match(/presentBuilderActivityTree\(event\.tree,event\.label,/g)||[]).length,4);
+ assert.ok(editor.includes('details.open=Boolean(node.expanded)'));
+ assert.ok(editor.includes('if(!control?.id){'));
+ assert.ok(!editor.includes('node.expanded=details.open')); 
+ assert.ok(!editor.includes("renderActivityTree(event.tree,"));
+});
+test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
+ const fake=fakeRuntime(),status=[];
+ try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
+});
+test('Builder forwards native file payloads with the prompt',async()=>{
+ const fake=fakeRuntime(),attachments=[{name:'diagram.png',data:'data:image/png;base64,AQID'},{name:'notes.txt',data:'data:text/plain;charset=utf-8;base64,aGVsbG8='}];
+ try{
+  const response=sendBuilder('inspect these',new AbortController().signal,()=>{},()=>{},()=>{},attachments);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.deepEqual(fake.sent[0],{type:'send',prompt:'inspect these',attachments:[{name:'diagram.png',type:'image/png',size:3},{name:'notes.txt',type:'text/plain',size:5}]});
+  assert.deepEqual(fake.sent.slice(1).map(message=>message.type),['attachment-chunk','attachment-chunk','attachment-finish']);
+  fake.receive({type:'complete',text:'Reviewed both files'});assert.equal(await response,'Reviewed both files');
+ }finally{delete globalThis.chrome;}
+});
+test('Builder rejects malformed or oversized attachment payloads before connecting',async()=>{
+ const fake=fakeRuntime();
+ try{await assert.rejects(sendBuilder('inspect',new AbortController().signal,()=>{},()=>{},()=>{},[{name:'bad.png',data:'not-a-data-url'}]),/attachments are invalid/);assert.equal(fake.sent.length,0);}
+ finally{delete globalThis.chrome;}
+});
+test('cancel and disconnect never resend a task',async()=>{
+ const fake=fakeRuntime(),controller=new AbortController();try{const result=sendBuilder('make change',controller.signal,()=>{});controller.abort();await assert.rejects(result,/may still be running/);assert.equal(fake.sent.length,2);const next=fakeRuntime();const result2=sendBuilder('second',new AbortController().signal,()=>{});next.disconnect();await assert.rejects(result2,/disconnected/);assert.equal(next.sent.length,2);}finally{delete globalThis.chrome;}
+});
+
+// Exercise the actual content-script message handler with small DOM fixtures.
+// The fixtures represent different public composer layouts, not a live account.
+import {runInNewContext} from 'node:vm';
+const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+class FixtureNode {
+ constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
+ get parentElement(){return this.parent??null;}
+ get childNodes(){return [...(this.innerText?[{nodeType:3,nodeValue:this.innerText,parentElement:this}]:[]),...this.children];}
+ get nodeType(){return 1;}
+ compareDocumentPosition(other){let root=this;while(root.parent)root=root.parent;const nodes=[root,...root.querySelectorAll('*')];return nodes.indexOf(this)<nodes.indexOf(other)?4:2;}
+ getAttribute(name){return this.attrs[name]??null;}
+ contains(node){return node===this||this.children.some(child=>child.contains(node));}
+ matches(selector){return selector.split(',').some(part=>{
+  let rule=part.trim(),excluded=[];
+  rule=rule.replace(/:not\(([^)]+)\)/g,(_,s)=>{excluded.push(s);return '';});
+  if(excluded.some(s=>this.matches(s)))return false;
+  const tag=rule.match(/^[a-z][a-z0-9-]*/i)?.[0];if(tag&&tag.toUpperCase()!==this.tagName)return false;
+  const id=rule.match(/#([\w-]+)/)?.[1];if(id&&this.id!==id)return false;
+  const cls=rule.match(/\.([\w-]+)/)?.[1];if(cls&&!(this.attrs.class||'').split(/\s+/).includes(cls))return false;
+  return [...rule.matchAll(/\[([\w-]+)(?:([\^*]?=)"([^"]*)")?\]/g)].every(([,name,op,value])=>op==='='?this.getAttribute(name)===value:op==='^='?this.getAttribute(name)?.startsWith(value):op==='*='?this.getAttribute(name)?.includes(value):this.getAttribute(name)!==null);
+ });}
+ closest(selector){for(let node=this;node;node=node.parent)if(node.matches(selector))return node;return null;}
+ querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
+ querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
+ getClientRects(){return this.hidden||this.displayContents?[]:[{}];}
+ focus(){this.onFocus?.();}
+ dispatchEvent(event){this.onDispatch?.(event);}
+}
+class FixtureTextarea extends FixtureNode{
+ constructor(attrs={}){super('textarea',attrs);this.value='';}
+ get value(){return this._value;}
+ set value(value){this._value=value;}
+}
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false}){
+ let mutationCallback,observerDisconnected=false;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test'},pendingTimers=new Set();let timerId=0;
+ const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
+ if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
+ const fileInput=fileUpload?new FixtureNode('input',{type:'file',accept:fourInputs?'':'image/*,.pdf'}):undefined;
+ const specialized=fourInputs?['image/*','image/*,video/*','image/*'].map((accept,i)=>{const node=new FixtureNode('input',{type:'file',accept});node.multiple=i!==0;node.files=[];node.onDispatch=()=>assert.fail('Specialized input selected');return node;}):[];
+ if(fileInput){fileInput.multiple=true;fileInput.files=[];}
+ const wrapper=new FixtureNode(form?'form':'div',{},[...fields,...specialized,...(fileInput?[fileInput]:[]),send]);
+ if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change'){uploadAt=clock;uploadDraft=committedPrompt;if(loseTextOnUpload){fields[0].innerText='';committedPrompt='';}for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}}};
+ const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
+ const bodyRoot=new FixtureNode('body',{},[root]);
+ for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=event=>{if(controlledDraft&&event.type==='paste'){pendingPrompt=event.clipboardData.getData('text/plain');commitAt=clock+350;field.innerText=pendingPrompt;return false;}if(sendAfterInput)send.hidden=false;return true;};}
+ send.click=()=>{
+  assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledDraft?committedPrompt:input.value??input.innerText;submittedPrompt=userText;
+  let user,turn;
+  if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
+   const plain=turnLayout!=='transient';
+   user=plain?new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]):new FixtureNode('article',{'data-turn':'user'},[new FixtureNode('div',{'data-testid':'message-content'})]);
+   if(plain)user.innerText=userText;else user.children[0].innerText=userText;
+   const answer=new FixtureNode('div',{class:turnLayout==='proseTransient'?'prose':'markdown'});answer.innerText='Partial answer';
+   turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
+   const stop=new FixtureNode('button',turnLayout==='proseTransient'?{'aria-label':'Stop'}:{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
+   transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});turn.children.push(copy);copy.parent=turn;};
+  }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy'].includes(turnLayout)){
+   const body=new FixtureNode('div');body.innerText=userText;
+   user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
+   const answer=new FixtureNode('div');answer.innerText='Done';
+   const toolbar=new FixtureNode('div',{},[new FixtureNode('button',{'aria-label':'Copy'})]);
+   turn=new FixtureNode('div',{},[answer,toolbar]);
+   if(turnLayout==='plainDirect'){turn.children=[toolbar];turn.innerText='Done';}
+   if(turnLayout==='plainCode'){const pre=new FixtureNode('pre',{},[new FixtureNode('button',{'aria-label':'Copy'})]);pre.innerText='example code';answer.children.push(pre);pre.parent=answer;}
+   if(turnLayout==='plainDeep'){for(let i=0;i<12;i++)user=new FixtureNode('div',{},[user]);}
+   if(turnLayout==='plainContents'){turn.displayContents=true;answer.displayContents=true;const inner=new FixtureNode('p');inner.innerText='Done';answer.innerText='';answer.children=[inner];inner.parent=answer;}
+   if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
+   if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
+   if(turnLayout==='plainEmpty'){answer.innerText='';}
+   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy'].includes(turnLayout)){
+    const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
+    user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?new FixtureNode('div'):toolbar;
+    if(turnLayout==='plainBoundaryStreaming'){
+     answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
+     const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
+     transientFinalize=()=>{answer.innerText='Partial answer, now complete.';toolbar.hidden=false;toolbar.children[0].hidden=false;};
+    }
+   }
+   if(turnLayout==='plainSplit'){const like=new FixtureNode('button',{'aria-label':'Thumbs up'});toolbar.children.push(like);like.parent=toolbar;turn=toolbar;root.pendingBody=answer;}
+  }else if(turnLayout==='actions'){
+   const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText;
+   user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Edit message'})]);
+   const answer=new FixtureNode('div',{class:'markdown'});answer.innerText='Done';
+   turn=new FixtureNode('div',{},[answer,new FixtureNode('button',{'aria-label':'Copy response'})]);
+  }else if(turnLayout==='turn'||turnLayout==='unlabeled'){
+   const body=new FixtureNode('div',{'data-testid':'message-content'});body.innerText=userText.replace(/ /g,'\n');
+   user=new FixtureNode('article',turnLayout==='unlabeled'?{'data-testid':'conversation-turn-2'}:{'data-testid':'conversation-turn-2','data-turn':'user'},[body]);
+   const answer=new FixtureNode('div',{'data-testid':'message-content'});answer.innerText='Done';
+   turn=new FixtureNode('article',{'data-testid':'conversation-turn-3','data-turn':'assistant'},[answer,new FixtureNode('button',{'aria-label':'Copy response'})]);
+  }else if(turnLayout==='heading'){
+   const userHeading=new FixtureNode('h5');userHeading.innerText='You said:';
+   const userBody=new FixtureNode('div',{'data-message-content':''});userBody.innerText=userText;
+   user=new FixtureNode('article',{'data-turn-id':'u1'},[userHeading,userBody]);
+   const answerHeading=new FixtureNode('h6');answerHeading.innerText='ChatGPT said:';
+   const body=new FixtureNode('div',{'data-message-content':''});body.innerText='Done';
+   turn=new FixtureNode('article',{'data-turn-id':'a1'},[answerHeading,body,new FixtureNode('button',{'aria-label':'Copy message'})]);
+  }else{
+   user=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u1'});user.innerText=userText;
+   const answer=new FixtureNode('div',{'data-message-author-role':'assistant','data-message-id':'a1'});answer.innerText='Done';
+   turn=new FixtureNode('article',{},[answer,new FixtureNode('button',{'aria-label':'Copy'})]);
+  }
+  if(formatted&&turnLayout==='transient'){
+   const answer=turn.children[0];answer.innerText='';
+   const bold=new FixtureNode('strong');bold.innerText='Partial answer';bold.parent=answer;answer.children=[bold];
+   const finalize=transientFinalize;transientFinalize=()=>{finalize();answer.innerText='';bold.innerText='Partial answer, now complete.';};
+  }else if(formatted){
+   const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
+   const answer=turn.children[0];
+   answer.innerText='';answer.children=[
+    el('h2','Heading'),
+    el('p','Intro ',{},[el('strong','bold'),el('span',' and '),el('em','italic'),el('span',' with '),el('code','file_name'),el('span',' or '),el('del','old')]),
+    el('ul','',{},[el('li','First',{},[el('ol','',{start:'3'},[el('li','Nested')])]),el('li','Second')]),
+    el('table','',{},[el('thead','',{},[el('tr','',{},[el('th','Name'),el('th','Value')])]),el('tbody','',{},[el('tr','',{},[el('td','A'),el('td','B | C')])])]),
+    el('div','',{},[el('pre','',{},[el('code','one\n\n  two',{class:'language-js'}),el('button','Copy code',{'aria-label':'Copy'})])]),
+    el('blockquote','',{},[el('p','Note')]),
+    el('p','',{},[el('a','Docs',{href:'https://example.com/a'})]),
+    el('span','hidden',{ 'aria-hidden':'true' })
+   ];for(const child of answer.children)child.parent=answer;
+  }
+  if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
+  if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
+  root.children.push(user);user.parent=root;
+  if(movePriorActivity){for(const node of prior){root.children=root.children.filter(child=>child!==node);root.children.push(node);}}
+
+  if(publicActivity){
+   const status=(text,attrs={})=>{const node=new FixtureNode('div',{...(probeOnly?{}:{role:'status'}),...attrs});node.innerText=text;return node;};
+   const publicStatus=status(publicActivity==='toolStatus'?'Inspecting MinIO Repository Information':'Searching the web…'),unknown=status('Unrelated text'),hidden=status('Running code',{'aria-hidden':'true'}),button=new FixtureNode('button',{'aria-label':'Share'}),toolbar=new FixtureNode('div',{role:'toolbar'},[status('Creating image')]);
+   button.innerText='Share';
+   const headerText={button:'Searching the web',nestedButton:'Searching the web',github:'Inspecting Pull Request 137 Commit History',complete:'Worked for 28s',minute:'Worked for 1m',summary:'Used GitHub and searched the web',thinking:'Thinking',analyzing:'Analyzing',reasoning:'Reasoning',nestedTree:'Worked for 35s',toolDisclosure:'Searched 2 websites'}[publicActivity];
+   const header=headerText?new FixtureNode(publicActivity==='github'?'div':'button',{...(publicActivity==='toolDisclosure'?{}:{'aria-expanded':publicActivity==='nestedTree'?'true':'false'}),...(publicActivity==='github'?{role:'button'}:{})}):null;
+   if(header){header.innerText=headerText;header.click=()=>assert.fail('Public activity control must not be activated');}
+   const nestedContent=publicActivity==='nestedButton'&&header?new FixtureNode('div',{class:'markdown'},[header]):null;
+   let activityNodes=header?[...(nestedContent?[nestedContent]:[header]),publicStatus,unknown,hidden,toolbar]:[publicStatus,unknown,hidden,toolbar];
+   if(publicActivity==='toolStatus')activityNodes=[new FixtureNode('div',{class:'chatgpt-dil-tool-group'},[publicStatus]),unknown,hidden,toolbar];
+   if(publicActivity==='nestedTree'&&header){
+    const websitePanel=new FixtureNode('div',{class:'activity-panel'},[
+     new FixtureNode('button',{},[new FixtureNode('span')]),
+     new FixtureNode('div',{class:'nested-panel'},[new FixtureNode('div')])
+    ]);
+    websitePanel.children[0].innerText='Searched 10 websites';
+    websitePanel.children[1].children[0].innerText='example.com · source details';
+    const outer=new FixtureNode('div',{class:'activity-wrapper'},[header,websitePanel]);
+    // Real DOM innerText aggregates rendered descendants; container childNodes do not repeat it.
+    for(const container of [websitePanel.children[1],websitePanel,outer])Object.defineProperties(container,{innerText:{get(){return this.children.filter(child=>!child.hidden).map(child=>child.innerText).join(' ');}},childNodes:{get(){return this.children;}}});
+    activityNodes=[outer,publicStatus,unknown,hidden,toolbar];
+   }
+   for(const node of activityNodes){root.children.push(node);node.parent=root;}
+   turn.children.push(button);button.parent=turn;button.click=()=>assert.fail('Unrelated action must not be activated');
+  }
+  if(plainExtra){const other=new FixtureNode('div');other.innerText='unrelated later message';root.children.push(other);other.parent=root;}
+  if(root.pendingBody){root.children.push(root.pendingBody);root.pendingBody.parent=root;}
+  root.children.push(turn);turn.parent=root;
+  if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
+ };
+ const done=new Promise(resolve=>{
+  runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
+   chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
+   location,crypto:{randomUUID:()=> 'manual-job'},
+   ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
+   document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
+    if(command==='selectAll')return true;
+    if(command==='delete'){focused.innerText='';return true;}
+    assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
+   HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),
+   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
+  });
+ });
+ if(manualMode){
+  if(manualMode!=='unlinked')listener({type:'omnium-sync-start',id:'binding',path:location.pathname},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  if(manualMode==='unlinked'||manualMode==='untrusted'||wrongPath||manualMode==='draft'||manualMode==='shift'){
+   if(wrongPath)location.pathname='/c/other';
+   fields[0].value=prompt; fields[0].focus();
+   events.get('keydown')?.({type:'keydown',key:manualMode==='draft'?'a':'Enter',shiftKey:manualMode==='shift',target:fields[0],isTrusted:manualMode!=='untrusted'});
+   if(manualMode!=='draft'&&manualMode!=='shift')send.click();
+   await Promise.resolve();
+   return {reports,sent};
+  }
+  if(manualMode==='outbound')listener({type:'omnium-send',id:'job',prompt},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  else{
+   fields[0].value=prompt;fields[0].focus();
+   if(manualMode==='click')events.get('click')({type:'click',target:send,isTrusted:true});
+   else events.get('keydown')({type:'keydown',key:'Enter',target:fields[0],isTrusted:true});
+   // The native send gesture can produce both keyboard and click events.
+   events.get('click')({type:'click',target:send,isTrusted:true});
+   if(manualMode!=='failed')send.click();
+  }
+ }else if(chunked){
+  const metadata=attachments.map(file=>({name:file.name,type:file.data.slice(5,file.data.indexOf(';')),size:Buffer.from(file.data.split(',')[1],'base64').length}));
+  listener({type:'omnium-send-start',id:'job',prompt,attachments:metadata},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  attachments.forEach((file,index)=>listener({type:'omnium-attachment-chunk',id:'job',index,chunk:file.data.split(',')[1]},{id:'bridge'},()=>{}));
+  listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+ }else listener({type:'omnium-send',id:'job',prompt,...(attachments.length?{attachments}:{})},{id:'bridge'},result=>assert.equal(result.accepted,true));
+ const result=await done;
+ return {result,sent,reports,focused,elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,async removeActivity(){assert.equal(observerDisconnected,false,'completed activity observer should remain connected');const controls=root.querySelectorAll('button,[role="button"]');for(const node of controls){if(/Worked for|Searched|Searching/.test(node.innerText)){node.isConnected=false;node.hidden=true;}}mutationCallback([{type:'childList',target:root,addedNodes:[]}]);await Promise.resolve();await Promise.resolve();}};
+}
+test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
+ const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
+ const result=await pageFixture({fields:[new FixtureTextarea()],attachments:files,fileUpload:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.deepEqual(result.fileInput.files.map(file=>({name:file.name,type:file.type})),[{name:'reference.png',type:'image/png'},{name:'brief.pdf',type:'application/pdf'}]);
+ assert.ok(result.reports.some(report=>report.message==='Uploading 2 attachments to ChatGPT…'));
+});
+test('image-only request selects general file input among four and correlates the new turn',async()=>{
+ const files=[{name:'reference.png',data:'data:image/png;base64,AQID'}];
+ const result=await pageFixture({fields:[new FixtureTextarea()],prompt:'',attachments:files,fileUpload:true,fourInputs:true,chunked:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.fileInput.files[0].name,'reference.png');
+});
+test('mixed requests commit text before uploading and submit only the settled complete draft',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const result=await pageFixture({fields:[input],prompt:'Describe reference.png.',attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,fourInputs:true,chunked:true,controlledDraft:true});
+ assert.equal(result.sent,1);
+ assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.fileInput.files[0].name,'reference.png');
+ assert.equal(result.uploadDraft,'Describe reference.png.');
+});
+test('mixed request is not sent when upload clears the established text',async()=>{
+ const result=await pageFixture({fields:[new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'})],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,controlledDraft:true,loseTextOnUpload:true});
+ assert.equal(result.sent,0);assert.match(result.result.message,/complete text and attachments/);
+});
+test('mixed request is not sent when attachment evidence disappears before Send',async()=>{
+ const result=await pageFixture({fields:[new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'})],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,controlledDraft:true,loseFilesAfterUpload:true});
+ assert.equal(result.sent,0);assert.match(result.result.message,/complete text and attachments/);
+});
+test('Builder forwards an image without manufacturing prompt text',async()=>{
+ const fake=fakeRuntime();
+ try{
+  await assert.rejects(sendBuilder('',new AbortController().signal,()=>{}),/requires text or/);
+  const response=sendBuilder('',new AbortController().signal,()=>{},()=>{},()=>{},[{name:'image.png',data:'data:image/png;base64,AQID'}]);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(fake.sent[0].prompt,'');assert.equal(fake.sent[0].attachments.length,1);
+  fake.receive({type:'complete',text:'Done'});assert.equal(await response,'Done');
+ }finally{delete globalThis.chrome;}
+});
+test('content script confirms image previews even when ChatGPT does not expose filenames',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true,hideAttachmentNames:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+});
+test('content script refuses to send attachments if ChatGPT exposes no native upload input',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}]});
+ assert.equal(result.sent,0);assert.match(result.result.message,/native file input/);
+});
+test('content script waits for a new-layout composer and submits once via its scoped send control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button','aria-label':'Send message'},delay:500});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');assert.equal(result.focused,input);
+ assert.ok(result.reports.some(r=>r.message==='Prompt submitted; waiting for ChatGPT…'));
+});
+test('content script uses the visible input, not a hidden legacy textarea',async()=>{
+ const old=new FixtureTextarea({id:'prompt-textarea'});old.hidden=true;
+ const current=new FixtureNode('div',{contenteditable:'plaintext-only','data-testid':'composer-input'});
+ const result=await pageFixture({fields:[old,current]});
+ assert.equal(result.sent,1);assert.equal(result.focused,current);assert.equal(old.value,'');
+});
+test('content script resumes the exact matching unsent prompt without inserting it twice',async()=>{
+ const input=new FixtureTextarea();
+ const result=await pageFixture({fields:[input],existingDraft:'inspect repository'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.ok(result.reports.some(r=>r.message?.includes('resuming without duplicating')));
+});
+
+test('content script refuses ambiguous inputs without modifying either candidate draft',async()=>{
+ const a=new FixtureTextarea(),b=new FixtureTextarea();
+ a.value='first draft';b.value='second draft';
+ const ambiguous=await pageFixture({fields:[a,b]});
+ assert.equal(ambiguous.sent,0);assert.match(ambiguous.result.message,/visible editable fields: 2, send controls: 1/);
+ assert.equal(a.value,'first draft');assert.equal(b.value,'second draft');
+});
+test('content script replaces a different unsent text draft before sending the new prompt',async()=>{
+ const draft=new FixtureTextarea({id:'prompt-textarea'});
+ draft.value='old unsent draft';
+ const result=await pageFixture({fields:[draft],prompt:'new Builder prompt',existingDraft:'old unsent draft'});
+ assert.equal(result.sent,1);
+ assert.equal(result.submittedPrompt,'new Builder prompt');
+ assert.equal(draft.value,'new Builder prompt');
+ assert.equal(result.result.type,'complete',result.result.message);
+});
+test('attachment-only request clears an unrelated unsent text draft before uploading',async()=>{
+ const draft=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const result=await pageFixture({fields:[draft],prompt:'',existingDraft:'old unsent draft',attachments:[{name:'reference.png',data:'data:image/png;base64,AQID'}],fileUpload:true});
+ assert.equal(result.sent,1);
+ assert.equal(result.submittedPrompt,'');
+ assert.equal(draft.innerText,'');
+ assert.equal(result.fileInput.files[0].name,'reference.png');
+ assert.equal(result.result.type,'complete',result.result.message);
+});
+
+test('content script ignores a generic standalone editor without composer identity',async()=>{
+ const editor=new FixtureNode('div',{contenteditable:'true','aria-label':'Search'});
+ const result=await pageFixture({fields:[editor],form:false});
+ assert.equal(result.sent,0);assert.equal(editor.innerText,'');assert.match(result.result.message,/No prompt was sent/);
+});
+
+test('empty composer without Send is recognized and submitted after text reveals Send',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],sendAttrs:{'aria-label':'Send'},sendAfterInput:true});
+ assert.equal(result.sent,1);assert.equal(result.focused,input);assert.equal(result.result.type,'complete');
+});
+test('standalone unique chat textbox can be recognized without a visible send control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',role:'textbox'});
+ const result=await pageFixture({fields:[input],form:false,sendAttrs:{title:'Send message'},sendAfterInput:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete');
+});
+test('scoped form submit is accepted after insertion, but an unknown toolbar button is not',async()=>{
+ const input=new FixtureTextarea();
+ const submitted=await pageFixture({fields:[input],sendAttrs:{type:'submit'},sendAfterInput:true});
+ assert.equal(submitted.sent,1);
+ const unknown=await pageFixture({fields:[new FixtureTextarea()],sendAttrs:{'aria-label':'Voice mode'}});
+ assert.equal(unknown.sent,0);assert.match(unknown.result.message,/no unique enabled ChatGPT Send control/);
+});
+
+test('current ChatGPT prose body and semantic Stop label are recognized during unmarked streaming',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'proseTransient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+test('transient Stop-button disappearance cannot complete a marked turn before response actions appear',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+test('transient Stop-button disappearance cannot complete an unmarked turn before its new Copy action appears',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainTransient'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+
+test('return path recognizes outer turn roles without legacy message-author attributes and normalized whitespace',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('return path recognizes accessible author headings and dedicated message content',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'heading'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('return path never harvests earlier turns when another user message follows',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],extraUser:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+});
+test('code block copy alone is not evidence that a response has completed',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],codeOnly:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+});
+
+test('return path correlates an unlabeled turn by its full exact prompt body',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'unlabeled'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+
+test('unmarked message rows correlate through user Edit and assistant response controls',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'actions'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('foreground identification deadline disconnects an unrecognized submitted turn',async(t)=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const fake=fakeRuntime();
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,()=>{});
+  fake.receive({type:'progress',phase:'submitted',message:'Waiting for submitted turn (user: 0)'});
+  const rejected=assert.rejects(result,/25 seconds.*user: 0/);
+  t.mock.timers.tick(25000);
+  await rejected;assert.equal(fake.sent.length,2);assert.equal(fake.closed(),1);
+ }finally{delete globalThis.chrome;t.mock.timers.reset();}
+});
+test('identified turn clears the short timeout and can still complete a long task',async(t)=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const fake=fakeRuntime();
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,()=>{});
+  fake.receive({type:'progress',phase:'submitted',message:'Submitted'});
+  t.mock.timers.tick(10000);
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  t.mock.timers.tick(30000);
+  fake.receive({type:'complete',text:'Done'});
+  assert.equal(await result,'Done');
+ }finally{delete globalThis.chrome;t.mock.timers.reset();}
+});
+
+test('unmarked prompt and response rows with only generic Copy correlate without legacy roles',async()=>{
+ const oldBody=new FixtureNode('div');oldBody.innerText='inspect repository';
+ const earlier=new FixtureNode('div',{},[oldBody,new FixtureNode('button',{'aria-label':'Copy'})]);
+ const oldAnswerText=new FixtureNode('div');oldAnswerText.innerText='Earlier answer';
+ const oldAnswer=new FixtureNode('div',{},[oldAnswerText,new FixtureNode('button',{'aria-label':'Copy'})]);
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',prior:[earlier,oldAnswer]});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('unmarked fallback does not accept a generic Copy beyond an intervening unrelated message',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',plainExtra:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
+});
+test('unmarked fallback cannot treat code-block Copy as completion',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',codeOnly:true});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+});
+
+test('Builder acknowledges submission exactly once before the response, even if retrieval fails',async()=>{
+ const fake=fakeRuntime(),events=[];
+ try{
+  const result=sendBuilder('inspect',new AbortController().signal,s=>events.push(s),()=>events.push('record prompt'));
+  fake.receive({type:'progress',phase:'submitted',message:'Submitted'});
+  fake.receive({type:'progress',phase:'submitted',message:'Waiting'});
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  assert.deepEqual(events,['record prompt','Submitted','Waiting','Identified']);
+  const rejected=assert.rejects(result,/capture failed/);
+  fake.receive({type:'error',message:'capture failed'});await rejected;
+  assert.equal(events.filter(x=>x==='record prompt').length,1);
+ }finally{delete globalThis.chrome;}
+});
+test('Builder does not acknowledge a pre-submission failure; completion without progress acknowledges once',async()=>{
+ const fake=fakeRuntime();let submissions=0;
+ try{
+  const failed=sendBuilder('inspect',new AbortController().signal,()=>{},()=>submissions++);
+  const rejection=assert.rejects(failed,/no send/);fake.receive({type:'error',message:'no send'});await rejection;
+  assert.equal(submissions,0);
+  const next=fakeRuntime(),response=sendBuilder('inspect',new AbortController().signal,()=>{},()=>submissions++);
+  next.receive({type:'complete',text:'Done'});assert.equal(await response,'Done');assert.equal(submissions,1);
+ }finally{delete globalThis.chrome;}
+});
+
+test('unmarked response with direct text in the Copy row is recovered',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainDirect'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('unmarked response body with embedded code Copy is retained, not rejected wholesale',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainCode'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done\n\n'+String.fromCharCode(96).repeat(3)+'\nexample code\n'+String.fromCharCode(96).repeat(3));
+});
+test('unmarked separate body and toolbar correlate only with assistant-specific action',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainSplit'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+
+test('unmarked response association crosses deeply nested prompt presentation wrappers',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainDeep'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('transparent message layout wrappers retain visible descendant text',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainContents'});
+ assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('hidden input templates and a subsequent composer do not disqualify an earlier response',async()=>{
+ for(const turnLayout of ['plainHiddenInput','plainComposerAfter']){
+  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout});
+  assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+ }
+});
+test('stable multiple unassociated Copy controls return diagnostics promptly without resending',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainEmpty'});
+ assert.equal(result.result.type,'error');assert.equal(result.sent,1);
+ assert.ok(result.elapsed<=6000,'elapsed '+result.elapsed);
+ assert.ok(result.reports.some(r=>r.message?.includes('new Copy: 2')&&r.message?.includes('readable: 0')));
+});
+
+test('two empty action rows recover a single visible body between prompt Copy and response Copy',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+});
+test('prompt-anchored plain text without response completion evidence is not finalized',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryNoResponseCopy'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
+});
+
+test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'error');
+ assert.match(result.result.message,/between: 2/);
+});
+
+test('linked native click and Enter use the same response correlation without echo or second send',async()=>{
+ for(const manualMode of ['click','enter']){
+  for(const turnLayout of ['legacy','plainBoundary']){
+   const result=await pageFixture({fields:[new FixtureTextarea()],manualMode,turnLayout});
+   assert.equal(result.sent,1);
+   assert.equal(result.result.type,'complete',result.result.message);
+   assert.equal(result.result.binding,'binding');
+   assert.equal(result.result.text,'Done');
+   assert.equal(result.reports.filter(r=>r.phase==='manual-start').length,1);
+   assert.deepEqual(result.reports.filter(r=>r.prompt).map(r=>r.prompt),['inspect repository']);
+  }
+ }
+});
+test('drafts, untrusted gestures, unlinked or other conversations are not mirrored',async()=>{
+ for(const options of [{manualMode:'draft'},{manualMode:'shift'},{manualMode:'unlinked'},{manualMode:'untrusted'},{manualMode:'click',wrongPath:true}]){
+  const result=await pageFixture({fields:[new FixtureTextarea()],...options});
+  assert.equal(result.reports.length,0);
+ }
+});
+test('correlated public activity status is reported separately from the reply',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:true});
+  assert.equal(result.type,'complete',result.message);
+  assert.equal(result.text,'Done');assert.equal(sent,1);
+  assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
+ }
+});
+test('visible public disclosure headers are detected without activating native controls',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  for(const [publicActivity,label] of [['button','Searching the web'],['nestedButton','Searching the web'],['github','Inspecting pull request commit history'],['complete','Worked for 28s'],['minute','Worked for 1m'],['summary','Used GitHub and searched the web'],['thinking','Thinking'],['analyzing','Analyzing'],['reasoning','Reasoning']]){
+   const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity});
+   assert.equal(result.type,'complete',result.message);
+   assert.equal(result.text,'Done');assert.equal(sent,1);
+   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity='+label]);
+  }
+ }
+});
+test('nested activity disclosures remain nested instead of flattening their sibling panels',async()=>{
+ const {reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'nestedTree'});
+ const report=reports.find(item=>item.phase==='activity-tree');
+ assert.ok(report,'activity tree should be published');
+ const outer=report.tree;
+ assert.equal(outer.kind,'control');
+ assert.equal(outer.label,'Worked for 35s');
+ const nested=outer.children.find(node=>node.kind==='control'&&node.label==='Searched 10 websites');
+ assert.ok(nested,'website disclosure should remain nested beneath the elapsed-time disclosure');
+ assert.equal(nested.expanded,true,'visible native panel determines expansion without ARIA');
+ assert.ok(nested.children.some(node=>node.kind==='text'&&node.label.includes('example.com')));
+});
+test('shared activity wrapper excludes prompt, assistant heading and following reply while retaining live controls',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Worked for 6s',{'aria-expanded':'true'});
+ const search=make('button','Searched 12 websites');
+ const publicGroup=search;
+ const prompt=make('div','You said: PROMPT_MARKER');
+ const header=make('div','',{},[anchor]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','ANSWER_MARKER');
+ const root=make('div','',{},[prompt,header,publicGroup,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const serialized=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(serialized.includes('Worked for 6s'));
+ assert.ok(serialized.includes('Searched 12 websites'));
+ assert.ok(!serialized.includes('PROMPT_MARKER'));assert.ok(!serialized.includes('ANSWER_MARKER'));assert.ok(!serialized.includes('ChatGPT said:'));
+ // A filtered child must not be reintroduced by the parent aggregate-text fallback.
+ const wrapper=make('div','',{},[heading,answer]);wrapper.parent=root;root.children=[prompt,header,publicGroup,wrapper];
+ const nested=JSON.stringify(serializeActivityTree(root,anchor));
+ assert.ok(nested.includes('Searched 12 websites'));assert.ok(!nested.includes('ANSWER_MARKER'));
+});
+test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
+ const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
+ const activity=direct.reports.find(report=>report.phase==='activity');
+ assert.ok(activity,'allowlisted tool disclosure should be remotely toggleable without ARIA metadata');
+ assert.equal(activity.label,'Searched 2 websites');
+ assert.equal(activity.disclosureEvidence,true);
+ const nested=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'nestedTree'});
+ const tree=nested.reports.find(report=>report.phase==='activity-tree')?.tree;
+ const website=tree?.children.find(node=>node.kind==='control'&&node.label==='Searched 10 websites');
+ assert.ok(website,'nested tool disclosure should be serialized as a control');
+ assert.ok(website.children.some(node=>node.kind==='text'&&node.label.includes('example.com')),'the expanded sibling panel content should be attached to its control');
+});
+test('unannotated native disclosure follows rendered panel through open and close',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const control=make('button','Searched 2 websites');
+ const panel=make('div','example.com');
+ const root=make('div','',{},[control,panel]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const opened=serializeActivityTree(root,control);
+ assert.equal(opened.kind,'control');assert.equal(opened.expanded,true);assert.ok(JSON.stringify(opened.children).includes('example.com'));
+ panel.hidden=true;
+ const closed=serializeActivityTree(root,control);
+ assert.equal(closed.kind,'control');assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
+ panel.hidden=false;
+ assert.equal(serializeActivityTree(root,control).expanded,true);
+});
+test('unmarked live search header is discovered even when prior turns used the identical label',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const prior=make('div','Searching the web',{'role':'status'});
+ const prompt=make('div','latest prompt');
+ const header=make('span','Searching Google for A',{class:'group/activity-header'});
+ const current=make('div','',{class:'chatgpt-dil-tool-group'},[header]);
+ const body=make('body','',{},[prior,prompt,current]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{body,getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={publicActivityStatus};})();'),context);
+ const {publicActivityStatus}=context.activityTest;
+ const activity=publicActivityStatus(prompt,new Map([[prior,'Searching Google for A']]));
+ assert.equal(activity?.label,'Searching Google for A');assert.equal(activity.node,header);assert.equal(activity.control,false);
+ const liveStatus=make('div','Searching Google for B',{role:'status'});body.children=[prior,prompt,liveStatus];liveStatus.parent=body;
+ const status=publicActivityStatus(prompt,new Map([[prior,'Searching Google for B']]));assert.equal(status?.label,'Searching Google for B');assert.equal(status.control,false);
+});
+test('public live tool status is delivered without fabricating a native disclosure',async()=>{
+ const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolStatus'});
+ assert.equal(fixture.result.type,'complete',fixture.result.message);
+ const live=fixture.reports.find(report=>report.phase==='activity-tree'&&report.label==='Inspecting MinIO Repository Information');
+ assert.ok(live);assert.equal(live.tree.kind,'text');assert.equal(live.tree.label,'Inspecting MinIO Repository Information');
+ assert.equal(fixture.reports.some(report=>report.phase==='activity'&&report.label===live.label),false);
+});
+test('nested completed website disclosure mirrors visible source chips even when child serialization is empty',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;node.className=attrs.class||'';return node;};
+ const worked=make('button','Worked for 26s',{'aria-expanded':'true'});
+ const header=make('div','',{class:'native-row'},[worked]);
+ const search=make('button','Searched 32 websites');
+ const panel=make('div','git-scm.com www.semanticjuice.com 25 more');
+ // A visible native chip wrapper can expose text while its nested nodes have no own visible boxes.
+ Object.defineProperty(panel,'childNodes',{get(){return [];}});
+ const website=make('div','Searched 32 websites git-scm.com www.semanticjuice.com 25 more',{},[search,panel]);Object.defineProperty(website,'childNodes',{get(){return this.children;}});
+ const row=make('div','Searched 32 websites git-scm.com www.semanticjuice.com 25 more',{class:'native-row'},[website]);Object.defineProperty(row,'childNodes',{get(){return this.children;}});
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','UNRELATED.com');const root=make('div','',{},[header,row,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const open=serializeActivityTree(root,worked);const nested=open.children.find(node=>node.kind==='control'&&node.label==='Searched 32 websites');
+ assert.ok(nested);assert.equal(nested.expanded,true);assert.ok(nested.children.some(node=>node.label==='git-scm.com'));assert.ok(nested.children.some(node=>node.label==='www.semanticjuice.com'));assert.ok(!JSON.stringify(open).includes('UNRELATED.com'));
+ panel.hidden=true;const closed=serializeActivityTree(root,worked).children.find(node=>node.kind==='control'&&node.label==='Searched 32 websites');assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
+});
+test('expanded elapsed disclosure captures visible sibling tool rows even through accessibility-hidden wrappers',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;node.className=attrs.class||'';return node;};
+ const worked=make('button','Worked for 15s',{'aria-expanded':'true'});
+ const header=make('div','',{class:'native-row'},[worked,make('div')]);
+ const first=make('div','Inspecting MinIO Repository Information',{class:'native-row','aria-hidden':'true'});
+ const second=make('div','Fetching Motrix Repository Details',{class:'native-row','aria-hidden':'true'});
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','ANSWER_MARKER',{class:'native-row'});
+ const root=make('div','',{},[header,first,second,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const tree=context.activityTest.serializeActivityTree(root,worked);
+ assert.equal(tree.kind,'control');assert.equal(tree.expanded,true);assert.equal(tree.children.length,2);
+ assert.ok(JSON.stringify(tree.children).includes(first.innerText));assert.ok(JSON.stringify(tree.children).includes(second.innerText));assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));
+});
+test('activity capture exceptions do not interrupt reply deltas or completion',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:'complete',activityCaptureFault:true});
+  assert.equal(fixture.result.type,'complete',fixture.result.message);
+  assert.equal(fixture.result.text,'Done');
+  assert.ok(fixture.reports.some(report=>report.phase==='delta'&&report.text==='Done'));
+  assert.ok(fixture.reports.some(report=>report.message?.includes('activity-capture disabled; error=fixture activity failure')));
+ }
+});
+test('expanded elapsed header skips its empty spacer and captures adjacent tool row without the answer',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const group=(children,attrs={})=>{const node=make('div','',attrs,children);Object.defineProperties(node,{innerText:{get(){return this.children.filter(child=>!child.hidden).map(child=>child.innerText).join(' ');}},childNodes:{get(){return this.children;}}});return node;};
+ const worked=make('button','Worked for 8s',{'aria-expanded':'true'});
+ const headerRow=group([group([group([worked])]),make('div')]);
+ const contents=group([make('span','Fetching repository information')]);contents.displayContents=true;
+ const panel=group([contents]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const output=group([heading,make('div','ANSWER_MARKER')]);
+ const root=group([make('div','You said: PROMPT_MARKER'),headerRow,panel,output]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const tree=serializeActivityTree(root,worked);
+ assert.equal(tree.kind,'control');assert.equal(tree.expanded,true);
+ assert.ok(JSON.stringify(tree.children).includes('Fetching repository information'));
+ assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));assert.ok(!JSON.stringify(tree).includes('PROMPT_MARKER'));
+});
+test('completed visible activity remains discoverable behind a long answer',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const prompt=make('div','user prompt'),worked=make('button','Worked for 26s',{'aria-expanded':'false'});
+ const header=make('div','',{},[worked]);
+ const reply=make('div','',{},Array.from({length:400},(_,i)=>make('span','reply word '+i)));
+ const main=make('main','',{},[prompt,header,reply]);const body=make('body','',{},[main]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{body,getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={publicActivityStatus,findActivityRegion,serializeActivityTree};})();'),context);
+ const {publicActivityStatus,findActivityRegion,serializeActivityTree}=context.activityTest;
+ const activity=publicActivityStatus(prompt,new Map());
+ assert.equal(activity?.label,'Worked for 26s');assert.equal(activity.node,worked);
+ const region=findActivityRegion(worked,activity.label);
+ assert.equal(region,worked,'collapsed summary never uses encompassing reply wrapper');
+ const tree=serializeActivityTree(region,worked);assert.equal(tree.kind,'control');assert.equal(tree.expanded,false);assert.equal(tree.children.length,0);
+});
+test('closed tool row stays scoped before opening and captures only its own panel afterward',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const control=make('button','Searched 4 websites');
+ const panel=make('div','example.com');panel.hidden=true;
+ const row=make('div','',{},[control,panel]);
+ const title=make('div','UNRELATED_TITLE');const group=make('div','',{class:'chatgpt-dil-tool-group'},[row,title]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={findActivityRegion,serializeActivityTree};})();'),context);
+ const {findActivityRegion,serializeActivityTree}=context.activityTest;
+ assert.equal(findActivityRegion(control,control.innerText),row);
+ const closed=serializeActivityTree(row,control);assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
+ panel.hidden=false;
+ const opened=serializeActivityTree(findActivityRegion(control,control.innerText),control);
+ assert.equal(opened.expanded,true);assert.ok(JSON.stringify(opened.children).includes('example.com'));assert.ok(!JSON.stringify(opened).includes('UNRELATED_TITLE'));
+});
+test('completed native activity disappears when the website removes its controls',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:'complete',observeActivity:true});
+  assert.equal(fixture.result.type,'complete',fixture.result.message);
+  assert.ok(fixture.reports.some(report=>report.phase==='activity-tree'));
+  const before=fixture.reports.length;
+  await fixture.removeActivity();
+  assert.ok(fixture.reports.slice(before).some(report=>report.phase==='activity-clear'),turnLayout+' must remove the stale disclosure');
+ }
+});
+test('activity disclosure target reports native control metadata without activating it',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'button'});
+ assert.equal(result.type,'complete',result.message);
+ const diagnostic=reports.find(report=>report.message?.startsWith('LIVE DIAG activity-control '));
+ assert.ok(diagnostic,JSON.stringify(reports.map(report=>report.message)));
+ assert.match(diagnostic.message,/tag=button/);
+ assert.match(diagnostic.message,/aria-expanded=false/);
+ assert.match(diagnostic.message,/disclosureEvidence=yes/);
+});
+test('a prior activity header never becomes the current turn even when moved after the prompt',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  for(const publicActivity of [false,'complete']){
+   const stale=new FixtureNode('button',{'aria-expanded':'false'});stale.innerText='Worked for 31s';
+   stale.click=()=>assert.fail('Prior activity must not be activated');
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,prior:[stale],movePriorActivity:true,publicActivity});
+   assert.equal(result.type,'complete',result.message);
+   assert.equal(result.text,'Done');
+   assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity='+(publicActivity?'Worked for 28s':'none')]);
+   assert.ok(!reports.some(r=>r.message?.includes('public-activity-dom=')));
+  }
+ }
+});
+test('new turn may independently show the same public label as a prior turn',async()=>{
+ const stale=new FixtureNode('button',{'aria-expanded':'false'});stale.innerText='Searching the web';
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',prior:[stale],publicActivity:'button'});
+ assert.equal(result.type,'complete',result.message);
+ assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=Searching the web']);
+});
+test('unclassified visible page text is not emitted as activity diagnostics',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:true,probeOnly:true});
+ assert.equal(result.type,'complete',result.message);
+ assert.deepEqual(reports.filter(r=>r.message?.startsWith('LIVE DIAG public-activity=')).map(r=>r.message),['LIVE DIAG public-activity=none']);
+ assert.ok(!reports.some(r=>r.message?.includes('public-activity-dom=')||r.message?.includes('Unrelated text')));
+});
+test('page lifecycle diagnostics arrive for marked and plain outbound runs and native runs',async()=>{
+ for(const turnLayout of ['turn','plain']){
+  for(const manualMode of [undefined,'enter']){
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode});
+   assert.equal(result.type,'complete',result.message);
+   const diag=reports.filter(r=>r.phase==='diagnostic'&&r.message.startsWith('LIVE DIAG page='));
+   assert.deepEqual(diag.map(r=>r.message),['LIVE DIAG page=waiting-for-turn; match=none','LIVE DIAG page=turn-match; match='+(turnLayout==='plain'?'plain':'marked')]);
+   assert.ok(reports.indexOf(diag[0])<reports.findIndex(r=>r.type==='complete'));
+  }
+ }
+});
+test('native gesture that does not result in a new turn does not transmit a prompt',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'failed'});
+ assert.equal(result.sent,0);
+ assert.equal(result.result.type,'error');
+ assert.equal(result.reports.filter(r=>r.prompt).length,0);
+ assert.ok(result.reports.some(r=>r.phase==='diagnostic'&&r.message==='LIVE DIAG page=waiting-for-turn; match=none'));
+ assert.ok(!result.reports.some(r=>r.phase==='diagnostic'&&r.message.startsWith('LIVE DIAG page=turn-match')));
+});
+test('existing outbound route remains distinct when the document is also linked',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'outbound'});
+ assert.equal(result.sent,1);
+ assert.equal(result.result.type,'complete');
+ assert.equal(result.reports.some(r=>r.binding),false);
+});
+test('sync accepts only exact paired conversation, binding and tab',()=>{
+ const link={target:5,id:'link',path:'/c/abc'},sender={tab:{id:5},url:'https://chatgpt.com/c/abc?foo=1'},message={binding:'link',id:'job',type:'progress'};
+ assert.equal(conversationPath('https://chatgpt.com/'),'/');
+ assert.equal(conversationPath('https://chatgpt.com/g/project/c/abc'),'/g/project/c/abc');
+ assert.equal(isSyncResult(sender,link,message),true);
+ assert.equal(isSyncResult({...sender,url:'https://chatgpt.com/c/other'},link,message),false);
+ assert.equal(isSyncResult({...sender,tab:{id:8}},link,message),false);
+ assert.equal(isSyncResult(sender,link,{...message,binding:'old'}),false);
+});
+test('document subscription forwards validated manual events and stops on unlink',async()=>{
+ let receive,disconnect,close;const sent=[],events=[];
+ globalThis.chrome={runtime:{connect(id,options){assert.equal(id,BUILDER_EXTENSION_ID);assert.equal(options.name,SYNC_PORT_NAME);return {postMessage:m=>sent.push(m),disconnect:()=>disconnect?.(),onDisconnect:{addListener:cb=>disconnect=cb},onMessage:{addListener:cb=>receive=cb}};}}};
+ try{
+  close=subscribeBuilder(e=>events.push(e));await Promise.resolve();
+  assert.deepEqual(sent,[{type:'bind'}]);
+  receive({type:'ready'});
+  receive({type:'manual-start',id:'job'});
+  receive({type:'manual-submitted',id:'job',prompt:'hello'});
+  receive({type:'manual-delta',id:'job',text:'partial reply'});
+  receive({type:'manual-complete',id:'job',text:'world'});
+  receive({type:'outbound-activity-clear',id:'outbound-job'});
+  receive({type:'manual-submitted',id:'job',prompt:''});
+  close();receive({type:'manual-start',id:'later'});
+  assert.deepEqual(events.map(e=>e.type),['ready','manual-start','manual-submitted','manual-delta','manual-complete','outbound-activity-clear']);
+  assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
+ }finally{close?.();delete globalThis.chrome;}
+});
+test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
+ const handlers={},messages=[],tabMessages=[],badges=new Map();
+ let receiver=false,injectionFails=true,injections=0,clock=100_000,activePageBinding;
+ const pair={source:1,target:2,wantSource:true,wantTarget:true};
+ const sourceTab={id:1,url:'http://127.0.0.1:5174',status:'complete'};
+ const targetTab={id:2,url:'https://chatgpt.com/',status:'complete'};
+ const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
+ const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,validAttachments,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date:{now:()=>clock},crypto:{randomUUID:()=> 'link'},chrome:{
+  action:{onClicked:channel('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
+  storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
+  tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
+   if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
+   tabMessages.push({id,message});
+   if(message.type==='omnium-page-ready')return {bridge:true,binding:activePageBinding};
+   if(message.type==='omnium-sync-start')activePageBinding=message.id;
+   if(message.type==='omnium-sync-stop')activePageBinding=undefined;
+   return {accepted:true};
+  }},
+  scripting:{executeScript:async({target,files})=>{assert.equal(target.tabId,2);assert.equal(target.frameIds[0],0);assert.equal(files[0],'chatgpt-page.js');injections++;if(injectionFails)throw Error('Script unavailable');receiver=true;}},
+  runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
+ }});
+ // Loaded tabs with no live receiver must remain hollow. Retry recovery
+ // only after cooldown, without requiring the user to reload either page.
+ await handlers.action(sourceTab); // disable its intent
+ await handlers.action(sourceTab); // enable and attempt recovery
+ assert.equal(badges.get(1),'○');assert.equal(badges.get(2),'○');assert.equal(injections,1);
+ clock+=5000;injectionFails=false;
+ await handlers.updated(2,{status:'complete'});
+ assert.equal(badges.get(1),'●');assert.equal(badges.get(2),'●');assert.equal(injections,2);
+ const port={name:SYNC_PORT_NAME,sender:{url:'http://127.0.0.1:5174',tab:{id:1}},onMessage:channel('bind'),onDisconnect:channel('disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers.disconnect()};
+ handlers.connect(port);await handlers.bind({type:'keepalive'});await handlers.bind({type:'bind'});
+ assert.equal(messages[0].type,'ready');
+ await handlers.bind({type:'keepalive'});
+ assert.equal(messages.at(-1).type,'ready');
+ // Outbound activity must not divert live reply deltas onto the retained
+ // activity-only route. After completion the retained route remains usable.
+ const outboundMessages=[];
+ const taskPort={name:PORT_NAME,sender:port.sender,onMessage:channel('task'),onDisconnect:channel('taskDisconnect'),postMessage:m=>outboundMessages.push(m),disconnect:()=>handlers.taskDisconnect()};
+ await handlers.connect(taskPort);
+ await handlers.task({type:'send',prompt:'outbound request',attachments:[]});
+ await handlers.task({type:'attachment-finish'});
+ await new Promise(setImmediate);
+ const outboundSender={url:targetTab.url,tab:{id:2}},outbound={id:'link',type:'progress'};
+ await handlers.report({...outbound,phase:'delta',text:'First'},outboundSender);
+ await handlers.report({...outbound,phase:'activity',activityId:'search',label:'Searching 6 websites',expanded:false},outboundSender);
+ const tree={kind:'control',id:'search',label:'Searching 6 websites',expanded:false,children:[]};
+ await handlers.report({...outbound,phase:'activity-tree',activityId:'search',label:tree.label,tree},outboundSender);
+ await handlers.report({...outbound,phase:'delta',text:'First and second'},outboundSender);
+ await handlers.report({...outbound,phase:'activity',activityId:'worked',label:'Worked for 11s',expanded:false},outboundSender);
+ await handlers.report({...outbound,type:'complete',text:'Final answer'},outboundSender);
+ assert.deepEqual(outboundMessages.filter(m=>m.type==='delta').map(m=>m.text),['First','First and second']);
+ assert.equal(outboundMessages.filter(m=>m.type==='activity').length,2);
+ assert.equal(outboundMessages.filter(m=>m.type==='activity-tree').length,1);
+ assert.equal(outboundMessages.find(m=>m.type==='complete').text,'Final answer');
+ await handlers.report({...outbound,phase:'activity-tree',activityId:'search',label:tree.label,tree},outboundSender);
+ assert.equal(messages.at(-1).type,'outbound-activity-tree');
+ await handlers.report({...outbound,phase:'activity-clear'},outboundSender);
+ assert.equal(messages.at(-1).type,'outbound-activity-clear');
+ const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
+ handlers.report({...job,phase:'manual-start'},{...sender,url:'https://chatgpt.com/'});
+ targetTab.url=sender.url;
+ handlers.report({...job,phase:'diagnostic',message:'LIVE DIAG t=1000ms; generating=yes; extractedChars=12'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-progress').length,1);
+ await handlers.updated(2,{url:targetTab.url});
+ assert.match(messages.find(m=>m.type==='manual-progress').message,/bridgeSeq=1; bridgeDeltaCount=0; bridgeReceivedAt=/);
+ handlers.report({...job,phase:'identified',prompt:'wrong'},{...sender,url:'https://chatgpt.com/c/other'});
+ handlers.report({...job,phase:'delta',text:'partial reply'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-delta').length,0);
+ handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,phase:'identified',prompt:'hello'},sender);
+ handlers.report({...job,phase:'delta',text:'partial reply continued'},sender);
+ handlers.report({...job,type:'complete',text:'world'},sender);
+ handlers.report({...job,type:'complete',text:'duplicate'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-submitted').length,1);
+ assert.equal(messages.find(m=>m.type==='manual-submitted').prompt,'hello');
+ assert.equal(messages.filter(m=>m.type==='manual-delta').length,2);
+ assert.deepEqual(messages.filter(m=>m.type==='manual-delta').map(m=>m.text),['partial reply','partial reply continued']);
+ assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
+ await handlers.updated(2,{status:'loading'});
+ assert.equal(messages.at(-1).type,'pending');
+ await handlers.updated(2,{status:'complete'});
+ assert.equal(tabMessages.filter(m=>m.message.type==='omnium-sync-start').length,2);
+ assert.equal(messages.filter(m=>m.type==='ready').length,2);
+ await handlers.updated(2,{url:'https://chatgpt.com/c/other'});
+ assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
+ handlers.report({...job,phase:'manual-start'},sender);
+ assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
+ await handlers.action(targetTab);
+ assert.equal(badges.get(2),'');
+ assert.equal(badges.get(1),'○');
+ await handlers.action(targetTab);
+ assert.equal(badges.get(2),'●');
+ assert.equal(badges.get(1),'●');
+ const nextPort={...port,onMessage:channel('nextBind'),onDisconnect:channel('nextDisconnect'),disconnect:()=>handlers.nextDisconnect()};
+ handlers.connect(nextPort);await handlers.nextBind({type:'bind'});
+ assert.equal(messages.at(-1).type,'ready');
+ receiver=false;
+ await handlers.nextBind({type:'keepalive'});
+ assert.equal(messages.at(-1).type,'error');
+ await new Promise(setImmediate);
+ assert.equal(badges.get(1),'○');
+ assert.equal(badges.get(2),'○');
+});
+
+test('plain-layout manual streaming emits a partial body before the response Copy action exists',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],manualMode:'enter',turnLayout:'plainBoundaryStreaming'});
+ assert.equal(result.result.type,'complete',result.result.message);
+ assert.deepEqual(result.reports.filter(r=>r.phase==='delta').map(r=>r.text),['Partial answer','Partial answer, now complete.']);
+ assert.equal(result.result.text,'Partial answer, now complete.');
+});
+
+test('linked Builder activity disclosure sends a scoped toggle command to the paired tab',async()=>{
+ const fake=fakeRuntime('omnium-builder-sync-v1'),events=[];let close;
+ try{
+  close=subscribeBuilder(event=>events.push(event));await new Promise(resolve=>queueMicrotask(resolve));
+  fake.receive({type:'ready'});
+  assert.equal(toggleBuilderActivity('activity-7'),true);
+  assert.deepEqual(fake.sent,[{type:'bind'},{type:'activity-toggle',source:'manual',activityId:'activity-7'}]);
+  close();assert.equal(toggleBuilderActivity('activity-7'),false);
+ }finally{close?.();delete globalThis.chrome;}
+});
+
+test('outbound Builder forwards activity trees and routes disclosure toggles over its task port',async()=>{
+ const fake=fakeRuntime(),events=[],controller=new AbortController();let result;
+ try{
+  result=sendBuilder('inspect',controller.signal,()=>{},()=>{},()=>{},[],event=>events.push(event));
+  fake.receive({type:'activity',activityId:'activity-8',label:'Searching the web',expanded:false,toggleable:true});
+  fake.receive({type:'activity-tree',activityId:'activity-8',label:'Searching the web',tree:{kind:'control',id:'activity-8',label:'Searching the web',expanded:false,children:[{kind:'text',label:'Reading result'}]}});
+  assert.equal(toggleBuilderTaskActivity('activity-8'),true);
+  assert.deepEqual(fake.sent.at(-1),{type:'activity-toggle',activityId:'activity-8'});
+  fake.receive({type:'activity-clear'});
+  fake.receive({type:'complete',text:'Done'});
+  assert.equal(await result,'Done');
+  assert.deepEqual(events.map(event=>event.type),['activity','activity-tree','activity-clear']);
+ }finally{controller.abort();await result?.catch(()=>{});delete globalThis.chrome;}
+});
+
+test('outbound Builder forwards cumulative deltas only after submission',async()=>{
+ const fake=fakeRuntime(),deltas=[];
+ try{
+  const result=sendBuilder('test',new AbortController().signal,()=>{},()=>{},text=>deltas.push(text));
+  fake.receive({type:'delta',text:'unidentified'});
+  fake.receive({type:'progress',phase:'identified',message:'Identified'});
+  fake.receive({type:'delta',text:'First'});
+  fake.receive({type:'delta',text:'First and second'});
+  fake.receive({type:'complete',text:'First and second'});
+  assert.equal(await result,'First and second');
+  assert.deepEqual(deltas,['First','First and second']);
+ }finally{delete globalThis.chrome;}
+});
+
+test('Builder inserts actual newlines, respects paced chunks, reconciles final text and waits for drain',async()=>{
+ const {stripTypeScriptTypes}=await import('node:module');
+ const source=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const body=source.slice(source.indexOf('  function builderTranscript('),source.indexOf('  let manualBuilder:'));
+ const {createDocumentStreamPreview}=await import('../src/text/documentStreamPreview.ts');
+ const {Transaction}=await import('@codemirror/state');
+ let value='',persisted='',nextId=0,streaming=false,syncing=false;const changes=[],timers=new Map(),saves=[];
+ const makeDoc=text=>({length:text.length,eq(other){return other===this;}});
+ let presentationRefreshes=0,measureRequests=0;
+ const editor={state:{doc:makeDoc(value)},dispatch(spec){
+  if(spec.effects){presentationRefreshes++;return;}
+  const change=spec.changes;changes.push(change);value=value.slice(0,change.from)+(change.insert??'')+value.slice(change.to??change.from);
+  this.state={doc:makeDoc(value)};
+  if(!streaming&&!syncing){persisted=value;saves.push(value);}
+ },requestMeasure(){measureRequests++;}};
+ class TestMessageChannel{
+  constructor(){this.port1={onmessage:null,close:()=>{}};this.port2={postMessage:()=>{const id=++nextId;timers.set(id,()=>this.port1.onmessage?.());},close:()=>{}};}
+ }
+ let renderClock=0;
+ const context={performance:{now:()=>renderClock},outputRate:()=>100,outputBudget:elapsed=>elapsed/10,pacedChunk:(text,offset,budget)=>[...text.slice(offset)].slice(0,budget).join(''),editor,view:{root:{isConnected:true}},origin:{},read:()=>({}),locate:()=>({}),deltaLocked:()=>false,failed:false,MessageChannel:TestMessageChannel,
+  inherited:()=>({text:persisted}),fromSource:x=>x,sliceSource:()=>value,savedDocument:()=>value,feedback:()=>{},refreshAppearance:()=>{},setStreaming:active=>{streaming=active;},Transaction,isolatedSave:false,
+  createDocumentStreamPreview:(target,setStreaming,dispatch)=>createDocumentStreamPreview(target,active=>{streaming=active;setStreaming(active);},dispatch),
+  refreshDocumentGlyphs:{of:()=>({type:'refresh-document-glyphs'})},
+  dispatchStreamPreview:spec=>{syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}},
+  setTimeout:cb=>{const id=++nextId;timers.set(id,cb);return id;},clearTimeout:id=>timers.delete(id)};
+ const create=runInNewContext(stripTypeScriptTypes(body)+'\nbuilderTranscript',context);
+ const tick=()=>{const [key,cb]=timers.entries().next().value;timers.delete(key);renderClock+=10;cb();};
+ const disclosurePositions=[];const tx=create(editor,'question',position=>disclosurePositions.push(position));tx.submit();
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\n');
+ assert.deepEqual(disclosurePositions,[],'no disclosure affordance before ChatGPT exposes a genuine expandable activity');
+ tx.setActivityDisclosure(true);
+ assert.deepEqual(disclosurePositions,[value.length-1],'a genuine expandable activity reveals the disclosure affordance');
+ tx.update('Partial');tick();tick();assert.equal(persisted,'');assert.equal(saves.length,0);
+ let finished=false;const completion=tx.complete('Perfect 🌟').then(ok=>{finished=ok;});
+ await Promise.resolve();assert.equal(finished,false);
+ while(timers.size)tick();
+ await completion;assert.equal(finished,true);
+ assert.equal(value,'**You**\nquestion\n\n**Builder**\nPerfect 🌟\n\n');
+ assert.ok(changes.slice(1,-1).every(change=>!change.insert||[...change.insert].length<=2));
+ assert.deepEqual(saves,[value]);assert.equal(streaming,false);
+ assert.equal(presentationRefreshes,1,'completion explicitly rebuilds committed document presentation');
+ assert.equal(measureRequests,1,'completion requests a CodeMirror layout refresh');
+ assert.equal(disclosurePositions.at(-1),'**You**\nquestion\n\n**Builder**'.length,'completed activity remains expandable');
+ tx.setActivityDisclosure(false);assert.equal(disclosurePositions.at(-1),null,'removed native activity clears the completed disclosure');
+ const next=create(editor,'cancel me',position=>disclosurePositions.push(position));next.submit();next.update('Incomplete');tick();next.cancel();
+ assert.equal(streaming,false);assert.equal(saves.length,2);assert.ok(persisted.endsWith('**You**\ncancel me\n\n**Builder**\n'));assert.ok(!persisted.includes('Incomplete'));assert.equal(disclosurePositions.at(-1),null);
+ const changed=create(editor,'external edit');changed.submit();persisted='external document edit';assert.equal(changed.update('ignored'),false);assert.equal(streaming,false);assert.equal(saves.length,2);
+});
+
+
+test('fresh home composer may remount on first draft; send exactly once and receive complete reply',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const {sent,result}=await pageFixture({fields:[input],sendAfterInput:true,fresh:true,remount:true});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);assert.equal(result.text,'Done');
+});
+test('linked fresh native turn follows newly assigned conversation URL',async()=>{
+ const {sent,result,reports}=await pageFixture({fields:[new FixtureTextarea()],fresh:true,manualMode:'click'});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);assert.equal(reports.filter(r=>r.phase==='manual-start').length,1);
+});
+
+test('fresh composer waits for Send instead of clicking the voice-mode submit control',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const {sent,result}=await pageFixture({fields:[input],sendAttrs:{id:'composer-submit-button'},fresh:true,voiceSwap:true});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+});
+
+test('page readiness is acknowledged once even when the script is injected twice',()=>{
+ const listeners=[];
+ const ctx={location:{pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{
+  addListener(fn){listeners.push(fn);},hasListener(fn){return listeners.includes(fn);}
+ }}}};
+ runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
+ assert.equal(listeners.length,1);
+ let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
+ assert.equal(reply.bridge,true);assert.equal(reply.path,'/');
+});
+
+test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
+ const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'js\none\n\n  two\n'+fence,'> Note','[Docs](https://example.com/a)'].join('\n\n');
+ for(const turnLayout of ['turn','plain']){
+  for(const manualMode of [undefined,'enter']){
+   const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});
+   assert.equal(result.type,'complete',result.message);
+   assert.equal(result.text,expected);
+   assert.ok(reports.every(report=>report.type!=='delta'||!report.text.includes('Copy code')));
+  }
+ }
+});
+
+test('formatted streaming snapshots and final completion retain Markdown',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient',formatted:true});
+ assert.equal(result.type,'complete',result.message);
+ assert.equal(result.text,'**Partial answer, now complete.**');
+ assert.ok(reports.some(report=>report.text==='**Partial answer**'),JSON.stringify(reports.map(r=>({type:r.type,text:r.text}))));
+});
+
+test('verbose prompt-identification telemetry is diagnostic-only, not user feedback',()=>{
+ const message='Prompt identified; waiting for reply (plainStream: no-unique-body, new Copy: 1, adjacent: 1, readable: 0, empty: 1, gap: 0, tail: 0, multiple: 0, scope: 0, editor: 0, layout: 0, between: 0, generating: yes)…';
+ assert.equal(isBuilderDiagnosticProgress(message),true);
+ assert.equal(isBuilderDiagnosticProgress('LIVE DIAG t=1000ms; generating=yes'),true);
+ assert.equal(isBuilderDiagnosticProgress('ChatGPT conversation linked.'),false);
+ assert.equal(isBuilderDiagnosticProgress('Builder failed.'),false);
+});
+
+test('Builder document panel captures OS file drops before browser navigation and cleans up',()=>{
+ const handlers=new Map(),target={
+  addEventListener(type,listener){handlers.set(type,listener);},
+  removeEventListener(type,listener){if(handlers.get(type)===listener)handlers.delete(type);}
+ };
+ const files=[{name:'reference.png',type:'image/png'}];
+ const received=[];
+ const release=bindFileDrop(target,items=>received.push(items));
+ const makeEvent=(type,transfer)=>({type,dataTransfer:transfer,prevented:false,stopped:false,preventDefault(){this.prevented=true;},stopPropagation(){this.stopped=true;}});
+ const textDrag=makeEvent('dragover',{types:['text/plain'],files:[],items:[],dropEffect:'none'});
+ handlers.get('dragover')(textDrag);
+ assert.equal(textDrag.prevented,false,'ordinary text drags remain native');
+ const fileDrag=makeEvent('dragover',{types:['Files'],files,items:[],dropEffect:'none'});
+ handlers.get('dragover')(fileDrag);
+ assert.equal(fileDrag.prevented,true);assert.equal(fileDrag.dataTransfer.dropEffect,'copy');
+ const dropped=makeEvent('drop',{types:['Files'],files,items:[]});
+ handlers.get('drop')(dropped);
+ assert.equal(dropped.prevented,true);assert.equal(dropped.stopped,true);
+ assert.deepEqual(received,[files]);
+ release();assert.equal(handlers.size,0);
+});
+test('Builder prompt recovers dropped files from DataTransfer items when files is empty',()=>{
+ const handlers=new Map(),target={addEventListener:(type,fn)=>handlers.set(type,fn),removeEventListener(){}};
+ const file={name:'notes.pdf',type:'application/pdf'};
+ const received=[];
+ bindFileDrop(target,files=>received.push(files));
+ const event={dataTransfer:{types:['Files'],files:[],items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){},stopPropagation(){}};
+ handlers.get('drop')(event);
+ assert.deepEqual(received,[[file]]);
+});

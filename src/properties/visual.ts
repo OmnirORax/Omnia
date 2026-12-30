@@ -8,7 +8,8 @@ import {RETIRED_TEXT_CHANNELS,retireTextChannels} from './textChannels.ts';
 export {retireTextChannels} from './textChannels.ts';
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD,type FieldGlowTechnique} from './textGlow.ts';
 import {validateNodePaint,type NodePaint} from './nodeVisuals.ts';
-import {isImportedFont,importedFontFamily} from './importedFont.ts';
+import {DEFAULT_TEXT_FONT} from './defaultFont.ts';
+import {isImportedFont,importedFontFamily,validateImportedFonts,type ImportedFont} from './importedFont.ts';
 import { property } from './pool.ts';
 import { translucentOpacity } from './translucency.ts';
 
@@ -23,7 +24,7 @@ export const FONT_OPTIONS = [
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; documentFontSize?:number; palette?:TextPalette; embolden?: number };
 export type ResolvedPaint = Paint & { fixedGlow?: boolean; textContour?:boolean; patternSource?:boolean; patternContourSource?:boolean; patternGlowSource?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
-export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
+export type Appearance = { importedFonts?:ImportedFont[]; imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
 export const translucency = property({key:'translucency',label:'Translucency',kind:'number',min:0,max:1,step:.01});
 export const glowColor=property({key:'glowColor',label:'Glow color',kind:'color'});
@@ -38,7 +39,12 @@ export const documentFontPixels=(paint:Paint={},offset=0)=>Math.max(DOCUMENT_FON
 export const documentFontScale=(renderedSize:number)=>renderedSize/DOCUMENT_FONT_SIZE.initial;
 export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
 export const embolden = property({key:'embolden',label:'Bold strength',kind:'number',min:0,max:10,step:.25});
-export const visualProperties = (text: boolean,paint?:Paint) => text ? [color,textGlow,glowSpread,glowColor,embolden,paint?.font&&isImportedFont(paint.font)?{...font,options:[...FONT_OPTIONS,{id:paint.font,label:paint.fontName??'Imported font'}]}:font,fontSize,documentFontSize] : [color,translucency];
+export function fontOptions(paint?:Paint,library:readonly ImportedFont[]=[]){
+ const options=new Map<string,ImportedFont>([...FONT_OPTIONS,{id:DEFAULT_TEXT_FONT,label:'A Optimus'},...library].map(option=>[option.id,option]));
+ if(paint?.font&&isImportedFont(paint.font)&&!options.has(paint.font))options.set(paint.font,{id:paint.font,label:paint.fontName??'Imported font'});
+ return [...options.values()];
+}
+export const visualProperties = (text: boolean,paint?:Paint,library?:readonly ImportedFont[]) => text ? [color,textGlow,glowSpread,glowColor,embolden,{...font,options:fontOptions(paint,library)},fontSize,documentFontSize] : [color,translucency];
 export const TEXT_DEFAULTS = {color:'#eeeee8',glow:0,glowSpread:TEXT_GLOW_SPREAD.initial,font:'system',fontSize:FONT_SIZE.initial,documentFontSize:DOCUMENT_FONT_SIZE.initial,embolden:0};
 export const BACKGROUND_DEFAULTS = {color:'#191c1b',translucency:.04};
 export const fontFamily = (id?: string) => (id&&isImportedFont(id)?importedFontFamily(id):FONT_OPTIONS.find(font=>font.id===id)?.family) ?? FONT_OPTIONS[0].family;
@@ -60,9 +66,10 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
     paint.font!==undefined&&(!text||!FONT_OPTIONS.some(font=>font.id===paint.font)&&!isImportedFont(paint.font)) ||
     paint.embolden!==undefined&&(!text||!Number.isFinite(paint.embolden)||paint.embolden<0||paint.embolden>10))throw Error('Invalid visual properties.');
 }
-export function validateAppearance(value: Appearance | undefined) {
+export function validateAppearance(value: Appearance | undefined,previous?:Appearance) {
   if(value===undefined)return;
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid appearance.');
+  if(value.importedFonts!==undefined&&value.importedFonts!==previous?.importedFonts)validateImportedFonts(value.importedFonts);
   if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){normalizeImageColorRule(rule);if(key.length>200||!rule||rule.imageV2!==undefined&&!validImageV2Settings(rule.imageV2)||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||rule.inactiveManual!==undefined&&(!rule.inactiveManual||typeof rule.inactiveManual!=='object'||Array.isArray(rule.inactiveManual)||Object.entries(rule.inactiveManual).some(([mode,list])=>!['ac','motifs'].includes(mode)||!Array.isArray(list)||list.length>AUTO_COLOR_CHANNELS.length||list.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel))))||rule.acChannels!==undefined&&(!Array.isArray(rule.acChannels)||new Set(rule.acChannels).size!==rule.acChannels.length||rule.acChannels.some(c=>!paintSourceLeaves('ordinary').includes(c)))||rule.paintLocksVersion!==undefined&&rule.paintLocksVersion!==1||rule.paintLocks!==undefined&&(!Array.isArray(rule.paintLocks)||new Set(rule.paintLocks).size!==rule.paintLocks.length||rule.paintLocks.some(c=>!validPaintLeafKey(c)))||!Array.isArray(rule.manual)||rule.manual.length>AUTO_COLOR_CHANNELS.length||rule.manual.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
   normalizeImagePalette(value.text);retireTextChannels(value.text);if(value.background){delete value.background.glow;delete value.background.glowColor;}validatePaint(value.text,true);validatePaint(value.background,false);validateNodePaint(value.nodes);
   delete (value as Appearance&{animations?:unknown}).animations;

@@ -128,7 +128,7 @@ export function validateWorld(value: unknown,previous?:World): World {
   const point = (p: unknown): p is Vec3 => Array.isArray(p) && p.length === 3 && p.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e7);
   const origin = (o: Origin) => o && Number.isFinite(o.born) && point(o.at);
   if(w.session!==undefined&&(!previous||w.session!==previous.session))validateWorkspaceSession(w.session);
-  if(!previous||w.appearance!==previous.appearance)validateAppearance(w.appearance);
+  if(!previous||w.appearance!==previous.appearance)validateAppearance(w.appearance,previous?.appearance);
   if(!previous||w.camera!==previous.camera)validateCameraState(w.camera);
   if(!previous||w.nodes!==previous.nodes||w.axes!==previous.axes||w.activeAxis!==previous.activeAxis)validateAxes(w);
   if(w.userDirections!==undefined&&(!previous||w.userDirections!==previous.userDirections))validateOriginDirections(w.userDirections);

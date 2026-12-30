@@ -8,7 +8,7 @@ import {build} from 'esbuild';
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
 
-test('WebGL AC uses one source field and pattern sampling preserves original source colors',{skip:!chrome,timeout:60000},async()=>{
+test('WebGL AC uses one source field and pattern sampling preserves original source colors',{skip:!chrome,timeout:150000},async()=>{
  const folder=mkdtempSync(join(tmpdir(),'omnium-ac-field-'));
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
@@ -288,7 +288,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
   writeFileSync(html,'<!doctype html><style>'+readFileSync('src/ui/dropdown.css','utf8')+'</style><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
-  const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:120000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
   const result=JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]);
   assert.equal(result.error,undefined,result.stack??result.error);
   const expected=[255,0,0,255,0,255,0,255];

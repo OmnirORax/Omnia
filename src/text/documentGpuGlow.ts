@@ -357,7 +357,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     u.acReady.value=false;u.acPreview.value=false;u.acAnchorPreview.value=false;u.acTextEmissionEnabled.value=!!ac&&acTextEmissionEnabled(ac);u.acTextureGlowEnabled.value=!!ac&&acTextureGlowEnabled(ac);u.acPatternAccumulationLimit.value=ac?.patternAccumulationLimit??-1;u.acTextAccumulationLimit.value=ac?.textAccumulationLimit??-1;u.acTextAccumulationScale.value=ac&&u.acTextEmissionEnabled.value?acTextAccumulationScale(ac.spread,ac.distribution,ac.textAccumulationLimit):1;u.acPatternIntensityCoupled.value=ac?.patternIntensityCoupled===true;
     if(ac){
      u.hasGlow.value=u.hasGlow.value&&(u.acTextEmissionEnabled.value||u.acTextureGlowEnabled.value);
-     u.acSharp.value=ac.sharp||!u.hasGlow.value;u.acCoreLock.value=ac.coreLock;
+     u.acSharp.value=ac.sharp||!u.hasGlow.value;u.acCoreLock.value=ac.coreLock;u.acProtectedEdge.value=!!ac.coreProtected;
      const core=acCoreRadiance(ac);
       u.acCoreGain.value=core.gain;u.acCoreUniform.value=core.uniform;u.acCoreHighlight.value=acCoreHighlight(ac);
       u.acGain.value=2**ac.stops;u.acUniformIntensity.value=ac.uniform;u.acHighlight.value=ac.highlight;u.acCap.value=ac.cap;u.acHueOnly.value=acRawHueStrength(ac);u.acHueShift.value=acHueShift(ac);

@@ -2,14 +2,14 @@ import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import type {World} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
-import {AC_GLOW_MAX_SPREAD,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
-import {AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,type IntensityMode,acBackgroundTransparency,acReadMaterial,acReadGlow,acEditMaterialWorld,acEditGlowWorld,acApplyAppearance,acEditedPaintVisible} from './acIntensity.ts';
+import {DEFAULT_UI_EMISSION,resolveUiEmissionBackground,AC_GLOW_MAX_SPREAD,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta} from '../properties/uiEmission.ts';
+import {acGlowWorld,AC_TEXT_HUE_SLIDER_ID,AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,type IntensityMode,acBackgroundTransparency,acReadMaterial,acReadGlow,acEditMaterialWorld,acEditGlowWorld,acApplyAppearance,acEditedPaintVisible} from './acIntensity.ts';
 import type {GlowEdit} from './imageV2Settings.ts';
 import type {PaintLeafKey} from './autoColorChannels.ts';
 import type {SceneSliderBinding} from './sceneSlider.ts';
 
 export type ACSpreadTarget='emission'|'texture'|'both';
-export type ACSliderField='transparency'|'saturation'|'intensity'|'spread';
+export type ACSliderField='backgroundBrightness'|'transparency'|'saturation'|'hue'|'intensity'|'spread';
 export const createACSliderModes=()=>({intensity:'proportional' as IntensityMode,spread:'emission' as ACSpreadTarget});
 // Global AC mode selection belongs to the field, not to the lifetime of a panel.
 export const globalACSliderModes:{intensity:IntensityMode;spread:ACSpreadTarget}={...WEBSITE_DEFAULTS.editor.acSliderModes};
@@ -24,11 +24,17 @@ function percentBinding<D>(label:string,max:number,value:()=>number,delta:(n:num
   read:()=>acTransparencyPercent(value()),format:formatACTransparencyPercent,mixed:host.mixed,
   commit:n=>host.commit(delta(n)),preview:n=>host.preview(n===undefined?undefined:delta(n))};
 }
+export function acBackgroundBrightnessBinding(value:()=>number,host:NumericHost<{backgroundBrightness:number}>,global:boolean){
+ return percentBinding('Background brightness %',100,value,n=>({backgroundBrightness:n/100}),host,global?'ac:global:background-brightness':undefined);
+}
 export function acTransparencyBinding(value:()=>number,host:NumericHost<{transparency:number}>,global:boolean){
  return percentBinding('Transparency %',100,value,n=>({transparency:n/100}),host,global?AC_TRANSPARENCY_SLIDER_ID:undefined);
 }
 export function acSaturationBinding(value:()=>number,host:NumericHost<{saturation:number}>,global:boolean){
  return percentBinding('Saturation %',200,value,n=>({saturation:n/100}),host,global?AC_TEXT_SATURATION_SLIDER_ID:undefined);
+}
+export function acHueBinding(value:()=>number,host:NumericHost<{edgeHueGap:number}>,global:boolean){
+ return {...percentBinding('Hue offset %',50,value,n=>({edgeHueGap:n/100}),host,global?AC_TEXT_HUE_SLIDER_ID:undefined),min:-50,format:(n:number)=>(n>0?'+':'')+formatACTransparencyPercent(n)};
 }
 export function acIntensityBinding(mode:()=>IntensityMode,glow:()=>ACGlowSettings,host:DeltaHost<GlowEdit>&{profiles?:()=>ACGlowSettings[]},global:boolean){
  const domain=()=>intensityDomain(mode()),delta=(n:number)=>domain().delta(n);
@@ -76,13 +82,20 @@ export function globalACShortcutBinding(field:ACSliderField,host:ShortcutHost):S
   commit:delta=>{if(host.canEdit())host.change(world=>acApplyAppearance(world,edit(world,delta)));},
   preview:delta=>{if(!host.canEdit())return;const world=host.read();previewPaint(world,delta===undefined?world:edit(world,delta),keys);}
  });
+ if(field==='backgroundBrightness'){
+  const settings=(world:World)=>resolveUiEmissionBackground(world.appearance?.imageColors?.default?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
+  const edit=(world:World,delta:{backgroundBrightness:number})=>acGlowWorld(world,undefined,{...settings(world),...delta});
+  return acBackgroundBrightnessBinding(()=>settings(host.read()).backgroundBrightness,{commit:delta=>{if(host.canEdit())host.change(world=>acApplyAppearance(world,edit(world,delta)));},preview:delta=>{if(host.canEdit()){const world=host.read();host.preview(delta===undefined?world:edit(world,delta));}}},true);
+ }
  if(field==='transparency')return acTransparencyBinding(()=>acBackgroundTransparency(host.read()),editHost(background,(world,delta:{transparency:number})=>acEditMaterialWorld(world,undefined,background,delta,true)),true);
  if(field==='saturation')return acSaturationBinding(()=>acReadMaterial(host.read(),undefined,text).saturation,{
   ...editHost(text,(world,delta:{saturation:number})=>acEditMaterialWorld(world,undefined,text,delta,true)),
   mixed:()=>mixedValues(text.map(key=>acReadMaterial(host.read(),undefined,[key]).saturation))
  },true);
+ if(field==='hue')return acHueBinding(()=>acReadMaterial(host.read(),undefined,text).edgeHueGap,{...editHost(text,(world,delta:{edgeHueGap:number})=>acEditMaterialWorld(world,undefined,text,delta,true)),mixed:()=>mixedValues(text.map(key=>acReadMaterial(host.read(),undefined,[key]).edgeHueGap))},true);
  const glow=()=>acReadGlow(host.read(),undefined,glyph);
  const edit=editHost(glyph,(world,delta:GlowEdit)=>acEditGlowWorld(world,undefined,glyph,delta,true));
+
  if(field==='intensity')return acIntensityBinding(()=>modes.intensity,glow,edit,true).binding;
  return acSpreadBinding(()=>modes.spread,glow,()=>acSpreadValues(glow(),modes.spread),edit,true).binding;
 }

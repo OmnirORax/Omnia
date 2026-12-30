@@ -24,7 +24,7 @@ export function workspacePanel(host: Host) {
   view.body.prepend(dropdown(destination),cloudRoot,filename, options);
   destination.onchange=()=>{if(busy)return;stopCloud();cloudContext=undefined;cloudRoot.replaceChildren();filename.hidden=destination.value!=='file';if(destination.value==='account')void run(async()=>{const {workspacePicker}=await import('../backend/workspacePicker.ts');if(!live)return;const picker=workspacePicker(cloudRoot,context=>{cloudContext=context;},{create:true,account:host.account,error:error=>{output.textContent=String(error);}});stopCloud=picker.dispose;});};
   let source: PartsFile | undefined, sourcePictures: ReadonlyMap<string,WorkspaceImage>|undefined,
-    baseline: World | undefined, choice: TransferChoice, replace = false, excluded:ExcludedTransferPart[]=[];
+    baseline: World | undefined, choice: TransferChoice, excluded:ExcludedTransferPart[]=[];
   function choices() {
     options.replaceChildren();
     const world = source?.world ?? host.read(), available = source ? availableChoice(source) : fullChoice(world);
@@ -36,11 +36,26 @@ export function workspacePanel(host: Host) {
     const availableNodes = new Set(available.nodes), nodeInputs = new Map<string, HTMLInputElement>();
     const partInputs = new Map<'settings' | 'scene' | 'appearance', HTMLInputElement>();
     const all = check('All', true, value => { choice = value ? structuredClone(available) : { nodes: [], settings: false, scene: false, appearance: false }; draw(); });
+    const allRow = document.createElement('div'); allRow.className = 'transfer-all';
+    all.parentElement!.before(allRow); allRow.append(all.parentElement!);
     const rows = document.createElement('div'); options.append(rows);
+    const content = document.createElement('details'), summary = document.createElement('summary'), nodeRows = document.createElement('div');
+    const contentInput = check('Node contents', true, value => { choice.nodes = value ? [...available.nodes] : []; draw(); });
+    contentInput.disabled = !available.nodes.length;
+    // The disclosure marker precedes the compact checkbox label.
+    summary.style.display = 'flex';
+    summary.style.alignItems = 'center';
+    summary.style.gap = '4px';
+    const arrow = document.createElement('span');
+    arrow.textContent = '▸'; arrow.setAttribute('aria-hidden', 'true');
+    content.ontoggle = () => { arrow.textContent = content.open ? '▾' : '▸'; };
+    summary.append(arrow, contentInput.parentElement!);
+    content.append(summary, nodeRows); rows.append(content);
+    nodeRows.style.paddingInlineStart = '1em';
     world.nodes.forEach((node, index) => {
       const id = JSON.stringify(node.origin); if (!availableNodes.has(id)) return;
       const input = check(node.label || `Node ${index + 1}`, true, value => { choice.nodes = value ? [...choice.nodes, id] : choice.nodes.filter(key => key !== id); draw(); });
-      rows.append(input.parentElement!); nodeInputs.set(id, input);
+      nodeRows.append(input.parentElement!); nodeInputs.set(id, input);
     });
     for (const [part, label] of [['settings','World settings'],['scene','Scene settings'],['appearance','Appearance']] as const) if (available[part]) {
       const input = check(label, true, value => { choice[part] = value; draw(); }); rows.append(input.parentElement!); partInputs.set(part, input);
@@ -48,6 +63,8 @@ export function workspacePanel(host: Host) {
     function draw() {
       all.checked = choice.nodes.length === available.nodes.length && ['settings','scene','appearance'].every(part => choice[part as 'settings'] === available[part as 'settings']);
       all.indeterminate = hasChoice(choice) && !all.checked;
+      contentInput.checked = available.nodes.length > 0 && choice.nodes.length === available.nodes.length;
+      contentInput.indeterminate = choice.nodes.length > 0 && !contentInput.checked;
       const chosen = new Set(choice.nodes);
       nodeInputs.forEach((input, id) => { input.checked = chosen.has(id); });
       partInputs.forEach((input, part) => { input.checked = choice[part]; });
@@ -56,9 +73,8 @@ export function workspacePanel(host: Host) {
     for(const part of excluded){const disabled=check(part.label+' (incompatible)',false,()=>{});disabled.disabled=true;disabled.parentElement!.title=part.reason;}
     all.disabled=!hasChoice(available);
     if (!source && host.selected) {
-      const selected = document.createElement('button'); selected.textContent = 'Current selection'; selected.onclick = () => { choice = { nodes: host.selected!().filter(id => available.nodes.includes(id)), settings: false, scene: false, appearance: false }; draw(); }; options.append(selected);
+      const selected = document.createElement('button'); selected.textContent = 'cur'; selected.setAttribute('aria-label','Current selection'); selected.onclick = () => { choice = { nodes: host.selected!().filter(id => available.nodes.includes(id)), settings: false, scene: false, appearance: false }; draw(); }; allRow.append(selected);
     }
-    if (source && source.parts?.complete !== false) check('Replace content', replace, value => { replace = value; });
   }
   choices();
   async function run(action: () => void | Promise<void>) {
@@ -67,14 +83,14 @@ export function workspacePanel(host: Host) {
     try { await action(); } catch (error) { output.textContent = error instanceof Error ? error.message : String(error); }
     finally { busy = false; destination.disabled=false; cloudRoot.inert=false; options.disabled = false; filename.disabled = false; buttons.forEach(button => button.disabled = false); }
   }
-  function button(label: string, action: () => void) { const b = document.createElement('button'); b.textContent = label; b.onclick = action; buttons.push(b); actions.append(b); }
+  function button(label: string, action: () => void, glyph?:string) { const b = document.createElement('button'); b.textContent = glyph??label; if(glyph==='⤒'||glyph==='⤓'){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','1.25em');svg.setAttribute('height','1.25em');svg.setAttribute('aria-hidden','true');svg.style.verticalAlign='middle';const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',glyph==='⤒'?'M2 21H22 M12 17V3 M7 8L12 3L17 8':'M2 21H22 M12 3V17 M7 12L12 17L17 12');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.6');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);b.replaceChildren(svg);} if(glyph){b.title=label;b.setAttribute('aria-label',label);} b.onclick = action; buttons.push(b); actions.append(b); return b; }
   if(host.omnic)button('Omnic',host.omnic);if(host.atlas)button('Atlas',host.atlas);
   function selectedFile(){
     const file=createPartsFile(structuredClone(checkedWorld(source?.world??host.read())),choice);
     if(source){const required=scenesForChoice(source,choice);file.scenes=source.scenes.filter(image=>required.has(image.id));if(source.parts?.complete===false)file.parts!.complete=false;return file;}
     return file;
   }
-  button('Save', () => void run(async () => {
+  const saveButton=button('Save', () => void run(async () => {
     const context=cloudContext,valid=context?.current(),id=context?.state.id;
     if(destination.value==='account'&&(!context||!id||!context.state.canWrite))throw Error('Choose an account workspace with write access.');
     let file=selectedFile();
@@ -99,9 +115,9 @@ export function workspacePanel(host: Host) {
     else if(!source)await withWorkspaceImages(file);
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});if(blob.size>TRANSFER_BYTES)throw Error('Workspace file exceeds 145 MiB.');
     downloadScene(blob,`${filename.value.trim().replace(/[^a-zA-Z0-9 _.-]/g,'_').replace(/\.json$/i,'')||'omnium-workspace'}.json`);output.textContent='Saved';
-  }));
+  }), '⤒');
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true; view.body.append(input);
-  button('Load', () => {if(destination.value==='file'){input.click();return;}void run(async()=>{const context=cloudContext,id=context?.state.id;if(!context||!id)throw Error('Choose an account workspace.');const valid=context.current(),{openPrivateWorkspace}=await import('../backend/workspaces.ts'),{file,pictures}=await openPrivateWorkspace(context.client,id);if(live&&valid())stage(file,pictures);});});
+  const loadButton=button('Load', () => {if(destination.value==='file'){input.click();return;}void run(async()=>{const context=cloudContext,id=context?.state.id;if(!context||!id)throw Error('Choose an account workspace.');const valid=context.current(),{openPrivateWorkspace}=await import('../backend/workspaces.ts'),{file,pictures}=await openPrivateWorkspace(context.client,id);if(live&&valid())stage(file,pictures);});}, '⤓');
   input.onchange = () => {
     const file = input.files?.[0]; input.value = ''; if (!file) return;
     void run(async () => {
@@ -109,37 +125,39 @@ export function workspacePanel(host: Host) {
       const inspected=inspectPartsFile(await file.text());stage(inspected.file,undefined,inspected.excluded);
     });
   };
-  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>,rejected:ExcludedTransferPart[]=[]){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;excluded=rejected;choices();output.textContent=rejected.length?(hasChoice(choice)?'Choose compatible parts. Incompatible categories are excluded: ':'No compatible transferable categories: ')+rejected.map(part=>part.label+' ('+part.reason+')').join('; '):'Choose parts, then Import selected';}
-  button('Current workspace', () => { source = undefined; sourcePictures=undefined; baseline = undefined; excluded=[];replace=false; choices(); output.textContent = ''; });
-  button('Import selected', () => void run(async () => {
+  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>,rejected:ExcludedTransferPart[]=[]){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();excluded=rejected;choices();syncStage();output.textContent=rejected.length?(hasChoice(choice)?'Choose compatible parts. Incompatible categories are excluded: ':'No compatible transferable categories: ')+rejected.map(part=>part.label+' ('+part.reason+')').join('; '):'Choose parts to replace';}
+  function clearStage(){source=undefined;sourcePictures=undefined;baseline=undefined;excluded=[];choices();syncStage();}
+  const cancelButton=button('Cancel load', () => {clearStage();output.textContent='';}, '×');
+  const confirmButton=button('Confirm selected replacement', () => void run(async () => {
       if (!source || !baseline) throw Error('Open an import file first.');
       if (!hasChoice(choice)) throw Error('Choose at least one part.');
-      if (replace && !confirm('Replace workspace content? The previous workspace is kept for recovery.')) return;
       const required = scenesForChoice(source, choice);
       const selection={...source,world:createPartsFile(source.world,choice).world,scenes:source.scenes.filter(image=>required.has(image.id))};
       const {file:selectedFile,prepared}=sourcePictures?await prepareBinaryWorkspaceImages(selection,sourcePictures):await prepareWorkspaceImages(selection);
-      const world = preparePartsImport(baseline, selectedFile, choice, replace);
+      const world = preparePartsImport(baseline, selectedFile, choice, 'selected');
       if (host.read() !== baseline) throw Error('Workspace changed during import. Retry.');
       const existing = new Set((prepared.length ? await listLocalScenes(true) : []).map(item => item.id));
       await saveLocalScenes(prepared);
       try {
         if (host.read() !== baseline) throw Error('Workspace changed during import. Retry.');
-        host.beforeReplace(); host.replace(world); baseline = host.read(); output.textContent = 'Imported';
+        host.beforeReplace(); host.replace(world); clearStage(); output.textContent = 'Imported';
       } catch (error) {
         if (host.read() === baseline) await Promise.allSettled([...new Set(prepared.map(item => item.id))].filter(id => !existing.has(id)).map(id=>deleteLocalScene(id)));
         throw error;
       }
-    }));
-  button('Reset to defaults', () => void run(() => {
+    }), '✓');
+  const resetButton=button('Reset to defaults', () => void run(() => {
     if (!confirm('Reset global settings and shortcuts to the website defaults? Nodes, documents, images and saved presets will be kept.')) return;
     const before=host.read();
     host.resetDefaults();
     if(source&&baseline===before)baseline=host.read();
     output.textContent='Website defaults applied';
-  }));
-  button('Recover previous', () => void run(() => {
+  }), '⟳');
+  const recoverButton=button('Recover previous', () => void run(() => {
     if (!confirm('Restore the workspace from before the last replacement?')) return;
     host.beforeReplace(); host.recover(); output.textContent = 'Recovered';
-  }));
+  }), '←');
+  function syncStage(){const staged=!!source;confirmButton.hidden=cancelButton.hidden=!staged;saveButton.hidden=loadButton.hidden=resetButton.hidden=recoverButton.hidden=staged;}
+  syncStage();
   return view;
 }

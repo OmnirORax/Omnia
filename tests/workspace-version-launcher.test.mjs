@@ -249,3 +249,11 @@ test('cloud bindings are immutable within a session, independent between session
  assert.equal(first.get(),cloud);assert.equal(second.get(),cloud);
  assert.equal(createDraftBinding().get(),undefined);
 });
+
+test('clock placement stays on the browser origin across workspace groups',async t=>{
+ const {storage,open}=fixture(t),key='omnium.ui.clock-position';
+ await open(A);storage.setItem(key,'{"x":120,"y":80}');
+ await open(C);assert.equal(storage.getItem(key),'{"x":120,"y":80}');
+ storage.setItem(key,'{"x":300,"y":200}');await open(A);
+ assert.equal(storage.getItem(key),'{"x":300,"y":200}');assert.equal(storageSnapshot(storage)[key],undefined);
+});

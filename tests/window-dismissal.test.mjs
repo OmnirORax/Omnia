@@ -1,3 +1,4 @@
+import {toggleShortcutFocusOverride,shortcutFocusOverrideActive} from '../src/ui/shortcutFocusOverride.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWindowDismissal} from '../src/ui/windowDismissal.ts';
@@ -58,7 +59,7 @@ test('Enter on a focused dial button confirms on release rather than clicking th
  const typing=event(input);keyboard.keydown(typing);keyboard.keyup(event(input));assert.equal(typing.prevented,undefined);assert.equal(calls.length,2);
  const outside=event({kind:'other button'});keyboard.keydown(outside);assert.equal(outside.prevented,undefined);
  keyboard.keydown(event());keyboard.cancel();keyboard.keyup(event());assert.equal(calls.length,2);
- keyboard.keydown(event());windows.register({isConnected:true,contains:()=>true},()=>{},2,true,()=>calls.push('different'));keyboard.keyup(event());assert.deepEqual(calls,['apply','apply']);
+ keyboard.keydown(event());windows.register({isConnected:true,contains:()=>false},()=>{},2,true,()=>calls.push('different'));keyboard.keyup(event());assert.deepEqual(calls,['apply','apply']);
 });
 
 test('pointer selection transfers Enter ownership from the opening field to its active dial',async()=>{
@@ -72,14 +73,23 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   hasAttribute(name){return this.attributes.has(name);}
   setAttribute(name){this.attributes.add(name);}
   removeAttribute(name){this.attributes.delete(name);}
+  toggleAttribute(name){if(this.attributes.has(name)){this.attributes.delete(name);return false;}this.attributes.add(name);return true;}
   focus(){globalThis.document.activeElement=this;send('focusin',this);}
  }
  const send=(type,target,extra={})=>{const event={type,target,key:'Enter',ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
  const opening=new Element('input'),dial=new Element(),dot=new Element('button',dial),field=new Element('input',dial),box=new Element('input',dial,'button');
- Object.assign(globalThis,{Node:Element,Element,document:{activeElement:opening},window:{addEventListener(type,fn){handlers.set(type,[...(handlers.get(type)??[]),fn]);}}});
+ Object.assign(globalThis,{Node:Element,Element,document:{activeElement:opening,documentElement:new Element()},window:{addEventListener(type,fn){handlers.set(type,[...(handlers.get(type)??[]),fn]);}}});
  let dispose,replacement;
  try{
+  document.documentElement.setAttribute('data-window-pointer-bypass');
   dispose=registerWindow(dial,()=>{},1,true,()=>calls++);
+  assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false,'focused mode cannot hide windows');
+  toggleShortcutFocusOverride();
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
+  const closeNew=registerWindow(new Element(),()=>{});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);closeNew();
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),true);
+  send('keydown',dial,{key:'CapsLock'});assert.equal(document.documentElement.hasAttribute('data-window-pointer-bypass'),false);
   send('pointerdown',dot);assert.equal(document.activeElement,dial,'a prevented dot press must not leave Enter in its opening input');send('keydown',document.activeElement);send('keyup',document.activeElement);assert.equal(calls,1);
   document.activeElement=field;send('pointerdown',dot);assert.equal(document.activeElement,dial,'choosing a dot also leaves a typed field inside the dial');send('keydown',dial);send('keyup',dial);assert.equal(calls,2);
   send('pointerdown',field);document.activeElement=field;send('focusin',field);send('keydown',field);send('keyup',field);assert.equal(calls,2,'text entry keeps native Enter');
@@ -87,5 +97,39 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   document.activeElement=opening;send('keydown',opening);send('keyup',opening);assert.equal(calls,3);
   dispose();document.activeElement=new Element('body');const next=new Element();replacement=registerWindow(next,()=>{},1,true,()=>calls++);
   assert.equal(document.activeElement,next,'a replacement dial stage receives keyboard ownership without another pointer click');send('keydown',document.activeElement);send('keyup',document.activeElement);assert.equal(calls,4);
- }finally{replacement?.();dispose?.();for(const [name,value]of Object.entries(saved))if(value===undefined)delete globalThis[name];else globalThis[name]=value;}
+ }finally{if(shortcutFocusOverrideActive())toggleShortcutFocusOverride();replacement?.();dispose?.();for(const [name,value]of Object.entries(saved))if(value===undefined)delete globalThis[name];else globalThis[name]=value;}
+});
+
+test('hovered window becomes the shared target for Escape, confirmation and ownership',()=>{
+ const windows=createWindowDismissal(),closed=[],confirmed=[];
+ const make=(name,parent)=>{const item=root(parent);item.matches=selector=>selector===':hover'&&item.hovered;item.hovered=false;return item;};
+ const older=make('older'),hovered=make('hovered');let oldConfirm=0,hoverConfirm=0;
+ windows.register(older,()=>closed.push('older'),0,true,()=>oldConfirm++);
+ windows.register(hovered,()=>closed.push('hovered'),0,true,()=>hoverConfirm++);
+ windows.activate(older);
+ hovered.hovered=true;
+ assert.equal(windows.topElement(),hovered);
+ assert.equal(windows.owns('not-owned'),false);
+ assert.equal(windows.canConfirm(),true);
+ assert.equal(windows.confirm(),true);assert.equal(hoverConfirm,1);assert.equal(oldConfirm,0);
+ windows.close();assert.deepEqual(closed,['hovered']);
+ hovered.isConnected=false;
+ assert.equal(windows.topElement(),older);
+ windows.close();assert.deepEqual(closed,['hovered','older']);
+});
+
+test('horizontal edge commands use the same hovered-first window resolver as Escape',()=>{
+ const windows=createWindowDismissal(),moved=[];
+ const make=()=>{const item=root();item.hovered=false;item.matches=selector=>selector===':hover'&&item.hovered;return item;};
+ const recent=make(),hovered=make();
+ windows.register(recent,()=>{},0,true,undefined,edge=>moved.push(['recent',edge]));
+ windows.register(hovered,()=>{},0,true,undefined,edge=>moved.push(['hovered',edge]));
+ windows.activate(recent);hovered.hovered=true;
+ assert.equal(windows.moveHorizontal('left'),true);
+ assert.deepEqual(moved,[['hovered','left']]);
+ hovered.hovered=false;
+ assert.equal(windows.moveHorizontal('right'),true);
+ assert.deepEqual(moved,[['hovered','left'],['recent','right']]);
+ const empty=createWindowDismissal();
+ assert.equal(empty.moveHorizontal('left'),false);
 });

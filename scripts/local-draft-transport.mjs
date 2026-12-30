@@ -63,7 +63,7 @@ export async function cachedAccessToken(directory=join(homedir(),'.cloudflared')
  }catch{return null;}
 }
 
-function trustedLocal(request){
+export function trustedLocal(request){
  if(!loopback.has(request.socket.remoteAddress)||request.headers['sec-fetch-site']!=='same-origin')return false;
  try{
   const secure=request.socket.encrypted===true;

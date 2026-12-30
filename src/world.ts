@@ -4,6 +4,7 @@ import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
+import {pointCoveredByWindow} from './world/windowOcclusion.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
 import {createRenderScheduler} from './world/renderScheduler.ts';
 import {hasOriginDirections} from './core/originDirections.ts';
@@ -74,6 +75,7 @@ import { label, disposeLabel, labelGeometryKey, updateLabelPaint } from './world
 import { createSceneSession } from './scene/session.ts';
 import type { Document } from './graph/geometryTypes.ts';
 import { type Paint } from './properties/visual.ts';
+import {connectedChatIndicators,type ConnectedChatIndicators} from './text/connectedChatVisuals.ts';
 
 type Point = { x: number; y: number };
 type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;degreeActive?:()=>boolean;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void;saveMainCamera?:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
@@ -98,9 +100,9 @@ type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnl
   rotateCommit:(nodes:Map<string,NodeRotationState>,frame?:{id:string;state:{origin:Vec3;x:Vec3;y:Vec3;z:Vec3}})=>void;
   transform: (origins:readonly Origin[],rotation:Rotation,pivot: {x:number;y:number;z:number},layout:boolean)=>void;
   navigationSettings:()=>void;
-  feedback: (message: string) => void; picking: () => boolean };
+  feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin,source?:Origin)=>{owner:number;source:number}; subscribeAIReviews?:(listener:()=>void)=>()=>void };
 type Visual = { node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
-  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string };
+  body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string; aiBadgeGeometryKey?:string };
 const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
 
 export function createWorld(host: HTMLElement, input: Input) {
@@ -129,7 +131,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   const retained = expansionState(), variants = new Set<string>(), navigator = createWorldNavigator();
   const rectangle = document.createElement('div'); rectangle.className = 'marquee'; rectangle.hidden = true; host.append(rectangle);
   let spaceIndex:ReturnType<typeof createOccupancy>,pointerInside=false,ghostCameraStamp='';
-  let world: World, doc: Document, prepared: ReturnType<typeof prepareWorld>, grid: ReturnType<typeof lattice>;
+  let world: World, doc: Document, prepared: ReturnType<typeof prepareWorld>, grid: ReturnType<typeof lattice>, worldReady=false;
   let selectedKeys=new Set<string>(),rangePreview:Set<string>|undefined;
   const selectionMarked=(id:string)=>rangePreview?.has(id)??selectedKeys.has(id);
   let selected: readonly Origin[] = [], selectedEdges: readonly Edge[] = [], filter: ReadonlySet<string> | undefined;
@@ -221,6 +223,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   function request(){pipeline.refreshTextCenter();renderScheduler.request();}
   function renderFrame(now:number){
       if(pendingAppearance){const next=pendingAppearance;pendingAppearance=undefined;applyAppearance(next);}
+      if(gesture?.mode==='move'||drive.active||relocating.size)refreshWindowOcclusionAndPresent();
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
       for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const marked=selectionMarked(id);if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
       for (const child of edges.children) if (child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
@@ -252,7 +255,7 @@ export function createWorld(host: HTMLElement, input: Input) {
    end(){xrInputTask=undefined;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}resizeWorld();},
    feedback:input.feedback,
   });
-  controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion); request(); });
+  controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion);refreshWindowOcclusionAndPresent();request(); });
   function pointer(p: Point) { const r = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((p.x-r.left)/r.width*2-1, -(p.y-r.top)/r.height*2+1), camera); }
   function pointed(p: Point, exclude?: ReadonlySet<string>, nodesOnly=false): { origin?: Origin; edge?: Edge;axis?:string;axisIndex?:number } {
     pointer(p); ray.params.Line!.threshold = scale * .15;
@@ -295,12 +298,108 @@ export function createWorld(host: HTMLElement, input: Input) {
   function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=connector.arrow.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);for(const mesh of [connector.line,connector.arrow])spatialPaint.apply(mesh.material,!active&&connector.line.userData.spatialAutomatic,connector.line.userData.spatialBrightness,'binders');}}request();}
   let movementVisible=false;
   let visibleGraph=false;
+  const windowOccludedNodes=new Set<string>();
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
+  function refreshWindowOcclusion(){
+    camera.updateMatrixWorld();
+    const canvasRect=canvas.getBoundingClientRect();
+    const windows=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).flatMap(root=>{
+      const style=getComputedStyle(root),rect=root.getBoundingClientRect();
+      return style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0||!root.getClientRects().length||rect.width<=0||rect.height<=0?[]:[{left:rect.left,top:rect.top,width:rect.width,height:rect.height}];
+    });
+    const next=new Set<string>();
+    if(windows.length){
+      const projected=new T.Vector3(),viewport={left:canvasRect.left,top:canvasRect.top,width:canvasRect.width,height:canvasRect.height};
+      for(const [id,visual] of visuals){
+        visual.body.getWorldPosition(projected).project(camera);
+        if(pointCoveredByWindow(projected,viewport,windows))next.add(id);
+      }
+    }
+    if(next.size===windowOccludedNodes.size&&[...next].every(id=>windowOccludedNodes.has(id)))return false;
+    windowOccludedNodes.clear();for(const id of next)windowOccludedNodes.add(id);
+    return true;
+  }
+  function refreshWindowOcclusionAndPresent(){
+    if(!worldReady||!refreshWindowOcclusion())return false;
+    refreshNodeVisibility();connections();presentation();return true;
+  }
+  const observedWindowRoots=new Map<HTMLElement,MutationObserver>();
+  const windowBoundsObserver=new ResizeObserver(()=>refreshWindowOcclusionAndPresent());
+  function syncRegisteredWindows(){
+    const current=new Set(document.querySelectorAll<HTMLElement>('[data-registered-window]'));
+    for(const [root,observer] of observedWindowRoots)if(!current.has(root)){observer.disconnect();windowBoundsObserver.unobserve(root);observedWindowRoots.delete(root);}
+    for(const root of current)if(!observedWindowRoots.has(root)){
+      const observer=new MutationObserver(()=>refreshWindowOcclusionAndPresent());
+      observer.observe(root,{attributes:true,attributeFilter:['style','class','hidden']});
+      observedWindowRoots.set(root,observer);windowBoundsObserver.observe(root);
+    }
+    refreshWindowOcclusionAndPresent();
+  }
+  const windowRegistryObserver=new MutationObserver(syncRegisteredWindows);
+  windowRegistryObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-registered-window']});
+  syncRegisteredWindows();
+  window.addEventListener('resize',refreshWindowOcclusionAndPresent);
+  window.addEventListener('scroll',refreshWindowOcclusionAndPresent,true);
+  window.visualViewport?.addEventListener('resize',refreshWindowOcclusionAndPresent);
+  window.visualViewport?.addEventListener('scroll',refreshWindowOcclusionAndPresent);
+  refreshWindowOcclusion();
+  let aiContextStates=new Map<string,ConnectedChatIndicators>();
+  let aiBadgeTexts=new Map<string,string>();
+  let aiStatusWorld:World|undefined;
+  let aiDependencies=new Map<string,Set<string>>();
+  function updateAIIndicators(candidate:World,changedNodes?:ReadonlySet<string>){
+    if(aiStatusWorld!==candidate){
+      const owners=new Map<string,Origin>();
+      for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow')owners.set(key(relation.from.origin),relation.from.origin);
+      const states=new Map<string,ConnectedChatIndicators>(),dependencies=new Map<string,Set<string>>();
+      const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
+      for(const [ownerKey,owner] of owners){
+        const previous=aiDependencies.get(ownerKey);
+        if(changedNodes&&previous&&![...changedNodes].some(id=>previous.has(id))){const state=aiContextStates.get(ownerKey);if(state){states.set(ownerKey,state);dependencies.set(ownerKey,previous);continue;}}
+        const state=connectedChatIndicators(candidate,owner);if(!state)continue;states.set(ownerKey,state);
+        const ids=new Set<string>();
+        for(const source of state.sources){let node=nodes.get(key(source.origin));while(node&&!ids.has(key(node.origin))){ids.add(key(node.origin));node=node.variantOf?nodes.get(key(node.variantOf)):undefined;}}
+        for(const relation of candidate.relationships??[])if((relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')&&relation.from.mode==='follow'&&sameOrigin(relation.from.origin,owner)&&relation.to.mode==='follow')ids.add(key(relation.to.origin));
+        dependencies.set(ownerKey,ids);
+      }
+      aiContextStates=states;aiDependencies=dependencies;aiStatusWorld=candidate;
+    }
+    const badges=new Map<string,string>(),aggregate=new Map<string,{included:number;partial:number;excluded:number;marked:number;stale:number;pending:number}>();
+    for(const [ownerKey,state] of aiContextStates){
+      const owner=JSON.parse(ownerKey) as Origin;
+      let included=0,partial=0,excluded=0,marked=0,stale=0,pending=0;
+      for(const source of state.sources){
+        if(source.inclusion==='included')included++;else if(source.inclusion==='partial')partial++;else excluded++;
+        if(source.cacheTtl&&source.inclusion!=='excluded')marked++;if(source.stale)stale++;
+        const count=input.aiReviewCounts(owner,source.origin).owner;pending+=count;
+        const sourceKey=key(source.origin),counts=aggregate.get(sourceKey)??{included:0,partial:0,excluded:0,marked:0,stale:0,pending:0};
+        counts[source.inclusion]++;if(source.cacheTtl&&source.inclusion!=='excluded')counts.marked++;if(source.stale)counts.stale++;counts.pending+=count;
+        aggregate.set(sourceKey,counts);
+      }
+      const parts=[state.frozen?'Frozen':'Live',state.invalid?'Invalid Delta':'',included?'●'+included:'',partial?'◐'+partial:'',excluded?'○'+excluded:'',marked?'◷'+marked:'',stale?'!'+stale:'',pending?'✎'+pending:''].filter(Boolean);
+      badges.set(ownerKey,'AI '+parts.join(' '));
+    }
+    for(const [sourceKey,counts] of aggregate){
+      const parts=[counts.included?'●'+counts.included:'',counts.partial?'◐'+counts.partial:'',counts.excluded?'○'+counts.excluded:'',counts.marked?'◷'+counts.marked:'',counts.stale?'!'+counts.stale:'',counts.pending?'✎'+counts.pending:''].filter(Boolean);
+      if(parts.length)badges.set(sourceKey,[badges.get(sourceKey),'Source '+parts.join(' ')].filter(Boolean).join(' · '));
+    }
+    aiBadgeTexts=badges;
+  }
+  function updateAIBadge(id:string,visual:Visual,textPaint:Paint){
+    const text=aiBadgeTexts.get(id)??'',geometryKey=labelGeometryKey(textPaint,fontRevision);
+    if(visual.aiBadgeText!==text||visual.aiBadgeGeometryKey!==geometryKey){
+      if(visual.aiBadge){visual.presentation.remove(visual.aiBadge);disposeLabel(visual.aiBadge);visual.aiBadge=undefined;}
+      if(text){visual.aiBadge=label(text,textPaint);visual.aiBadge.scale.multiplyScalar(.45);visual.aiBadge.userData.requestRender=request;visual.presentation.add(visual.aiBadge);}
+      visual.aiBadgeText=text;visual.aiBadgeGeometryKey=geometryKey;
+    }
+    if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);visual.aiBadge.visible=visual.group.visible;}
+  }
   function presentation() {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
     for (const [id,v] of visuals) {
       const chosen=selectedKeys.has(id),show=nodeContentVisible(retained,id,world.settings?.names,chosen,hover===id,relocating.has(id)||drive.owns(id));
       v.text.visible=!!v.caption.trim()&&show&&v.actual.visual?.showText!==false;
+      if(v.aiBadge)v.aiBadge.visible=!!v.aiBadgeText&&v.group.visible;
       if(v.group.visible&&show)glyph(v,performance.now());
       if(v.object)v.object.visible=show;
       if(!show&&v.object?.userData.omnic){v.presentation.remove(v.object);disposeVisual(v.object);v.object=undefined;}
@@ -347,11 +446,38 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(arrow.material,!active&&automatic,sourcePaint.brightness,'binders');
     const autoGlow=ruleAutoGlow(world.appearance?.imageColors?.default,'binderGlow');
     spatialPaint.applyGlow(material,autoGlow,'binderGlow');spatialPaint.applyGlow(arrow.material,autoGlow,'binderGlow');
-    if (text) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
-      if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
-      const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5)); caption.userData.edge = edge; caption.userData.ends=[a,b]; edges.add(caption); }
+    const displayText=aiEdgeText(edge)??text;
+    if(displayText)updateEdgeCaption(edge,displayText,a,b,textPaint);
     line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;line.userData.spatialAutomatic=automatic;line.userData.spatialBrightness=sourcePaint.brightness;
     connectors.push({key:JSON.stringify(edge),source:source.origin,line,arrow});
+  }
+  function aiEdgeText(edge:Edge){
+    if(edge.kind!=='relationship')return undefined;
+    const relation=world.relationships?.[edge.index];
+    if(!relation||relation.from.mode!=='follow'||relation.to.mode!=='follow')return undefined;
+    const state=aiContextStates.get(key(relation.from.origin));if(!state)return undefined;
+    if(relation.kind==='ai-delta'||relation.kind==='ai-delta-frozen')return [state.frozen?'Frozen':'Live',state.invalid?'!':''].filter(Boolean).join(' ');
+    if(relation.kind!=='ai-context'&&relation.kind!=='ai-context-off')return undefined;
+    const target=relation.to.origin,source=state.sources.find(item=>sameOrigin(item.origin,target));if(!source)return undefined;
+    const pending=input.aiReviewCounts(relation.from.origin,target).owner;
+    return [source.inclusion==='included'?'●':source.inclusion==='partial'?'◐':'○',source.inclusion!=='excluded'?(source.cacheTtl?'◷'+source.cacheTtl:source.cachePrefix?'◷prefix':''):'',source.stale||source.invalid?'!':'',pending?'✎'+pending:''].filter(Boolean).join(' ');
+  }
+  function updateEdgeCaption(edge:Edge,text:string,a:T.Vector3,b:T.Vector3,textPaint:ReturnType<typeof worldTextPaint>){
+    const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
+    if(cached?.geometryKey!==geometryKey){if(cached){edges.remove(cached.mesh);disposeLabel(cached.mesh);}const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
+    const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5));caption.userData.edge=edge;caption.userData.ends=[a,b];if(caption.parent!==edges)edges.add(caption);
+  }
+  function refreshAIStatus(changedNodes?:ReadonlySet<string>){
+    if(!aiContextStates.size)return;
+    const old=aiBadgeTexts;updateAIIndicators(world,changedNodes);
+    const nodes=new Map(world.nodes.map(node=>[key(node.origin),node]));
+    for(const id of new Set([...old.keys(),...aiBadgeTexts.keys()])){const visual=visuals.get(id);if(visual&&old.get(id)!==aiBadgeTexts.get(id))updateAIBadge(id,visual,nodeTextPaint(world,visual.actual,origin=>nodes.get(key(origin))));}
+    const textPaint=worldTextPaint(world);
+    for(const {mesh} of edgeCaptions.values()){
+      const edge=mesh.userData.edge as Edge,caption=aiEdgeText(edge);if(caption===undefined)continue;
+      const [a,b]=mesh.userData.ends as [T.Vector3,T.Vector3];updateEdgeCaption(edge,caption,a,b,textPaint);
+    }
+    rebuildPicks();request();
   }
   function connections() {
     clearEdges();
@@ -360,10 +486,10 @@ export function createWorld(host: HTMLElement, input: Input) {
     for(const [id,cached]of edgeCaptions)if(cached.mesh.parent!==edges){disposeLabel(cached.mesh);edgeCaptions.delete(id);}
   }
   function visibility(node: Structure) {
-    return nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
+    return !windowOccludedNodes.has(key(node.origin))&&nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
   }
   function styleVisual(visual:Visual,actual:Structure,textPaint:Paint,candidate:World,inheritedNode:Structure){
-    visual.actual=actual;updateLabelPaint(visual.text,textPaint);
+    visual.actual=actual;updateLabelPaint(visual.text,textPaint);if(visual.aiBadge)updateLabelPaint(visual.aiBadge,textPaint);
     if(actual.visual?.character)visual.object?.userData.setAppearance?.({textPaint,opacity:1});
     visual.body.material.color.set(actual.color);visual.contour.outline.material.color.set(actual.color);
     const automatic=automaticSurface(candidate,inheritedNode);
@@ -418,13 +544,14 @@ export function createWorld(host: HTMLElement, input: Input) {
     if (drive.active && (next !== mountedWorld || !selection.some(origin => key(origin) === drive.id))) cancelDrive();
     if (world !== next) {spaceIndex=createOccupancy(next.nodes.map(node=>[key(node.origin),point(node.position)] as const));cancelOmnic();const sources=createGlyphPresentation(next,true);if(sources!==glyphs)for(const visual of visuals.values())if(visual.object?.userData.omnic)visual.object.userData.glyphKey=undefined;glyphs=sources; prepared = prepareWorld(next); doc = geometry(next); grid = lattice(next); }
     if(selectionGroup&&(selectionGroup.ids.length!==selection.length||selection.some(id=>!selectionGroup!.ids.includes(key(id)))))selectionGroup=undefined;
-    pendingAppearance=undefined;world = next; selected = selection;selectedKeys=new Set(selection.map(key)); selectedEdges = edgeSelection; filter = visible;
+    pendingAppearance=undefined;world = next;worldReady=true; selected = selection;selectedKeys=new Set(selection.map(key)); selectedEdges = edgeSelection; filter = visible;
     const nextScale = next.settings?.latticeScale ?? 1;
     if (nextScale !== scale) { const shift = controls.target.clone().multiplyScalar(nextScale/scale-1); controls.target.add(shift); camera.position.add(shift); navigator.rescale(nextScale/scale); scale=nextScale; controls.minDistance=Math.min(.2,scale/4); camera.near=Math.max(1e-9,scale*.001); camera.updateProjectionMatrix(); controls.update(); }
     axisView.update(operationWorld(next),scale);
     const textNodes=new Map(next.nodes.map(node=>[key(node.origin),node])),present=new Set(textNodes.keys());
-    for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
+    for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if(visual.aiBadge)disposeLabel(visual.aiBadge);if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
     updateSpatialField(next);
+    updateAIIndicators(next);
     const inherit=createInheritanceReader(next);
     for (const node of next.nodes) {
       const inheritedNode=inherit(node),actual = resolveNodeAppearance(next,inheritedNode), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
@@ -437,6 +564,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       if (visual.caption!==caption || visual.textKey!==textKey) { visual.presentation.remove(visual.text);disposeLabel(visual.text);visual.text=label(caption,textPaint);visual.text.userData.requestRender=request;visual.presentation.add(visual.text);visual.caption=caption; }
       visual.textKey=textKey;
+      updateAIBadge(id,visual,textPaint);
       const visualKey=JSON.stringify([actual.visual ?? null,actual.visual?.character?textKey:null]);
       if (visual.visualKey!==visualKey) {
         if (visual.object) {visual.presentation.remove(visual.object);disposeVisual(visual.object);visual.object=undefined;}
@@ -449,7 +577,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.group.visible=true;
     }
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
-    refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
+    refreshWindowOcclusion();refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
   const navigatorOffset = new T.Vector3();
@@ -782,7 +910,12 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
-  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
+  input.subscribeAIReviews?.(()=>{if(world)refreshAIStatus();});
+  return { update,previewPaint,previewAppearance,documentChanged(next:World){
+    const changed=new Set<string>(),nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));
+    for(const [id,visual]of visuals){const node=nodes.get(id);if(node&&node!==visual.node){changed.add(id);visual.node=node;}}
+    world=next;if(aiContextStates.size&&[...aiDependencies.values()].some(ids=>[...changed].some(id=>ids.has(id))))refreshAIStatus(changed);else aiStatusWorld=next;
+  },session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
     get xrSupported(){return xrPanel?.supported??false;},enterXR:()=>xrPanel?.enter(),leaveXR:()=>xrPanel?.leave(),

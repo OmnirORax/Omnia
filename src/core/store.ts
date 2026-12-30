@@ -1,5 +1,6 @@
 import {validateNodeText,type NodeText} from '../text/model.ts';
 import { emptyWorld, validateWorld,locate,type Origin,type World } from './model.ts';
+import {rememberImportedFont} from './appearance.ts';
 import { WEBSITE_DEFAULTS } from './websiteDefaults.ts';
 import { checkedWorld } from './transfer.ts';
 import { startHistory, recordHistory, undoHistory, redoHistory } from './history.ts';
@@ -56,7 +57,8 @@ export function resetWebsiteSettings(world:World):void {
   const defaults=newWebsiteWorld(),scene=world.scene;
   world.settings=defaults.settings;
   world.scene={...defaults.scene!,...(scene?{image:scene.image,presets:scene.presets, ...(scene.autoColorPresets?{autoColorPresets:scene.autoColorPresets}:{})}:{})};
-  world.appearance={...defaults.appearance,imageColors:{...world.appearance?.imageColors,...defaults.appearance?.imageColors}};
+  rememberImportedFont(world,world.appearance?.text);
+  world.appearance={...defaults.appearance,...(world.appearance?.importedFonts?{importedFonts:world.appearance.importedFonts}:{}),imageColors:{...world.appearance?.imageColors,...defaults.appearance?.imageColors}};
   if(world.session)world.session.shortcuts={};
 }
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory,initialWorld:()=>World=emptyWorld) {
@@ -175,7 +177,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     change(edit: (candidate: World) => void, group?: string) {
       const previous=history.present,candidate=editState(previous,edit);
       if(candidate===previous)return;
-      validateWorld(candidate,previous);
+      if(!sameValue(candidate.appearance?.importedFonts,previous.appearance?.importedFonts))checkedWorld(candidate,previous);
+      else validateWorld(candidate,previous);
       commitCandidate(candidate,group);
     },
     changeDocument(origin:Origin,text:NodeText,group?:string){
