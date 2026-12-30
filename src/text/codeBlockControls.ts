@@ -4,15 +4,24 @@ import type {SyntaxNode} from '@lezer/common';
 import type {Range,Text} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,WidgetType,type ViewUpdate} from '@codemirror/view';
 
-// The old bridge emitted a literal Code paragraph, one blank line and
-// a standalone multiline code span. Recognize only that complete shape.
+function importedCodeLabel(doc:Text,paragraph:SyntaxNode){
+ if(paragraph.name!=='Paragraph')return;
+ const line=doc.lineAt(paragraph.to);
+ if(line.text!=='Code'||line.to!==paragraph.to)return;
+ // The Builder role can share the Markdown paragraph with the label.
+ if(line.from===paragraph.from)return line;
+ const role=doc.line(line.number-1);
+ if(role.from===paragraph.from&&role.text==='**Builder**')return line;
+}
+
+// Older captures put a blank line and a standalone multiline code span after the label.
 function importedCodeHeader(doc:Text,node:SyntaxNode){
  const paragraph=node.parent,header=paragraph?.prevSibling;
  if(node.name!=='InlineCode'||paragraph?.name!=='Paragraph'||paragraph.from!==node.from||paragraph.to!==node.to||
-   header?.name!=='Paragraph'||doc.sliceString(header.from,header.to)!=='Code'||
+   !header||
    doc.sliceString(header.to,node.from)!=='\n\n'||doc.lineAt(node.from).number===doc.lineAt(node.to).number)return;
  const [start,end]=node.getChildren('CodeMark');
- if(start&&end&&start.to-start.from===1&&end.to-end.from===1)return doc.lineAt(header.from);
+ if(start&&end&&start.to-start.from===1&&end.to-end.from===1)return importedCodeLabel(doc,header);
 }
 
 class CodeBlockControls extends WidgetType {
@@ -81,7 +90,7 @@ function visibleDocumentBlocks(view:EditorView){
    return;
   }
   let node=ref.node;
-  if(ref.name==='Paragraph'&&doc.sliceString(ref.from,Math.min(ref.to,ref.from+5))==='Code'&&ref.to-ref.from===4){
+  if(ref.name==='Paragraph'&&importedCodeLabel(doc,node)){
    const code=node.nextSibling?.firstChild;
    if(!code||code.name!=='InlineCode')return;
    node=code;
