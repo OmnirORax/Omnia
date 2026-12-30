@@ -18,49 +18,51 @@ export function refreshDocumentMath(view:EditorView){
   view.requestMeasure();
  });
 }
-// Enroll ordinary symbols in the document glyph mask. Structural MathML
-// operators and symbols that need a math-font fallback stay browser-painted.
+// Enroll visible KaTeX glyph runs in the same document ink mask as prose.
+// MathML remains alongside the HTML output for accessible semantics, while
+// KaTeX's fraction rules and radical overbars receive native math paint.
 export function enrollDocumentMath(element:HTMLElement){
+ const html=element.querySelector('.katex-html');
+ if(html){
+  for(const token of html.querySelectorAll('span')){
+   if(token.children.length||!(token.textContent??'').trim())continue;
+   token.classList.add('cm-image-palette');
+  }
+  return;
+ }
+ // Compatibility fallback for MathML-only output and older rendered nodes.
  for(const token of element.querySelectorAll('math :is(mi,mn,mo,mtext)')){
   if(token.closest('annotation,annotation-xml'))continue;
   const variant=token.getAttribute('mathvariant');
   if(variant&&!['normal','bold','italic','bold-italic'].includes(variant)){
-   token.classList.add('document-math-native');
-   continue;
+   token.classList.add('document-math-native');continue;
   }
   const operator=token.textContent??'';
   const nativeOperator=token.localName==='mo'&&(
-   token.getAttribute('fence')==='true'||
-   token.getAttribute('stretchy')==='true'||
-   token.getAttribute('largeop')==='true'||
-   /[±∓]/u.test(operator)||
+   token.getAttribute('fence')==='true'||token.getAttribute('stretchy')==='true'||
+   token.getAttribute('largeop')==='true'||/[±∓]/u.test(operator)||
    (token.getAttribute('stretchy')!=='false'&&!/^[+=−×÷<>≤≥≠·,:;!|∈∉∩∪∖]+$/u.test(operator))
   );
-  if(nativeOperator){
-   token.classList.add('document-math-native');
-   continue;
-  }
+  if(nativeOperator){token.classList.add('document-math-native');continue;}
   if(variant==='italic'||variant==='bold-italic'||(token.localName==='mi'&&!variant&&Array.from(operator).length===1))token.classList.add('document-math-variable');
   if(variant==='bold'||variant==='bold-italic')token.classList.add('document-math-bold');
   token.classList.add('cm-image-palette');
  }
 }
-// Shared by editor widgets and rendered table cells.
+// Shared by inline formulas, display formulas, and formulas inside table cells.
 export function renderDocumentMath(element:HTMLElement,source:string,display:boolean,measure:()=>void){
  element.textContent=source;
  element.title=source;
  element.classList.add('cm-image-palette');
- // Fetch only when the first formula becomes visible. Native MathML
- // supplies accessible semantics without downloading font bundles.
  (renderer??=import('katex')).then(({default:katex})=>{
   if(!element.isConnected)return;
   try{
-   katex.render(source,element,{displayMode:display,output:'mathml',trust:false,throwOnError:true,maxExpand:1000,maxSize:20});
+   katex.render(source,element,{displayMode:display,output:'htmlAndMathml',trust:false,throwOnError:true,maxExpand:1000,maxSize:20});
    element.classList.remove('cm-image-palette');
    element.removeAttribute('data-gpu-glow-glyph');
    enrollDocumentMath(element);
    measure();
-  }catch{element.textContent=source;/* Keep readable source for unsupported TeX. */}
+  }catch{element.textContent=source;}
  }).catch(()=>{});
 }
 class MathWidget extends WidgetType{
@@ -134,6 +136,9 @@ export const documentMathPresentation=[
   // structural glyphs use the native AC approximation supplied by the editor.
   '.document-math math':{fontFamily:'math',fontSize:'inherit',color:'var(--document-text-color, inherit)',textShadow:'var(--document-text-shadow, none)'},
   '.document-math math .document-math-native':{color:'var(--document-math-color, var(--document-text-color, inherit))',textShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math .katex-html .cm-image-palette':{color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
+  '.document-math .katex-html .frac-line':{borderBottomColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
+  '.document-math .katex-html .rule':{borderTopColor:'var(--document-math-color, var(--document-text-color, inherit))',boxShadow:'var(--document-math-shadow, var(--document-text-shadow, none))'},
   '.document-math math .cm-image-palette':{fontFamily:'var(--document-math-font, inherit)',textTransform:'none',color:'inherit',WebkitTextFillColor:'currentColor',textShadow:'inherit'},
   '.document-math math .document-math-variable':{fontStyle:'italic'},
   '.document-math math .document-math-bold':{fontWeight:'var(--document-bold-weight, bold)',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)', '--document-run-bold-scale':'var(--document-bold-scale, 1)'},
