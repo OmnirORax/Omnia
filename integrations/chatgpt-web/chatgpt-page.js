@@ -1469,9 +1469,10 @@
   document.removeEventListener('click',captureManual,true);
   document.removeEventListener('keydown',captureManual,true);
  }
+ function voiceExit(){return one(visibleMatches(document,'button[aria-label="End voice" i],button[aria-label="End voice mode" i],button[aria-label="Exit voice mode" i],button[aria-label="End conversation" i],button[aria-label="End call" i],button[title="End voice" i],button[title="Exit voice mode" i]'));}
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
-  if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation()});return;}
+  if(message?.type==='omnium-page-ready'){respond({bridge:true,binding:sync?.id,path:conversation(),voiceActive:Boolean(voiceExit())});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
    stopSync();sync={id:message.id,path:message.path};
@@ -1533,6 +1534,19 @@
     const diagnostic=[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
     respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState(),error:choices.length||effortState()?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
    })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;
+  }
+  if(message?.type==='omnium-start-voice'){
+   void (async()=>{
+    const end=message.end===true,box=composer();
+    if(!end&&(active||generating()||!box||draftText(box).trim())){respond({accepted:false,active:Boolean(voiceExit()),error:'ChatGPT composer must be empty and idle to start voice.'});return;}
+    const region=box?.closest(composerRegion),selector='button[aria-label="Start Voice" i],button[title="Start Voice" i]';
+    const local=region?visibleMatches(region,selector):[];
+    const button=end?voiceExit():one(local.length?local:visibleMatches(document,selector));
+    if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'){respond({accepted:false,active:Boolean(voiceExit()),error:'Native voice control unavailable.'});return;}
+    button.click();
+    for(let i=0;i<30;i++){await pause(100);if(Boolean(voiceExit())===!end){respond({accepted:true,active:!end});return;}}
+    respond({accepted:false,active:Boolean(voiceExit()),error:'Native voice state could not be confirmed.'});
+   })().catch(error=>respond({accepted:false,error:String(error)}));return true;
   }
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}

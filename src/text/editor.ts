@@ -157,6 +157,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const icons:Record<string,string[]>={
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
+    'End Voice':['M6 6l12 12','M18 6L6 18'],
     'Start Voice':['M3 10v4','M7 6v12','M12 3v18','M17 6v12','M21 10v4'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
@@ -197,6 +198,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   fallbackBudget.title='Estimated per-request spending limit. Fallback uses up to 512 output tokens.';
   accountPanel.append(connect,account,add,reconnect,remove,apiToggle,apiKey,saveApi,fallbackAccount,fallbackBudget);
   const outputLimit=document.createElement('input');outputLimit.type='number';outputLimit.min='16';outputLimit.max='128000';outputLimit.step='1';outputLimit.placeholder='Output limit';outputLimit.setAttribute('aria-label','API maximum output tokens including reasoning');outputLimit.title='API maximum generated tokens (including reasoning); blank uses provider default';outputLimit.hidden=true;outputLimit.style.width='8em';
+  let voiceActive=false,voicePending=false;
   setIcon(send,'Send');
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
   let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
@@ -240,7 +242,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=!chatting&&(builderLinked?busy:(loading||!model.value));
+    send.disabled=voicePending||(!chatting&&(builderLinked?busy&&!voiceActive:(loading||!model.value)));
     builderButton.style.display=builderLinked||builderRunning?'none':'';
     builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
     setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
@@ -260,7 +262,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     diagnosticRun.disabled=!diagnosticsAbort&&(busy||!selectedAccount()?.connected||!model.value);
     diagnosticScenario.disabled=busy;
-    setIcon(send,chatting?'Stop':builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
+    setIcon(send,builderLinked&&voiceActive?'End Voice':chatting?'Stop':builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
   }
   function selectModel(preferred=''){
     const selected=models.find(m=>m.slug===model.value);
@@ -870,7 +872,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}if(builderLinked){if(!draftText().trim()&&!attachments.length){if(!startBuilderVoice())feedback('Link Builder to ChatGPT first.');}else void buildWithWeb();}else void sendChat();};
+  send.onclick=()=>{if(builderLinked&&voiceActive){voicePending=startBuilderVoice(true);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(builderLinked){if(!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice();if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
@@ -1031,7 +1033,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(!preserveIntent){builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   function linkBuilder(announce=true){
@@ -1059,9 +1061,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.effort){builderPower={...event.effort,label:event.effort.label.replace(/^usage\s+/i,'')};builderEffort.title=builderPower.label;builderPowerControl.sync();}
       return;
     }
-    if(event.type==='read-aloud-result'||event.type==='start-voice-result'){feedback(event.message);return;}
+    if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
+    if(event.type==='read-aloud-result'){feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
-      if(event.type==='pending'){builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
+      if(event.type==='pending'){voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
       if(event.type==='outbound-progress'){recordBuilderDiagnostic(event.message);return;}
