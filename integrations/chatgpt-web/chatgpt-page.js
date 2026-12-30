@@ -564,7 +564,9 @@
 
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
-  const download=node.hasAttribute('download')||node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||Boolean(card);
+  const pathExtension=(urlPath=>/\\.(?:pdf|txt|md|csv|json|docx?|xlsx?|pptx?|zip|html|xml|rtf|odt|ods|odp)$/i.test(urlPath))(node.getAttribute('href')||'');
+  const knownFileRoute=/\\/backend-api\\/files\\//i.test(node.getAttribute('href')||'')||/files\\.oaiusercontent\\.com$/i.test((()=>{try{return new URL(node.getAttribute('href')||'',location.href).hostname;}catch{return '';}})());
+  const download=node.hasAttribute('download')||node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||Boolean(card)||pathExtension||knownFileRoute;
   if(!download)return '';
   const raw=node.getAttribute('href')||'';
   let url;
