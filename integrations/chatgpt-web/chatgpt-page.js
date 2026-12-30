@@ -702,7 +702,10 @@
   const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
   const row=node.closest('tr,[role="row"]');
-  const rowText=row?normalized(row.innerText||row.textContent):'';
+  // ChatGPT's generated-file UI may render each filename and its download
+  // pressable together in a paragraph rather than a table row.
+  const context=node.closest('p,[role="listitem"],li');
+  const rowText=normalized((row||context)?.innerText||(row||context)?.textContent||'');
   const rowName=String(row?.querySelector('td,[role="cell"]')?.innerText||'').trim();
   const card=markedCard||(/\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(rowText)&&/download/i.test(rowText)?row:null);
   const root=card||node;
@@ -800,7 +803,7 @@
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
-   propValue(['fileName','file_name','filename','name'])||rowName||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
+   propValue(['fileName','file_name','filename','name'])||rowName||actionName||cardText.match(/[A-Za-z0-9_.-]+\.(?:pdf|xlsx?|docx?|pptx?|zip|csv|txt|json)\b/i)?.[0]||node.getAttribute('title')||node.getAttribute('aria-label')||'';
   const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
   let decodedPath=fromPath;
   try{decodedPath=decodeURIComponent(fromPath);}catch{}

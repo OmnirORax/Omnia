@@ -67,6 +67,15 @@ test('Builder checks file metadata on attachment controls before filtering ordin
  assert.ok(page.includes("String(root.innerText||root.textContent||'')"));
 });
 
+test('Builder associates native download controls with filenames in paragraph-based file lists',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
+ assert.ok(branch.includes("const context=node.closest('p,[role=\"listitem\"],li')"));
+ assert.ok(branch.includes("const rowText=normalized((row||context)?.innerText"));
+ assert.ok(branch.includes("||rowName||actionName||cardText.match"));
+ assert.ok(branch.includes('const nativeDownloadAction=node.matches(\'[role="link"]\')'));
+});
+
 test('Builder prefers native download controls when React exposes only a generic URL',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
