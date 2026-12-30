@@ -101,6 +101,13 @@
   const label=normalized(value);
   return knownPublicActivity(label)||(label.length<=180&&/^(?:inspect(?:ing|ed)|fetch(?:ing|ed)|review(?:ing|ed)|search(?:ing|ed)|read(?:ing)?|retriev(?:ing|ed)|list(?:ing|ed)|check(?:ing|ed)|summariz(?:ing|ed)|quer(?:ying|ied))\b/i.test(label)&&/\b(?:repository|repositories|pull request|github|supabase|browser tabs?|websites?|files?|commit|database|security issues?)\b/i.test(label)?label:'');
  }
+ // Only use this broader vocabulary on a native public tool header/status.
+ // Do not infer activity from arbitrary response text or expanded content.
+ function liveToolHeaderLabel(node){
+  const lines=String(node.innerText||'').split(/\n+/).map(normalized).filter(Boolean);
+  const label=[...new Set(lines)].join(' ');
+  return publicToolSummary(label)||(label.length<=180&&/^(?:search(?:ing|ed)?|brows(?:ing|ed)|research(?:ing|ed)|find(?:ing)?|look(?:ing)? up|open(?:ing|ed)|visit(?:ing|ed)|fetch(?:ing|ed)|retriev(?:ing|ed)|inspect(?:ing|ed)|review(?:ing|ed)|read(?:ing)?|learn(?:ing)?|check(?:ing|ed)|list(?:ing|ed)|run(?:ning)?|us(?:ing|ed)|quer(?:ying|ied)|compar(?:ing|ed)|load(?:ing|ed)|analyz(?:ing|ed)|work(?:ing|ed))\b/i.test(label)?label:'');
+ }
  const publicActivityControlSelector='button,[role="button"]';
  const activityDisclosureSelector='summary,[aria-expanded],[aria-controls],[data-state][tabindex]';
  function isActivityDisclosure(node){
@@ -146,14 +153,32 @@
   // reporting it for diagnostics, but never make it remotely clickable.
   for(const node of [...root.querySelectorAll('[role="status"]')].slice(-60)){
    if(!visible(node)||node.closest(excludedRegion)||node.closest(contentSelector))continue;
-   const label=knownPublicActivity(node.innerText||node.textContent);
+   const label=knownPublicActivity(node.innerText||node.textContent)||liveToolHeaderLabel(node);
    if(!label||candidates.some(item=>item.node===node))continue;
    candidates.push({node,label,control:false,id:''});
   }
-  for(const node of [...root.querySelectorAll('[role="status"],[class*="group/activity-header"]')].slice(-100)){
-   if(!visible(node)||node.closest(excludedRegion)||node.closest(contentSelector)||!node.closest('.chatgpt-dil-tool-group')||node.closest(publicActivityControlSelector)||node.querySelector(publicActivityControlSelector))continue;
-   const label=publicToolSummary(node.innerText);
-   if(label&&!candidates.some(item=>item.label===label&&item.node.contains(node)||item.node===node))candidates.push({node,label,control:false,id:''});
+  // The actual live tool header can be a plain span/div instead of a
+  // disclosure. Search the sparse native tool groups directly, not the last
+  // N ordinary response nodes and not the completed-history serializer.
+  for(const group of root.querySelectorAll('.chatgpt-dil-tool-group')){
+   const headers=[...group.querySelectorAll('[role="status"],[class*="group/activity-header"]')];
+   // Some integrations render a single public title without either marker.
+   if(!headers.length&&!group.querySelector('button,[role="button"],a[href]'))headers.push(group);
+   for(const node of headers){
+    if(!visible(node)||node.closest(excludedRegion)||node.closest(contentSelector)||node.querySelector(publicActivityControlSelector))continue;
+    const label=liveToolHeaderLabel(node);
+    if(!label||candidates.some(item=>item.node===node||item.label===label&&(item.node.contains(node)||node.contains(item.node))))continue;
+    const control=node.closest(publicActivityControlSelector);
+    if(control){
+     if(!visible(control)||seen.has(control))continue;
+     // A generic tool header is clickable only with actual disclosure metadata.
+     if(control.getAttribute('aria-expanded')!==null||control.getAttribute('aria-controls')||control.getAttribute('data-state')==='open'||control.getAttribute('data-state')==='closed'){
+      let id=activityControlIds.get(control);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(control,id);}
+      seen.add(control);activityControlById.set(id,control);activityControlLabelsById.set(id,label);candidates.push({node:control,label,control:true,id});continue;
+     }
+    }
+    candidates.push({node,label,control:false,id:''});
+   }
   }
   return candidates;
  }
@@ -164,8 +189,10 @@
   for(const candidate of publicActivityCandidates()){
    const {node,label,control}=candidate;
    if(node.contains(promptNode)||promptNode.contains(node)||beforeActivity.has(node))continue;
-   if(conversationRoot?.contains(node)){if(!(promptNode.compareDocumentPosition(node)&4))continue;}
-   else if(priorLabels.has(label))continue;
+   // The unmarked website layout may have no main element. A freshly mounted
+   // native control following the exact prompt remains current even if its
+   // label was also used in a prior turn. Prior DOM nodes are excluded above.
+   if(!(promptNode.compareDocumentPosition(node)&4)&&(conversationRoot?.contains(node)||priorLabels.has(label)))continue;
    (control?headers:statuses).push(candidate);
   }
   const matches=headers.length?headers:statuses;
@@ -330,7 +357,7 @@
     // entire wrapper which also contains legitimate activity. never serialize that answer as part of activity.
     const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
     if(control){
-     const label=(knownPublicActivity(element.innerText||element.textContent)||knownPublicActivity(element.getAttribute('aria-label'))||normalized(element.innerText||element.textContent)).slice(0,500);if(!label)return null;
+     const label=(element===activityAnchor&&element.closest('.chatgpt-dil-tool-group')?liveToolHeaderLabel(element):'')||(knownPublicActivity(element.innerText||element.textContent)||knownPublicActivity(element.getAttribute('aria-label'))||normalized(element.innerText||element.textContent)).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
      const nativeRows=elapsedRows(element);
      const panels=nativeRows.length?nativeRows.map(entry=>entry.row):controlledPanels(element);

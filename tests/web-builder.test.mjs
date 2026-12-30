@@ -674,6 +674,21 @@ test('unannotated native disclosure follows rendered panel through open and clos
  panel.hidden=false;
  assert.equal(serializeActivityTree(root,control).expanded,true);
 });
+test('unmarked live search header is discovered even when prior turns used the identical label',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const prior=make('div','Searching the web',{'role':'status'});
+ const prompt=make('div','latest prompt');
+ const header=make('span','Searching Google for A',{class:'group/activity-header'});
+ const current=make('div','',{class:'chatgpt-dil-tool-group'},[header]);
+ const body=make('body','',{},[prior,prompt,current]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{body,getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={publicActivityStatus};})();'),context);
+ const {publicActivityStatus}=context.activityTest;
+ const activity=publicActivityStatus(prompt,new Map([[prior,'Searching Google for A']]));
+ assert.equal(activity?.label,'Searching Google for A');assert.equal(activity.node,header);assert.equal(activity.control,false);
+ const liveStatus=make('div','Searching Google for B',{role:'status'});body.children=[prior,prompt,liveStatus];liveStatus.parent=body;
+ const status=publicActivityStatus(prompt,new Map([[prior,'Searching Google for B']]));assert.equal(status?.label,'Searching Google for B');assert.equal(status.control,false);
+});
 test('public live tool status is delivered without fabricating a native disclosure',async()=>{
  const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolStatus'});
  assert.equal(fixture.result.type,'complete',fixture.result.message);
