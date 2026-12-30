@@ -244,7 +244,24 @@
    };
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
-   const rendered=node=>{if(!visible(node))return false;for(let current=node;current;current=current.parentElement){const style=getComputedStyle(current);if(style.display==='none'||style.visibility==='hidden')return false;if(current===node&&current.getClientRects&&[...current.getClientRects()].every(rect=>rect.width===0||rect.height===0))return false;if(current===root)break;}return true;};
+   const rendered=node=>{
+    if(!node?.isConnected||node.closest('[inert],[aria-hidden="true"],[hidden]'))return false;
+    for(let current=node;current;current=current.parentElement){
+     const style=getComputedStyle(current);
+     if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse')return false;
+     // A display:contents wrapper has no box, but its children can be visible.
+     if(current===node&&style.display!=='contents'&&[...current.getClientRects()].every(rect=>rect.width===0||rect.height===0))return false;
+     if(current===root)break;
+    }
+    return true;
+   };
+   const panelHasContent=(node,depth=0)=>{
+    if(!node||depth>16||excludedMessage(node))return false;
+    if(node.nodeType===3)return Boolean(normalized(node.nodeValue));
+    if(node.nodeType!==1||!rendered(node)||node.matches(excluded))return false;
+    if(isActivityDisclosure(node)&&knownPublicActivity(node.getAttribute('aria-label')))return true;
+    return [...node.childNodes].some(child=>panelHasContent(child,depth+1));
+   };
    // ChatGPT's disclosure button and its revealed panel are often sibling
    // branches, not descendants of the button and not connected by aria-controls.
    // Associate only the nearest wrapper containing exactly one disclosure,
@@ -255,7 +272,14 @@
     for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
-     const following=branches.slice(index+1).filter(branch=>rendered(branch)&&!branch.matches(excluded)&&!excludedMessage(branch));
+     // The native header row contains an empty spacer. It is not the
+     // disclosed panel: continue to the next ancestor until an actual visible
+     // activity branch is found, stopping at the separate assistant answer.
+     const following=[];
+     for(const branch of branches.slice(index+1)){
+      if(excludedMessage(branch))break;
+      if(panelHasContent(branch))following.push(branch);
+     }
      if(!following.length)continue;
      // A panel can itself contain nested disclosure controls. Counting every
      // descendant button made the old "exactly one control" test reject that

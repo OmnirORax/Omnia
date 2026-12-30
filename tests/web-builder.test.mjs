@@ -673,6 +673,24 @@ test('unannotated native disclosure follows rendered panel through open and clos
  panel.hidden=false;
  assert.equal(serializeActivityTree(root,control).expanded,true);
 });
+test('expanded elapsed header skips its empty spacer and captures adjacent tool row without the answer',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const group=(children,attrs={})=>{const node=make('div','',attrs,children);Object.defineProperties(node,{innerText:{get(){return this.children.filter(child=>!child.hidden).map(child=>child.innerText).join(' ');}},childNodes:{get(){return this.children;}}});return node;};
+ const worked=make('button','Worked for 8s',{'aria-expanded':'true'});
+ const headerRow=group([group([group([worked])]),make('div')]);
+ const contents=group([make('span','Fetching repository information')]);contents.displayContents=true;
+ const panel=group([contents]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const output=group([heading,make('div','ANSWER_MARKER')]);
+ const root=group([make('div','You said: PROMPT_MARKER'),headerRow,panel,output]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree};})();'),context);
+ const {serializeActivityTree}=context.activityTest;
+ const tree=serializeActivityTree(root,worked);
+ assert.equal(tree.kind,'control');assert.equal(tree.expanded,true);
+ assert.ok(JSON.stringify(tree.children).includes('Fetching repository information'));
+ assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));assert.ok(!JSON.stringify(tree).includes('PROMPT_MARKER'));
+});
 test('completed visible activity remains discoverable behind a long answer',()=>{
  const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
  const prompt=make('div','user prompt'),worked=make('button','Worked for 26s',{'aria-expanded':'false'});
