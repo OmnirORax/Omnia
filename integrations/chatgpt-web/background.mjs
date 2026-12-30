@@ -290,7 +290,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    return;
   }
   if(message.type==='progress'&&message.phase==='activity-tree'){
-   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
+   const validTree=value=>value&&typeof value==='object'&&['control','link','group','text','code'].includes(value.kind)&&typeof value.label==='string'&&value.label.length<=2000&&(value.kind!=='code'||typeof value.code==='string'&&value.code.length<=20000&&typeof value.language==='string'&&value.language.length<=40)&&(value.kind!=='link'||value.href===undefined||typeof value.href==='string'&&value.href.length<=8192)&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
    if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){manual.activityIds=new Set();manual.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)manual.activityIds.add(value.id);for(const child of value.children||[])register(child);};
     register(message.tree);notify(link.port,{type:'manual-activity-tree',id:manual.id,activityId:message.activityId,label:message.label,tree:message.tree});
@@ -336,7 +336,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(message.phase==='diagnostic'&&typeof message.message==='string'&&message.message.startsWith('LIVE DIAG ')){notify(binding.port,{type:'outbound-progress',id:retainedOutbound.id,message:message.message});return;}
   if(message.phase==='activity-clear'){retainedOutbound.activityIds?.clear();notify(binding.port,{type:'outbound-activity-clear',id:retainedOutbound.id});return;}
   if(message.phase!=='activity-tree')return;
-  const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
+  const validTree=value=>value&&typeof value==='object'&&['control','link','group','text','code'].includes(value.kind)&&typeof value.label==='string'&&value.label.length<=2000&&(value.kind!=='code'||typeof value.code==='string'&&value.code.length<=20000&&typeof value.language==='string'&&value.language.length<=40)&&(value.kind!=='link'||value.href===undefined||typeof value.href==='string'&&value.href.length<=8192)&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){
    retainedOutbound.activityIds=new Set();retainedOutbound.activityIds.add(message.activityId);
    const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)retainedOutbound.activityIds.add(value.id);for(const child of value.children||[])register(child);};
@@ -351,7 +351,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  if(message.type==='progress'){
   if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
   if(message.phase==='activity-tree'){
-   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
+   const validTree=value=>value&&typeof value==='object'&&['control','link','group','text','code'].includes(value.kind)&&typeof value.label==='string'&&value.label.length<=2000&&(value.kind!=='code'||typeof value.code==='string'&&value.code.length<=20000&&typeof value.language==='string'&&value.language.length<=40)&&(value.kind!=='link'||value.href===undefined||typeof value.href==='string'&&value.href.length<=8192)&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
    if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){job.activityIds=new Set();job.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;
     notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});

@@ -646,6 +646,36 @@ test('shared activity wrapper excludes prompt, assistant heading and following r
  const nested=JSON.stringify(serializeActivityTree(root,anchor));
  assert.ok(nested.includes('Searched 12 websites'));assert.ok(!nested.includes('ANSWER_MARKER'));
 });
+test('public code and links retain structure without including assistant answer or hidden code',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const anchor=make('button','Worked for 6s',{'aria-expanded':'true','aria-controls':'tool-panel'});
+ const code=make('code','for i in range(2):\n    print(i)',{class:'language-python'});
+ const pre=make('pre','',{},[code]);
+ const line1=make('div','x = 1',{class:'cm-line'});
+ const blank=make('div','',{class:'cm-line'});
+ const line2=make('div','  y = 2',{class:'cm-line'});
+ const cm=make('div','',{class:'cm-editor','data-language':'python'},[make('div','',{class:'cm-content',contenteditable:'true'},[line1,blank,line2])]);
+ const link=make('a','Documentation',{href:'https://example.com/docs'});
+ const hidden=make('pre','HIDDEN_MARKER',{'aria-hidden':'true'});
+ const panel=make('div','', {id:'tool-panel'},[pre,cm,link,hidden]);
+ const heading=make('h4','ChatGPT said:',{class:'sr-only'});heading.textContent='ChatGPT said:';
+ const answer=make('div','ANSWER_MARKER');
+ const root=make('div','',{},[anchor,panel,heading,answer]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(id){return id==='tool-panel'?panel:null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={serializeActivityTree,markdown};})();'),context);
+ const {serializeActivityTree,markdown}=context.activityTest;
+ const tree=serializeActivityTree(root,anchor);
+ const nodes=node=>[node,...(node.children||[]).flatMap(nodes)];
+ const content=nodes(tree);
+ assert.equal(content.find(node=>node.kind==='code'&&node.code.startsWith('for')).code,code.innerText);
+ assert.equal(content.find(node=>node.kind==='code'&&node.code.startsWith('x')).code,'x = 1\n\n  y = 2');
+ assert.equal(content.find(node=>node.kind==='link').href,'https://example.com/docs');
+ assert.ok(!JSON.stringify(tree).includes('HIDDEN_MARKER'));assert.ok(!JSON.stringify(tree).includes('ANSWER_MARKER'));
+ const fence=String.fromCharCode(96).repeat(3);
+ assert.equal(markdown(cm),fence+'python\nx = 1\n\n  y = 2\n'+fence);
+ anchor.attrs['aria-expanded']='false';
+ assert.ok(!nodes(serializeActivityTree(root,anchor)).some(node=>node.kind==='code'));
+});
 test('tool activity disclosures without ARIA metadata are exposed and their sibling details are captured',async()=>{
  const direct=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',publicActivity:'toolDisclosure'});
  const activity=direct.reports.find(report=>report.phase==='activity');
