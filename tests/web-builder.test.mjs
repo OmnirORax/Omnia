@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges} from '../src/text/responseWidgets.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -1295,4 +1295,29 @@ test('captured choice may be activated only in its original completed reply and 
  const result=await api.activateResponseWidget(message);assert.equal(result.accepted,true);assert.equal(clicks,1);
  assert.equal(result.states.find(w=>w.id===widgets[0].id).checked,false);assert.equal(result.states.find(w=>w.id===widgets[1].id).checked,true);
  second.isConnected=false;assert.equal((await api.activateResponseWidget(message)).accepted,false);assert.equal(clicks,1);
+});
+
+test('live accessible slider uses public keyboard changes and confirms the snapped native value',async()=>{
+ const slider=new FixtureNode('span',{role:'slider','aria-label':'Power','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':'35',tabindex:'0'});
+ const root=new FixtureNode('div',{},[slider]);let events=0;
+ slider.onDispatch=event=>{assert.equal(event.type,'keydown');events++;const value=Number(slider.attrs['aria-valuenow']);slider.attrs['aria-valuenow']=String(Math.max(0,Math.min(100,event.key==='Home'?0:event.key==='End'?100:value+(event.key==='ArrowRight'?5:-5))));};
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,KeyboardEvent:class{constructor(type,attrs){this.type=type;Object.assign(this,attrs);}},setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,widgetStates,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();
+ const text=api.replyContentText(root),[id]=responseWidgetIds(text);assert.ok(id);api.rememberReplyWidgets({id:'job'},text);
+ const response=await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'set-value',value:47});
+ assert.equal(response.accepted,true,response.error);assert.equal(response.states[0].value,45);assert.equal(response.diagnostic.confirmed,45);assert.ok(events>=2);
+ slider.attrs['aria-valuenow']='70';assert.equal(api.widgetStates([id])[0].value,70);
+ slider.attrs['aria-disabled']='true';assert.equal((await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'set-value',value:90})).accepted,false);
+});
+test('slider requests relay a numeric value and reject unknown marker metadata',async()=>{
+ const fake=fakeRuntime(SYNC_PORT_NAME);let close;
+ try{
+  close=subscribeBuilder(()=>{});await Promise.resolve();fake.receive({type:'ready'});
+  const request=setBuilderWidgetValue('widget-session-2',43);
+  const sent=fake.sent.at(-1);assert.equal(sent.action,'set-value');assert.equal(sent.value,43);
+  fake.receive({type:'widget-action-result',requestId:sent.requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'slider',label:'Power',disabled:false,min:0,max:100,value:45}]});
+  assert.equal((await request)[0].value,45);
+  assert.deepEqual(responseWidgetIds('<omnium-widget:widget-forged> "omnium-widget:not-a-snapshot"'),[]);
+ }finally{close?.();delete globalThis.chrome;}
 });

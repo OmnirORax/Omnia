@@ -46,3 +46,10 @@ export function responseWidgetChanges(source:string,states:ResponseWidget[]):{fr
  }
  return changes;
 }
+
+export function responseWidgetIds(source:string):string[]{
+ const ids=new Set<string>();
+ const pattern=/<(omnium-widget:widget-[a-z0-9-]+)> "(omnium-widget:[^"\r\n]+)"/g;
+ for(const match of source.matchAll(pattern)){const state=parseResponseWidget(match[1],match[2]);if(state)ids.add(state.id);if(ids.size===150)break;}
+ return [...ids];
+}

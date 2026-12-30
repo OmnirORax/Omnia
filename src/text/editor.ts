@@ -3,6 +3,7 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {responseWidgetChanges,responseWidgetIds} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -1082,6 +1083,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
+  let widgetDocCache:EditorState['doc']|undefined,widgetIdsCache:string[]=[];
+  function linkedWidgetIds(){
+    if(!editor||chatting||builderRunning||!view.root.isConnected)return [];
+    if(editor.state.doc!==widgetDocCache){widgetDocCache=editor.state.doc;widgetIdsCache=responseWidgetIds(widgetDocCache.toString());}
+    return widgetIdsCache;
+  }
   function linkBuilder(announce=true){
     builderLinkWanted=true;
     try{sessionStorage.setItem(builderLinkKey,'1');}catch{}
@@ -1095,7 +1102,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         stopBuilderSync=undefined;
         builderLinkRetry=setTimeout(()=>{if(builderLinkWanted&&view.root.isConnected)linkBuilder(false);},1200);
       }
-    });
+    },linkedWidgetIds);
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='picker-result'){
@@ -1110,6 +1117,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
     if(event.type==='read-aloud-result'){feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
+      if(event.type==='widget-action-diagnostic'){recordBuilderDiagnostic('widget-action '+event.message);return;}
+      if(event.type==='widget-states'){
+        if(!chatting&&!builderRunning){const changes=responseWidgetChanges(editor.state.doc.toString(),event.states);if(changes.length){editor.dispatch({changes,annotations:Transaction.addToHistory.of(false)});recordBuilderDiagnostic('widget-sync updated='+changes.length);}}
+        return;
+      }
       if(event.type==='pending'){voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='ready'){builderLinked=true;updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}

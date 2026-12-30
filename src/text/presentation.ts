@@ -1,7 +1,7 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle} from './fileArtifacts.ts';
-import {activateBuilderFile,selectBuilderWidget} from './webBuilder.ts';
+import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue} from './webBuilder.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField,Transaction} from '@codemirror/state';
@@ -89,21 +89,39 @@ class DocumentResponseWidget extends WidgetType {
  toDOM(view:EditorView){
   const w=this.snapshot;
   const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
-  const interactive=w.kind==='choice'&&!w.disabled;
-  span.title=interactive?'Change this choice in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
+  const interactive=(w.kind==='choice'||w.kind==='slider')&&!w.disabled;
+  span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
-  const content=interactive?document.createElement('button'):document.createElement('span');
+  const content=interactive&&w.kind==='choice'?document.createElement('button'):document.createElement('span');
   content.style.cssText='display:inline-flex;align-items:center;gap:0.4em;color:inherit;font:inherit;background:none;border:0;padding:0;text-align:left';
   span.append(content);
   const label=document.createElement('span');label.textContent=w.label;content.append(label);
   if(w.kind==='choice'){
    const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');content.append(indicator);
   }
-  if(w.kind==='slider'){
+  if(w.kind==='slider'&&!interactive){
    const meter=document.createElement('meter');meter.min=w.min;meter.max=w.max;meter.value=w.value;meter.style.width='4em';meter.setAttribute('aria-hidden','true');content.append(meter);
   }
   const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
-  if(content instanceof HTMLButtonElement&&w.kind==='choice'){
+  if(w.kind==='slider'&&interactive){
+   const range=document.createElement('input');range.type='range';range.min=String(w.min);range.max=String(w.max);range.step=w.step===undefined?'any':String(w.step);range.value=String(w.value);
+   range.setAttribute('aria-label',w.label);range.style.cssText='width:7em;max-width:100%;accent-color:currentColor;cursor:pointer;margin:0';
+   content.insertBefore(range,value);
+   const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
+   range.addEventListener('mousedown',event=>event.stopPropagation());range.addEventListener('keydown',event=>event.stopPropagation());
+   range.addEventListener('input',()=>{value.textContent=range.value;});
+   range.addEventListener('change',async()=>{
+    if(range.disabled)return;const requested=Number(range.value);range.disabled=true;status.textContent=' · …';
+    try{
+     const states=await setBuilderWidgetValue(w.id,requested);
+     const confirmed=states.find(state=>state.id===w.id);if(!confirmed||confirmed.kind!=='slider')throw Error('ChatGPT did not return this slider.');
+     range.value=String(confirmed.value);value.textContent=responseWidgetValue(confirmed);
+     if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
+     status.textContent='';span.title='Change this slider in the linked ChatGPT reply';
+    }catch(error){range.value=String(w.value);value.textContent=responseWidgetValue(w);status.textContent=' · failed';span.title=error instanceof Error?error.message:String(error);}
+    finally{range.disabled=false;}
+   });
+  }else if(content instanceof HTMLButtonElement&&w.kind==='choice'){
    content.type='button';content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
    const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
    content.addEventListener('mousedown',event=>event.stopPropagation());
@@ -123,7 +141,7 @@ class DocumentResponseWidget extends WidgetType {
   }else span.setAttribute('aria-label',w.label+': '+responseWidgetValue(w)+'. Saved state, not interactive.');
   return span;
  }
- ignoreEvent(){return this.snapshot.kind==='choice'&&!this.snapshot.disabled;}
+ ignoreEvent(){return (this.snapshot.kind==='choice'||this.snapshot.kind==='slider')&&!this.snapshot.disabled;}
 }
 
 class DocumentMediaWidget extends WidgetType {

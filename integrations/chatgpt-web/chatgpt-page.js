@@ -559,30 +559,92 @@
  function liveWidgetState(id,entry){
   if(!entry||entry.path!==conversation()||!entry.root?.isConnected||!entry.node.isConnected||!entry.root.contains(entry.node))return;
   const previous=responseWidgetScope;responseWidgetScope=entry.root;
-  try{const state=responseWidget(entry.node);return state?.id===id?state:undefined;}finally{responseWidgetScope=previous;}
+  try{const state=responseWidget(entry.node,false);return state?.id===id?state:undefined;}finally{responseWidgetScope=previous;}
+ }
+ function widgetStates(ids){
+  return ids.flatMap(id=>{const state=liveWidgetState(id,liveWidgets.get(id));return state?[state]:[];});
+ }
+ function widgetActionDiagnostic(entry,before,requested,current){
+  const node=entry?.node;
+  return {id:before?.id,kind:before?.kind,before:before?.kind==='choice'?before.checked:before?.value,requested,
+   confirmed:current?.kind==='choice'?current.checked:current?.value,aria:node?.getAttribute('aria-checked')??node?.getAttribute('aria-valuenow'),
+   state:node?.getAttribute('data-state'),indicator:node?.querySelector('[data-state]')?.getAttribute('data-state'),connected:!!node?.isConnected,visible:visible(node)};
+ }
+ const sliderEqual=(a,b)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b));
+ function sendSliderKey(node,key){
+  node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
+ }
+ async function moveResponseSlider(entry,id,before,target,stillCurrent){
+  const node=entry.node;
+  if(node.tagName==='INPUT'){
+   const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;
+   if(!setter)return;
+   setter.call(node,String(target));
+   node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
+   await pause(100);return liveWidgetState(id,entry);
+  }
+  // Accessible custom sliders normally handle Arrow keys on their focusable
+  // thumb. Learn the actual increment from observable state, never invent a
+  // provider step or manipulate hidden component state.
+  let current=before;
+  if(sliderEqual(target,before.min)||sliderEqual(target,before.max)){
+   sendSliderKey(node,sliderEqual(target,before.min)?'Home':'End');
+   await pause(75);const endpoint=liveWidgetState(id,entry);
+   if(endpoint?.kind==='slider'&&sliderEqual(endpoint.value,target))return endpoint;
+   if(endpoint?.kind==='slider')current=endpoint;
+  }
+  for(let i=0;i<100&&stillCurrent();i++){
+   if(sliderEqual(current.value,target))return current;
+   const previous=current,up=target>previous.value;
+   sendSliderKey(node,up?'ArrowRight':'ArrowLeft');
+   await pause(40);
+   current=liveWidgetState(id,entry);
+   if(current?.kind!=='slider'||current.disabled)return;
+   if(sliderEqual(previous.value,current.value))return i?current:undefined;
+   if(up?current.value>=target:current.value<=target){
+    if(Math.abs(previous.value-target)<Math.abs(current.value-target)){
+     sendSliderKey(node,up?'ArrowLeft':'ArrowRight');await pause(60);
+     current=liveWidgetState(id,entry);
+    }
+    return current;
+   }
+   if(up?current.value<previous.value:current.value>previous.value)return;
+  }
+  return current;
  }
  async function activateResponseWidget(message){
   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning)return {accepted:false,error:'The original linked reply must be idle and available.'};
   const id=message.widgetId;if(typeof id!=='string'||!widgetIdPattern.test(id))return {accepted:false,error:'Invalid widget identity.'};
   const entry=liveWidgets.get(id),before=liveWidgetState(id,entry);
-  if(!before||before.disabled||before.kind!=='choice'||message.action!=='select'||typeof message.checked!=='boolean'||before.variant==='radio'&&!message.checked)return {accepted:false,error:'This choice is disabled, stale, or unsupported.'};
-  widgetActionRunning=true;
+  const choice=before?.kind==='choice'&&message.action==='select'&&typeof message.checked==='boolean'&&!(before.variant==='radio'&&!message.checked);
+  const slider=before?.kind==='slider'&&message.action==='set-value'&&typeof message.value==='number'&&Number.isFinite(message.value)&&message.value>=before.min&&message.value<=before.max;
+  if(!before||before.disabled||(!choice&&!slider))return {accepted:false,error:'This widget is disabled, stale, or unsupported.'};
+  const requested=choice?message.checked:message.value;
+  const stillCurrent=()=>sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating()&&entry.node.isConnected;
+  let current=before;widgetActionRunning=true;
   try{
-   if(before.checked!==message.checked)entry.node.click();
-   for(let i=0;i<20;i++){
-    if(sync?.id!==message.binding||conversation()!==entry.path||active||generating())return {accepted:false,error:'The reply changed during the widget action.'};
-    const current=liveWidgetState(id,entry);
-    if(current?.kind==='choice'&&current.checked===message.checked){
-     // Return sibling choice states too, since selecting a radio can clear another.
-     const states=[];
-     for(const [otherId,other] of liveWidgets)if(other.jobId===entry.jobId){
-      const state=liveWidgetState(otherId,other);if(state?.kind==='choice')states.push(state);
-     }
-     return {accepted:true,states};
-    }
-    await pause(75);
+   if(choice&&before.checked!==message.checked)entry.node.click();
+   if(slider&&!sliderEqual(before.value,message.value)){
+    current=await moveResponseSlider(entry,id,before,message.value,stillCurrent);
+    if(!current||current.kind!=='slider')return {accepted:false,error:'The source slider did not respond to its public keyboard controls.',diagnostic:widgetActionDiagnostic(entry,before,requested,liveWidgetState(id,entry))};
    }
-   return {accepted:false,error:'ChatGPT did not confirm the requested choice state.'};
+   // Do not accept a transient optimistic aria mutation. Require two
+   // successive observations, including the visible indicator when exposed.
+   let confirmations=0,previousSignature='';
+   for(let i=0;i<16;i++){
+    if(!stillCurrent())return {accepted:false,error:'The reply changed during the widget action.',diagnostic:widgetActionDiagnostic(entry,before,requested,current)};
+    const sampled=liveWidgetState(id,entry);
+    const indicator=entry.node.getAttribute('data-state');
+    const correct=choice?sampled?.kind==='choice'&&sampled.checked===message.checked&&(!['checked','unchecked'].includes(indicator)||indicator===(message.checked?'checked':'unchecked')):sampled?.kind==='slider'&&sliderEqual(sampled.value,current.value);
+    const signature=JSON.stringify(sampled);
+    confirmations=correct?(signature===previousSignature?confirmations+1:1):0;previousSignature=signature;
+    if(confirmations>=3){
+     const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
+     return {accepted:true,states:widgetStates(ids),diagnostic:widgetActionDiagnostic(entry,before,requested,sampled)};
+    }
+    await pause(100);
+   }
+   return {accepted:false,error:'ChatGPT did not confirm a stable widget state.',diagnostic:widgetActionDiagnostic(entry,before,requested,liveWidgetState(id,entry))};
   }finally{widgetActionRunning=false;}
  }
  const responseWidgetSession=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -624,7 +686,7 @@
    return {value,options,optionsKnown:native&&node.querySelectorAll('option').length<=40};
   }}
  ];
- function responseWidget(node){
+ function responseWidget(node,remember=true){
   if(!node.matches(responseWidgetSelector)||!visible(node))return;
   // Only controls in a recognizable reply body; never conversation chrome,
   // composer inputs, source/file controls, activity controls or Markdown tasks.
@@ -635,7 +697,7 @@
   const state=adapter?.read(node);if(!adapter||!state)return;
   let id=responseWidgetIds.get(node);
   if(!id){id='widget-'+responseWidgetSession+'-'+(++responseWidgetSequence);responseWidgetIds.set(node,id);}
-  if(responseWidgetScope?.contains(node)){capturedWidgets.set(id,{node,root:body});while(capturedWidgets.size>400)capturedWidgets.delete(capturedWidgets.keys().next().value);}
+  if(remember&&responseWidgetScope?.contains(node)){capturedWidgets.set(id,{node,root:body});while(capturedWidgets.size>400)capturedWidgets.delete(capturedWidgets.keys().next().value);}
   return {version:1,id,kind:adapter.kind,label:widgetLabel(node,adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':'Dropdown'),disabled:disabledWidget(node),...state};
  }
  function responseWidgetMarkdown(node){
@@ -658,7 +720,7 @@
    const attrs={};for(const name of fields){const value=node.getAttribute(name);if(value!==null)attrs[name]=String(value).slice(0,100);}
    const root=valid.find(root=>root.contains(node));
    const previous=responseWidgetScope;responseWidgetScope=root;
-   let recognized;try{recognized=responseWidget(node)?.kind||null;}finally{responseWidgetScope=previous;}
+   let recognized;try{recognized=responseWidget(node,false)?.kind||null;}finally{responseWidgetScope=previous;}
    return {tag:node.tagName,attrs,visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
     text:node.matches('input,textarea')?'':widgetString(node.textContent).slice(0,90),
     className:String(node.className||'').slice(0,120),parent:node.parentElement?.tagName,parentClass:String(node.parentElement?.className||'').slice(0,120),shadow:!!node.shadowRoot};
@@ -1777,6 +1839,11 @@
     if(matches.length===1){matches[0].click();respond({accepted:true});return;}
    }
    respond({accepted:false,error:'Could not uniquely locate Read aloud on the latest ChatGPT response.'});return;
+  }
+  if(message?.type==='omnium-widget-refresh'){
+   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||widgetActionRunning||!Array.isArray(message.ids)||message.ids.length>150){respond({accepted:false});return;}
+   const ids=message.ids.filter(id=>typeof id==='string'&&widgetIdPattern.test(id));
+   respond({accepted:true,states:widgetStates(ids)});return;
   }
   if(message?.type==='omnium-widget-action'){
    void activateResponseWidget(message).then(respond,error=>respond({accepted:false,error:String(error)}));return true;
