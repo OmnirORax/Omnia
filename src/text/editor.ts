@@ -771,7 +771,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const activityTreeHost=document.createElement('div');activityTreeHost.className='document-builder-activity-tree';
   activityOutput.append(activitySummary,activityText,activityTreeHost);
   function findActivityControl(node:ActivityTreeNode,label:string):ActivityTreeNode|undefined{
-    const clean=(value:string)=>value.replace(/[\\u200e-\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g,'').replace(/\\s+/g,' ').trim().toLowerCase();
+    const clean=(value:string)=>Array.from(value).filter(char=>{const code=char.charCodeAt(0);return !((code>=0x200e&&code<=0x200f)||(code>=0x202a&&code<=0x202e)||(code>=0x2066&&code<=0x2069));}).join('').replace(/\s+/g,' ').trim().toLowerCase();
     if(node.kind==='control'&&clean(node.label)===clean(label))return node;
     for(const child of node.children||[]){const match=findActivityControl(child,label);if(match)return match;}
     return;
