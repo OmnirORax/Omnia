@@ -563,32 +563,42 @@
  }
 
  function fileArtifactMarkdown(node){
-  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
-  const raw=node.getAttribute('href')||'';
+  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
+   (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
+  const root=card||node;
+  const anchor=node.matches('a[href]')?node:root.querySelector('a[href]');
+  const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
+   root.querySelector('[data-'+name+']')?.getAttribute('data-'+name)||'';
+  const raw=anchor?.getAttribute('href')||attr('data-download-url')||attr('data-url')||attr('data-href')||'';
+  const fileId=attr('data-file-id')||attr('data-id');
   let url;
-  try{url=new URL(raw,location.href);}catch{return '';}
-  // Blob/data URLs are scoped to the source tab and cannot survive document
-  // reopening. Never serialize them as if they were durable file access.
-  if(url.protocol!=='https:')return '';
-  const extension=url.pathname.toLowerCase().split('.').at(-1);
+  try{
+   if(raw)url=new URL(raw,location.href);
+   // ChatGPT sometimes exposes the file identity on its card and keeps the
+   // actual download action in an event handler rather than an anchor. The
+   // authenticated backend download route is stable across page reloads.
+   if((!url||url.protocol==='blob:'||url.protocol==='data:')&&fileId)
+    url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
+  }catch{return '';}
+  if(!url||url.protocol!=='https:')return '';
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
-  const knownFileRoute=url.pathname.includes('/backend-api/files/')||url.hostname==='files.oaiusercontent.com';
-  const download=node.hasAttribute('download')||node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||Boolean(card)||knownExtensions.has(extension)||knownFileRoute;
+  const cardText=String(root.innerText||root.textContent||'');
+  const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
+   node.getAttribute('title')||node.getAttribute('aria-label')||cardText.split(/\r?\n/).map(normalized).find(value=>/\.[a-z0-9]{1,12}$/i.test(value))||'';
+  const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
+  let decodedPath=fromPath;
+  try{decodedPath=decodeURIComponent(fromPath);}catch{}
+  const name=String(visibleName||decodedPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255)||'download';
+  const extension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
+  const download=Boolean(card)||Boolean(fileId)||Boolean(anchor?.hasAttribute('download'))||
+   node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||
+   knownExtensions.has(extension)||url.pathname.includes('/backend-api/files/')||url.hostname==='files.oaiusercontent.com';
   if(!download)return '';
-  const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||'';
-  const visibleName=node.getAttribute('title')||node.getAttribute('aria-label')||rawText(node);
-  let fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
-  try{fromPath=decodeURIComponent(fromPath);}catch{}
-  const cardName=card?String(card.innerText||card.textContent||'').split(/\r?\n/).map(value=>normalized(value)).find(value=>/\.[a-z0-9]{1,12}$/i.test(value)):'';
-  const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open(?: file| in (?:canvas|excel|word))?|file|view|preview)$/i.test(visibleName)?'':visibleName)||cardName||fromPath;
-  let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
-  if(!name||name==='.')name='download';
-  const fileExtension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
   const known={pdf:'application/pdf',txt:'text/plain',md:'text/markdown',csv:'text/csv',json:'application/json',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',doc:'application/msword',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xls:'application/vnd.ms-excel',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',ppt:'application/vnd.ms-powerpoint',zip:'application/zip',html:'text/html',xml:'application/xml'};
-  const mimeType=attr('data-mime-type')||attr('data-content-type')||attr('data-file-type')||node.getAttribute('type')||known[fileExtension]||'';
+  const mimeType=attr('data-mime-type')||attr('data-content-type')||attr('data-file-type')||known[extension]||'';
   const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes');
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
-  const id=attr('data-file-id')||url.origin+url.pathname;
+  const id=fileId||url.origin+url.pathname;
   const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
   const metadata={id,name,kind,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
@@ -614,14 +624,14 @@
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
+  if(node.nodeType===1&&node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')){
+   const file=fileArtifactMarkdown(node);
+   if(file)return file;
+  }
   if(excluded(node)){
    if(node.matches('button,[role="button"]')&&layoutVisible(node)){
-    // File cards are commonly exposed as a button-like wrapper. The normal
-    // chrome filter intentionally excludes controls, so recover durable file
-    // links before dropping that wrapper or the filenames survive only as
-    // detached plain text elsewhere in the message.
-    const files=[...node.querySelectorAll('a[href]')].map(fileArtifactMarkdown).filter(Boolean);
-    if(files.length)return files.join('\n');
+    const file=fileArtifactMarkdown(node);
+    if(file)return file;
     return [...node.querySelectorAll('img,audio,video')].map(markdown).filter(Boolean).join('\n\n');
    }
    return '';
