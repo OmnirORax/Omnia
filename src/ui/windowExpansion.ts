@@ -6,13 +6,13 @@ const same=(a:Rect,b:Rect)=>Math.abs(a.left-b.left)<1&&Math.abs(a.top-b.top)<1&&
 
 /** Largest unobstructed rectangle at the window's current center. If its center
  * is already covered, take the nearest free rectangle instead. Click-time only. */
-export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Rect[]):Rect|undefined{
+export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Rect[],minimum={width:24,height:24}):Rect|undefined{
  const obstacles=windows.filter(r=>r.width>0&&r.height>0&&r.left<right(view)&&right(r)>view.left&&r.top<bottom(view)&&bottom(r)>view.top).sort((a,b)=>a.top-b.top);
  const edges=[...new Set([view.left,right(view),...obstacles.flatMap(r=>[Math.max(view.left,r.left),Math.min(right(view),right(r))])])].sort((a,b)=>a-b);
  const x=current.left+current.width/2,y=current.top+current.height/2;
  let best:Rect|undefined,distance=Infinity,area=0;
  const offer=(left:number,top:number,width:number,height:number)=>{
-  if(width<24||height<24)return; // Keep the expansion button accessible.
+  if(width<minimum.width||height<minimum.height)return; // Keep the expansion button accessible.
   const d=Math.hypot(left+width/2-x,top+height/2-y),a=width*height;
   // Prefer the most usable space; use proximity only to break equal-area ties.
   if(a>area||a===area&&d<distance){best={left,top,width,height};distance=d;area=a;}
@@ -21,7 +21,7 @@ export function availableWindowBounds(view:Rect,current:Rect,windows:readonly Re
  // For each horizontal interval, merge the obstructed vertical intervals.
  for(let l=0;l<edges.length-1;l++)for(let r=l+1;r<edges.length;r++){
   const left=edges[l],end=edges[r],width=end-left;
-  if(width<24)continue;
+  if(width<minimum.width)continue;
   let top=view.top;
   for(const window of obstacles){
    if(window.left>=end||right(window)<=left)continue;
@@ -110,8 +110,7 @@ export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right',
 /** Reserve a newcomer column, proportionally compressing existing windows. Opening-time only. */
 export function newcomerWindowBounds(view:Rect,current:Rect,windows:readonly Rect[]):{existing:Rect[];newcomer:Rect}|undefined{
  if(!windows.length)return;
- const free=availableWindowBounds(view,current,windows);
- if(free&&free.width>=Math.min(current.width,view.width)&&free.height>=Math.min(current.height,view.height))return;
+ if(availableWindowBounds(view,current,windows,{width:Math.min(current.width,view.width),height:Math.min(current.height,view.height)}))return;
  const width=Math.min(current.width,view.width/(windows.length+1));
  const total=windows.reduce((sum,r)=>sum+r.width,0);
  const scale=Math.min(1,(view.width-width)/total);

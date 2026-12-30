@@ -20,11 +20,16 @@ export function registerFloatingPlacement(root:HTMLElement,apply:(bounds:Placeme
   floatingPlacements.set(root,apply);
   return ()=>{floatingPlacements.delete(root);};
 }
-export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds){
+export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds,minimumWidth=desired.width){
   const view=windowViewport();
   const candidates=[...document.querySelectorAll<HTMLElement>('.panel[data-registered-window]'),...floatingPlacements.keys()];
   const others=candidates.filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden'&&getComputedStyle(other).display!=='none').map(panel=>({panel,box:panel.getBoundingClientRect()})).filter(({box})=>box.width>0&&box.height>0).sort((a,b)=>a.box.left-b.box.left);
-  const bounds=others.map(({box})=>box),plan=newcomerWindowBounds(view,desired,bounds);
+  if(!others.length)return false;
+  const bounds=others.map(({box})=>box);
+  if(!root.classList?.contains('node-document-panel')&&
+    !bounds.some(box=>desired.left<box.left+box.width&&box.left<desired.left+desired.width&&
+      desired.top<box.top+box.height&&box.top<desired.top+desired.height))return false;
+
   const apply=(panel:HTMLElement,box:ReturnType<typeof windowViewport>)=>{
     const floating=floatingPlacements.get(panel);
     if(floating){floating(box);return;}
@@ -32,11 +37,14 @@ export function makeRoomForPanel(root:HTMLElement,desired:PlacementBounds){
     Object.assign(panel.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`,minWidth:'0px',minHeight:'0px',maxWidth:'none',maxHeight:'none'});
     if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
   };
-  if(plan){others.forEach(({panel},i)=>apply(panel,plan.existing[i]));apply(root,plan.newcomer);return true;}
-  const free=availableWindowBounds(view,desired,bounds);
-  if(others.length&&free&&bounds.some(b=>desired.left<b.left+b.width&&desired.left+desired.width>b.left&&desired.top<b.top+b.height&&desired.top+desired.height>b.top)){
-    apply(root,{...desired,left:Math.max(free.left,Math.min(desired.left,free.left+free.width-desired.width)),top:Math.max(free.top,Math.min(desired.top,free.top+free.height-desired.height))});return true;
+  const free=availableWindowBounds(view,desired,bounds,{width:Math.min(minimumWidth,view.width),height:Math.min(desired.height,view.height)});
+  if(free){
+    const width=Math.min(desired.width,free.width),height=Math.min(desired.height,free.height);
+    apply(root,{width,height,left:Math.max(free.left,Math.min(desired.left,free.left+free.width-width)),top:Math.max(free.top,Math.min(desired.top,free.top+free.height-height))});
+    return true;
   }
+  const plan=newcomerWindowBounds(view,desired,bounds);
+  if(plan){others.forEach(({panel},i)=>apply(panel,plan.existing[i]));apply(root,plan.newcomer);return true;}
   return false;
 }
 
@@ -54,21 +62,12 @@ export function revealDocumentPanel(root:HTMLElement){
 }
 export function placeDocumentPanel(root:HTMLElement){
   if(!root.isConnected||root.dataset.historyPlacement)return;
-  const v=windowViewport();
-  if(makeRoomForPanel(root,{left:v.left,top:v.top,width:Math.max(1,(v.width-16)/3),height:v.height}))return;
-  const margin=8,available=Math.max(1,window.innerWidth-2*margin);
-  const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>({panel,box:panel.getBoundingClientRect()})).sort((a,b)=>a.box.left-b.box.left);
-  const width=Math.min(available/3,available/(existing.length+1));
-  const total=existing.reduce((sum,item)=>sum+item.box.width,0);
-  const scale=total>0?Math.min(1,(available-width)/total):1;
-  let left=margin+Math.max(0,(available-(total*scale+width))/2);
-  for(const {panel,box} of existing){
-    const before=panel.style.cssText,nextWidth=box.width*scale;
-    Object.assign(panel.style,{left:`${left}px`,top:'0px',height:'100dvh',right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
-    left+=nextWidth;
-    if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
-  }
-  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${left}px`,top:'0px',height:'100dvh',right:'auto'});
+  const v=windowViewport(),width=Math.max(1,(v.width-16)/3);
+  const desired={left:v.left+(v.width-width)/2,top:v.top,width,height:v.height};
+  // A document can use a narrower column down to its normal CSS minimum.
+  const minimumWidth=parseFloat(getComputedStyle(root).minWidth)||width;
+  if(makeRoomForPanel(root,desired,Math.min(width,minimumWidth)))return;
+  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${desired.left}px`,top:`${v.top}px`,height:'100dvh',right:'auto'});
 
 }
 
