@@ -1,4 +1,4 @@
-import {renderDocumentMath} from './mathPresentation.ts';
+import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
@@ -101,7 +101,7 @@ class TableWidget extends WidgetType {
   toDOM(view:EditorView){
     const wrapper=document.createElement('div');wrapper.className='document-table-preview';wrapper.setAttribute('aria-label','Markdown table');wrapper.innerHTML=this.html;
     for(const element of wrapper.querySelectorAll<HTMLElement>('[data-document-math]'))
-      renderDocumentMath(element,element.dataset.documentMath??'',element.classList.contains('document-math-display'),()=>view.requestMeasure());
+      renderDocumentMath(element,element.dataset.documentMath??'',element.classList.contains('document-math-display'),()=>refreshDocumentMath(view));
     wrapper.addEventListener('mousedown',event=>{
       if(event.button!==0)return;
       const cell=event.target instanceof Element?event.target.closest<HTMLElement>('[data-node-md-from]'):null;

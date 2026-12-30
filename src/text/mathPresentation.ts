@@ -1,19 +1,52 @@
 import {syntaxTree} from '@codemirror/language';
-import {StateField,type EditorState,type Range} from '@codemirror/state';
+import {StateEffect,StateField,type EditorState,type Range} from '@codemirror/state';
 import {Decoration,EditorView,WidgetType,type DecorationSet} from '@codemirror/view';
 import {mathAt} from './mathSyntax.ts';
 
 let renderer:Promise<typeof import('katex')>|undefined;
+// Rendering is asynchronous and may not change the editor's measured height.
+// Explicitly invalidate the existing document ink mask when visible math arrives.
+export const documentMathPaintReady=StateEffect.define<null>();
+const pendingMathPaint=new WeakSet<EditorView>();
+export function refreshDocumentMath(view:EditorView){
+ if(pendingMathPaint.has(view))return;
+ pendingMathPaint.add(view);
+ queueMicrotask(()=>{
+  pendingMathPaint.delete(view);
+  if(!view.dom.isConnected)return;
+  view.dispatch({effects:documentMathPaintReady.of(null)});
+  view.requestMeasure();
+ });
+}
+// Only enroll ordinary visible glyphs. Native stretched operators and authored
+// mathematical alphabets must keep their browser-painted shapes; the canvas
+// text mask cannot reproduce those faithfully. Never enroll the TeX annotation.
+export function enrollDocumentMath(element:HTMLElement){
+ for(const token of element.querySelectorAll('math :is(mi,mn,mo,mtext)')){
+  if(token.closest('annotation,annotation-xml'))continue;
+  const variant=token.getAttribute('mathvariant');
+  if(variant&&variant!=='normal')continue;
+  if(token.localName==='mo'&&(token.getAttribute('fence')==='true'||token.getAttribute('stretchy')==='true'||token.getAttribute('largeop')==='true'||!/^[+=−×÷±<>≤≥≠∓·,:;!|∈∉∩∪∖]+$/u.test(token.textContent??'')))continue;
+  if(token.localName==='mi'&&!variant&&Array.from(token.textContent??'').length===1)token.classList.add('document-math-variable');
+  token.classList.add('cm-image-palette');
+ }
+}
 // Shared by editor widgets and rendered table cells.
 export function renderDocumentMath(element:HTMLElement,source:string,display:boolean,measure:()=>void){
  element.textContent=source;
  element.title=source;
+ element.classList.add('cm-image-palette');
  // Fetch only when the first formula becomes visible. Native MathML
  // supplies accessible semantics without downloading font bundles.
  (renderer??=import('katex')).then(({default:katex})=>{
   if(!element.isConnected)return;
-  try{katex.render(source,element,{displayMode:display,output:'mathml',trust:false,throwOnError:true,maxExpand:1000,maxSize:20});measure();}
-  catch{/* Keep readable source for unsupported TeX. */}
+  try{
+   katex.render(source,element,{displayMode:display,output:'mathml',trust:false,throwOnError:true,maxExpand:1000,maxSize:20});
+   element.classList.remove('cm-image-palette');
+   element.removeAttribute('data-gpu-glow-glyph');
+   enrollDocumentMath(element);
+   measure();
+  }catch{element.textContent=source;/* Keep readable source for unsupported TeX. */}
  }).catch(()=>{});
 }
 class MathWidget extends WidgetType{
@@ -34,7 +67,7 @@ class MathWidget extends WidgetType{
    view.dispatch({selection:{anchor:Math.min(view.state.doc.length,pos+1)}});
    view.focus();
   });
-  renderDocumentMath(element,this.source,this.display,()=>view.requestMeasure());
+  renderDocumentMath(element,this.source,this.display,()=>refreshDocumentMath(view));
   return element;
  }
 }
@@ -74,7 +107,10 @@ const mathField=StateField.define<{values:Formula[];decorations:DecorationSet}>(
 export const documentMathPresentation=[
  mathField,EditorView.decorations.from(mathField,value=>value.decorations),
  EditorView.theme({
-  '.document-math':{color:'inherit',fontSize:'inherit',verticalAlign:'baseline'},
+  '.document-math':{color:'var(--document-text-color, inherit)',fontFamily:'inherit',fontSize:'inherit',textShadow:'var(--document-text-shadow, none)',verticalAlign:'baseline'},
+  '.document-math math':{fontFamily:'inherit',fontSize:'inherit',color:'inherit',textShadow:'inherit'},
+  '.document-math math .cm-image-palette':{fontFamily:'inherit',textTransform:'none'},
+  '.document-math math .document-math-variable':{fontStyle:'italic'},
   '.document-math-display':{display:'block',textAlign:'center',maxWidth:'100%',overflowX:'auto',paddingBlock:'0.3em'},
  }),
 ];

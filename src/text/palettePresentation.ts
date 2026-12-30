@@ -6,6 +6,7 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import {StateEffect} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,type ViewUpdate,type DecorationSet} from '@codemirror/view';
 import {glyphField,glyphIndexAt} from './source.ts';
+import {documentMathPaintReady} from './mathPresentation.ts';
 export const setDocumentInkTypography=StateEffect.define<string>();
 export const setDocumentPalette=StateEffect.define<TextPalette|undefined>();
 export const showDocumentPalette=StateEffect.define<boolean>();
@@ -32,6 +33,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
  update(update:ViewUpdate){
   let changed=false,paintChanged=false,maskChanged=false;
   for(const tr of update.transactions)for(const effect of tr.effects){
+   if(effect.is(documentMathPaintReady))paintChanged=maskChanged=true;
    if(effect.is(setDocumentInkTypography)&&this.typography!==effect.value){this.typography=effect.value;paintChanged=maskChanged=true;}
    if(effect.is(setDocumentPalette)){this.palette=effect.value;paintChanged=true;}
    if(effect.is(showDocumentPalette)){this.enabled=effect.value;changed=true;}

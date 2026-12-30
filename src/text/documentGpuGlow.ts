@@ -63,13 +63,16 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
  for(const run of layout.runs){
   const left=local(-run.x),top=local(-run.y),{element}=run;
   if(left+run.width<x||left>x+width||top+run.height<y||top>y+height)continue;
-  const simple=!run.wrapped&&element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
+  // MathML token bounds can include operator spacing and math layout metrics.
+  // Measure their actual text range rather than assuming an ordinary HTML run.
+  const mathToken=element.namespaceURI==='http://www.w3.org/1998/Math/MathML';
+  const simple=!mathToken&&!run.wrapped&&element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
   const parts=simple?[{text:element.textContent??'',rect:{left:left+layout.point.left,top:top+layout.point.top,width:run.width,height:run.height},node:element.firstChild!}]:
    textSlices(element);
   const fragments:GlyphRun[]=[];
   let supported=true;
   for(const {text,rect,node} of parts){
-   if(!text.trim())continue;
+   if(!text.trim()||(mathToken&&(!rect.width||!rect.height)))continue;
    const style=getComputedStyle(node.parentElement!);
    const glyph=measureGlyphRun(element,text,rect,style,layout.point.left,layout.point.top,fragments.length===0);
    if(!glyph){supported=false;break;}

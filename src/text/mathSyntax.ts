@@ -9,19 +9,29 @@ export function mathAt(text:string,start:number,end=text.length){
   first==='\\'&&text[start+1]==='('? '\\(':
   first==='\\'&&text[start+1]==='['? '\\[':undefined;
  if(!open)return;
- const display=open==='$$'||open==='\\[';
+ const explicitDisplay=open==='$$'||open==='\\[';
  const close=open==='\\('? '\\)':open==='\\['?'\\]':open;
  const bodyStart=start+open.length;
  if(open==='$'&&(/\s/.test(text[bodyStart]??'')||text[start-1]==='$'))return;
+ let environment='',multiline=false;
  for(let i=bodyStart;i<end;){
   if(text.startsWith(close,i)){
    if(open==='$'&&(text[i+1]==='$'||/\s/.test(text[i-1])||/\d/.test(text[i+1]??'')))return;
    const source=text.slice(bodyStart,i);
    if(!source.trim()||source.includes('\ufffc'))return;
-   return {source,display,end:i+close.length,open,close};
+   // Older Builder imports wrapped display environments in single dollars.
+   // Only recover complete environments across lines, not prose/currency.
+   if(multiline&&!explicitDisplay&&!source.includes('\\end{'+environment+'}'))return;
+   return {source,display:explicitDisplay||multiline,end:i+close.length,open,close};
+  }
+  if(!explicitDisplay&&!environment&&text.startsWith('\\begin{',i)){
+   environment=/^\\begin\{([a-zA-Z*]+)\}/.exec(text.slice(i,end))?.[1]??'';
   }
   if(text[i]==='\\'){i+=2;continue;}
-  if(!display&&text[i]==='\n')return;
+  if(text[i]==='\n'){
+   if(!explicitDisplay&&(!environment||text[i+1]==='\n'))return;
+   multiline=true;
+  }
   i++;
  }
 }

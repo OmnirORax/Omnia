@@ -252,6 +252,9 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     el('span','',{class:'katex-display'},[el('span','',{class:'katex'},[
      el('math','',{display:'block'},[el('annotation','\\frac{a}{b}',{encoding:'application/x-tex'})])
     ])]),
+    el('p','',{},[el('span','',{class:'katex'},[
+     el('math','',{},[el('annotation','A=\\begin{pmatrix}\n1&2\\\\\n3&4\n\\end{pmatrix}',{encoding:'application/x-tex'})])
+    ])]),
     el('p','After formula.'),
     el('span','hidden',{ 'aria-hidden':'true' })
    ];for(const child of answer.children)child.parent=answer;
@@ -1144,7 +1147,7 @@ test('page readiness is acknowledged once even when the script is injected twice
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
  const fence=String.fromCharCode(96).repeat(3),tick=String.fromCharCode(96);
- const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)','The claim. [Source \\[A\\]](<https://example.com/fact_(a)> "omnium-citation:The \\"source\\"") Next sentence.','Inline $x_1$ afterwards.','$$\\frac{a}{b}$$','After formula.'].join('\n\n');
+ const expected=['## Heading','Intro **bold** and *italic* with '+tick+'file_name'+tick+' or ~~old~~','- First\n  3. Nested\n- Second','| Name | Value |\n| --- | --- |\n| A | B \\| C |',fence+'javascript\none\n\n  two\n'+fence,fence+'\nAlpha\n  Bravo\nCharlie\n'+fence,['> Note','> ','> '+fence+tick+'text','> First line','> '+fence,'> ','> Last line','> '+fence+tick].join('\n'),'[Docs](https://example.com/a)','The claim. [Source \\[A\\]](<https://example.com/fact_(a)> "omnium-citation:The \\"source\\"") Next sentence.','Inline $x_1$ afterwards.','$$\\frac{a}{b}$$','$$A=\\begin{pmatrix}\n1&2\\\\\n3&4\n\\end{pmatrix}$$','After formula.'].join('\n\n');
  for(const turnLayout of ['turn','plain']){
   for(const manualMode of [undefined,'enter']){
    const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,manualMode,formatted:true});

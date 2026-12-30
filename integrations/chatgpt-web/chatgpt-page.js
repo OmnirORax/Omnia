@@ -626,7 +626,7 @@
    const annotation=node.querySelector('annotation[encoding="application/x-tex"]');
    const tex=annotation?.textContent??(annotation?rawText(annotation):'');
    if(tex){
-    const display=node.matches('.katex-display,math[display="block"]')||Boolean(node.querySelector('math[display="block"]'));
+    const display=node.matches('.katex-display,math[display="block"]')||Boolean(node.querySelector('math[display="block"]'))||(/\r?\n/.test(tex)&&/\\begin\{[a-zA-Z*]+\}/.test(tex));
     return display?'$$'+tex+'$$':'$'+tex+'$';
    }
    // Source may be absent from an unfinished/alternate public layout.
