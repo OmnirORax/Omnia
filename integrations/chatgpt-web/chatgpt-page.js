@@ -425,7 +425,9 @@
  function turnContent(node,role){
   const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
   const scope=inner||node;
-  return scope.querySelector(contentSelector)||scope;
+  const body=scope.querySelector(contentSelector);
+  if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video')].some(media=>!body.contains(media)&&visible(media)))return scope;
+  return body||scope;
  }
  function turnText(record,role){
   let value=role==='assistant'?contentText(record.content):textOf(record.content);
@@ -578,7 +580,11 @@
  }
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
-  if(node.nodeType!==1||excluded(node))return '';
+  if(node.nodeType!==1)return '';
+  if(excluded(node)){
+   if(node.matches('button,[role="button"]')&&layoutVisible(node))return [...node.querySelectorAll('img,audio,video')].map(markdown).filter(Boolean).join('\n\n');
+   return '';
+  }
   if(node.matches(citationSelector)){
    const citation=citationMarkdown(node);
    if(citation)return citation;
@@ -617,6 +623,7 @@
   if(tag==='S'||tag==='DEL'||tag==='STRIKE')return wrap('~~');
   if(tag==='BR')return '  \n';
   if(tag==='HR')return '---';
+  if(tag==='A'&&node.querySelector('img,audio,video'))return children();
   if(tag==='A'){
    const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
@@ -627,7 +634,7 @@
    const source=node.currentSrc||node.getAttribute('src')||node.querySelector('source[src]')?.getAttribute('src');
    try{
     const url=new URL(source,location.href);
-    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,'\\$&')+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
+    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,ch=>'\\'+ch)+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
    }catch{}
    return mdEscape(label);
   }
@@ -687,7 +694,8 @@
  function childrenForCell(cell){return markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n+/g,' ');}
  function contentText(node,formatted=true){
   if(node.nodeType===3)return String(node.nodeValue??'');
-  if(!layoutVisible(node)||node.matches(chromeOnly))return '';
+  if(!layoutVisible(node))return '';
+  if(node.matches(chromeOnly))return formatted?markdown(node):'';
   if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
   // Fast path: normal rendered prose. Recursion is limited to the small
   // selected response branch, and only needed to remove nested controls.
