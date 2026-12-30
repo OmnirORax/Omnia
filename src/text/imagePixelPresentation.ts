@@ -1,6 +1,6 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
-export type DocumentPaintShape={element:HTMLElement;x:number;y:number;width:number;height:number};
+export type DocumentPaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
 export type PixelLayout={
  point:{left:number;top:number};
  wrapped:boolean;
@@ -12,20 +12,22 @@ export type PixelLayout={
  * rectangles as first-class AC coverage alongside enrolled text runs. */
 export function readDocumentTableBorders(root:ParentNode,left:number,top:number):DocumentPaintShape[]{
  const shapes=new Map<string,DocumentPaintShape>();
- const add=(x:number,y:number,width:number,height:number)=>{
+ const add=(cell:HTMLElement,x:number,y:number,width:number,height:number)=>{
   if(width<=0||height<=0)return;
-  const shape={element:cell,x:x-left,y:y-top,width,height};
+  const shape={elements:[cell],x:x-left,y:y-top,width,height};
   const key=[shape.x,shape.y,shape.width,shape.height].map(value=>Math.round(value*64)/64).join(':');
-  shapes.set(key,shape);
+  const previous=shapes.get(key);
+  if(previous){if(!previous.elements.includes(cell))previous.elements.push(cell);}
+  else shapes.set(key,shape);
  };
  for(const cell of root.querySelectorAll<HTMLElement>('.document-table-preview .node-md-table th, .document-table-preview .node-md-table td')){
   const rect=cell.getBoundingClientRect(),style=getComputedStyle(cell);
   const topWidth=parseFloat(style.borderTopWidth)||0,bottomWidth=parseFloat(style.borderBottomWidth)||0;
   const leftWidth=parseFloat(style.borderLeftWidth)||0,rightWidth=parseFloat(style.borderRightWidth)||0;
-  if(style.borderTopStyle!=='none')add(rect.left,rect.top,rect.width,topWidth);
-  if(style.borderBottomStyle!=='none')add(rect.left,rect.bottom-bottomWidth,rect.width,bottomWidth);
-  if(style.borderLeftStyle!=='none')add(rect.left,rect.top,leftWidth,rect.height);
-  if(style.borderRightStyle!=='none')add(rect.right-rightWidth,rect.top,rightWidth,rect.height);
+  if(style.borderTopStyle!=='none')add(cell,rect.left,rect.top,rect.width,topWidth);
+  if(style.borderBottomStyle!=='none')add(cell,rect.left,rect.bottom-bottomWidth,rect.width,bottomWidth);
+  if(style.borderLeftStyle!=='none')add(cell,rect.left,rect.top,leftWidth,rect.height);
+  if(style.borderRightStyle!=='none')add(cell,rect.right-rightWidth,rect.top,rightWidth,rect.height);
  }
  return [...shapes.values()];
 }
