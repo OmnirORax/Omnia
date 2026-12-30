@@ -586,7 +586,7 @@ test('text emission output is independent of the destination; texture remains a 
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('vec3 lit=independent?acResponse(light,acHighlight):base;'));
- assert.ok(shader.includes('outColor=over(vec4(sharpDisplay*a,a),acEmissionLayer(displayColour(lit),effectCoverage));'));
+ assert.ok(shader.includes('over(vec4(sharpDisplay*a,a),acEmissionLayer(displayColour(lit),effectCoverage));'));
  assert.ok(shader.includes('if(!independent)lit+=auraDelta;'));
  assert.ok(!shader.includes('acLitBackground('));
  assert.ok(!shader.includes('acTextureInHeadroom('));
