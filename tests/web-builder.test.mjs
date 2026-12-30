@@ -266,7 +266,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(fileCards){
    const answer=turnLayout==='plainBoundary'?user.children[1]:turn.children[0];
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
-   const files=['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'];
+   const files=['empty_report_again.pdf','empty_dataset_again.xlsx','empty_document_again.docx'];
    const cards=files.map(name=>{
     const preview=el('button','',{'aria-label':'Open preview of '+name});
     const download=el('button','',{'aria-label':'Download file'});
@@ -277,9 +277,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    });
    const inline=files.map((name,i)=>{
     const label=['Download PDF','Download Excel','Download DOCX'][i];
-    return el('p','',{},[el('strong','empty'),el('strong','_'),el('strong',name.slice(6)),el('span',' · Empty report'),el('br'),el('span',label,{role:'link','aria-label':label})]);
+    const [first,second,last]=name.split('_');
+    return el('p','',{},[el('strong',first),el('span','',{},[el('strong','_')]),el('span','',{},[el('strong',second)]),el('strong','_'),el('span','',{},[el('strong',last)]),el('span',' · Empty report'),el('br'),el('span',label,{role:'link','aria-label':label})]);
    });
-   answer.children.push(...inline,...cards);for(const child of answer.children)child.parent=answer;
+   answer.children.push(...inline);for(const child of answer.children)child.parent=answer;
+   if(turnLayout==='plainBoundary'){
+    const group=el('div','',{},cards);user.children.push(group);group.parent=user;
+   }else{answer.children.push(...cards);for(const card of cards)card.parent=answer;}
   }
   if(widgets){
    const el=(tag,text='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=text;return node;};
@@ -1368,12 +1372,12 @@ test('live widget can recover a replaced reply body without touching an identica
 test('native generated-file resource cards serialize all filenames and actionable download markers',async()=>{
  const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',fileCards:true});
  assert.equal(result.type,'complete',result.message);
- for(const name of ['empty_report.pdf','empty_dataset.xlsx','empty_document.docx'])assert.ok(result.text.includes(name),result.text);
+ for(const name of ['empty_report_again.pdf','empty_dataset_again.xlsx','empty_document_again.docx'])assert.ok(result.text.includes(name),result.text);
  assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,0,result.text);
  assert.equal((result.text.match(/omnium-file:/g)||[]).length,6,result.text);
- assert.ok(result.text.includes('**empty_report.pdf**'),result.text);
+ assert.ok(result.text.includes('**empty_report_again.pdf**'),result.text);
  assert.ok(!result.text.includes('****'),result.text);
- assert.ok(!result.text.includes('empty_report.pdfempty_dataset.xlsx'),result.text);
+ assert.ok(!result.text.includes('empty_report_again.pdfempty_dataset_again.xlsx'),result.text);
  assert.equal(result.text.split('(<#> "omnium-file:').length-1,6,result.text);
 });
 
@@ -1381,8 +1385,8 @@ test('plain correlated reply preserves native cards with hover wrappers and inli
  const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',fileCards:true});
  assert.equal(result.type,'complete',result.message);
  assert.equal((result.text.match(/omnium-file:/g)||[]).length,6,result.text);
- assert.ok(result.text.includes('**empty_report.pdf**'),result.text);
- assert.ok(!result.text.includes('empty_report.pdfempty_dataset.xlsx'),result.text);
+ assert.ok(result.text.includes('**empty_report_again.pdf**'),result.text);
+ assert.ok(!result.text.includes('empty_report_again.pdfempty_dataset_again.xlsx'),result.text);
 });
 
 test('two document links and outbound tasks remain isolated across selected ChatGPT tabs',async()=>{

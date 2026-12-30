@@ -908,7 +908,23 @@
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
- const emphasisMarker=node=>node?.nodeType===1?({STRONG:'**',B:'**',EM:'*',I:'*',S:'~~',DEL:'~~',STRIKE:'~~'}[node.tagName]||''):'';
+ // Merge equivalent formatting at inline sibling boundaries, including
+ // transparent spans around individual rich-text runs. Text nodes escape
+ // literal delimiters, and code/math/link bodies are serialized atomically.
+ function appendInline(left,right){
+  if(!left||!right)return left+right;
+  for(const marker of ['**','~~','*']){
+   const ch=marker[0],n=marker.length,at=left.length-n;
+   if(!left.endsWith(marker)||!right.startsWith(marker)||left[at-1]===ch||right[n]===ch||left[at-1]==='\\')continue;
+   let before=left.slice(0,at),after=right.slice(n);
+   // A literal escaped underscore split into its own formatted span is
+   // safe unescaped when joining two alphanumeric parts of the same word.
+   if(/[\p{L}\p{N}]\\_$/u.test(before.slice(-4))&&/^[\p{L}\p{N}]/u.test(after))before=before.slice(0,-2)+'_';
+   if(/[\p{L}\p{N}]$/u.test(before.slice(-2))&&/^\\_[\p{L}\p{N}]/u.test(after))after=after.slice(1);
+   return before+after;
+  }
+  return left+right;
+ }
  const rawText=node=>node.nodeType===3?String(node.nodeValue??''):node.nodeType===1&&!excluded(node)?[...node.childNodes].map(rawText).join(''):'';
  const tick='\x60';
  const codeCopySelector='button[aria-label="Copy code"],button[title="Copy code"],button[data-testid="copy-code-button"],button[aria-label="Copy"],button[title="Copy"]';
@@ -1117,7 +1133,7 @@
    if(citation)return citation;
   }
   const tag=node.tagName.toUpperCase();
-  const children=()=>[...node.childNodes].map(markdown).join('');
+  const children=()=>[...node.childNodes].reduce((value,child)=>appendInline(value,markdown(child)),'');
   const blocks=()=>{
    const out=[];let inline='';
    const flush=()=>{if(inline.trim())out.push(inline.trim());inline='';};
@@ -1139,18 +1155,12 @@
      }
     }
     if(child.nodeType===1&&(blockTag.test(child.tagName.toUpperCase())||child.matches(resourceRowSelector)||child.matches('.katex-display')||child.matches('math[display="block"]'))){flush();const value=markdown(child);if(value.trim())out.push(value.trim());}
-    else inline+=markdown(child);
+    else inline=appendInline(inline,markdown(child));
    }
    flush();return out.join('\n\n');
   };
   const wrap=marker=>{
-   // Adjacent equivalent spans are one formatting run.
-   const previous=node.previousSibling;
-   if(emphasisMarker(previous)===marker&&!excluded(previous))return '';
-   let value=children();
-   for(let next=node.nextSibling;emphasisMarker(next)===marker&&!excluded(next);next=next.nextSibling)
-    value+=[...next.childNodes].map(markdown).join('');
-   value=value.replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_');
+   const value=children().replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_');
    const body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;
   };
   if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
@@ -1209,7 +1219,7 @@
     const flush=()=>{if(inline.trim())parts.push(inline.trim());inline='';};
     for(const child of item.childNodes){
      if(child.nodeType===1&&['UL','OL','P','DIV','PRE','BLOCKQUOTE'].includes(child.tagName)){flush();const value=markdown(child);if(value.trim())parts.push(value.trim());}
-     else inline+=markdown(child);
+     else inline=appendInline(inline,markdown(child));
     }
     flush();
     const check=item.querySelector('input[type="checkbox"]');
@@ -1317,6 +1327,10 @@
   }
   return parts;
  }
+ // A separate generated-file group is a continuation of the same reply,
+ // not a second message body. Never relax the interval for arbitrary prose.
+ const fileOnlyPart=text=>Boolean(text)&&text.split(/\n+/).every(line=>/^\[[^\n]+\]\(<[^>\n]+> "omnium-file:[^"\n]+"\)$/.test(line.trim()));
+ const singleReplyParts=parts=>Boolean(parts?.length)&&(parts.length===1||parts.slice(1).every(fileOnlyPart));
  function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies){
   const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
@@ -1348,8 +1362,10 @@
     let result=precedingText(reply,copy);
     if(gap.length){
      const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
-     if(gap.length!==1||result||!specific||visibleMatches(gap[0],editable).length||visibleMatches(gap[0],copySelector).some(node=>!node.closest('pre,code'))){gapBlocked++;break;}
-     result=replyContentText(gap[0]).trim();
+     if(!specific||gap.some(node=>visibleMatches(node,editable).length||visibleMatches(node,copySelector).some(copy=>!copy.closest('pre,code')))){gapBlocked++;break;}
+     const parts=gap.map(node=>replyContentText(node).trim()).filter(Boolean);
+     if(!singleReplyParts(parts)||result&&!fileOnlyPart(result)){gapBlocked++;break;}
+     result=[...parts,...(result?[result]:[])].join('\n\n');
     }
     adjacentRows++;
     if(result&&normalized(result)!==normalized(textOf(promptLeaf)))candidates.push({node:reply,text:result});
@@ -1365,7 +1381,7 @@
    const [first,second]=emptyActions;
    const mediaRoots=[];const before=contentBetween(promptLeaf,first),body=contentBetween(first,second,mediaRoots);
    between=body?.length??0;
-   if(before?.length===0&&body?.length===1&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body[0],mediaRoots});
+   if(before?.length===0&&singleReplyParts(body)&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,text:body.join('\n\n'),mediaRoots});
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
@@ -1398,16 +1414,15 @@
     if(branch.nodeType===1){
      if(!layoutVisible(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector))continue;
      // Never capture the composer or anything beyond it.
-     if(visibleMatches(branch,editable).length)return parts.length===1?parts[0]:'';
+     if(visibleMatches(branch,editable).length)return singleReplyParts(parts)?parts.join('\n\n'):'';
      if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
     }
     const value=replyContentText(branch).trim();
-    if(value){parts.push(value);plainStreamNode=branch.nodeType===1?branch:branch.parentElement;}
-    if(parts.length>1)return '';
+    if(value){if(parts.length&&!fileOnlyPart(value))return '';if(!parts.length)plainStreamNode=branch.nodeType===1?branch:branch.parentElement;parts.push(value);}
    }
    if(parent.matches('main,[role="main"]'))break;
   }
-  const result=parts.length===1&&normalized(parts[0])!==normalized(textOf(promptLeaf))?replyBody(parts[0]):'';
+  const result=singleReplyParts(parts)&&normalized(parts[0])!==normalized(textOf(promptLeaf))?replyBody(parts.join('\n\n')):'';
   if(result)plainStreamStatus='body-found; chars='+result.length;
   return result;
  }
