@@ -1364,3 +1364,46 @@ test('native generated-file resource cards serialize all filenames and actionabl
  assert.equal((result.text.match(/omnium-file-action:/g)||[]).length,3,result.text);
  assert.equal((result.text.match(/omnium-file:/g)||[]).length,3,result.text);
 });
+
+test('two document links and outbound tasks remain isolated across selected ChatGPT tabs',async()=>{
+ const handlers={},storage={source:1,target:2,wantSource:true,wantTarget:true},sent=[],tabs=new Map([
+  [1,{id:1,url:'http://127.0.0.1:5174',status:'complete'}],
+  [2,{id:2,url:'https://chatgpt.com/c/first',status:'complete'}],
+  [3,{id:3,url:'https://chatgpt.com/c/second',status:'complete'}]
+ ]);
+ const channel=()=>{let listener;return {addListener(cb){listener=cb;},fire(...args){return listener?.(...args);}};};
+ const event=name=>handlers[name]=channel();
+ let sequence=0;
+ const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
+  action:{onClicked:event('action'),setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
+  storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,accepted:true};}},
+  runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
+ }});
+ const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
+ const a=port(SYNC_PORT_NAME);await a.onMessage.fire({type:'bind',documentId:'node-a',chooseCurrent:true});
+ await handlers.action.fire(tabs.get(3));
+ const b=port(SYNC_PORT_NAME);await b.onMessage.fire({type:'bind',documentId:'node-b',chooseCurrent:true});
+ assert.equal(a.messages.at(-1).type,'ready');assert.equal(b.messages.at(-1).type,'ready');
+ const duplicate=port(SYNC_PORT_NAME);await duplicate.onMessage.fire({type:'bind',documentId:'node-c',chooseCurrent:true});
+ assert.equal(duplicate.messages.at(-1).type,'error');
+ const taskA=port(PORT_NAME),taskB=port(PORT_NAME);
+ await taskA.onMessage.fire({type:'send',prompt:'question A',documentId:'node-a'});
+ await taskB.onMessage.fire({type:'send',prompt:'question B',documentId:'node-b'});
+ await new Promise(setImmediate);
+ const starts=sent.filter(x=>x.message.type==='omnium-send-start');
+ assert.deepEqual(starts.map(x=>[x.id,x.message.prompt]),[[2,'question A'],[3,'question B']]);
+ const report=(target,message)=>handlers.report.fire(message,{url:tabs.get(target).url,tab:{id:target}});
+ report(3,{type:'complete',id:starts[0].message.id,text:'wrong tab'});
+ report(2,{type:'complete',id:starts[0].message.id,text:'answer A'});
+ report(3,{type:'complete',id:starts[1].message.id,text:'answer B'});
+ assert.equal(taskA.messages.at(-1).text,'answer A');assert.equal(taskB.messages.at(-1).text,'answer B');
+ await a.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,2);
+ await b.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,3);
+ a.disconnect();
+ const reopened=port(SYNC_PORT_NAME);await reopened.onMessage.fire({type:'bind',documentId:'node-a'});
+ assert.equal(reopened.messages.at(-1).type,'ready');assert.equal(sent.at(-1).id,2);
+ await handlers.updated.fire(2,{url:'https://chatgpt.com/c/other'});
+ assert.equal(reopened.messages.at(-1).type,'error');assert.equal(b.messages.at(-1).type,'picker-result');
+});

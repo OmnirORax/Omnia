@@ -58,12 +58,12 @@ const documentLinkEvents=EditorView.domEventHandlers({
   event.preventDefault();
   return true;
  },
- click(event){
+ click(event,view){
   const anchor=documentLinkElement(event.target);
   if(!anchor)return false;
   if(anchor.dataset.fileAction==='true'){
    event.preventDefault();
-   if(!event.altKey&&!event.shiftKey)activateBuilderFile(anchor.dataset.fileId||'');
+   if(!event.altKey&&!event.shiftKey)activateBuilderFile(anchor.dataset.fileId||'',view.dom.dataset.builderDocumentId||'');
    return true;
   }
   if(anchor.dataset.documentFile==='true')return false;
@@ -113,7 +113,7 @@ class DocumentResponseWidget extends WidgetType {
    range.addEventListener('change',async()=>{
     if(range.disabled)return;const requested=Number(range.value);range.disabled=true;status.textContent=' · …';
     try{
-     const states=await setBuilderWidgetValue(w.id,requested);
+     const states=await setBuilderWidgetValue(w.id,requested,view.dom.dataset.builderDocumentId||'');
      const confirmed=states.find(state=>state.id===w.id);if(!confirmed||confirmed.kind!=='slider')throw Error('ChatGPT did not return this slider.');
      range.value=String(confirmed.value);value.textContent=responseWidgetValue(confirmed);
      if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
@@ -129,7 +129,7 @@ class DocumentResponseWidget extends WidgetType {
     event.preventDefault();event.stopPropagation();if(content.disabled)return;
     content.disabled=true;status.textContent=' · …';
     try{
-     const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true);
+     const states=await selectBuilderWidget(w.id,w.variant==='radio'?true:w.checked!==true,view.dom.dataset.builderDocumentId||'');
      if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this choice.');
      if(!view.dom.isConnected)return;
      const changes=responseWidgetChanges(view.state.doc.toString(),states);

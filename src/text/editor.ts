@@ -119,7 +119,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   deltaToggle.onclick=()=>{if(!managedDelta)return;if(!deltaUnlocked&&!confirm('Advanced editing: manual changes can corrupt AI context and invalidate cached input. Unlock this Delta document until it is locked or closed?'))return;deltaUnlocked=!deltaUnlocked;updateDeltaAccess();};
   updateDeltaAccess();
-  const chat=documentChat(origin);let chatting=false,builderRunning=false;
+  const builderDocumentId=JSON.stringify(origin);const chat=documentChat(origin);let chatting=false,builderRunning=false;
   let stopBuilderSync:(()=>void)|undefined,builderLinked=false,builderLinkWanted=false,builderLinkRetry:ReturnType<typeof setTimeout>|undefined;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
@@ -395,10 +395,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderEffort=document.createElement('input');builderEffort.type='button';builderEffort.setAttribute('aria-label','Builder reasoning effort');
   const builderEffortLabel=document.createElement('label');builderEffortLabel.className='scene-slider scene-value-box';builderEffortLabel.hidden=true;builderEffortLabel.append(builderEffort);
   let builderPower={min:1,max:5,value:1,label:''};
-  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{requestBuilderPicker('effort',String(Math.round(n)));}});
-  builderPicker.onclick=()=>{if(!requestBuilderPicker(builderEffortLabel.hidden?'open':'choose',builderEffortLabel.hidden?undefined:'Select model'))feedback('Link Builder first.');};
-  builderChoices.onchange=()=>{if(builderChoices.value)requestBuilderPicker('choose',builderChoices.value);};
-  const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud())feedback('Link Builder to ChatGPT first.');};
+  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{requestBuilderPicker('effort',String(Math.round(n)),builderDocumentId);}});
+  builderPicker.onclick=()=>{if(!requestBuilderPicker(builderEffortLabel.hidden?'open':'choose',builderEffortLabel.hidden?undefined:'Select model',builderDocumentId))feedback('Link Builder first.');};
+  builderChoices.onchange=()=>{if(builderChoices.value)requestBuilderPicker('choose',builderChoices.value,builderDocumentId);};
+  const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud(builderDocumentId))feedback('Link Builder to ChatGPT first.');};
   const regenerate=makeButton('Regenerate');setIcon(regenerate,'Regenerate');
   function visibleMessages(source:string){
     const markers=[...source.matchAll(/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/gm)];
@@ -872,7 +872,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return;
   }
   function renderActivityTree(node:ActivityTreeNode,source:'manual'|'outbound'):HTMLElement{
-    if(node.kind==='control'){const details=document.createElement('details');details.className='document-builder-activity-node';details.open=Boolean(node.expanded);const summary=document.createElement('summary');summary.textContent=node.label;details.append(summary);summary.addEventListener('click',event=>{event.preventDefault();if(node.id&&liveActivityControls.has(node.id)){const toggle=source==='manual'?toggleBuilderActivity:toggleBuilderTaskActivity;toggle(node.id);}});for(const child of node.children||[])details.append(renderActivityTree(child,source));return details;}
+    if(node.kind==='control'){const details=document.createElement('details');details.className='document-builder-activity-node';details.open=Boolean(node.expanded);const summary=document.createElement('summary');summary.textContent=node.label;details.append(summary);summary.addEventListener('click',event=>{event.preventDefault();if(node.id&&liveActivityControls.has(node.id)){const toggle=source==='manual'?toggleBuilderActivity:toggleBuilderTaskActivity;toggle(node.id,builderDocumentId);}});for(const child of node.children||[])details.append(renderActivityTree(child,source));return details;}
     if(node.kind==='link'){const item=document.createElement('div');item.className='document-builder-activity-link';item.textContent=node.host?node.label+' · '+node.host:node.label;return item;}
     if(node.kind==='group'){const group=document.createElement('div');group.className='document-builder-activity-group';for(const child of node.children||[])group.append(renderActivityTree(child,source));return group;}
     const text=document.createElement('div');text.className='document-builder-activity-text-node';text.textContent=node.label;return text;
@@ -911,7 +911,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!activity?.toggleable)return;
     activityOutput.open=true;
     recordBuilderDiagnostic('APP activity toggle requested label='+activity.label+'; expanded='+activity.expanded+'; source='+activity.source);
-    const sent=activity.source==='manual'?toggleBuilderActivity(activity.activityId):toggleBuilderTaskActivity(activity.activityId);
+    const sent=activity.source==='manual'?toggleBuilderActivity(activity.activityId,builderDocumentId):toggleBuilderTaskActivity(activity.activityId,builderDocumentId);
     if(!sent)feedback('ChatGPT activity link is unavailable. Re-link the paired tabs.');
   }
   let lastBuilderTranscript:ReturnType<typeof builderTranscript>|undefined;
@@ -925,7 +925,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice();if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
+  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){chatAbort?.abort();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning){chatAbort?.abort();return;}void buildWithWeb();};
   builderSyncButton.onclick=()=>{if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
@@ -1108,7 +1108,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         stopBuilderSync=undefined;
         builderLinkRetry=setTimeout(()=>{if(builderLinkWanted&&view.root.isConnected)linkBuilder(false);},1200);
       }
-    },linkedWidgetIds);
+    },linkedWidgetIds,builderDocumentId,announce);
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='picker-result'){
@@ -1185,7 +1185,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!answer||!prompt||prompt.role!=='user'||answer.role!=='assistant'||!source.slice(answer.from).startsWith('**Builder**')){feedback('The latest document turn must be a Builder response.');return;}
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();beginBuilderDiagnostic('omnium');
     try{
-      const reply=await sendBuilder(prompt.content,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true);
+      const reply=await sendBuilder(prompt.content,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true,builderDocumentId);
       if(controller.signal.aborted||editor!==target||target.state.doc.toString()!==source)throw Error('Document changed; replacement remains in ChatGPT.');
       const insert='**Builder**\n'+reply+'\n\n';
       isolatedSave=true;generatedSave={from:answer.from,insert};
@@ -1218,7 +1218,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
          if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
          else if(event.type==='activity-tree'){presentBuilderActivityTree(event.tree,event.label,'outbound');recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}
          else if(event.type==='activity-clear'){clearBuilderActivity();recordBuilderDiagnostic('APP native activity cleared; source=omnium');}
-       });
+       },false,builderDocumentId);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
@@ -1411,7 +1411,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function createDraftState(){
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
       ...documentEditing,documentTablePresentation(read),glyphField,documentPalette,
-      EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+      EditorView.editorAttributes.of({'data-ui-paint-owner':'document','data-builder-document-id':builderDocumentId}),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
       EditorView.domEventHandlers({
