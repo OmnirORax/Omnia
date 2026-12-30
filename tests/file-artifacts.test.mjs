@@ -68,27 +68,7 @@ test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor
 test('Builder recovers native attachment URLs and metadata from React props',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
- assert.ok(branch.includes("startsWith('__reactProps
- const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
- assert.ok(page.includes('function fileDomDiagnostics(root)'));
- assert.ok(!page.includes('function plainFileDiagnosticRoot(promptLeaf)'));
- assert.ok(page.includes("querySelectorAll('a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
- assert.ok(page.includes("const selector='a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
- assert.ok(page.includes('const reactKey=propertyNames.find(name=>name.indexOf(\'__reactProps$\')===0)'));
- assert.ok(page.includes('parentOuter:parent?.outerHTML.slice(0,900)'));
- assert.ok(page.includes('/download|file|artifact/i.test(text+'));
- assert.ok(page.includes("destination=url.origin+url.pathname"));
- assert.ok(page.includes("message:'LIVE DIAG file-dom response '"));
- assert.ok(!page.includes("message:'LIVE DIAG file-dom plain '"));
- assert.ok(page.includes('a,[role="link"],[data-file-id],[data-file-name]'));
- const contentText=page.slice(page.indexOf('function contentText'),page.indexOf('function streamingAssistantTextAfter'));
- assert.ok(contentText.includes('node.querySelector(semanticSelector)'));
- const markdown=page.slice(page.indexOf('function markdown(node)'),page.indexOf('function contentText'));
- assert.ok(markdown.includes("node.matches('[role=\"link\"]')"));
-assert.ok(page.includes('if(root.matches?.(selector)&&!candidates.includes(root))candidates.unshift(root)'));
- assert.ok(page.includes('JSON.stringify(fileDiagnostics).slice(0,12000)'));
-});
-)"));
+ assert.ok(branch.includes("indexOf('__reactProps')===0"));
  assert.ok(branch.includes("['downloadUrl','download_url','url','href','fileUrl','file_url']"));
  assert.ok(branch.includes("['fileId','file_id','attachmentId','attachment_id','artifactId','artifact_id']"));
  assert.ok(branch.includes("['fileName','file_name','filename','name']"));
