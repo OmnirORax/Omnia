@@ -41,7 +41,7 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
 type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-type PaintShape={element:HTMLElement;x:number;y:number;width:number;height:number};
+type PaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
 export type MaskLayout=Bounds&{runs:GlyphRun[];shapes:PaintShape[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -109,7 +109,7 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
 }
 export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
- return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.shapes.length===b.shapes.length&&a.shapes.every((old,i)=>{const next=b.shapes[i];return old.element===next.element&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
+ return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.shapes.length===b.shapes.length&&a.shapes.every((old,i)=>{const next=b.shapes[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&old.elements.length===next.elements.length&&old.elements.every((element,index)=>element===next.elements[index]);})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
   return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
@@ -440,7 +440,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   fields?.dispose();fields=undefined;surface?.dispose();surface=undefined;
  }
  function publishMarks(){
-  const borders=new Set(maskLayout!.shapes.map(shape=>shape.element));
+  const borders=new Set(maskLayout!.shapes.flatMap(shape=>shape.elements));
   const next=new Set([...drawn.map(index=>maskLayout!.runs[index].element),...borders]);
   for(const old of painted)if(!next.has(old)){old.removeAttribute('data-gpu-glow-glyph');old.removeAttribute('data-gpu-glow-border');}
   for(const element of next){
@@ -553,7 +553,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    if(!measured){maskLayout=undefined;invalidateMask();suspend();return;}
    const {position,layout}=measured;
    // CodeMirror can replace viewport spans between its measure read and write.
-   if(layout.runs.some(run=>!view.contentDOM.contains(run.element))){
+   if(layout.runs.some(run=>!view.contentDOM.contains(run.element))||layout.shapes.some(shape=>shape.elements.some(element=>!view.contentDOM.contains(element)))){
     maskLayout=undefined;invalidateMask();suspend();refreshLayout();return;
    }
    if(!sameGlyphMask(maskLayout,layout))invalidateMask();
