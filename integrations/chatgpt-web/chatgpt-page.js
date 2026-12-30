@@ -860,7 +860,7 @@
        void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
       }
      }else if(!activity){
-      if(reportedActivitySignature){reportedActivitySignature='';activityControlById.clear();job.activityRoot=undefined;void report(job,'progress',{phase:'activity-clear'});}
+      if(reportedActivitySignature){reportedActivitySignature='';if(job!==activityJob){activityControlById.clear();activityControlLabelsById.clear();job.activityRoot=undefined;}void report(job,'progress',{phase:'activity-clear'});}
       reportedActivityRegionSignature='';
       reportedActivityTreeSignature='';
      }

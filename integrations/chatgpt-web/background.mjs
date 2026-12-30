@@ -341,7 +341,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
   }
-  if(message.phase==='activity-clear'){job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
+  if(message.phase==='activity-clear'){if(binding?.source!==job.source||binding?.target!==job.target)job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
   notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
  }
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
