@@ -20,7 +20,7 @@ import {documentBlockPresentation} from './codeBlockControls.ts';
 import {documentMathSyntax} from './mathSyntax.ts';
 import {documentMathPresentation} from './mathPresentation.ts';
 import {bindFileDrop} from './attachmentDrop.ts';
-import {travelGlobalHistory,universalHistory} from '../core/universalHistory';
+import {travelGlobalHistory} from '../core/universalHistory';
 import {registerContextActions} from '../ui/contextActions';
 import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
@@ -54,7 +54,7 @@ import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
-export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
+export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean,generated?:{from:number;insert:string}) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
   const current = locate(read(), origin); if (!current) return;
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined,releaseDraftDrop:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
@@ -62,8 +62,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
-  let streaming=false,releaseHistoryTravel:(()=>void)|undefined,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
-  function setStreaming(active:boolean){streaming=active;if(active){releaseHistoryTravel??=universalHistory.suspendTravel();}else{releaseHistoryTravel?.();releaseHistoryTravel=undefined;}}
+  let generatedSave:{from:number;insert:string}|undefined;
+  let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
+  function setStreaming(active:boolean){streaming=active;}
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
@@ -78,7 +79,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function save() {
     if (!editor||syncing||streaming) return;
     try {
-      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave);failed=false;}finally{syncing=false;}
+      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave,generatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
@@ -940,7 +941,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         // Restore the persistent baseline before the single committed turn.
         const finalText=prefix+responseText+'\n\n';
         restore();
-        isolatedSave=true;
+        isolatedSave=true;generatedSave={from:at,insert:finalText};
         try{
           target.dispatch({changes:{from:at,insert:finalText},selection:{anchor:at+finalText.length},scrollIntoView:true,annotations:Transaction.userEvent.of('input.complete')});
           // Builder text is committed to the workspace during this dispatch.
@@ -948,7 +949,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           // immediately, rather than relying on a later window reload to repaint.
           target.dispatch({effects:refreshDocumentGlyphs.of()});
           target.requestMeasure();
-        }finally{isolatedSave=false;}
+        }finally{isolatedSave=false;generatedSave=undefined;}
         if(!failed){committed=true;disclosure(hasActivity?responseFrom-1:null);}
         if(!failed)feedback('Builder response received from ChatGPT Web.');
         stop(!failed);
@@ -980,7 +981,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         // Preserve the submitted prompt on a normal cancellation, but never a partial answer.
         const retainPrompt=recorded&&currentDocumentMatches();
         restore();
-        if(retainPrompt){isolatedSave=true;try{target.dispatch({changes:{from:at,insert:prefix},selection:{anchor:at+prefix.length},scrollIntoView:true});}finally{isolatedSave=false;}}
+        if(retainPrompt){isolatedSave=true;generatedSave={from:at,insert:prefix};try{target.dispatch({changes:{from:at,insert:prefix},selection:{anchor:at+prefix.length},scrollIntoView:true});}finally{isolatedSave=false;}}
         stop();
       }
     };
@@ -1209,7 +1210,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const reply=clean||(proposals.length?'Edit proposed. Review the highlighted changes.':'No readable reply.');
       const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+reply+sources+'\n\n';
       
-      target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
+      generatedSave={from:replaceFrom,insert};try{target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true,annotations:Transaction.addToHistory.of(false)});}finally{generatedSave=undefined;}
       if(!failed){
         if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,proposals);if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
         if(override===undefined&&draftText()===submittedDraft)clearDraft();if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
@@ -1225,7 +1226,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
           if(node&&JSON.stringify(inherited(node,read()).text??{version:1,content:[]})===original&&target.state.doc.eq(before)){
             const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+(connectedChat(requestWorldForDisplay,origin)?visibleEditReply(received,false):received):'')+'\n\n';
             {
-              target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
+              generatedSave={from:replaceFrom,insert};try{target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true,annotations:Transaction.addToHistory.of(false)});}finally{generatedSave=undefined;}
               if(!failed&&override===undefined&&draftText()===submittedDraft){clearDraft();}
             }
           }
@@ -1252,7 +1253,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);draftEditor?.focus();return true;}}]:[]),
     ...editingBindings,
   ];
-  const effectiveBindings=documentHistoryBindings(bindings,direction=>{if(!streaming)travelGlobalHistory(direction);});
+  const effectiveBindings=documentHistoryBindings(bindings,direction=>{travelGlobalHistory(direction);});
   const shortcutMap=new Compartment();
   const documentEditing=[
     history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
