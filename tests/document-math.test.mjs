@@ -125,11 +125,11 @@ test('adjacent prose masks never contain short inline math widgets or their anno
 });
 
 test('visible KaTeX leaf glyphs enroll in document ink',()=>{
- const leaf=(text,insideDelimiter=false)=>{const classes=new Set();return {textContent:text,children:[],classes,classList:{add:name=>classes.add(name)},closest:()=>insideDelimiter?{}:null};};
- const x=leaf('x'),numerator=leaf('2'),radical=leaf('√'),matrixFence=leaf('(',true),html={querySelectorAll:()=>[x,numerator,radical,matrixFence]};
+ const leaf=text=>{const classes=new Set();return {textContent:text,children:[],classes,classList:{add:name=>classes.add(name)}};};
+ const x=leaf('x'),numerator=leaf('2'),radical=leaf('√'),matrixFence=leaf('('),html={querySelectorAll:()=>[x,numerator,radical,matrixFence]};
  enrollDocumentMath({querySelector:selector=>selector==='.katex-html'?html:null});
  for(const token of [x,numerator,radical])assert.ok(token.classes.has('cm-image-palette'));
- assert.equal(matrixFence.classes.has('cm-image-palette'),false);
+ assert.ok(matrixFence.classes.has('cm-image-palette'));
 });
 
 test('table-cell math is emitted for the shared native math renderer',()=>{
