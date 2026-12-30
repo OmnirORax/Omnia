@@ -1,10 +1,34 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
+export type DocumentPaintShape={x:number;y:number;width:number;height:number};
 export type PixelLayout={
  point:{left:number;top:number};
  wrapped:boolean;
  runs:{element:HTMLElement;x:number;y:number;width:number;height:number;wrapped:boolean;}[];
+ shapes:DocumentPaintShape[];
 };
+
+/** CSS table borders are geometry, not text glyphs, so collect their visible
+ * rectangles as first-class AC coverage alongside enrolled text runs. */
+export function readDocumentTableBorders(root:ParentNode,left:number,top:number):DocumentPaintShape[]{
+ const shapes=new Map<string,DocumentPaintShape>();
+ const add=(x:number,y:number,width:number,height:number)=>{
+  if(width<=0||height<=0)return;
+  const shape={x:x-left,y:y-top,width,height};
+  const key=[shape.x,shape.y,shape.width,shape.height].map(value=>Math.round(value*64)/64).join(':');
+  shapes.set(key,shape);
+ };
+ for(const cell of root.querySelectorAll<HTMLElement>('.document-table-preview .node-md-table th, .document-table-preview .node-md-table td')){
+  const rect=cell.getBoundingClientRect(),style=getComputedStyle(cell);
+  const topWidth=parseFloat(style.borderTopWidth)||0,bottomWidth=parseFloat(style.borderBottomWidth)||0;
+  const leftWidth=parseFloat(style.borderLeftWidth)||0,rightWidth=parseFloat(style.borderRightWidth)||0;
+  if(style.borderTopStyle!=='none')add(rect.left,rect.top,rect.width,topWidth);
+  if(style.borderBottomStyle!=='none')add(rect.left,rect.bottom-bottomWidth,rect.width,bottomWidth);
+  if(style.borderLeftStyle!=='none')add(rect.left,rect.top,leftWidth,rect.height);
+  if(style.borderRightStyle!=='none')add(rect.right-rightWidth,rect.top,rightWidth,rect.height);
+ }
+ return [...shapes.values()];
+}
 
 export function createDocumentPixelPainter(){
  let activeView:EditorView|undefined,stopPosition:(()=>void)|undefined;
@@ -22,7 +46,7 @@ export function createDocumentPixelPainter(){
     const rect=multiple?element.getBoundingClientRect():rects[0];
     if(rect)runs.push({element,x:left-rect.left,y:top-rect.top,width:rect.width,height:rect.height,wrapped:multiple});
    }
-   return {point:{left,top},runs,wrapped};
+   return {point:{left,top},runs,wrapped,shapes:readDocumentTableBorders(view.contentDOM,left,top)};
   },
   clear(){stopPosition?.();stopPosition=undefined;activeView=undefined;},
  };
