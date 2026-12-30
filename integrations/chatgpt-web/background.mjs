@@ -101,7 +101,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
    link.suspended=true;link.ready=false;lastRecovery.delete(id);
    notify(link.port,{type:'pending'});
    if(link.job){
-    notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
+    if(!link.job.completed)notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
     link.job=undefined;
    }
    return;
@@ -324,12 +324,15 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    }
    return;
   }
+  if(message.type==='complete'&&manual.completed)return;
   if(message.type==='complete'&&manual.identified&&validPrompt(message.text)){manual.completed=true;notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});}
   else{link.job=undefined;notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});}
   return;
  }
  const retainedOutbound=binding?.outboundActivityJob;
- if(retainedOutbound&&message?.type==='progress'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
+ // While this job is active, its task port owns ALL progress (including deltas).
+ // The retained link is only for post-completion activity updates.
+ if(retainedOutbound&&active!==retainedOutbound&&message?.type==='progress'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
   if(message.phase==='diagnostic'&&typeof message.message==='string'&&message.message.startsWith('LIVE DIAG ')){notify(binding.port,{type:'outbound-progress',id:retainedOutbound.id,message:message.message});return;}
   if(message.phase!=='activity-tree')return;
   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));

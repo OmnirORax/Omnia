@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -749,6 +749,28 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages[0].type,'ready');
  await handlers.bind({type:'keepalive'});
  assert.equal(messages.at(-1).type,'ready');
+ // Outbound activity must not divert live reply deltas onto the retained
+ // activity-only route. After completion the retained route remains usable.
+ const outboundMessages=[];
+ const taskPort={name:PORT_NAME,sender:port.sender,onMessage:channel('task'),onDisconnect:channel('taskDisconnect'),postMessage:m=>outboundMessages.push(m),disconnect:()=>handlers.taskDisconnect()};
+ await handlers.connect(taskPort);
+ await handlers.task({type:'send',prompt:'outbound request',attachments:[]});
+ await handlers.task({type:'attachment-finish'});
+ await new Promise(setImmediate);
+ const outboundSender={url:targetTab.url,tab:{id:2}},outbound={id:'link',type:'progress'};
+ await handlers.report({...outbound,phase:'delta',text:'First'},outboundSender);
+ await handlers.report({...outbound,phase:'activity',activityId:'search',label:'Searching 6 websites',expanded:false},outboundSender);
+ const tree={kind:'control',id:'search',label:'Searching 6 websites',expanded:false,children:[]};
+ await handlers.report({...outbound,phase:'activity-tree',activityId:'search',label:tree.label,tree},outboundSender);
+ await handlers.report({...outbound,phase:'delta',text:'First and second'},outboundSender);
+ await handlers.report({...outbound,phase:'activity',activityId:'worked',label:'Worked for 11s',expanded:false},outboundSender);
+ await handlers.report({...outbound,type:'complete',text:'Final answer'},outboundSender);
+ assert.deepEqual(outboundMessages.filter(m=>m.type==='delta').map(m=>m.text),['First','First and second']);
+ assert.equal(outboundMessages.filter(m=>m.type==='activity').length,2);
+ assert.equal(outboundMessages.filter(m=>m.type==='activity-tree').length,1);
+ assert.equal(outboundMessages.find(m=>m.type==='complete').text,'Final answer');
+ await handlers.report({...outbound,phase:'activity-tree',activityId:'search',label:tree.label,tree},outboundSender);
+ assert.equal(messages.at(-1).type,'outbound-activity-tree');
  const sender={url:'https://chatgpt.com/c/test',tab:{id:2}},job={id:'job',binding:'link',type:'progress'};
  handlers.report({...job,phase:'manual-start'},{...sender,url:'https://chatgpt.com/'});
  targetTab.url=sender.url;
