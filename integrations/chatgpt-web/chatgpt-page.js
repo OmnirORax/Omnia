@@ -634,8 +634,8 @@
    knownExtensions.has(extension)||url.pathname.includes('/backend-api/files/')||url.hostname==='files.oaiusercontent.com';
   if(!download)return '';
   const known={pdf:'application/pdf',txt:'text/plain',md:'text/markdown',csv:'text/csv',json:'application/json',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',doc:'application/msword',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xls:'application/vnd.ms-excel',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',ppt:'application/vnd.ms-powerpoint',zip:'application/zip',html:'text/html',xml:'application/xml'};
-  const mimeType=attr('data-mime-type')||attr('data-content-type')||attr('data-file-type')||known[extension]||'';
-  const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes');
+  const mimeType=attr('data-mime-type')||attr('data-content-type')||attr('data-file-type')||propValue(['mimeType','mime_type','contentType','content_type'])||known[extension]||'';
+  const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes')||propValue(['size','fileSize','file_size','bytes']);
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
   const id=fileId||url.origin+url.pathname;
   const kind=card&&/artifact/i.test(card.getAttribute('data-testid')||'')?'artifact':'file';
