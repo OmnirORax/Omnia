@@ -1445,7 +1445,10 @@
     const label=node=>normalized(node.innerText||node.getAttribute('aria-label')||node.textContent||'');
     const findTriggers=()=>{const exact=[...document.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^select effort$/i.test(node.getAttribute('aria-label')||label(node)));if(exact.length)return exact;const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');return [...(region||document).querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(instant|thinking|light|medium|high|extra high|pro|auto|default|gpt[- ]|[0-9]+\.[0-9]+ (sol|astra|terra|luna))/i.test(label(node)));};
     const candidates=findTriggers(),trigger=candidates.length===1?candidates[0]:undefined;
-    const items=()=>[...document.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')].filter(node=>visible(node)&&node!==trigger&&(/^(select model|older models|default|instant|medium|high|extra high|pro|thinking)$/i.test(label(node))||/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(label(node)))).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&label(other)===label(node)));
+    const names=node=>[normalized(node.getAttribute('aria-label')||''),normalized(node.textContent||''),label(node)].filter(Boolean);
+    const validName=name=>/^(select model|older models|default)$/i.test(name)||/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(name);
+    const itemName=node=>names(node).find(validName)||'';
+    const items=()=>[...document.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')].filter(node=>visible(node)&&node!==trigger&&itemName(node)).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&itemName(other)===itemName(node)));
     const actionable=node=>node.closest('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]')||node;
     const activate=async node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));await pause(100);if(node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();await pause(180);};
     const power=/(\w+(?: \w+)?),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
@@ -1465,13 +1468,18 @@
      await ensureOpen();
     }else{
      if(message.label==='Select model')await ensureOpen();
-     let matches=items().filter(node=>label(node)===message.label).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)));
-     if(message.label==='Select model'&&!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&(/^Select model$/i.test(node.getAttribute('aria-label')||'')||/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(label(node))));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
-     if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label);
-     await activate(actionable(matches[0]));
+     let matches=[...new Set(items().filter(node=>itemName(node)===message.label).map(actionable))];
+     if(message.label==='Select model'){
+      const explicit=menus().flatMap(menu=>[...menu.querySelectorAll('[aria-label],[title]')]).filter(node=>visible(node)&&/^select model$/i.test(node.getAttribute('aria-label')||node.getAttribute('title')||''));
+      if(explicit.length)matches=[...new Set(explicit.map(actionable))];
+      if(!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&names(node).some(name=>/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name)));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
+     }
+     if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label+' ('+matches.length+')');
+     await activate(matches[0]);
+     if(/^(select model|older models)$/i.test(message.label)&&!items().some(node=>/^GPT-/i.test(itemName(node)))){matches[0].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));matches[0].dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));await pause(350);}
      if(!/^(select model|older models)$/i.test(message.label))await ensureOpen();
     }
-    const choices=[...new Set(items().map(label))];
+    const choices=[...new Set(items().map(itemName))];
     if(effortState()&&!choices.includes('Select model'))choices.unshift('Select model');
     const diagnostic=[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
     respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState(),error:choices.length||effortState()?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
