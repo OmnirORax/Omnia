@@ -189,7 +189,7 @@
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);count++;
      const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
-     const children=expanded?[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean):[];
+     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
      return {kind:'control',id,label,expanded,children};
     }
     if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,500);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\\./,'');}catch{}return {kind:'link',label,host};}}
@@ -977,16 +977,14 @@
    setTimeout(()=>{
     if(!visible(node)||!node.isConnected)return;
     const ownLabel=normalized(node.innerText||node.textContent).slice(0,500);
-    let region=node.parentElement,contents='',activityRegion;
-    for(let depth=0;region&&depth<8;depth++,region=region.parentElement){
-     if(!visible(region)||region.closest('form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea'))continue;
-     const text=normalized(region.innerText||region.textContent);
-     if(text.length>ownLabel.length+2&&text.length<=20000&&text.startsWith(ownLabel)){contents=text.slice(ownLabel.length).trim();activityRegion=region;break;}
-    }
-    if(activityRegion&&!job.activityRoot){job.activityRoot=activityRegion;job.activityLabel=knownPublicActivity(node.innerText||node.textContent)||ownLabel;}
+    const activityLabel=knownPublicActivity(node.innerText||node.textContent)||ownLabel;
+    // Re-resolve the containing activity region after every native click.
+    // "6 more" is a sibling disclosure, so its parent text does not start
+    // with the button label; the old prefix-based walk retained a stale root.
+    const activityRegion=findActivityRegion(node,activityLabel);
+    if(activityRegion){job.activityRoot=activityRegion;job.activityLabel=activityLabel;}
     const treeRoot=job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion;
     if(treeRoot){const tree=serializeActivityTree(treeRoot);if(tree)void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}
-    if(contents&&!activityRegion)void report(job,'progress',{phase:'activity-content',activityId:message.activityId,label:ownLabel,text:contents});
    },180);
    return;
   }
