@@ -103,7 +103,7 @@
   if(!node?.matches?.('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return false;
   if(node.matches('summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return true;
   const label=normalized(node.innerText||node.textContent);
-  if(knownPublicActivity(label))return true;
+  if(knownPublicActivity(label)||knownPublicActivity(node.getAttribute('aria-label')))return true;
   // The completed tool-history header is a plain button without ARIA
   // disclosure metadata or a stable wrapper class. Match its observed
   // semantic label instead of relying on a class that the page never adds.
@@ -120,14 +120,19 @@
   // affordance may be a nested/sibling control and the button may omit
   // aria-expanded. Anchor on the exact allowlisted label, then retain only its
   // nearest visible interactive ancestor. Never enumerate generic action buttons.
-  for(const leaf of [...root.querySelectorAll('[role="status"],button,[role="button"],span,div')].slice(-300)){
+  // Native controls are sparse even when a long answer adds hundreds of
+  // ordinary DOM nodes. Scan the controls themselves without a trailing-node
+  // cutoff; keep the bounded leaf fallback for animated/nested labels.
+  const nativeControls=[...root.querySelectorAll(publicActivityControlSelector)];
+  const recentLeaves=[...root.querySelectorAll('[role="status"],span,div')].slice(-300);
+  for(const leaf of [...nativeControls,...recentLeaves]){
    if(!visible(leaf)||leaf.closest(excludedRegion)||leaf.querySelector('button,[role="button"]'))continue;
-   const label=knownPublicActivity(leaf.innerText||leaf.textContent);
+   const label=knownPublicActivity(leaf.innerText||leaf.textContent)||(leaf.matches(publicActivityControlSelector)?knownPublicActivity(leaf.getAttribute('aria-label')):'');
    if(!label)continue;
    const node=leaf.closest(publicActivityControlSelector);
    if(!node&&leaf.closest(contentSelector))continue;
    if(!node||seen.has(node)||!visible(node)||node.closest(excludedRegion))continue;
-   const nodeLabel=knownPublicActivity(node.innerText||node.textContent);
+   const nodeLabel=knownPublicActivity(node.innerText||node.textContent)||knownPublicActivity(node.getAttribute('aria-label'));
    if(nodeLabel!==label&&!normalized(node.innerText||node.textContent).toLowerCase().startsWith(normalized(label).toLowerCase()))continue;
    seen.add(node);
    let id=activityControlIds.get(node);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(node,id);}
@@ -172,6 +177,13 @@
  function findActivityRegion(node,label){
   const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
   const assistantBoundary='h4,h5,h6,[role="heading"]';
+  if(node&&isActivityDisclosure(node)){
+   if(node.getAttribute('aria-expanded')==='false'||node.getAttribute('data-state')==='closed')return node;
+   // Observed tool rows keep the native button and its panel in the same
+   // immediate wrapper, including when that panel is empty or unmounted.
+   // Never climb to the conversation just because the row is collapsed.
+   if(node.closest('.chatgpt-dil-tool-group')&&node.parentElement&&visible(node.parentElement))return node.parentElement;
+  }
   // Pick the smallest wrapper that contains this disclosure and its sibling
   // activity panel. Counting arbitrary message action buttons made this climb
   // to the whole turn, mixing activity, prompt and answer into one raw block.
@@ -270,7 +282,7 @@
     // entire wrapper which also contains legitimate activity. never serialize that answer as part of activity.
     const control=isActivityDisclosure(element),anchor=element.matches('a[href]');
     if(control){
-     const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
+     const label=(knownPublicActivity(element.innerText||element.textContent)||knownPublicActivity(element.getAttribute('aria-label'))||normalized(element.innerText||element.textContent)).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
      const panels=controlledPanels(element);
      const expanded=nativeActivityExpansion(element,panels);

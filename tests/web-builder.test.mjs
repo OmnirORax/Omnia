@@ -673,6 +673,36 @@ test('unannotated native disclosure follows rendered panel through open and clos
  panel.hidden=false;
  assert.equal(serializeActivityTree(root,control).expanded,true);
 });
+test('completed visible activity remains discoverable behind a long answer',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const prompt=make('div','user prompt'),worked=make('button','Worked for 26s',{'aria-expanded':'false'});
+ const header=make('div','',{},[worked]);
+ const reply=make('div','',{},Array.from({length:400},(_,i)=>make('span','reply word '+i)));
+ const main=make('main','',{},[prompt,header,reply]);const body=make('body','',{},[main]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{body,getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={publicActivityStatus,findActivityRegion,serializeActivityTree};})();'),context);
+ const {publicActivityStatus,findActivityRegion,serializeActivityTree}=context.activityTest;
+ const activity=publicActivityStatus(prompt,new Map());
+ assert.equal(activity?.label,'Worked for 26s');assert.equal(activity.node,worked);
+ const region=findActivityRegion(worked,activity.label);
+ assert.equal(region,worked,'collapsed summary never uses encompassing reply wrapper');
+ const tree=serializeActivityTree(region,worked);assert.equal(tree.kind,'control');assert.equal(tree.expanded,false);assert.equal(tree.children.length,0);
+});
+test('closed tool row stays scoped before opening and captures only its own panel afterward',()=>{
+ const make=(tag,label='',attrs={},children=[])=>{const node=new FixtureNode(tag,attrs,children);node.innerText=label;return node;};
+ const control=make('button','Searched 4 websites');
+ const panel=make('div','example.com');panel.hidden=true;
+ const row=make('div','',{},[control,panel]);
+ const title=make('div','UNRELATED_TITLE');const group=make('div','',{class:'chatgpt-dil-tool-group'},[row,title]);
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.activityTest={findActivityRegion,serializeActivityTree};})();'),context);
+ const {findActivityRegion,serializeActivityTree}=context.activityTest;
+ assert.equal(findActivityRegion(control,control.innerText),row);
+ const closed=serializeActivityTree(row,control);assert.equal(closed.expanded,false);assert.equal(closed.children.length,0);
+ panel.hidden=false;
+ const opened=serializeActivityTree(findActivityRegion(control,control.innerText),control);
+ assert.equal(opened.expanded,true);assert.ok(JSON.stringify(opened.children).includes('example.com'));assert.ok(!JSON.stringify(opened).includes('UNRELATED_TITLE'));
+});
 test('completed native activity disappears when the website removes its controls',async()=>{
  for(const turnLayout of ['turn','plain']){
   const fixture=await pageFixture({fields:[new FixtureTextarea()],turnLayout,publicActivity:'complete',observeActivity:true});
