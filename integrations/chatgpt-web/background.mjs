@@ -291,7 +291,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   if(message.type==='progress'&&message.phase==='activity-tree'){
    const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
-   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);
+   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){manual.activityIds=new Set();manual.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)manual.activityIds.add(value.id);for(const child of value.children||[])register(child);};
     register(message.tree);notify(link.port,{type:'manual-activity-tree',id:manual.id,activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
@@ -301,7 +301,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
     notify(link.port,{type:'manual-activity-content',id:manual.id,activityId:message.activityId,label:message.label,text:message.text});
    return;
   }
-  if(message.type==='progress'&&message.phase==='activity-clear'){notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
+  if(message.type==='progress'&&message.phase==='activity-clear'){manual.activityIds?.clear();notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt});
@@ -334,10 +334,11 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  // The retained link is only for post-completion activity updates.
  if(retainedOutbound&&active!==retainedOutbound&&message?.type==='progress'&&message.id===retainedOutbound.id&&sender?.tab?.id===retainedOutbound.target){
   if(message.phase==='diagnostic'&&typeof message.message==='string'&&message.message.startsWith('LIVE DIAG ')){notify(binding.port,{type:'outbound-progress',id:retainedOutbound.id,message:message.message});return;}
+  if(message.phase==='activity-clear'){retainedOutbound.activityIds?.clear();notify(binding.port,{type:'outbound-activity-clear',id:retainedOutbound.id});return;}
   if(message.phase!=='activity-tree')return;
   const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){
-   retainedOutbound.activityIds??=new Set();retainedOutbound.activityIds.add(message.activityId);
+   retainedOutbound.activityIds=new Set();retainedOutbound.activityIds.add(message.activityId);
    const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)retainedOutbound.activityIds.add(value.id);for(const child of value.children||[])register(child);};
    register(message.tree);
    notify(binding.port,{type:'outbound-activity-tree',id:retainedOutbound.id,activityId:message.activityId,label:message.label,tree:message.tree});
@@ -351,15 +352,15 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(message.phase==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){job.activityIds??=new Set();job.activityIds.add(message.activityId);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;notify(job.port,{type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});return;}
   if(message.phase==='activity-tree'){
    const validTree=value=>value&&typeof value==='object'&&typeof value.kind==='string'&&typeof value.label==='string'&&value.label.length<=500&&(!value.children||(Array.isArray(value.children)&&value.children.length<=240&&value.children.every(validTree)));
-   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){job.activityIds??=new Set();job.activityIds.add(message.activityId);
+   if(typeof message.activityId==='string'&&message.activityId.length<=100&&typeof message.label==='string'&&validTree(message.tree)){job.activityIds=new Set();job.activityIds.add(message.activityId);
     const register=value=>{if(value.kind==='control'&&typeof value.id==='string'&&value.id.length<=100)job.activityIds.add(value.id);for(const child of value.children||[])register(child);};register(message.tree);if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;
     notify(job.port,{type:'activity-tree',activityId:message.activityId,label:message.label,tree:message.tree});
    }return;
   }
-  if(message.phase==='activity-clear'){if(binding?.source!==job.source||binding?.target!==job.target)job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
+  if(message.phase==='activity-clear'){job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
   notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
  }
- if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
+ if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){if(binding&&binding.source===job.source&&binding.target===job.target)binding.outboundActivityJob=job;notify(job.port,{type:'complete',text:message.text});}
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);
 });

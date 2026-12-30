@@ -69,37 +69,8 @@ let builderSyncPort:BridgePort|undefined;
 export function toggleBuilderActivity(activityId:string):boolean{if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 
 export type ActivityTreeNode={kind:'control'|'link'|'group'|'text';id?:string;label:string;host?:string;expanded?:boolean;children?:ActivityTreeNode[]};
-export function retainBuilderActivityTree(previous:ActivityTreeNode|undefined,next:ActivityTreeNode):ActivityTreeNode{
- if(!previous)return next;
- const clean=(value:string)=>value.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
- const detailCount=(node:ActivityTreeNode):number=>(node.kind==='text'||node.kind==='link'?1:0)+(node.children||[]).reduce((sum,child)=>sum+detailCount(child),0);
- // A collapsed control can omit its descendants from later snapshots. Match
- // controls by native identity first, then stable label; keep their subtrees
- // and use the newer expansion state when that control is actually present.
- const identity=(node:ActivityTreeNode):string=>{
-  const label=clean(node.label).replace(/^searching (\d+ websites?)$/,'searched $1');
-  if(node.kind==='group')return 'group|'+((node.children||[]).map(identity).find(key=>key.startsWith('control|')||key.startsWith('group|'))??'');
-  return node.kind+'|'+label+(node.kind==='link'?'|'+(node.host||''):'');
- };
- const matches=(a:ActivityTreeNode,b:ActivityTreeNode)=>a.kind===b.kind&&((a.id&&a.id===b.id)||identity(a)===identity(b));
- const merge=(older:ActivityTreeNode,newer:ActivityTreeNode):ActivityTreeNode=>{
-  const children=[...(newer.children||[])],used=new Set<number>();
-  for(const child of older.children||[]){
-   let at=children.findIndex((candidate,index)=>!used.has(index)&&child.id&&candidate.id===child.id&&candidate.kind===child.kind);
-   if(at<0)at=children.findIndex((candidate,index)=>!used.has(index)&&matches(child,candidate));
-   if(at<0){children.push(child);used.add(children.length-1);}
-   else{children[at]=merge(child,children[at]);used.add(at);}
-  }
-  return {...newer,...(children.length?{children}:{})};
- };
- if(matches(previous,next)||previous.kind==='group'&&next.kind==='group')return merge(previous,next);
- // ChatGPT replaces its detailed live activity panel with a compact elapsed-time
- // disclosure at completion. Keep the last detailed panel nested under that summary.
- if(next.kind==='control'&&/^worked for \d{1,4}[sm]$/i.test(next.label)&&detailCount(previous)>0){
-  const children=[...(next.children||[])],at=children.findIndex(child=>matches(child,previous));
-  if(at<0)children.push(previous);else children[at]=merge(previous,children[at]);
-  return {...next,children};
- }
+export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,next:ActivityTreeNode):ActivityTreeNode{
+ // A native snapshot replaces the previous snapshot, including removed controls and children.
  return next;
 }
 export type BuilderSyncEvent=
@@ -112,6 +83,7 @@ export type BuilderSyncEvent=
  | {type:'manual-activity-content';id:string;activityId:string;label:string;text:string}
  | {type:'manual-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
  | {type:'manual-activity-clear';id:string}
+ | {type:'outbound-activity-clear';id:string}
  | {type:'outbound-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
  | {type:'outbound-progress';id:string;message:string}
  | {type:'manual-progress'|'manual-error';id:string;message:string}
@@ -148,7 +120,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void):()=>voi
     else if(event.type==='manual-activity-content'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.text==='string'&&event.text.length<=20000)onEvent({type:'manual-activity-content',id,activityId:event.activityId,label:event.label,text:event.text});
     else if(event.type==='outbound-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'outbound-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='outbound-progress'&&typeof event.message==='string'&&event.message.startsWith('LIVE DIAG '))onEvent({type:'outbound-progress',id,message:event.message});
-    else if(event.type==='manual-activity-clear')onEvent({type:'manual-activity-clear',id});
+    else if(event.type==='manual-activity-clear'||event.type==='outbound-activity-clear')onEvent({type:event.type,id});
     else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});

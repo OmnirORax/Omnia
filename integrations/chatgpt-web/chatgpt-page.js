@@ -176,6 +176,7 @@
   // activity panel. Counting arbitrary message action buttons made this climb
   // to the whole turn, mixing activity, prompt and answer into one raw block.
   for(let region=node?.parentElement,depth=0;region&&depth<9;region=region.parentElement,depth++){
+   if(region.matches('main,[role="main"],body'))break;
    if(!visible(region)||region.closest(excluded))continue;
    if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
    const text=normalized(region.innerText||region.textContent);
@@ -189,11 +190,21 @@
   // narrowest small wrapper rather than falling back to the assistant turn.
   let region=node;
   for(let depth=0;region&&depth<4;depth++,region=region.parentElement){
+   if(region.matches('main,[role="main"],body'))break;
    if(!visible(region)||region.closest(excluded))continue;
    if([...region.querySelectorAll(assistantBoundary)].some(item=>/^(chatgpt said|assistant|assistant response):?$/i.test(normalized(item.textContent||item.innerText))))continue;
    const text=normalized(region.innerText||region.textContent);
    if(text.length>label.length+2&&text.length<=50000)return region;
   }
+  if(visible(node)&&isActivityDisclosure(node))return node;
+ }
+ function nativeActivityExpansion(node,panels=[]){
+  const aria=node.getAttribute('aria-expanded'),state=node.getAttribute('data-state');
+  if(aria==='true'||aria==='false')return aria==='true';
+  if(state==='open'||state==='closed')return state==='open';
+  if(node.tagName==='DETAILS')return Boolean(node.open);
+  if(node.tagName==='SUMMARY'&&node.parentElement?.tagName==='DETAILS')return Boolean(node.parentElement.open);
+  return panels.length>0;
  }
  function serializeActivityTree(root,activityAnchor){
    // The discovery/control path is unchanged. Bound only serialization:
@@ -221,14 +232,14 @@
    };
    let count=0;const excluded='form,nav,aside,header,footer,[role="navigation"],[role="toolbar"],[role="dialog"],[role="menu"],[hidden],.sr-only,[contenteditable="true"],textarea';
    const disclosureSelector=activityDisclosureSelector,consumedPanels=new WeakSet();
-   const rendered=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const style=getComputedStyle(node);return style.display!=='none'&&style.visibility!=='hidden';};
+   const rendered=node=>{if(!visible(node))return false;for(let current=node;current;current=current.parentElement){const style=getComputedStyle(current);if(style.display==='none'||style.visibility==='hidden')return false;if(current===node&&current.getClientRects&&[...current.getClientRects()].every(rect=>rect.width===0||rect.height===0))return false;if(current===root)break;}return true;};
    // ChatGPT's disclosure button and its revealed panel are often sibling
    // branches, not descendants of the button and not connected by aria-controls.
    // Associate only the nearest wrapper containing exactly one disclosure,
    // so nested activity stays nested and unrelated turn text stays outside.
    function controlledPanels(control){
     const targetId=control.getAttribute('aria-controls');
-    if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target))return [target];}
+    if(targetId){const target=document.getElementById(targetId);if(target&&root.contains(target)&&rendered(target)&&!excludedMessage(target))return [target];}
     for(let parent=control.parentElement,depth=0;parent&&root.contains(parent)&&depth<7;parent=parent.parentElement,depth++){
      const branches=[...parent.children],index=branches.findIndex(branch=>branch===control||branch.contains(control));
      if(index<0)continue;
@@ -261,10 +272,11 @@
     if(control){
      const label=normalized(element.innerText||element.textContent).slice(0,500);if(!label)return null;
      let id=activityControlIds.get(element);if(!id){id='activity-'+(++activityControlSequence);activityControlIds.set(element,id);}activityControlById.set(id,element);activityControlLabelsById.set(id,label);activityControlRootsById.set(id,root);count++;
-     const expanded=element.getAttribute('aria-expanded')==='true'||element.getAttribute('data-state')==='open'||(element.tagName==='DETAILS'&&element.open);
      const panels=controlledPanels(element);
-     const children=[...element.childNodes].map(child=>walk(child,depth+1)).filter(Boolean);
-     for(const panel of panels){consumedPanels.add(panel);const content=walk(panel,depth+1);if(content)children.push(content);}
+     const expanded=nativeActivityExpansion(element,panels);
+     const children=[];
+     if(expanded){for(const panel of panels){const content=walk(panel,depth+1);if(content){if(content.kind==='group')children.push(...content.children);else children.push(content);}}}
+     for(const panel of panels)consumedPanels.add(panel);
      return {kind:'control',id,label,expanded,children};
     }
     if(anchor){const label=normalized(element.innerText||element.textContent).slice(0,2000);if(label){count++;let host='';try{host=new URL(element.href).hostname.replace(/^www\./,'');}catch{}return {kind:'link',label,host};}}
@@ -835,17 +847,27 @@
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
    let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityRegionSignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
    let activitySnapshotTimer;
-   const renderedActivityRoot=root=>Boolean(root?.isConnected&&root.getClientRects().length&&getComputedStyle(root).display!=='none'&&getComputedStyle(root).visibility!=='hidden');
+   const clearActivityTree=()=>{
+    const hadActivity=Boolean(reportedActivityTreeSignature||reportedActivitySignature||job.activityRoot);
+    reportedActivityTreeSignature='';reportedActivitySignature='';job.activityRoot=undefined;job.activityId=undefined;job.activityLabel=undefined;
+    if(hadActivity)void report(job,'progress',{phase:'activity-clear'});
+   };
    const publishActivityTree=()=>{
-    const root=job.activityRoot;if(!renderedActivityRoot(root))return;
-    const tree=serializeActivityTree(root,activityControlById.get(job.activityId));if(!tree)return;
+    if(active!==job&&activityJob!==job)return;
+    const activity=publicActivityStatus(ourUser?.node||plainUser,beforeActivity);
+    const root=activity&&findActivityRegion(activity.node,activity.label);
+    if(!root||!visible(root)||!activity.control){clearActivityTree();return;}
+    const tree=serializeActivityTree(root,activity.node);
+    if(!tree){clearActivityTree();return;}
+    job.activityRoot=root;job.activityId=activity.id;job.activityLabel=activity.label;
     const signature=JSON.stringify(tree);
-    if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
+    if(signature.length<=50000&&signature!==reportedActivityTreeSignature){
      reportedActivityTreeSignature=signature;
-     void report(job,'progress',{phase:'activity-tree',activityId:job.activityId||'activity-status',label:job.activityLabel||'ChatGPT activity',tree});
+     void report(job,'progress',{phase:'activity-tree',activityId:activity.id,label:activity.label,tree});
     }
    };
-   const scheduleActivityTree=()=>{clearTimeout(activitySnapshotTimer);activitySnapshotTimer=setTimeout(publishActivityTree,120);};
+   job.publishActivityTree=publishActivityTree;
+   const scheduleActivityTree=()=>{if(activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
     if(!element)return false;
@@ -872,7 +894,7 @@
       else if(plainUser)streamBranchChanged=true;
      }
      const activityRoot=job.activityRoot;
-     if(activityRoot&&records.some(record=>{const target=record.target?.nodeType===1?record.target:record.target?.parentElement;return target&&(activityRoot===target||activityRoot.contains(target)||target.contains?.(activityRoot)||[...record.addedNodes].some(node=>node===activityRoot||activityRoot.contains(node)||node.contains?.(activityRoot)));}))scheduleActivityTree();
+     if(job.completed||activityRoot&&records.some(record=>{const target=record.target?.nodeType===1?record.target:record.target?.parentElement;return target&&(activityRoot===target||activityRoot.contains(target)||target.contains?.(activityRoot)||[...record.addedNodes].some(node=>node===activityRoot||activityRoot.contains(node)||node.contains?.(activityRoot)));}))scheduleActivityTree();
      if(!job.completed&&streamBranchChanged&&job.binding&&plainUser&&visible(plainUser)){
       const preview=plainStreamingText(plainUser,beforeCopies);
       if(preview&&preview!==streamed&&preview.length<=200_000){
@@ -881,7 +903,7 @@
       }
      }
     });
-    observer.observe(document.body,{subtree:true,childList:true,characterData:true});job.observer=observer;
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-expanded','aria-hidden','data-state','hidden','open','class','style']});job.observer=observer;
    }
    while(active===job&&Date.now()-start<20*60_000){
     if(job.binding){
@@ -922,7 +944,9 @@
       if(samples.length)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-samples candidates='+publicActivityCandidates().length+'; text='+JSON.stringify(samples)});
      }
      if(activity?.control){
-      const node=activity.node,expanded=node.getAttribute('aria-expanded')==='true';
+      const node=activity.node,region=findActivityRegion(node,status),tree=region&&serializeActivityTree(region,node);
+      const findControl=value=>value?.id===activity.id?value:(value?.children||[]).map(findControl).find(Boolean);
+      const expanded=Boolean(findControl(tree)?.expanded??nativeActivityExpansion(node));
       const disclosureEvidence=node.getAttribute('aria-expanded')!==null||Boolean(node.getAttribute('aria-controls'))||node.getAttribute('data-state')!==null||Boolean(knownPublicActivity(node.innerText||node.textContent));
       const signature=activity.id+'|'+status+'|'+expanded+'|'+disclosureEvidence;
       if(signature!==reportedActivitySignature){
@@ -945,18 +969,9 @@
       }
       const snapshot=JSON.stringify({tag:activityRegion.tagName.toLowerCase(),role:activityRegion.getAttribute('role')||'',className:String(activityRegion.className||'').slice(0,200),controls,direct,ancestors});
       if(snapshot!==reportedActivityRegionSignature){reportedActivityRegionSignature=snapshot;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-region '+snapshot.slice(0,7000)});}
-      if(!job.activityRoot||!job.activityRoot.isConnected||!visible(job.activityRoot)||!job.activityRoot.contains(activity.node)){job.activityRoot=activityRegion;job.activityLabel=status;}
-      job.activityId=activity.id||'activity-status';job.activityLabel=job.activityLabel||status;
-      const treeRoot=job.activityRoot;
-      const tree=serializeActivityTree(treeRoot,activity.node),signature=tree?JSON.stringify(tree):'';
-      if(signature&&signature.length<=50000&&signature!==reportedActivityTreeSignature){
-       reportedActivityTreeSignature=signature;
-       void report(job,'progress',{phase:'activity-tree',activityId:activity.id||'activity-status',label:job.activityLabel||status,tree});
-      }
-     }else if(!activity){
-      if(reportedActivitySignature){reportedActivitySignature='';if(job!==activityJob){activityControlById.clear();activityControlLabelsById.clear();job.activityRoot=undefined;}void report(job,'progress',{phase:'activity-clear'});}
-      reportedActivityRegionSignature='';
-      reportedActivityTreeSignature='';
+      publishActivityTree();
+     }else{
+      clearActivityTree();reportedActivityRegionSignature='';
      }
     }
     if(!ourUser&&!plainUser&&now-lastProgress>=5000){lastProgress=now;void report(job,'progress',{message:'Waiting for submitted turn ('+turnDiagnostics(prompt,messages)+', exact prompt: '+plainCount+')…',phase:'submitted'});}
@@ -975,7 +990,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){active=undefined;job.completed=true;activityJob=job;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -1009,7 +1024,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;
+       job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
@@ -1082,30 +1097,11 @@
    const clickedLabel=normalized(node.innerText||node.textContent).slice(0,180);
    node.click();respond({accepted:true});
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle clicked='+JSON.stringify(clickedLabel)+'; connected='+node.isConnected});
-   setTimeout(()=>{
-    // Clicking a React disclosure can replace the button itself. Re-find the
-    // same control in the still-connected activity root instead of abandoning
-    // the post-click snapshot when the original node was detached.
-    let currentNode=node;
-    if(!currentNode?.isConnected||!visible(currentNode)){
-     const label=activityControlLabelsById.get(message.activityId);
-     if(label&&controlRoot?.isConnected)currentNode=[...controlRoot.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]')].find(candidate=>visible(candidate)&&isActivityDisclosure(candidate)&&normalized(candidate.innerText||candidate.textContent).slice(0,500)===label);
-    }
-    const ownLabel=normalized(currentNode?.innerText||currentNode?.textContent).slice(0,500);
-    const activityLabel=knownPublicActivity(currentNode?.innerText||currentNode?.textContent)||ownLabel;
-    const activityRegion=currentNode?findActivityRegion(currentNode,activityLabel):undefined;
-    // Keep the original full activity root when a nested disclosure is toggled;
-    // narrowing it to the clicked row would discard its parent/neighbor groups.
-    const treeRoot=controlRoot?.isConnected&&visible(controlRoot)?controlRoot:
-     (job.activityRoot?.isConnected&&visible(job.activityRoot)?job.activityRoot:activityRegion);
-    if(treeRoot){job.activityRoot=treeRoot;activityControlRootsById.set(message.activityId,treeRoot);}
-    job.activityId=message.activityId;job.activityLabel=activityLabel;
-    if(treeRoot){const tree=serializeActivityTree(treeRoot,currentNode);if(tree){const serialized=JSON.stringify(tree);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG activity-toggle result label='+JSON.stringify(ownLabel)+'; controlFound='+Boolean(currentNode)+'; regionChars='+normalized(treeRoot.innerText||treeRoot.textContent).length+'; treeChars='+serialized.length+'; treeHasMore='+/more/i.test(serialized)+'; region='+normalized(treeRoot.innerText||treeRoot.textContent).slice(0,1200)});void report(job,'progress',{phase:'activity-tree',activityId:message.activityId,label:job.activityLabel||ownLabel,tree});}}
-   },250);
+   setTimeout(()=>job.publishActivityTree?.(),250);
    return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
-  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id)activityJob=undefined;return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if(message?.type==='omnium-send-start'){
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
