@@ -70,7 +70,8 @@ const documentLinkTheme=EditorView.theme({
 });
 
 class DocumentMediaWidget extends WidgetType {
- constructor(readonly kind:string,readonly url:string,readonly label:string){super();}
+ readonly kind:string;readonly url:string;readonly label:string;
+ constructor(kind:string,url:string,label:string){super();this.kind=kind;this.url=url;this.label=label;}
  eq(other:DocumentMediaWidget){return this.kind===other.kind&&this.url===other.url&&this.label===other.label;}
  toDOM(){
   const wrapper=document.createElement('span');wrapper.className='document-response-media';
