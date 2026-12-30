@@ -574,7 +574,8 @@
   if(url.protocol!=='https:')return '';
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||'';
   const visibleName=node.getAttribute('title')||node.getAttribute('aria-label')||rawText(node);
-  const fromPath=decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1)||'download');
+  let fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
+  try{fromPath=decodeURIComponent(fromPath);}catch{}
   const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open|file)$/i.test(visibleName)?'':visibleName)||fromPath;
   let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
   if(!name||name==='.')name='download';
