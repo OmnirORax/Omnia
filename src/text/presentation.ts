@@ -2,6 +2,8 @@ import {builderIconPath} from './builderIcon.ts';
 import {StateEffect,StateField} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import type {SyntaxNode} from '@lezer/common';
+import type {Text} from '@codemirror/state';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { fromSource,glyphField,glyphIndexAt,sliceSource } from './source.ts';
 import { markdownHTML } from './markdown.ts';
@@ -11,6 +13,53 @@ import type { World,Structure } from '../core/model.ts';
 export const refreshDocumentGlyphs=StateEffect.define<void>();
 const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
+
+function documentLink(doc:Text,node:SyntaxNode){
+ const url=node.name==='URL'?node:node.getChild('URL');
+ if(!url)return;
+ const raw=doc.sliceString(url.from,url.to).replace(/^<|>$/g,'');
+ const destination=/^[a-z][a-z0-9+.-]*:/i.test(raw)?raw:/^www\./i.test(raw)?'https://'+raw:node.name==='Autolink'&&raw.includes('@')?'mailto:'+raw:'';
+ let href:string;
+ try{
+  const parsed=new URL(destination);
+  if(!['http:','https:','mailto:'].includes(parsed.protocol))return;
+  href=parsed.href;
+ }catch{return;}
+ let from=url.from,to=url.to;
+ if(node.name==='Link'){
+  const [open,close]=node.getChildren('LinkMark');
+  if(!open||!close)return;
+  from=open.to;to=close.from;
+ }
+ if(from>=to)return;
+ const title=node.getChild('LinkTitle');
+ return {from,to,attributes:{href,target:'_blank',rel:'noopener noreferrer',tabindex:'0',contenteditable:'false',
+  title:title?doc.sliceString(title.from+1,title.to-1):href}};
+}
+
+function documentLinkElement(target:EventTarget|null){
+ const anchor=(target instanceof Element?target.closest('a.document-external-link'):null);
+ return anchor instanceof HTMLAnchorElement?anchor:undefined;
+}
+
+const documentLinkEvents=EditorView.domEventHandlers({
+ mousedown(event){
+  if(event.button!==0||event.altKey||event.shiftKey||!documentLinkElement(event.target))return false;
+  event.preventDefault();
+  return true;
+ },
+ click(event){
+  const anchor=documentLinkElement(event.target);
+  if(!anchor)return false;
+  event.preventDefault();
+  if(!event.altKey&&!event.shiftKey)window.open(anchor.href,'_blank','noopener,noreferrer');
+  return true;
+ },
+
+});
+const documentLinkTheme=EditorView.theme({
+ '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline',textUnderlineOffset:'0.17em',cursor:'pointer'},
+});
 
 class ChatRoleWidget extends WidgetType {
   readonly role:string;
@@ -129,10 +178,23 @@ export function documentTablePresentation(read:()=>World){
 }
 
 export function documentPresentation(read: () => World) {
-  return ViewPlugin.fromClass(class {
+  return [documentLinkEvents,documentLinkTheme,ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     world:World|undefined;nodes=new Map<string,Structure>();assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
-    constructor(view: EditorView) { this.decorations = this.build(view); }
+    openFocusedLink=(event:KeyboardEvent)=>{
+      if(event.key!=='Enter')return;
+      const anchor=documentLinkElement(this.view.dom.ownerDocument.activeElement);
+      if(!anchor||!this.view.dom.contains(anchor))return;
+      event.preventDefault();
+      event.stopPropagation();
+      window.open(anchor.href,'_blank','noopener,noreferrer');
+    };
+    constructor(readonly view:EditorView){
+      this.decorations=this.build(view);
+      // A focused link takes Enter before the editor's newline key binding.
+      view.dom.addEventListener('keydown',this.openFocusedLink,true);
+    }
+    destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
@@ -141,6 +203,7 @@ export function documentPresentation(read: () => World) {
       let glyphs:ReturnType<typeof createGlyphPresentation>|undefined;
       const allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:view.state.doc.lineAt(r.from).from,to:view.state.doc.lineAt(r.to).to}));
       const ranges: import('@codemirror/state').Range<Decoration>[] = [];
+      const linksSeen=new Set<number>();
       for (const visible of view.visibleRanges) {
         const roleLines:{from:number;to:number}[]=[];
         const doc=view.state.doc;
@@ -157,7 +220,20 @@ export function documentPresentation(read: () => World) {
           return false;
         }});
         tree.iterate({ from: visible.from, to: visible.to, enter: node => {
-          if(roleLines.some(line=>node.from>=line.from&&node.to<=line.to)||!formattingMarker.test(node.name)||node.to<=node.from||renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return;
+          if(renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return false;
+          if(node.name==='Link'||node.name==='Autolink'||node.name==='URL'&&node.node.parent?.name==='Paragraph'){
+            if(!linksSeen.has(node.from)){
+              linksSeen.add(node.from);
+              const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
+              const link=editing?undefined:documentLink(doc,node.node);
+              if(link){
+                ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
+                if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
+              }
+            }
+          }
+          if(roleLines.some(line=>node.from>=line.from&&node.to<=line.to)||!formattingMarker.test(node.name)||node.to<=node.from)return;
           const active=selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
           if (!active) {
             let to=node.to;
@@ -179,5 +255,5 @@ export function documentPresentation(read: () => World) {
       }
       return Decoration.set(ranges, true);
     }
-  }, { decorations: value => value.decorations });
+  }, { decorations: value => value.decorations })];
 }

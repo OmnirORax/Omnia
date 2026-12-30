@@ -29,7 +29,7 @@ import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
-import { Strikethrough, Table, TaskList } from '@lezer/markdown';
+import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
@@ -1200,7 +1200,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
-      const sources=requestCitations.length?'\n\n**Web sources**\n'+requestCitations.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+']('+c.url+')').join('\n')+'\n':'';
+      const sources=requestCitations.length?'\n\n**Web sources**\n'+requestCitations.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+'](<'+c.url.replace(/[<>\s]/g,char=>encodeURIComponent(char))+'>)').join('\n')+'\n':'';
       const proposals=workspace&&coverage&&!connectedChat(requestWorld,origin)?.frozen?readEditProposals(requestWorld,origin,result.text):[];
       const clean=coverage?visibleEditReply(result.text).trimEnd():result.text;
       const reply=clean||(proposals.length?'Edit proposed. Review the highlighted changes.':'No readable reply.');
@@ -1255,7 +1255,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const documentEditing=[
     history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
-    markdown({extensions:[Strikethrough,TaskList,Table],addKeymap:false}),documentTablePresentation(read),
+    markdown({extensions:[Autolink,Strikethrough,TaskList,Table],addKeymap:false}),documentTablePresentation(read),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
