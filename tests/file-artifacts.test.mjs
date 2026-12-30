@@ -48,3 +48,12 @@ test('document presentation restores file metadata and keeps native download nav
  assert.ok(presentation.includes("if(anchor.dataset.documentFile==='true')return false"));
  assert.ok(presentation.includes("document-file-artifact"));
 });
+
+test('Builder preserves file links nested inside button-like ChatGPT attachment cards',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('function markdown(node)'),page.indexOf('function contentText'));
+ assert.ok(branch.includes("node.matches('button,[role=\"button\"]')&&layoutVisible(node)"));
+ assert.ok(branch.includes("[...node.querySelectorAll('a[href]')].map(fileArtifactMarkdown)"));
+ assert.ok(branch.includes("if(files.length)return files.join('\\n')"));
+ assert.ok(page.includes("String(card.innerText||card.textContent||'')"));
+});
