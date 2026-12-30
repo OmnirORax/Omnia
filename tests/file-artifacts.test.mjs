@@ -65,6 +65,17 @@ test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });
 
+test('Document presentation accepts only validated sandbox file destinations',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ const start=presentation.indexOf('function documentLink('),end=presentation.indexOf('function documentLinkElement',start);
+ const branch=presentation.slice(start,end);
+ assert.ok(branch.includes("parsed.protocol==='sandbox:'"));
+ assert.ok(branch.includes("Boolean(file)"));
+ assert.ok(branch.includes("parsed.pathname.startsWith('/mnt/data/')"));
+ assert.ok(branch.includes("!parsed.search&&!parsed.hash"));
+ assert.ok(branch.includes("part==='..'"));
+});
+
 test('Builder preserves sandbox download links and associates them with table rows',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
