@@ -142,7 +142,7 @@ class DocumentResponseWidget extends WidgetType {
   const interactive=!w.disabled;
   if(interactive){span.contentEditable='false';span.dataset.inputOwner='';span.dataset.uiControl='';}
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
-  span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
+  span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
   if(w.kind==='dropdown'){
    const select=document.createElement('select'),status=document.createElement('span');
    select.setAttribute('aria-label',w.label);select.disabled=w.disabled;
@@ -210,13 +210,21 @@ class DocumentResponseWidget extends WidgetType {
    return span;
   }
   const content=interactive&&w.kind==='choice'?document.createElement('button'):document.createElement('span');
-  content.style.cssText='display:inline-flex;align-items:center;gap:0.4em;color:inherit;font:inherit;background:none;border:0;padding:0;text-align:left';
+  content.style.cssText='display:inline-flex;align-items:center;gap:0.5em;color:inherit;font:inherit;background:none;border:0;box-shadow:none;padding:0;text-align:left';
   span.append(content);
-  const label=document.createElement('span');label.textContent=w.label;content.append(label);
+  const label=document.createElement('span');label.textContent=w.label;
   if(w.kind==='choice'){
-   const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');content.append(indicator);
+   const indicator=document.createElement('span');indicator.setAttribute('aria-hidden','true');
+   indicator.style.cssText='display:inline-grid;place-items:center;box-sizing:border-box;width:1em;height:1em;flex:none;border:1px solid currentColor;border-radius:'+(w.variant==='radio'?'50%':'2px');
+   if(w.checked!==false){
+    const fill=document.createElement('span');fill.className='dom-checkbox-fill';fill.style.cssText='grid-area:auto;width:60%;height:'+(w.checked==='mixed'?'20%':'60%')+';border-radius:'+(w.variant==='radio'?'50%':'1px');indicator.append(fill);
+   }
+   content.append(indicator,label);
+   if(w.disabled)indicator.style.opacity='0.5';
+  }else{
+   content.append(label);
+   const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
   }
-  const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
   if(content instanceof HTMLButtonElement&&w.kind==='choice'){
    content.type='button';content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
    const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
