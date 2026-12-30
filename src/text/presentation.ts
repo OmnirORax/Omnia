@@ -57,8 +57,22 @@ const documentLinkEvents=EditorView.domEventHandlers({
  },
 
 });
+class DocumentLinkIndicator extends WidgetType {
+ toDOM(){
+  const ink=document.createElement('span');
+  // The document pixel painter enrolls this glyph alongside the link label.
+  ink.className='document-link-indicator cm-image-palette';
+  ink.setAttribute('aria-hidden','true');
+  ink.textContent='↗';
+  return ink;
+ }
+ ignoreEvent(){return false;}
+}
+const documentLinkIndicator=Decoration.widget({widget:new DocumentLinkIndicator(),side:1});
+
 const documentLinkTheme=EditorView.theme({
  '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline',textUnderlineOffset:'0.17em',cursor:'pointer'},
+ '.document-link-indicator':{display:'inline-block',inlineSize:'1em',textIndent:'0',marginInlineEnd:'0.22em',fontFamily:'DejaVu Sans, Segoe UI Symbol, Apple Symbols, sans-serif',fontWeight:'700'},
 });
 
 class ChatRoleWidget extends WidgetType {
@@ -227,7 +241,8 @@ export function documentPresentation(read: () => World) {
               const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
               const link=editing?undefined:documentLink(doc,node.node);
               if(link){
-                ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:link.attributes}).range(link.from,link.to));
+                ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',inclusiveStart:true,attributes:link.attributes}).range(link.from,link.to));
+                ranges.push(documentLinkIndicator.range(link.from));
                 if(link.from>node.from)ranges.push(Decoration.replace({}).range(node.from,link.from));
                 if(link.to<node.to)ranges.push(Decoration.replace({}).range(link.to,node.to));
               }
