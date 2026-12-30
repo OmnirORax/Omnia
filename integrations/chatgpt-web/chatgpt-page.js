@@ -563,7 +563,7 @@
  }
 
  function fileDomDiagnostics(root){
-  const selector='a[href],button,[role="button"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
+  const selector='a[href],button,[role="button"],div,span,[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
   const candidates=[...root.querySelectorAll(selector)].filter(node=>{
    const text=normalized(node.innerText||node.textContent);
    return node.matches('a[href],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
@@ -587,7 +587,7 @@
   let node=promptLeaf?.nodeType===1?promptLeaf:promptLeaf?.parentElement;
   for(let depth=0;node&&depth<32;depth++,node=node.parentElement){
    if(node.matches('html,body,main,[role="main"],nav,aside'))break;
-   const candidates=[...node.querySelectorAll('a[href],button,[role="button"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')];
+   const candidates=[...node.querySelectorAll('a[href],button,[role="button"],div,span,[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')];
    if(candidates.some(item=>{
     const value=normalized(item.innerText||item.textContent)+' '+(item.getAttribute('aria-label')||'')+' '+(item.getAttribute('title')||'');
     return /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(value)||/download description/i.test(value)||item.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
