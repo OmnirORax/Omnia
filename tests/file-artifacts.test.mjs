@@ -71,8 +71,8 @@ test('Builder inspects file cards on both marked and plain correlated response p
  assert.ok(page.includes('function plainFileDiagnosticRoot(promptLeaf)'));
  assert.ok(page.includes("querySelectorAll('a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
  assert.ok(page.includes("const selector='a[href],button,[role=\"button\"],[role=\"link\"],div,span,[data-file-id]"));
- assert.ok(page.includes('parentReactProps'));
- assert.ok(page.includes('parentOuter:parent?.outerHTML.slice(0,1200)'));
+ assert.ok(page.includes('const reactKey=propertyNames.find(name=>name.indexOf(\'__reactProps$\')===0)'));
+ assert.ok(page.includes('parentOuter:parent?.outerHTML.slice(0,900)'));
  assert.ok(page.includes('/download|file|artifact/i.test(text+'));
  assert.ok(page.includes("destination=url.origin+url.pathname"));
  assert.ok(page.includes("message:'LIVE DIAG file-dom '"));
