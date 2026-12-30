@@ -589,7 +589,20 @@
    const row=node.closest('tr,[role="row"]');
    const href=node.getAttribute('href')||node.getAttribute('data-href')||node.getAttribute('data-d-href')||'';
    const serialized=fileArtifactMarkdown(node);
-   return {tag:node.tagName,role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,160),href:href.slice(0,700),protocol:/^[a-z][a-z0-9+.-]*:/i.exec(href)?.[0]||'',download:node.getAttribute('download')||'',row:normalized(row?.innerText||'').slice(0,320),fileDetected:!!serialized,fileMarkdown:serialized?.slice(0,900)};
+   const propsFor=target=>{
+    const key=Object.keys(target).find(name=>name.indexOf('__reactProps')===0);
+    const props=key&&target[key]&&typeof target[key]==='object'?target[key]:null;
+    const values={};
+    if(props)for(const name of Object.keys(props).slice(0,80)){
+     const value=props[name];
+     if(/href|url|link|file|download|children|action|target|data/i.test(name))
+      values[name]=typeof value==='string'||typeof value==='number'?String(value).slice(0,700):value&&typeof value==='object'?Object.keys(value).slice(0,50):typeof value;
+    }
+    return {keys:props?Object.keys(props).slice(0,80):[],values};
+   };
+   const ancestors=[];
+   for(let parent=node,depth=0;parent&&depth<5;parent=parent.parentElement,depth++)ancestors.push({tag:parent.tagName,attrs:[...parent.attributes].map(x=>[x.name,x.value.slice(0,700)]),react:propsFor(parent),outer:parent.outerHTML.slice(0,1800)});
+   return {tag:node.tagName,role:node.getAttribute('role')||'',label:normalized(node.innerText||node.textContent).slice(0,160),href:href.slice(0,700),protocol:/^[a-z][a-z0-9+.-]*:/i.exec(href)?.[0]||'',download:node.getAttribute('download')||'',row:normalized(row?.innerText||'').slice(0,320),attrs:[...node.attributes].map(x=>[x.name,x.value.slice(0,700)]),react:propsFor(node),ancestors,fileDetected:!!serialized,fileMarkdown:serialized?.slice(0,900)};
   });
   return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800)},fileLinks,interactive:nodes.map(describe)};
  }
