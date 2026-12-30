@@ -102,7 +102,14 @@
  function isActivityDisclosure(node){
   if(!node?.matches?.('button,[role="button"],summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return false;
   if(node.matches('summary,[aria-expanded],[aria-controls],[data-state][tabindex]'))return true;
-  return Boolean(knownPublicActivity(node.innerText||node.textContent));
+  if(knownPublicActivity(node.innerText||node.textContent))return true;
+  // ChatGPT's completed tool transcript uses a separate expandable group
+  // (e.g. "Searched the web, used Github, and used Supabase") inside the
+  // activity region. Its header has no ARIA disclosure attributes and is not
+  // one of the transient public activity labels. Recognize controls only
+  // inside this dedicated tool-group wrapper so the serializer can associate
+  // their sibling panels and preserve the complete nested tool history.
+  return Boolean(node.matches('button,[role="button"]')&&node.closest('.chatgpt-dil-tool-group'));
  }
  function publicActivityCandidates(){
   
