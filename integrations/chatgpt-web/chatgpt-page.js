@@ -611,7 +611,7 @@
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
   const root=card||node;
-  const anchor=node.matches('a[href]')?node:root.querySelector('a[href]');
+  const anchor=node.matches('a[href],[role="link"][href]')?node:root.querySelector('a[href],[role="link"][href]');
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
    root.querySelector('['+name+']')?.getAttribute(name)||'';
   const raw=anchor?.getAttribute('href')||attr('data-download-url')||attr('data-url')||attr('data-href')||'';
@@ -719,7 +719,7 @@
   if(tag==='S'||tag==='DEL'||tag==='STRIKE')return wrap('~~');
   if(tag==='BR')return '  \n';
   if(tag==='HR')return '---';
-  if(tag==='A'){
+  if(tag==='A'||node.matches('[role="link"]')){
    const file=fileArtifactMarkdown(node);
    if(file)return file;
    if(node.querySelector('img,audio,video'))return children();
@@ -1374,10 +1374,13 @@
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
-     const fileRoot=visible(plainUser)?plainFileDiagnosticRoot(plainUser):null;
-     if(fileRoot){const fileDiagnostics=JSON.stringify(fileDomDiagnostics(fileRoot));if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom plain '+fileDiagnostics.slice(0,12000)});}}
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer?plainStreamingText(plainUser,beforeCopies):'';
+     const fileRoot=match.answer?.node||plainStreamNode;
+     if(fileRoot&&fileRoot.nodeType===1){
+      const fileDiagnostics=JSON.stringify(fileDomDiagnostics(fileRoot));
+      if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom response '+fileDiagnostics.slice(0,12000)});}
+     }
      if(match.answer){
       const roots=match.answer.mediaRoots||[match.answer.node];
       const media=roots.flatMap(root=>[...(root.matches('img,audio,video,iframe,[role="img"],canvas')?[root]:[]),...root.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')]).slice(0,20).map(node=>{
