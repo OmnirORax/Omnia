@@ -563,8 +563,8 @@
  }
 
  function fileArtifactMarkdown(node){
-  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file"],[data-testid*="artifact"]');
-  const download=node.hasAttribute('download')||node.matches('[data-testid*="download"],[aria-label*="download" i],[title*="download" i]')||Boolean(card);
+  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]');
+  const download=node.hasAttribute('download')||node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||Boolean(card);
   if(!download)return '';
   const raw=node.getAttribute('href')||'';
   let url;
@@ -573,16 +573,17 @@
   // reopening. Never serialize them as if they were durable file access.
   if(url.protocol!=='https:')return '';
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||'';
-  const downloadName=node.getAttribute('download')||attr('data-file-name')||node.getAttribute('title')||rawText(node);
-  const fromPath=url.pathname.split('/').filter(Boolean).at(-1)||'download';
+  const visibleName=node.getAttribute('title')||node.getAttribute('aria-label')||rawText(node);
+  const fromPath=decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1)||'download');
+  const downloadName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||(/^(?:download|open|file)$/i.test(visibleName)?'':visibleName)||fromPath;
   let name=String(downloadName||fromPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255);
   if(!name||name==='.')name='download';
   const extension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
   const known={pdf:'application/pdf',txt:'text/plain',md:'text/markdown',csv:'text/csv',json:'application/json',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',doc:'application/msword',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xls:'application/vnd.ms-excel',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',ppt:'application/vnd.ms-powerpoint',zip:'application/zip',html:'text/html',xml:'application/xml'};
-  const mimeType=attr('data-mime-type')||attr('data-content-type')||node.getAttribute('type')||known[extension]||'';
+  const mimeType=attr('data-mime-type')||attr('data-content-type')||attr('data-file-type')||node.getAttribute('type')||known[extension]||'';
   const rawSize=attr('data-file-size')||attr('data-size')||attr('data-bytes');
   const size=rawSize&&/^\d+$/.test(rawSize)?Number(rawSize):undefined;
-  const id=attr('data-file-id')||url.pathname;
+  const id=attr('data-file-id')||url.origin+url.pathname;
   const metadata={id,name,...(mimeType.includes('/')?{mimeType}:{}),...(Number.isSafeInteger(size)&&size>=0?{size}:{})};
   const marker='omnium-file:'+encodeURIComponent(JSON.stringify(metadata));
   const label=mdEscape(name).replace(/[\[\]]/g,ch=>'\\'+ch);
