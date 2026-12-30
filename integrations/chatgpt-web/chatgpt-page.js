@@ -627,7 +627,7 @@
    const source=node.currentSrc||node.getAttribute('src')||node.querySelector('source[src]')?.getAttribute('src');
    try{
     const url=new URL(source,location.href);
-    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,'\\if(tag==='IMG')return mdEscape(node.getAttribute('alt')||'');')+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
+    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,'\\$&')+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
    }catch{}
    return mdEscape(label);
   }
