@@ -65,6 +65,16 @@ test('Builder recovers file cards from stable IDs when ChatGPT exposes no anchor
  assert.ok(page.includes("const file=fileArtifactMarkdown(node)"));
 });
 
+test('Builder preserves sandbox download links and associates them with table rows',()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
+ assert.ok(branch.includes("node.closest('tr,[role=\"row\"]')"));
+ assert.ok(branch.includes("attr('data-d-href')||attr('data-d-url')"));
+ assert.ok(branch.includes("raw.match(/^sandbox:\\/mnt\\/data\\/([A-Za-z0-9._/-]+)$/i)"));
+ assert.ok(branch.includes("url.protocol==='sandbox:'"));
+ assert.ok(branch.includes("part==='..'"));
+});
+
 test('Builder recovers native attachment URLs and metadata from React props',()=>{
  const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const branch=page.slice(page.indexOf('function fileArtifactMarkdown'),page.indexOf('function citationMarkdown'));
