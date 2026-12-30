@@ -1,8 +1,9 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseSliderPointerValue,type ResponseWidget} from './responseWidgets.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
+import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {Facet,StateEffect,StateField,Transaction} from '@codemirror/state';
@@ -166,29 +167,23 @@ class DocumentResponseWidget extends WidgetType {
   if(interactive){span.contentEditable='false';span.dataset.inputOwner='';span.dataset.uiControl='';}
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;border:1px solid currentColor;border-radius:0.4em;padding:0.08em 0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
-  if(w.kind==='dropdown'&&interactive){
-   const trigger=document.createElement('button'),select=document.createElement('select'),status=document.createElement('span');
-   trigger.type='button';trigger.textContent=w.label+' · '+responseWidgetValue(w)+' ▾';trigger.setAttribute('aria-label',w.label+': '+responseWidgetValue(w));
-   trigger.style.cssText='display:inline-flex;align-items:center;align-self:stretch;flex:1;min-height:1.3em;color:inherit;font:inherit;background:none;border:0;padding:0.05em 0.15em;cursor:pointer;text-align:left;pointer-events:auto';
-   status.setAttribute('aria-live','polite');span.append(trigger,select,status);
-   let releaseRefresh:(()=>void)|undefined;
+  if(w.kind==='dropdown'){
+   const select=document.createElement('select'),status=document.createElement('span');
+   select.setAttribute('aria-label',w.label);select.disabled=w.disabled;
+   select.append(new Option(responseWidgetValue(w),'',true,true));
+   status.setAttribute('aria-live','polite');span.append(select,status);
+   span.style.cssText='display:inline-flex;align-items:center;gap:0.25em;max-width:100%;vertical-align:middle';
+   let busy=false,releaseRefresh:(()=>void)|undefined;
    const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
-   const dropdown=bindDropdown(span,select,trigger,{embedded:true,onClose:release});this.dropdowns.set(span,()=>{dropdown.dispose();release();});
-   let busy=false;
    const report=(action:string,error:unknown)=>{status.textContent=' · failed';span.title=reportWidgetError(view,w.id,action,error);};
-   span.addEventListener('click',event=>{if(event.target===span)trigger.click();});
-   trigger.addEventListener('pointerdown',event=>event.stopPropagation());
-   trigger.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
-   trigger.addEventListener('click',async event=>{
-    event.preventDefault();event.stopPropagation();if(busy)return;
-    if(trigger.getAttribute('aria-expanded')==='true'){dropdown.close();return;}
-    busy=true;status.textContent=' · …';
+   const requestOpen=async(open:()=>void)=>{
+    if(busy||w.disabled)return;busy=true;status.textContent=' · …';
     try{
      releaseRefresh=holdBuilderWidgetRefresh(builderDocumentId(view));
-     const states=await openBuilderWidgetOptions(w.id,builderDocumentId(view)),state=states.find(item=>item.id===w.id);
+     const state=w.optionsKnown&&w.options.length?w:(await openBuilderWidgetOptions(w.id,builderDocumentId(view))).find(item=>item.id===w.id);
      if(state?.kind!=='dropdown'||!state.optionsKnown||!state.options.length)throw Error('ChatGPT did not expose dropdown options.');
      if(!span.isConnected){release();return;}
-     const options=state.options.map((option,i)=>{const item=new Option(option.label,String(i));item.disabled=option.disabled;item.selected=option.selected;return item;});
+     const options=state.options.map((option,i)=>{const item=new Option(option.label,String(i));item.disabled=option.disabled;return item;});
      select.replaceChildren(...options);
      const selected=state.options.findIndex(option=>option.selected);select.selectedIndex=selected;
      select.onchange=async()=>{
@@ -198,15 +193,44 @@ class DocumentResponseWidget extends WidgetType {
        releaseRefresh=holdBuilderWidgetRefresh(builderDocumentId(view));
        const states=await chooseBuilderWidgetOption(w.id,option.value,builderDocumentId(view)),confirmed=states.find(item=>item.id===w.id);
        if(confirmed?.kind!=='dropdown')throw Error('ChatGPT did not confirm the dropdown selection.');
-       trigger.textContent=w.label+' · '+responseWidgetValue(confirmed)+' ▾';status.textContent='';
+       status.textContent='';
        if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
       }catch(error){select.selectedIndex=selected;dropdown.sync();report('choose-option',error);}
       finally{busy=false;release();}
      };
-     dropdown.sync();status.textContent='';dropdown.open();if(trigger.getAttribute('aria-expanded')!=='true')release();
+     dropdown.sync();status.textContent='';open();if(dropdown.trigger.getAttribute('aria-expanded')!=='true')release();
     }catch(error){release();report('open-options',error);}
     finally{busy=false;}
-   });
+   };
+   const dropdown=bindDropdown(span,select,undefined,{embedded:true,onClose:release,requestOpen});this.dropdowns.set(span,()=>{dropdown.dispose();release();});
+   dropdown.trigger.addEventListener('mousedown',event=>event.stopPropagation());
+   return span;
+  }
+  if(w.kind==='slider'){
+   const row=document.createElement('label'),button=document.createElement('input'),status=document.createElement('span');
+   row.className='scene-slider scene-value-box';button.type='button';button.disabled=w.disabled;button.setAttribute('aria-label',w.label);
+   row.append(w.label,button);status.setAttribute('aria-live','polite');span.append(row,status);
+   span.style.cssText='display:inline-flex;align-items:center;gap:0.3em;max-width:100%;vertical-align:middle';
+   let confirmedValue=w.value,displayValue=w.value,pending=false,releaseRefresh:(()=>void)|undefined;
+   const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
+   const hold=()=>{releaseRefresh??=holdBuilderWidgetRefresh(builderDocumentId(view));};
+   const format=(n:number)=>n===w.value&&w.valueText?w.valueText:String(Number(n.toPrecision(8)));
+   const control=bindOperationValueControl(button,{label:w.label,min:w.min,max:w.max,step:w.step??Math.max((w.max-w.min)/100,0.000001),integer:Number.isInteger(w.min)&&Number.isInteger(w.max)&&Number.isInteger(w.step??(w.max-w.min)/100),range:row,read:()=>displayValue,format,feedback:message=>{span.title=message;},loadDial:()=>import('../ui/operationMathDial.tsx'),
+    preview:n=>{if(n!==undefined){try{hold();}catch{}}else if(!pending)release();},
+    commit:requested=>{
+     if(pending||w.disabled)return;pending=true;displayValue=requested;button.disabled=true;status.textContent=' · …';
+     void (async()=>{
+      try{
+       hold();
+       const states=await setBuilderWidgetValue(w.id,requested,builderDocumentId(view)),confirmed=states.find(item=>item.id===w.id);
+       if(confirmed?.kind!=='slider')throw Error('ChatGPT did not return this slider.');
+       confirmedValue=displayValue=confirmed.value;status.textContent='';
+       if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
+      }catch(error){displayValue=confirmedValue;status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'set-value',error);}
+      finally{pending=false;button.disabled=w.disabled;release();if(span.isConnected)control.sync();}
+     })();
+    }});
+   this.dropdowns.set(span,()=>{control();release();});
    return span;
   }
   const content=interactive&&w.kind==='choice'?document.createElement('button'):document.createElement('span');
@@ -216,54 +240,8 @@ class DocumentResponseWidget extends WidgetType {
   if(w.kind==='choice'){
    const indicator=document.createElement('span');indicator.textContent=w.checked==='mixed'?'◩':w.checked?'✓':'○';indicator.setAttribute('aria-hidden','true');content.append(indicator);
   }
-  if(w.kind==='slider'&&!interactive){
-   const meter=document.createElement('meter');meter.min=w.min;meter.max=w.max;meter.value=w.value;meter.style.width='4em';meter.setAttribute('aria-hidden','true');content.append(meter);
-  }
   const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
-  if(w.kind==='slider'&&interactive){
-   const range=document.createElement('input');range.type='range';range.min=String(w.min);range.max=String(w.max);range.step=w.step===undefined?'any':String(w.step);range.value=String(w.value);
-   range.setAttribute('aria-label',w.label);range.style.cssText='width:7em;max-width:100%;accent-color:currentColor;cursor:pointer;margin:0;touch-action:none';
-   content.insertBefore(range,value);
-   const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
-   let pointer:number|undefined,confirmedValue=w.value,releaseRefresh:(()=>void)|undefined;
-   const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
-   const hold=()=>{releaseRefresh??=holdBuilderWidgetRefresh(builderDocumentId(view));};
-   this.dropdowns.set(span,release);
-   const preview=(requested:number)=>{range.value=String(requested);value.textContent=String(Number(range.value));};
-   const previewPointer=(event:PointerEvent)=>{
-    const rect=range.getBoundingClientRect(),inset=Math.min(rect.height/2,rect.width/4);
-    if(rect.width>0)preview(responseSliderPointerValue(w.min,w.max,(event.clientX-rect.left-inset)/Math.max(1,rect.width-2*inset),w.step));
-   };
-   const commit=async()=>{
-    if(range.disabled)return;const requested=Number(range.value);
-    if(requested===confirmedValue){release();return;}
-    range.disabled=true;status.textContent=' · …';
-    try{
-     hold();
-     const states=await setBuilderWidgetValue(w.id,requested,builderDocumentId(view));
-     const confirmed=states.find(state=>state.id===w.id);if(!confirmed||confirmed.kind!=='slider')throw Error('ChatGPT did not return this slider.');
-     confirmedValue=confirmed.value;range.step=confirmed.step===undefined?'any':String(confirmed.step);range.value=String(confirmed.value);value.textContent=responseWidgetValue(confirmed);
-     if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
-     status.textContent='';span.title='Change this slider in the linked ChatGPT reply';
-    }catch(error){range.value=String(confirmedValue);value.textContent=confirmedValue===w.value?responseWidgetValue(w):String(confirmedValue);status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'set-value',error);}
-    finally{range.disabled=false;release();}
-   };
-   range.addEventListener('pointerdown',event=>{
-    if(event.button!==0||range.disabled)return;
-    event.preventDefault();event.stopPropagation();pointer=event.pointerId;
-    try{hold();range.setPointerCapture(pointer);previewPointer(event);}catch(error){pointer=undefined;release();span.title=reportWidgetError(view,w.id,'set-value',error);}
-   });
-   range.addEventListener('pointermove',event=>{if(pointer===event.pointerId){event.preventDefault();event.stopPropagation();previewPointer(event);}});
-   range.addEventListener('pointerup',event=>{
-    if(pointer!==event.pointerId)return;event.preventDefault();event.stopPropagation();previewPointer(event);pointer=undefined;void commit();
-   });
-   range.addEventListener('pointercancel',event=>{if(pointer===event.pointerId){pointer=undefined;preview(confirmedValue);release();}});
-   range.addEventListener('lostpointercapture',event=>{if(pointer===event.pointerId){pointer=undefined;void commit();}});
-   range.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
-   range.addEventListener('keydown',event=>event.stopPropagation());
-   range.addEventListener('input',()=>{value.textContent=range.value;});
-   range.addEventListener('change',()=>{if(pointer===undefined)void commit();});
-  }else if(content instanceof HTMLButtonElement&&w.kind==='choice'){
+  if(content instanceof HTMLButtonElement&&w.kind==='choice'){
    content.type='button';content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
    const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
    content.addEventListener('mousedown',event=>event.stopPropagation());

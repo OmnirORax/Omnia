@@ -750,44 +750,67 @@
  // Custom triggers need not implement HTMLElement.click() as an activation.
  // Exercise their public keyboard and pointer handlers, stopping as soon as
  // this particular popup opens (never double-toggle an open control).
+ // Observe actual DOM transitions immediately instead of waiting out a
+ // fixed delay after every successful click. Timers are only failure fallbacks.
+ async function waitDropdownCondition(check,timeout){
+  if(check())return true;
+  const root=document.documentElement||document.body;
+  if(typeof MutationObserver!=='function'||!root){await pause(timeout);return Boolean(check());}
+  return new Promise(resolve=>{
+   let done=false,timer,interval,observer;
+   const finish=value=>{if(done)return;done=true;clearTimeout(timer);clearInterval(interval);observer?.disconnect();resolve(value);};
+   observer=new MutationObserver(()=>{if(check())finish(true);});
+   observer.observe(root,{subtree:true,childList:true,attributes:true,characterData:true});
+   timer=setTimeout(()=>finish(Boolean(check())),timeout);
+   interval=setInterval(()=>{if(check())finish(true);},40);
+   if(check())finish(true);
+  });
+ }
+ // Prefer the method confirmed to work on this control last time.
+ const dropdownActivationMethods=new Map();
+ function dropdownProfile(node){return [node.tagName,node.getAttribute('role'),node.getAttribute('aria-haspopup'),node.className||''].join('|');}
  async function openResponseDropdown(entry,previous,stillCurrent,attempts){
-  const node=entry.node;
+  const node=entry.node,profile=dropdownProfile(node);
   const opened=()=>dropdownOpenState(entry.node,previous);
-  const observe=async name=>{await pause(100);const open=opened();attempts.push({method:name,open,expanded:entry.node.getAttribute('aria-expanded'),state:entry.node.getAttribute('data-state')});return open;};
+  const observe=async name=>{const open=await waitDropdownCondition(opened,90);attempts.push({method:name,open,expanded:entry.node.getAttribute('aria-expanded'),state:entry.node.getAttribute('data-state')});if(open){entry.dropdownOpenMethod=name;dropdownActivationMethods.set(profile,name);}return open;};
   if(opened())return true;
-  node.click();if(await observe('click'))return true;
-  for(const key of ['Enter',' ','ArrowDown']){
-   if(!stillCurrent()||!node.isConnected)return false;
-   if(dispatchDropdownKey(node,key)&&await observe('key:'+key))return true;
-  }
-  if(!stillCurrent()||!node.isConnected)return false;
-  // Radix-like selectors often open in pointerdown instead of click.
+  const methods=unique([entry.dropdownOpenMethod||dropdownActivationMethods.get(profile),'click','key:Enter','pointerdown','mousedown','mouse-click','key: ','key:ArrowDown'].filter(Boolean));
   const rect=node.getBoundingClientRect?.(),coords={clientX:rect?rect.left+rect.width/2:0,clientY:rect?rect.top+rect.height/2:0};
   const common={...coords,button:0,bubbles:true,cancelable:true,composed:true};
-  if(typeof PointerEvent==='function'){
-   node.dispatchEvent(new PointerEvent('pointerdown',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}));
-   const pointerOpened=await observe('pointerdown');
-   if(node.isConnected)node.dispatchEvent(new PointerEvent('pointerup',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0}));
-   if(pointerOpened||opened())return true;
-  }
-  if(typeof MouseEvent==='function'&&stillCurrent()&&node.isConnected){
-   node.dispatchEvent(new MouseEvent('mousedown',{...common,buttons:1,detail:1}));
-   const mouseOpened=await observe('mousedown');
-   if(node.isConnected)node.dispatchEvent(new MouseEvent('mouseup',{...common,buttons:0,detail:1}));
-   if(mouseOpened||opened())return true;
-   // A real click has detail=1; HTMLElement.click() uses detail=0.
-   if(node.isConnected)node.dispatchEvent(new MouseEvent('click',{...common,detail:1}));
-   if(await observe('mouse-click'))return true;
+  for(const method of methods){
+   if(!stillCurrent()||!node.isConnected)return false;
+   if(method==='click')node.click();
+   else if(method.startsWith('key:')){if(!dispatchDropdownKey(node,method.slice(4)))continue;}
+   else if(method==='pointerdown'){
+    if(typeof PointerEvent!=='function')continue;
+    node.dispatchEvent(new PointerEvent('pointerdown',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}));
+    const success=await observe(method);
+    if(node.isConnected)node.dispatchEvent(new PointerEvent('pointerup',{...common,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0}));
+    if(success||await observe(method))return true;continue;
+   }else if(method==='mousedown'){
+    if(typeof MouseEvent!=='function')continue;
+    node.dispatchEvent(new MouseEvent('mousedown',{...common,buttons:1,detail:1}));
+    const success=await observe(method);
+    if(node.isConnected)node.dispatchEvent(new MouseEvent('mouseup',{...common,buttons:0,detail:1}));
+    if(success||await observe(method))return true;continue;
+   }else if(method==='mouse-click'){
+    if(typeof MouseEvent!=='function')continue;
+    node.dispatchEvent(new MouseEvent('click',{...common,detail:1}));
+   }
+   if(await observe(method))return true;
   }
   return opened();
  }
  async function closeResponseDropdown(entry,popup,previous,stillCurrent){
-  if(!stillCurrent()||!entry.node.isConnected||!dropdownOpenState(entry.node,previous))return;
-  // Escape is the conventional close action for accessible list/dialog menus.
-  if(popup&&dispatchDropdownKey(popup,'Escape')){await pause(75);if(!dropdownOpenState(entry.node,previous))return;}
-  if(dispatchDropdownKey(entry.node,'Escape')){await pause(75);if(!dropdownOpenState(entry.node,previous))return;}
-  entry.node.click();
-  await pause(75);
+  const closed=()=>!dropdownOpenState(entry.node,previous);
+  if(!stillCurrent()||!entry.node.isConnected||closed())return;
+  for(const method of unique([entry.dropdownCloseMethod,'popup-escape','trigger-escape','click'].filter(Boolean))){
+   if(!stillCurrent()||closed())return;
+   if(method==='popup-escape'){if(!popup||!dispatchDropdownKey(popup,'Escape'))continue;}
+   else if(method==='trigger-escape'){if(!dispatchDropdownKey(entry.node,'Escape'))continue;}
+   else entry.node.click();
+   if(await waitDropdownCondition(closed,75)){entry.dropdownCloseMethod=method;return;}
+  }
  }
  function observedDropdownValue(entry,id){
   const current=liveWidgetState(id,entry);
@@ -819,16 +842,17 @@
  }
  async function waitDropdownRows(entry,before,previous,stillCurrent){
   let popup,rows=[];
-  for(let i=0;i<20&&stillCurrent();i++){
+  await waitDropdownCondition(()=>{
+   if(!stillCurrent())return true;
    popup=linkedDropdownPopup(entry.node,previous);
-   if(popup){rows=dropdownRows(popup,before);if(rows.length)break;}
-   await pause(75);
-  }
+   if(popup)rows=dropdownRows(popup,before);
+   return Boolean(rows.length);
+  },1500);
   return {popup,rows};
  }
  async function chooseResponseDropdownOption(entry,id,before,value,popup,previous,stillCurrent,attempts){
   let lastPopup=popup,lastPrevious=previous;
-  for(const method of ['click','key:Enter','pointer','mouse','key:Space']){
+  for(const method of unique([entry.dropdownOptionMethod,'click','key:Enter','pointer','mouse','key:Space'].filter(Boolean))){
    if(!stillCurrent())break;
    // If a non-selecting activation dismissed the popup, reopen the same
    // registered control and resolve the same option anew, never reuse a stale node.
@@ -847,11 +871,8 @@
    else dispatched=dispatchDropdownOptionPointer(row.node,method==='mouse');
    if(!dispatched)continue;
    let current;
-   for(let i=0;i<5&&stillCurrent();i++){
-    await pause(100);current=observedDropdownValue(entry,id);
-    if(current===row.option.label){attempts.push({method,value:current,open:dropdownOpenState(entry.node,lastPrevious)});return {confirmed:true,popup:lastPopup,previous:lastPrevious};}
-    if(current!==undefined&&current!==before.value)break;
-   }
+   await waitDropdownCondition(()=>{current=observedDropdownValue(entry,id);return current!==undefined&&current!==before.value||!stillCurrent();},350);
+   if(current===row.option.label){entry.dropdownOptionMethod=method;attempts.push({method,value:current,open:dropdownOpenState(entry.node,lastPrevious)});return {confirmed:true,popup:lastPopup,previous:lastPrevious};}
    attempts.push({method,value:current,open:dropdownOpenState(entry.node,lastPrevious),tag:row.node.tagName,role:row.node.getAttribute('role')});
    if(current!==undefined&&current!==before.value)break;
   }
@@ -890,11 +911,11 @@
     const current=liveWidgetState(id,entry);
     const correct=current?.kind==='dropdown'&&current.value===row.option.label;
     confirmations=correct?confirmations+1:0;
-    if(confirmations>=3){
+    if(confirmations>=2){
      const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
-     return {accepted:true,states:widgetStates(ids),diagnostic:widgetActionDiagnostic(entry,before,message.value,current)};
+     return {accepted:true,states:widgetStates(ids),diagnostic:{...widgetActionDiagnostic(entry,before,message.value,current),openMethod:entry.dropdownOpenMethod,choiceMethod:entry.dropdownOptionMethod}};
     }
-    await pause(100);
+    await pause(25);
    }
    return fail('ChatGPT did not confirm the requested dropdown selection.',{...widgetActionDiagnostic(entry,before,message.value,liveWidgetState(id,entry)),selectionAttempts});
   }finally{
@@ -2220,7 +2241,7 @@
    respond({accepted:true,states:widgetStates(ids)});return;
   }
   if(message?.type==='omnium-widget-action'){
-   void activateResponseWidget(message).then(respond,error=>respond({accepted:false,error:String(error)}));return true;
+   const started=Date.now();void activateResponseWidget(message).then(result=>respond(message.action==='open-options'||message.action==='choose-option'?{...result,diagnostic:{...result.diagnostic,elapsedMs:Date.now()-started}}:result),error=>respond({accepted:false,error:String(error)}));return true;
   }
   if(message?.type==='omnium-file-action'){
    if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()){respond({accepted:false,error:'The original ChatGPT conversation is not linked.'});return;}

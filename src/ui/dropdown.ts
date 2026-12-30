@@ -33,7 +33,7 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void}) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void}) {
   const id = `omnium-dropdown-${++nextMenu}`;
   const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
@@ -232,6 +232,8 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     }, {signal});
   }
 
+  const requestOpen=()=>{if(options?.requestOpen)options.requestOpen(open);else open();};
+
   function close() {
     if (!menu) return;
     const popup = menu;
@@ -257,13 +259,13 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     if (event.altKey && key !== 'ArrowUp' && key !== 'ArrowDown') return;
     if (key === 'Enter' || key === ' ') {
       if (!event.repeat) {
-        if (!menu) open();
+        if (!menu) requestOpen();
         else if (active) choose(active.option);
       }
     } else if (menu && (key === 'Escape' || event.altKey && key === 'ArrowUp')) close();
     else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(key)) {
       const wasOpen = !!menu;
-      open();
+      if(!menu)requestOpen();
       const choices = rows.filter(row => available(row.option));
       const index = active ? choices.indexOf(active) : -1;
       const last = choices.length - 1;
@@ -274,6 +276,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
         highlight(choices[Math.max(0, Math.min(last, index + step))], true);
       }
     } else if (key.length === 1) {
+      if(!menu&&options?.requestOpen){requestOpen();event.preventDefault();event.stopPropagation();return;}
       const letter = key.toLocaleLowerCase();
       const now = performance.now();
       if (now - searchedAt > 700) search = '';
@@ -297,7 +300,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
   if(!externalTrigger)trigger.addEventListener('click', () => {
     trigger.focus({preventScroll: true});
     if (menu) close();
-    else open();
+    else requestOpen();
   });
   const handleKeydown=(event:KeyboardEvent)=>{if(!externalTrigger||menu)keydown(event);};
   trigger.addEventListener('keydown', handleKeydown);
@@ -328,7 +331,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     });
   }
   sync();
-  return {sync,open,close,dispose() {
+  return {sync,open,close,trigger,dispose() {
     close();
     observer.disconnect();
     select.removeEventListener('change', sync);

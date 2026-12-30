@@ -1570,7 +1570,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
  const discovered=await api.activateResponseWidget({...action,action:'open-options'});
  assert.equal(discovered.accepted,true,discovered.error);assert.deepEqual(Array.from(discovered.states[0].options,o=>o.value),['Water','Fire']);assert.equal(popup.hidden,true);
  const selected=await api.activateResponseWidget({...action,action:'choose-option',value:'Fire'});
- assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,3);assert.equal(attempts,3);assert.equal(popup.hidden,true);
+ assert.equal(selected.accepted,true,selected.error);assert.equal(selected.states[0].value,'Fire');assert.equal(opens,3);assert.equal(attempts,1,'remembered pointer activation skips failed click probes');assert.equal(selected.diagnostic.openMethod,'pointerdown');assert.equal(selected.diagnostic.choiceMethod,'pointer');assert.equal(popup.hidden,true);
 });
 
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
@@ -1628,4 +1628,10 @@ test('document task waits for the current extension version before sending',asyn
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
   assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);
  }finally{controller.abort();delete globalThis.chrome;}
+});
+
+test('response sliders and dropdowns use the shared Omnium control bindings',()=>{
+ const source=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(source,/bindOperationValueControl\(button,\{label:w.label,min:w.min,max:w.max/);
+ assert.match(source,/bindDropdown\(span,select,undefined,\{embedded:true,onClose:release,requestOpen\}/);
 });
