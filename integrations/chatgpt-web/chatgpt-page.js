@@ -1468,6 +1468,7 @@
     const power=/(\w+(?: \w+)?),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
     const menus=()=>[...document.querySelectorAll('[role="menu"]')].filter(visible);
     const sliders=()=>{const standard=[...document.querySelectorAll('[role="slider"],input[type="range"]')].filter(visible);if(standard.length)return standard;const nodes=menus().flatMap(menu=>[...menu.querySelectorAll('*')]).filter(node=>visible(node)&&power.test(label(node)));return [...new Set(nodes.filter(node=>!nodes.some(other=>other!==node&&node.contains(other))).map(node=>node.closest('[tabindex],button,[role="slider"]')||node))];};
+    const effortTargets=()=>{const nodes=sliders();return [...new Set(nodes.flatMap(node=>{const out=[node];for(let parent=node.parentElement,i=0;parent&&i<4&&!parent.matches('[role="menu"]');parent=parent.parentElement,i++){out.push(parent);out.push(...[...parent.querySelectorAll('[tabindex],button,[role="slider"],input')].filter(visible));}return out;}))].filter(visible);};
     const effortState=()=>{const match=menus().map(label).join(' ').match(power);if(match)return {min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};const nodes=sliders();if(nodes.length!==1)return undefined;const node=nodes[0],min=Number(node.getAttribute('aria-valuemin')??node.getAttribute('min')??0),max=Number(node.getAttribute('aria-valuemax')??node.getAttribute('max')??4),value=Number(node.getAttribute('aria-valuenow')??node.value);return Number.isFinite(value)&&max>min?{min,max,value,label:node.getAttribute('aria-valuetext')||String(value)}:undefined;};
     const ensureOpen=async()=>{if(menus().some(node=>/adjust power|Select model/i.test(label(node))))return;const found=findTriggers();if(found.length!==1)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(found.map(label)));await activate(found[0]);};
     if(message.action==='effort'){
@@ -1475,10 +1476,17 @@
      const target=Number(message.label);let state=effortState();
      if(!state||!Number.isInteger(target)||target<state.min||target>state.max)throw Error('Open the native effort slider first.');
      for(let i=0;i<20&&state.value!==target;i++){
-      const nodes=sliders();if(nodes.length!==1)throw Error('Effort control ambiguous: '+nodes.length);const node=nodes[0],key=target>state.value?'ArrowRight':'ArrowLeft';node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));await pause(100);
+      const nodes=effortTargets();if(!nodes.length)throw Error('Effort control unavailable');const key=target>state.value?'ArrowRight':'ArrowLeft';
+      for(const node of nodes){
+       if(!node.isConnected)continue;
+       if(node.matches('input[type="range"]')){const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;setter?.call(node,String(target));node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));}
+       else{node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));node.dispatchEvent(new KeyboardEvent('keyup',{key,code:key,bubbles:true}));}
+       await pause(250);const observed=effortState();if(observed&&observed.value!==state.value)break;
+       if(!observed)break;
+      }
       let next;
       for(let attempt=0;attempt<15;attempt++){await pause(150);await ensureOpen();next=effortState();if(next&&next.value!==state.value)break;}
-      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[...new Set(items().map(itemName))],effort:next||state,error:'Native effort change not confirmed; showing last observed value.'});return;}state=next;
+      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[...new Set(items().map(itemName))],effort:next||state,error:'Native effort change not confirmed; targets: '+JSON.stringify(nodes.map(node=>({tag:node.tagName,role:node.getAttribute('role'),tab:node.getAttribute('tabindex'),label:node.getAttribute('aria-label'),class:typeof node.className==='string'?node.className.slice(0,120):''})))});return;}state=next;
      }
     }else if(message.action==='open'){
      await ensureOpen();
