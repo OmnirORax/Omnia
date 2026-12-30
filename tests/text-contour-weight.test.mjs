@@ -40,6 +40,26 @@ test('table border geometry enters the shared document glyph coverage mask',()=>
  assert.equal(canvas.width,80);assert.equal(canvas.height,40);
 });
 
+test('SVG matrix fence paths rasterize into the shared AC coverage mask',()=>{
+ const calls=[];
+ const context={scale(){},save(){},restore(){},setTransform(...matrix){calls.push({type:'transform',matrix});},
+  fill(path){calls.push({type:'fill',path:path.value,color:this.fillStyle});}};
+ const canvas={getContext:()=>context};
+ const owner={};
+ const previous=globalThis.Path2D;
+ globalThis.Path2D=class{constructor(value){this.value=value;}};
+ try{
+  const layout={x:4,y:6,width:80,height:50,runs:[],vectors:[{
+   owner,d:'M0 0 L2 0 L2 20 Z',a:1,b:0,c:0,dY:1,e:12,f:18,x:12,y:18,width:2,height:20,
+  }]};
+  assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[]);
+  assert.deepEqual(calls,[
+   {type:'transform',matrix:[2,0,0,2,16,24]},
+   {type:'fill',path:'M0 0 L2 0 L2 20 Z',color:'#f00'},
+  ]);
+ }finally{if(previous===undefined)delete globalThis.Path2D;else globalThis.Path2D=previous;}
+});
+
 test('both contour passes use the same radius and restore renderer state',()=>{
  const original={},calls=[];
  const renderer={getRenderTarget:()=>original,setRenderTarget(target){this.target=target;},render(mesh){
