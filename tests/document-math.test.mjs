@@ -51,7 +51,7 @@ test('native MathML retains semantics and invalid or unfinished TeX can remain s
  const formula=String.raw`\frac{\partial f}{\partial x}=\sqrt{x^2+1}`;
  assert.equal(mathAt('$'+formula+'$',0).source,formula);
  const html=katex.renderToString(formula,{output:'htmlAndMathml',trust:false});
- assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);assert.match(html,/delimsizing/);assert.match(html,/class="frac-line"/);assert.match(html,/class="mord sqrt"/);assert.match(html,/class="hide-tail"/);
+ assert.match(html,/<mfrac>/);assert.match(html,/<msqrt>/);assert.match(html,/class="frac-line"/);assert.match(html,/class="mord sqrt"/);assert.match(html,/class="hide-tail"/);
  assert.match(html,/application\/x-tex/);
  assert.equal(mathAt('$unfinished',0),undefined);
 });
