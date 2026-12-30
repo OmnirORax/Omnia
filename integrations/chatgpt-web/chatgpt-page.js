@@ -880,7 +880,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){job.completed=true;observer?.disconnect();await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -914,7 +914,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(fresh.length!==1||fresh[0]!==plainUser)throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       job.completed=true;observer?.disconnect();await report(job,'complete',{text:result});return;
+       active=undefined;observer?.disconnect();await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
@@ -936,7 +936,6 @@
  // Watch only explicit native submit gestures, never drafts or unrelated input.
  // Native ChatGPT handles the actual send; confirmation still requires a new turn.
  function captureManual(event){
-  if(active?.completed)active=undefined;
   if(!sync||active||!event.isTrusted||conversation()!==sync.path)return;
   if(event.type==='keydown'&&(event.key!=='Enter'||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.repeat))return;
   const box=composer();if(!box)return;
@@ -994,7 +993,6 @@
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id)active=undefined;return;}
   if(message?.type==='omnium-send-start'){
-   if(active?.completed)active=undefined;
    const attachments=message.attachments??[];
    if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    const job={id:message.id,prompt:message.prompt,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;respond({accepted:true});return;
@@ -1008,7 +1006,6 @@
    respond({accepted:true});void run(job,job.prompt,job.attachments);return;
   }
   if(message?.type==='omnium-send'){
-   if(active?.completed)active=undefined;
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
    const job={id:message.id};active=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }

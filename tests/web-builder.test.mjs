@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,toggleBuilderActivity,toggleBuilderTaskActivity,releaseBuilderTaskActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,toggleBuilderActivity,isBuilderDiagnosticProgress,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
@@ -37,7 +37,7 @@ function fakeRuntime(portName='omnium-builder-v1'){
 }
 test('Builder forwards a single explicit prompt, waits for completion and returns text',async()=>{
  const fake=fakeRuntime(),status=[];
- try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),0);releaseBuilderTaskActivity();assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
+ try{const response=sendBuilder('inspect repository',new AbortController().signal,s=>status.push(s));assert.deepEqual(fake.sent,[{type:'send',prompt:'inspect repository',attachments:[]},{type:'attachment-finish'}]);fake.receive({type:'progress',message:'Working'});fake.receive({type:'complete',text:'Finished SHA 123'});assert.equal(await response,'Finished SHA 123');assert.deepEqual(status,['Working']);assert.equal(fake.closed(),1);}finally{delete globalThis.chrome;}
 });
 test('Builder forwards native file payloads with the prompt',async()=>{
  const fake=fakeRuntime(),attachments=[{name:'diagram.png',data:'data:image/png;base64,AQID'},{name:'notes.txt',data:'data:text/plain;charset=utf-8;base64,aGVsbG8='}];
@@ -682,11 +682,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
  handlers.report({...job,phase:'identified',prompt:'hello'},sender);
  handlers.report({...job,phase:'delta',text:'partial reply continued'},sender);
- handlers.report({...job,phase:'activity-tree',activityId:'activity-1',label:'Searching',tree:{kind:'control',id:'activity-1',label:'Searching',expanded:false,children:[]}},sender);
  handlers.report({...job,type:'complete',text:'world'},sender);
- await handlers.bind({type:'activity-toggle',activityId:'activity-1'});
- assert.equal(tabMessages.at(-1).message.type,'omnium-activity-toggle');
- assert.equal(tabMessages.at(-1).message.jobId,'job');
  handlers.report({...job,type:'complete',text:'duplicate'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-submitted').length,1);
  assert.equal(messages.find(m=>m.type==='manual-submitted').prompt,'hello');
@@ -739,14 +735,10 @@ test('outbound Builder forwards activity trees and routes disclosure toggles ove
   fake.receive({type:'activity-tree',activityId:'activity-8',label:'Searching the web',tree:{kind:'control',id:'activity-8',label:'Searching the web',expanded:false,children:[{kind:'text',label:'Reading result'}]}});
   assert.equal(toggleBuilderTaskActivity('activity-8'),true);
   assert.deepEqual(fake.sent.at(-1),{type:'activity-toggle',activityId:'activity-8'});
+  fake.receive({type:'activity-clear'});
   fake.receive({type:'complete',text:'Done'});
   assert.equal(await result,'Done');
-  assert.equal(toggleBuilderTaskActivity('activity-8'),true,'completed outbound task retains its activity route');
-  fake.receive({type:'activity-tree',activityId:'activity-8',label:'Searching the web',tree:{kind:'control',id:'activity-8',label:'Searching the web',expanded:true,children:[{kind:'text',label:'Opened website'}]}});
-  assert.equal(events.at(-1).type,'activity-tree','activity updates continue after the final response');
-  releaseBuilderTaskActivity();
-  assert.equal(toggleBuilderTaskActivity('activity-8'),false);
-  assert.deepEqual(events.map(event=>event.type),['activity','activity-tree','activity-tree']);
+  assert.deepEqual(events.map(event=>event.type),['activity','activity-tree','activity-clear']);
  }finally{delete globalThis.chrome;}
 });
 

@@ -101,7 +101,7 @@ chrome.tabs.onUpdated.addListener(async(id,change)=>{
    link.suspended=true;link.ready=false;lastRecovery.delete(id);
    notify(link.port,{type:'pending'});
    if(link.job){
-    if(!link.job.completed)notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
+    notify(link.port,{type:'manual-error',id:link.job.id,message:'ChatGPT reloaded during this response. The live transcript stopped; the conversation link will be restored.'});
     link.job=undefined;
    }
    return;
@@ -253,8 +253,6 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  port.onMessage.addListener(async message=>{
   if(!used){used=true;
    if(message?.type!=='send'||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
-   if(active?.completed){const previous=active;release(previous,true);try{previous.port.disconnect();}catch{}}
-   if(binding?.job?.completed)binding.job=undefined;
    if(active||binding?.job){notify(port,{type:'error',message:'A Builder task is already active. Wait for it to finish.'});return;}
    job={id:crypto.randomUUID(),source:port.sender.tab?.id,port,transfer:Promise.resolve(),prompt:message.prompt,activityIds:new Set()};active=job;
    job.ready=(async()=>{const pair=await pairing();if(active!==job)throw Error('Builder task cancelled.');if(!pair.wantSource||!pair.wantTarget||!isPairedSource(port.sender,pair)||!Number.isInteger(pair.target))throw Error('Pair both tabs using the Omnium Builder Bridge extension toolbar button.');await readyChatGPTTab(pair.target);if(active!==job)throw Error('Builder task cancelled.');job.target=pair.target;notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});const reply=await sendToChatGPT(job.target,{type:'omnium-send-start',id:job.id,prompt:job.prompt,attachments:message.attachments||[]});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');})().catch(error=>{if(active===job){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
@@ -279,13 +277,11 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   }
   if(!isSyncResult(sender,link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(active?.completed){const previous=active;release(previous,true);try{previous.port.disconnect();}catch{}}
-   if(link.job?.completed)link.job=undefined;
    if(!active&&!link.job){link.job={id:message.id,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
-  if(!manual||manual.id!==message.id||manual.completed&&message.type!=='progress')return;
+  if(!manual||manual.id!==message.id)return;
   if(message.type==='progress'&&message.phase==='activity'){
    const valid=typeof message.activityId==='string'&&message.activityId.length>0&&typeof message.label==='string'&&message.label.length>0&&typeof message.expanded==='boolean';
    if(valid){manual.activityIds??=new Set();manual.activityIds.add(message.activityId);notify(link.port,{type:'manual-activity',id:manual.id,activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:true});}
@@ -327,8 +323,9 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
    }
    return;
   }
-  if(message.type==='complete'&&manual.identified&&validPrompt(message.text)){manual.completed=true;notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});}
-  else{link.job=undefined;notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});}
+  link.job=undefined;
+  if(message.type==='complete'&&manual.identified&&validPrompt(message.text))notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});
+  else notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});
   return;
  }
  const job=active;
@@ -346,7 +343,8 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(message.phase==='activity-clear'){job.activityIds?.clear();notify(job.port,{type:'activity-clear'});return;}
   notify(job.port,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
  }
- if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){job.completed=true;notify(job.port,{type:'complete',text:message.text});}
- else{notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});release(job);}
+ if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){notify(job.port,{type:'complete',text:message.text});}
+ else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
+ release(job);
 });
 
