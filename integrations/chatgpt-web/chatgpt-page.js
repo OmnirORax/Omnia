@@ -562,6 +562,27 @@
   return fence+(/^[\w+#.-]+$/.test(language||'')?language.toLowerCase():'')+'\n'+body+(body.endsWith('\n')?'':'\n')+fence;
  }
 
+ function fileDomDiagnostics(root){
+  const selector='a[href],button,[role="button"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]';
+  const candidates=[...root.querySelectorAll(selector)].filter(node=>{
+   const text=normalized(node.innerText||node.textContent);
+   return node.matches('a[href],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
+    /\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(text)||/download|file|artifact/i.test((node.getAttribute('aria-label')||'')+' '+(node.getAttribute('title')||''));
+  }).slice(0,24);
+  const describe=node=>{
+   const href=node.getAttribute('href')||'';
+   let destination='';
+   try{const url=new URL(href,location.href);destination=url.origin+url.pathname;}catch{}
+   const attrs={};
+   for(const name of [...node.attributes].map(item=>item.name).filter(name=>/file|artifact|download|mime|content.type|size|filename|state|testid/i.test(name)).slice(0,12))attrs[name]=node.getAttribute(name)?.slice(0,180);
+   return {tag:node.tagName,role:node.getAttribute('role')||'',testid:node.getAttribute('data-testid')||'',aria:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',download:node.getAttribute('download')||'',href:destination|| (href?href.slice(0,24):''),attrs,text:normalized(node.innerText||node.textContent).slice(0,180),parent:node.parentElement?.tagName||''};
+  };
+  const links=candidates.map(describe);
+  const tables=[...root.querySelectorAll('table')].slice(0,4).map(table=>[...table.querySelectorAll('tr')].slice(0,8).map(row=>
+   [...row.children].map(cell=>({tag:cell.tagName,text:normalized(cell.innerText||cell.textContent).slice(0,100),children:[...cell.querySelectorAll('a,button,[role="button"],[data-file-id],[data-testid*="file" i]')].slice(0,5).map(describe)}))
+  ));
+  return {candidates:links,tables};
+ }
  function fileArtifactMarkdown(node){
   const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
@@ -1303,6 +1324,8 @@
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
       const busy=generating(),ready=!!answer&&completedCopy(answer);
       if(answer){
+       const fileDiagnostics=fileDomDiagnostics(answer.content);
+       void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+JSON.stringify(fileDiagnostics).slice(0,12000)});
        const media=[...answer.node.querySelectorAll('img,audio,video,iframe,[role="img"],canvas')].slice(0,20).map(node=>{
         const source=node.currentSrc||node.getAttribute('src')||'';
         return {tag:node.tagName,source:source?(/^[a-z][a-z0-9+.-]*:/i.exec(source)?.[0]||'relative'):'missing',srcset:!!node.getAttribute('srcset'),lazy:!!node.getAttribute('data-src'),visible:visible(node),inBody:answer.content.contains(node),button:!!node.closest('button,[role="button"]'),width:node.naturalWidth||node.clientWidth||0};
