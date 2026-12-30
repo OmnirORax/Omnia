@@ -1335,6 +1335,28 @@ test('slider requests relay a numeric value and reject unknown marker metadata',
  }finally{close?.();delete globalThis.chrome;}
 });
 
+test('live widget can recover a replaced reply body without touching an identical neighboring reply',async()=>{
+ const make=(checked)=>new FixtureNode('button',{role:'checkbox','aria-label':'Enable','aria-checked':String(checked)});
+ const old=make(false),root=new FixtureNode('div',{},[old]),wrapper=new FixtureNode('section',{},[root]);
+ const unrelated=make(false),neighbor=new FixtureNode('section',{},[unrelated]);new FixtureNode('main',{},[wrapper,neighbor]);
+ let clicks=0;unrelated.click=()=>assert.fail('Unrelated reply was activated');
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,widgetStates,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();
+ const text=api.replyContentText(root),[id]=responseWidgetIds(text);
+ assert.equal(api.rememberReplyWidgets({id:'job'},text,[root]).bound,1);
+ // React replaces the entire reply body after completion.
+ const replacement=make(false),next=new FixtureNode('div',{},[replacement]);next.parent=wrapper;wrapper.children=[next];root.isConnected=false;old.isConnected=false;
+ replacement.click=()=>{clicks++;replacement.attrs['aria-checked']='true';};
+ const result=await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'select',checked:true});
+ assert.equal(result.accepted,true,result.error);assert.equal(clicks,1);assert.equal(result.states[0].id,id);assert.equal(result.states[0].checked,true);assert.ok(result.diagnostic.rebound>0);
+ // A different reply structure at that slot must not be activated.
+ next.isConnected=false;replacement.isConnected=false;
+ const wrong=new FixtureNode('button',{role:'checkbox','aria-label':'Other','aria-checked':'false'}),otherBody=new FixtureNode('div',{},[wrong]);otherBody.parent=wrapper;wrapper.children=[otherBody];
+ wrong.click=()=>assert.fail('Different widget was activated');
+ const rejected=await api.activateResponseWidget({binding:'link',path:'/c/test',widgetId:id,action:'select',checked:false});assert.equal(rejected.accepted,false);assert.equal(rejected.diagnostic.reason,'stale-node');
+});
+
 test('native generated-file resource cards serialize all filenames and actionable download markers',async()=>{
  const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn',fileCards:true});
  assert.equal(result.type,'complete',result.message);

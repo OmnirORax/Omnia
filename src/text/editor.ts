@@ -810,7 +810,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         diagnosticProgressIndex=-1;
       }
     }
-    const sample=(message.startsWith('LIVE DIAG ')?message.slice('LIVE DIAG '.length):message)+'; appReceivedAt='+Math.round(performance.now())+'ms';
+    let diagnostic=message.startsWith('LIVE DIAG ')?message.slice('LIVE DIAG '.length):message;
+    // Once every matched widget was serialized, the full DOM details add
+    // little to live binding diagnosis. Retain the count and route instead.
+    if(widgetFocusedDiagnostics&&diagnostic.startsWith('widget-dom ')){
+      try{const data=JSON.parse(diagnostic.slice('widget-dom '.length));if(data.matched===data.serialized&&data.serialized>0)diagnostic='widget-dom '+JSON.stringify({route:data.route,candidates:data.candidates,matched:data.matched,serialized:data.serialized});}catch{}
+    }
+    const sample=diagnostic+'; appReceivedAt='+Math.round(performance.now())+'ms';
     recordBuilderDiagnostic(sample);
     return true;
   }

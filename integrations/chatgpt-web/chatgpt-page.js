@@ -548,18 +548,108 @@
   return node.disabled===true||Boolean(node.closest('[disabled],[aria-disabled="true"],[data-disabled],[inert]'))||
    node.matches('[role="slider"]')&&node.tagName!=='INPUT'&&(node.getAttribute('tabindex')===null||Number(node.getAttribute('tabindex'))<0);
  }
- function rememberReplyWidgets(job,text){
-  const ids=new Set([...text.matchAll(/<omnium-widget:(widget-[a-z0-9-]+)>/g)].map(match=>match[1]));
-  for(const [id,entry] of capturedWidgets)if(ids.has(id)&&entry.node.isConnected&&entry.root?.isConnected&&entry.root.contains(entry.node))
-   liveWidgets.set(id,{...entry,path:conversation(),jobId:job.id});
+ // Keep only structural public identities and the exact correlated reply
+ // boundary. A rerender can replace a thumb/button or the whole body.
+ function widgetIdentity(state){
+  return JSON.stringify([state.kind,state.label,state.kind==='choice'?state.variant:state.kind==='slider'?[state.min,state.max]:null]);
+ }
+ function scopedWidgets(root){
+  if(!root?.isConnected||!layoutVisible(root))return [];
+  const previous=responseWidgetScope;responseWidgetScope=root;
+  try{
+   return [ ...(root.matches(responseWidgetSelector)?[root]:[]),...root.querySelectorAll(responseWidgetSelector)]
+    .flatMap(node=>{const state=responseWidget(node,false);return state?[{node,state,key:widgetIdentity(state)}]:[];});
+  }finally{responseWidgetScope=previous;}
+ }
+ function replyWidgetAnchor(root){
+  const anchors=[];let node=root,path=[];
+  for(let depth=0;depth<4&&node?.parentElement;depth++){
+   const parent=node.parentElement;
+   if(parent.matches('html,body,main,[role="main"],nav,aside,header,footer'))break;
+   const index=[...parent.children].indexOf(node);if(index<0)break;
+   path=[index,...path];anchors.push({parent,path:[...path],tag:root.tagName,
+    previous:parent.children[index-1],next:parent.children[index+1],branch:node,count:parent.children.length});
+   node=parent;
+  }
+  return anchors;
+ }
+ function markerSnapshots(text){
+  const snapshots=new Map();
+  for(const match of text.matchAll(/<omnium-widget:(widget-[a-z0-9-]+)> "omnium-widget:([^"]+)"/g)){
+   try{const state=JSON.parse(decodeURIComponent(match[2]));if(state?.version===1&&state.id===match[1])snapshots.set(match[1],state);}catch{}
+  }
+  return snapshots;
+ }
+ function rememberReplyWidgets(job,text,replyRoots=[]){
+  const snapshots=markerSnapshots(text);
+  // Prefer the final correlated reply roots; an earlier streaming node is
+  // never used to bind an ID to some other response with the same label.
+  const roots=unique([...replyRoots,...[...capturedWidgets.values()].map(entry=>entry.root)].filter(root=>root?.isConnected));
+  const records=roots.map(root=>({root,widgets:scopedWidgets(root),anchors:replyWidgetAnchor(root)}));
+  const canonical=records.filter(record=>replyRoots.includes(record.root));
+  const ordered=canonical.flatMap(record=>record.widgets.map((widget,index)=>({record,widget,index})));
+  const orderedMatch=ordered.length===snapshots.size&&ordered.every((item,i)=>item.widget.key===widgetIdentity([...snapshots.values()][i]));
+  let ordinal=0;
+  for(const [id,snapshot] of snapshots){
+   const captured=capturedWidgets.get(id),fallback=orderedMatch?ordered[ordinal]:undefined;ordinal++;
+   // Find exact original DOM identity or the same ID observed in final scope.
+   const record=records.find(record=>record.widgets.some(widget=>widget.node===captured?.node||widget.state.id===id))||fallback?.record;
+   if(!record)continue;
+   let index=record.widgets.findIndex(widget=>widget.node===captured?.node||widget.state.id===id);
+   if(index<0&&fallback?.record===record)index=fallback.index;
+   if(index<0||record.widgets[index].key!==widgetIdentity(snapshot))continue;
+   const widget=record.widgets[index];
+   responseWidgetIds.set(widget.node,id);
+   liveWidgets.set(id,{node:widget.node,root:record.root,anchors:record.anchors,keys:record.widgets.map(w=>w.key),index,key:widget.key,path:conversation(),jobId:job.id,rebound:0});
+  }
   capturedWidgets.clear();
-  for(const [id,entry] of liveWidgets)if(!entry.node.isConnected||entry.path!==conversation())liveWidgets.delete(id);
+  for(const [id,entry] of liveWidgets)if(entry.path!==conversation())liveWidgets.delete(id);
   while(liveWidgets.size>300)liveWidgets.delete(liveWidgets.keys().next().value);
+  return {serialized:snapshots.size,bound:[...snapshots.keys()].filter(id=>liveWidgets.has(id)).length,registry:liveWidgets.size,roots:records.length,session:responseWidgetSession};
+ }
+ function sameWidgetKeys(widgets,keys){return widgets.length===keys.length&&widgets.every((widget,i)=>widget.key===keys[i]);}
+ function recoverWidgetRoot(entry){
+  if(entry.root?.isConnected)return entry.root;
+  for(const anchor of entry.anchors){
+   if(!anchor.parent.isConnected)continue;
+   // If a sibling recorded at capture is still present, the original
+   // branch must remain between those same siblings.
+   const slot=anchor.path[0],children=[...anchor.parent.children];
+   if(anchor.branch?.isConnected&&children[slot]!==anchor.branch)continue;
+   if(!anchor.branch?.isConnected&&!anchor.previous?.isConnected&&!anchor.next?.isConnected&&!(anchor.count===1&&children.length===1))continue;
+   if(anchor.previous?.isConnected&&children[slot-1]!==anchor.previous)continue;
+   if(anchor.next?.isConnected&&children[slot+1]!==anchor.next)continue;
+   let candidate=anchor.parent;
+   for(const index of anchor.path){candidate=candidate?.children[index];if(!candidate)break;}
+   if(candidate?.tagName===anchor.tag&&sameWidgetKeys(scopedWidgets(candidate),entry.keys))return candidate;
+  }
  }
  function liveWidgetState(id,entry){
-  if(!entry||entry.path!==conversation()||!entry.root?.isConnected||!entry.node.isConnected||!entry.root.contains(entry.node))return;
-  const previous=responseWidgetScope;responseWidgetScope=entry.root;
-  try{const state=responseWidget(entry.node,false);return state?.id===id?state:undefined;}finally{responseWidgetScope=previous;}
+  if(!entry||entry.path!==conversation())return;
+  const root=recoverWidgetRoot(entry);
+  if(!root)return;
+  if(root===entry.root&&entry.node?.isConnected&&root.contains(entry.node)){
+   const previous=responseWidgetScope;responseWidgetScope=root;
+   try{const state=responseWidget(entry.node,false);if(state?.id===id&&widgetIdentity(state)===entry.key)return state;}finally{responseWidgetScope=previous;}
+  }
+  const widgets=scopedWidgets(root);
+  let candidate=widgets.find(widget=>widget.node===entry.node&&widget.key===entry.key);
+  if(!candidate){
+   // A replacement may be recovered only inside this exact reply body.
+   // Preserve ordinal identity when the full sequence is unchanged; do not
+   // guess among duplicate labels or scan the entire conversation.
+   if(sameWidgetKeys(widgets,entry.keys))candidate=widgets[entry.index];
+   else{
+    const matches=widgets.filter(widget=>widget.key===entry.key);
+    if(matches.length===1&&entry.keys.filter(key=>key===entry.key).length===1)candidate=matches[0];
+   }
+  }
+  if(!candidate||candidate.key!==entry.key)return;
+  const otherId=responseWidgetIds.get(candidate.node);
+  if(otherId!==id&&liveWidgets.has(otherId))return;
+  if(candidate.node!==entry.node||root!==entry.root){entry.rebound++;entry.node=candidate.node;entry.root=root;}
+  responseWidgetIds.set(candidate.node,id);
+  return {...candidate.state,id};
  }
  function widgetStates(ids){
   return ids.flatMap(id=>{const state=liveWidgetState(id,liveWidgets.get(id));return state?[state]:[];});
@@ -568,7 +658,7 @@
   const node=entry?.node;
   return {id:before?.id,kind:before?.kind,before:before?.kind==='choice'?before.checked:before?.value,requested,
    confirmed:current?.kind==='choice'?current.checked:current?.value,aria:node?.getAttribute('aria-checked')??node?.getAttribute('aria-valuenow'),
-   state:node?.getAttribute('data-state'),indicator:node?.querySelector('[data-state]')?.getAttribute('data-state'),connected:!!node?.isConnected,visible:visible(node)};
+   state:node?.getAttribute('data-state'),indicator:node?.querySelector('[data-state]')?.getAttribute('data-state'),connected:!!node?.isConnected,visible:visible(node),rebound:entry?.rebound};
  }
  const sliderEqual=(a,b)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b));
  function sendSliderKey(node,key){
@@ -596,14 +686,14 @@
   for(let i=0;i<100&&stillCurrent();i++){
    if(sliderEqual(current.value,target))return current;
    const previous=current,up=target>previous.value;
-   sendSliderKey(node,up?'ArrowRight':'ArrowLeft');
+   sendSliderKey(entry.node,up?'ArrowRight':'ArrowLeft');
    await pause(40);
    current=liveWidgetState(id,entry);
    if(current?.kind!=='slider'||current.disabled)return;
    if(sliderEqual(previous.value,current.value))return i?current:undefined;
    if(up?current.value>=target:current.value<=target){
     if(Math.abs(previous.value-target)<Math.abs(current.value-target)){
-     sendSliderKey(node,up?'ArrowLeft':'ArrowRight');await pause(60);
+     sendSliderKey(entry.node,up?'ArrowLeft':'ArrowRight');await pause(60);
      current=liveWidgetState(id,entry);
     }
     return current;
@@ -618,9 +708,12 @@
   const entry=liveWidgets.get(id),before=liveWidgetState(id,entry);
   const choice=before?.kind==='choice'&&message.action==='select'&&typeof message.checked==='boolean'&&!(before.variant==='radio'&&!message.checked);
   const slider=before?.kind==='slider'&&message.action==='set-value'&&typeof message.value==='number'&&Number.isFinite(message.value)&&message.value>=before.min&&message.value<=before.max;
-  if(!before||before.disabled||(!choice&&!slider))return {accepted:false,error:'This widget is disabled, stale, or unsupported.'};
+  if(!before||before.disabled||(!choice&&!slider)){
+   const reason=!entry?'not-registered':!before?'stale-node':before.disabled?'source-disabled':'unsupported-action';
+   return {accepted:false,error:'Widget '+reason+'.',diagnostic:{reason,requestedId:id,session:responseWidgetSession,registry:liveWidgets.size,entry:!!entry,rootConnected:!!entry?.root?.isConnected,nodeConnected:!!entry?.node?.isConnected,rebound:entry?.rebound,kind:before?.kind,action:message.action}};
+  }
   const requested=choice?message.checked:message.value;
-  const stillCurrent=()=>sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating()&&entry.node.isConnected;
+  const stillCurrent=()=>sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating();
   let current=before;widgetActionRunning=true;
   try{
    if(choice&&before.checked!==message.checked)entry.node.click();
@@ -1662,7 +1755,7 @@
       // stability window to reject transient pauses before the toolbar appears.
       if(result&&ready&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){rememberReplyWidgets(job,result);job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){const bindingSummary=rememberReplyWidgets(job,result,[answer.content]);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -1711,7 +1804,7 @@
        // prompt leaves and unrelated adjacent controls.
        const leaves=plainPromptLeaves(prompt),fresh=leaves.filter(node=>!plainBeforeNodes.has(node));
        if(snapshot.retryLeaf?leaves.at(-1)!==plainUser:(leaves.length<=beforePlain.length||fresh.at(-1)!==plainUser||leaves.at(-1)!==plainUser))throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
-       rememberReplyWidgets(job,result);job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
+       const bindingSummary=rememberReplyWidgets(job,result,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode]);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
