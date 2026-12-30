@@ -588,8 +588,11 @@
   return {root:{tag:root.tagName,text:normalized(root.innerText||root.textContent).slice(0,1800),outer:root.outerHTML.slice(0,9000)},interactive:nodes.map(describe)};
  }
  function fileArtifactMarkdown(node){
-  const card=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
+  const markedCard=node.closest('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')||
    (node.matches('[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i]')?node:null);
+  const row=node.closest('tr,[role="row"]');
+  const rowText=row?normalized(row.innerText||row.textContent):'';
+  const card=markedCard||(/\.(?:pdf|xlsx?|docx?|pptx?|zip)(?:\b|$)/i.test(rowText)&&/download/i.test(rowText)?row:null);
   const root=card||node;
   const anchor=node.matches('a[href],[role="link"][href]')?node:root.querySelector('a[href],[role="link"][href]');
   const attr=name=>node.getAttribute(name)||card?.getAttribute(name)||root.getAttribute(name)||
@@ -615,18 +618,26 @@
    return '';
   };
   const raw=anchor?.getAttribute('href')||attr('data-download-url')||attr('data-url')||attr('data-href')||
+   attr('data-d-href')||attr('data-d-url')||
    propValue(['downloadUrl','download_url','url','href','fileUrl','file_url'])||'';
   const fileId=attr('data-file-id')||attr('data-id')||propValue(['fileId','file_id','attachmentId','attachment_id','artifactId','artifact_id']);
   let url;
   try{
-   if(raw)url=new URL(raw,location.href);
+   if(/^sandbox:/i.test(raw)){
+    // Sandbox downloads are host-managed file references, not web URLs.
+    // Accept only files inside the generated /mnt/data directory.
+    const match=raw.match(/^sandbox:\/mnt\/data\/([A-Za-z0-9._/-]+)$/i);
+    if(!match||match[1].split('/').some(part=>!part||part==='.'||part==='..'))return '';
+    url=new URL(raw);
+   }else if(raw)url=new URL(raw,location.href);
    // ChatGPT sometimes exposes the file identity on its card and keeps the
    // actual download action in an event handler rather than an anchor. The
    // authenticated backend download route is stable across page reloads.
    if((!url||url.protocol==='blob:'||url.protocol==='data:')&&fileId)
     url=new URL('/backend-api/files/'+encodeURIComponent(fileId)+'/download',location.origin);
   }catch{return '';}
-  if(!url||url.protocol!=='https:')return '';
+  if(!url||(url.protocol!=='https:'&&url.protocol!=='sandbox:'))return '';
+  if(url.protocol==='sandbox:'&&(url.search||url.hash||!url.pathname.startsWith('/mnt/data/')))return '';
   const knownExtensions=new Set(['pdf','txt','md','csv','json','doc','docx','xls','xlsx','ppt','pptx','zip','html','xml','rtf','odt','ods','odp']);
   const cardText=String(root.innerText||root.textContent||'');
   const visibleName=node.getAttribute('download')||attr('data-file-name')||attr('data-filename')||
@@ -636,7 +647,7 @@
   try{decodedPath=decodeURIComponent(fromPath);}catch{}
   const name=String(visibleName||decodedPath).split(/[\\/]/).at(-1).replace(/[\0-\x1f\x7f]/g,'').trim().slice(0,255)||'download';
   const extension=(name.match(/\.([a-z0-9]{1,12})$/i)||[])[1]?.toLowerCase();
-  const download=Boolean(card)||Boolean(fileId)||Boolean(anchor?.hasAttribute('download'))||
+  const download=url.protocol==='sandbox:'||Boolean(card)||Boolean(fileId)||Boolean(anchor?.hasAttribute('download'))||
    node.matches('[data-testid*="download" i],[aria-label*="download" i],[title*="download" i]')||
    knownExtensions.has(extension)||url.pathname.includes('/backend-api/files/')||url.hostname==='files.oaiusercontent.com';
   if(!download)return '';
