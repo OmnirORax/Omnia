@@ -283,10 +283,10 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
       const cycle = !search || search === letter;
       search = cycle ? letter : search + letter;
       searchedAt = now;
-      const options = Array.from(select.options);
+      const candidates = Array.from(select.options);
       const start = (active?.option.index ?? select.selectedIndex) + Number(cycle);
-      for (let offset = 0; offset < options.length; offset++) {
-        const option = options[(Math.max(0, start) + offset) % options.length];
+      for (let offset = 0; offset < candidates.length; offset++) {
+        const option = candidates[(Math.max(0, start) + offset) % candidates.length];
         if (!available(option) || !option.label.trimStart().toLocaleLowerCase().startsWith(search)) continue;
         if (menu) highlight(rows.find(row => row.option === option), true);
         else choose(option);
