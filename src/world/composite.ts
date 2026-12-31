@@ -28,7 +28,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  const defaultMode=!new URLSearchParams(search).has('worldac');
  let nodeActive=false;
  const updateNodeSpread=()=>{
-  if(defaultMode&&!acFailed)bloom?.setNodeSpread(nodeActive?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height);
+  if(defaultMode&&!acFailed)bloom?.setNodeSpread(nodeActive&&(acSupported??=supportsACGpu(renderer))?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height,!!wallpaper?.visible);
  };
  const selectedACMode=()=>{
   const requested=(graphACActive||includeACLabels&&labelACActive)?activeACMode:explicitACMode;
@@ -55,7 +55,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  setWallpaper(value:WallpaperComposite){wallpaper=value;cached=false;},
     renderWallpaperOnly(){
       if(!cached||!composer||!wallpaper?.visible||failed)return false;
-      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
+      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
       catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
     },
     setGlowPalette(value?:TextPalette,activeGraph=false,activeNode=activeGraph){palette=value;nodeActive=activeNode;updateNodeSpread();graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
@@ -105,7 +105,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
             // Composite a native-resolution image after graph-only AA/glow. Apply
             // output colour conversion once, in the wallpaper's final shader.
-            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
+            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);
           }else withoutWorldText(camera,()=>composer!.render());
           if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
           cached=nativeWallpaper;cachedDepth=depth;

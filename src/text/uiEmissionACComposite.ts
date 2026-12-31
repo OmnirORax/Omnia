@@ -97,3 +97,22 @@ export const acEmissionCompositeGLSL=`${acSourceGLSL}
   return vec4(clamp(lit-base*(1.0-a),0.0,a),a);
  }
 `;
+
+// Shared by glyph and sphere emission after propagation.
+export const acEmissionLimitGLSL=`
+  vec3 limitGlowDisplayColor(vec3 rgb,vec3 start){
+   float startPeak=uiPeak(start),peak=uiPeak(rgb);
+   if(peak<=0.0||startPeak<=0.0)return vec3(0.0);
+   float saturation=1.0-min(rgb.r,min(rgb.g,rgb.b))/peak;
+   float startSaturation=1.0-min(start.r,min(start.g,start.b))/startPeak;
+   float value=min(peak,startPeak)*acGlowColorLimit.y;
+   float chromaScale=saturation>0.0?min(saturation,startSaturation)*acGlowColorLimit.x/saturation:0.0;
+   return value*(1.0-(1.0-rgb/peak)*chromaScale);
+  }
+  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
+   if(acGlowColorLimit.x<0.0)return visible;
+   if(mass<=0.0)return vec3(0.0);
+   vec3 start=clamp(displayColour(acResponse(light/mass,acHighlight)),0.0,1.0);
+   return linearColour(limitGlowDisplayColor(clamp(displayColour(visible),0.0,1.0),start));
+  }
+`;

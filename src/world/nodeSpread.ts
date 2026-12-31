@@ -1,51 +1,85 @@
 import * as T from 'three';
-import {sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
-import {acHueShift,acHueSourceGLSL,acRawHueStrength,acTextEmissionEnabled,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+import {worldSpatialGlowSource} from './spatialMaterialPaint.ts';
+import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
+import {createACGpuPropagation,type ACGpuField} from '../text/uiEmissionGpuPropagation.ts';
+import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
+import {frameUniforms,worldACCompositionGLSL} from './acGlow.ts';
+import {uiEmissionMathGLSL,acHueShift,acHueSourceGLSL,acRawHueStrength,acTextEmissionEnabled,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {acSourceGLSL,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-
-// Two nested, linearly reconstructed footprints. Only the diffuse light uses
-// the small target. Neither sample is used for surface color or opacity.
-export function nodeSpreadTuning(spread:number,distribution:number,ratio:number){
- const radius=spread*ratio;
- return [sigmaToMipmapLod(radius/6,9),sigmaToMipmapLod(radius/2,9),
-  // Retain both the inner falloff and the broad tail at either extreme.
-  0.5+0.3*distribution,Math.min(1,radius)] as const;
-}
 
 // Keep the source in half-float range even at 22 stops. Undo this common
 // scale after filtering. An explicit AC source cap still applies before blur.
 export function nodeSpreadRadiance(g:ACGlowSettings){
  const gain=2**g.stops,scale=g.cap?1:Math.max(1,gain,g.uniform);
- return [gain/scale,g.uniform/scale,g.highlight,scale*Math.min(1,g.textAccumulationLimit??1)] as const;
+ return [gain/scale,g.uniform/scale,g.highlight,scale] as const;
 }
 
 export function createNodeSpread(){
  const tuning={value:new T.Vector4()},hue={value:new T.Vector2()},cap={value:false};
- const maskHeight={value:1},footprint={value:new T.Vector4()},light={value:null as T.Texture|null};
- let active=false;
+ const maskHeight={value:1},frame=frameUniforms(),internal={value:false};
+ frame.worldACNode.value=true;frame.worldACPreview.value=false;
+ let gpu:ReturnType<typeof createACGpuPropagation>|undefined,field:ACGpuField|undefined;
+ // Separate AC convolves wallpaper light independently of silhouette coverage.
+ // Pack both into the document FFT's four real channels and normalize RGB only.
+ let source:ReturnType<typeof worldSpatialGlowSource>;
+ const packed=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+ const pack=new T.ShaderMaterial({depthTest:false,depthWrite:false,blending:T.NoBlending,
+  uniforms:{coverage:{value:null},wallpaper:{value:null},tuning,hue,cap,materialTuning:{value:new T.Vector4()},blackOnly:{value:false},fixedInk:{value:false},colorInk:{value:new T.Vector3()}},
+  vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`${SCENE_COLOR_SPACE_GLSL}${uiEmissionMathGLSL}${acSourceInkGLSL}${acHueSourceGLSL}${acSourceGLSL}
+   varying vec2 coord;uniform sampler2D coverage,wallpaper;
+   uniform vec4 tuning,materialTuning;uniform vec2 hue;uniform bool cap,blackOnly,fixedInk;uniform vec3 colorInk;
+   void main(){
+    vec3 raw=fixedInk?colorInk:texture2D(wallpaper,coord).rgb;
+    vec3 ink=linearColour(acHueSource(acSourceInk(raw,materialTuning,blackOnly),hue.x,hue.y));
+    gl_FragColor=vec4(acSource(ink,tuning.x,tuning.y,cap),texture2D(coverage,coord).a);
+   }`});
+ const quad=new FullScreenQuad(pack);
+ let profile:ACGlowSettings|undefined,external=false,ready=false;
  return {
-  get active(){return active;},
-  configure(g:ACGlowSettings|undefined,ratio:number,height:number){
-   maskHeight.value=height;
-   active=!!g&&acTextEmissionEnabled(g)&&g.spread>0;
-   if(!g||!active){footprint.value.set(0,0,0,0);return;}
-   footprint.value.set(...nodeSpreadTuning(g.spread,g.distribution,ratio));
+  get active(){return !!profile;},
+  get frame(){return ready&&external?frame:undefined;},
+  configure(g:ACGlowSettings|undefined,wallpaper:boolean){
+   external=wallpaper;ready=false;internal.value=false;
+   profile=g&&acTextEmissionEnabled(g)&&g.spread>0?g:undefined;
+   if(!g||!profile)return;
    tuning.value.set(...nodeSpreadRadiance(g));
    hue.value.set(acRawHueStrength(g),acHueShift(g));cap.value=g.cap;
+   frame.worldACRadianceScale.value=tuning.value.w;
+   frame.worldACSharp.value=g.sharp;frame.worldACHighlight.value=g.highlight;
+   frame.worldACAccumulation.value.set(acTextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit),g.textAccumulationLimit??-1);
+   frame.worldACColorLimit.value.set(g.colorLimit?.enabled?g.colorLimit.saturation:-1,g.colorLimit?.brightness??1);
   },
-  bindMix(mix:T.ShaderMaterial,texture:T.Texture){
-   light.value=texture;
-   Object.assign(mix.uniforms,{nodeLight:light,nodeFootprint:footprint,nodeTuning:tuning});
+  include(material:T.Material){source??=worldSpatialGlowSource(material);},
+  begin(height:number){source=undefined;maskHeight.value=height;ready=false;internal.value=false;},
+  propagate(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget,ratio:number){
+   if(!profile||!source)return;
+   gpu??=createACGpuPropagation(renderer);
+   const mask=target.textures[1];
+   const separate=profile.propagation==='separate'&&!!source.ready.value;
+   if(separate){
+    const u=pack.uniforms,m=source.source;
+    u.wallpaper.value=source.field.value;u.coverage.value=mask;
+    u.materialTuning.value=m.worldSourceMaterial.value;u.blackOnly.value=m.worldSourceBlackOnly.value;
+    u.fixedInk.value=m.worldSourceHasColor.value;u.colorInk.value=m.worldSourceColor.value;
+    packed.setSize(target.width,target.height);renderer.setRenderTarget(packed);quad.render(renderer);
+   }
+   const next=gpu.convolve(separate?packed.texture:mask,target.width,target.height,separate?'separate-radiance':'premultiplied',ratio,profile,field);
+   frame.worldACSeparate.value=separate;
+   frame.worldACRadianceScale.value=tuning.value.w/(separate&&gpu.kernelMass>0?gpu.kernelMass:1);
+   if(next!==field)field?.dispose();
+   field=next;frame.worldACHalo.value=next.field;frame.worldACCoverage.value=mask;
+   ready=true;internal.value=!external;
+  },
+  dispose(){quad.dispose();pack.dispose();packed.dispose();field?.dispose();gpu?.dispose();},
+  bindMix(mix:T.ShaderMaterial){
+   Object.assign(mix.uniforms,frame,{nodeInternal:internal});
    mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+'float uiPeak(vec3 c){return max(c.r,max(c.g,c.b));}'+acEmissionCompositeGLSL+
-    'uniform vec4 nodeTuning;uniform sampler2D nodeLight;uniform vec4 nodeFootprint;\n'+mix.fragmentShader.replace('gl_FragColor=vec4(center.rgb+',`
-    if(nodeFootprint.w>0.0){
-     vec3 nearLight=textureLod(nodeLight,uv0,nodeFootprint.x).rgb;
-     vec3 farLight=textureLod(nodeLight,uv0,nodeFootprint.y).rgb;
-     vec3 radiance=mix(nearLight,farLight,nodeFootprint.z)*nodeFootprint.w*nodeTuning.w;
-     center.rgb+=acResponse(radiance,nodeTuning.z);
-    }
-    gl_FragColor=vec4(center.rgb+`);
+    worldACCompositionGLSL+'uniform bool nodeInternal;\n'+mix.fragmentShader.replace(/}\s*$/,`
+     if(nodeInternal)gl_FragColor.rgb=worldACComposite(gl_FragColor.rgb,uv0);
+    }`);
    mix.needsUpdate=true;
   },
   bindMask(mask:T.Material,atomic:boolean){
@@ -57,7 +91,7 @@ export function createNodeSpread(){
     if(!atomic){
      shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
       ${shader.fragmentShader.slice(0,end)}
-      nodeEmission=vec4(0.0,0.0,0.0,gl_FragColor.a);
+      nodeEmission=vec4(0.0);
       ${shader.fragmentShader.slice(end)}`;
      return;
     }
@@ -70,11 +104,11 @@ export function createNodeSpread(){
      uniform float nodeWeight;uniform vec4 nodeTuning;uniform vec2 nodeHue;uniform bool nodeCap;
      ${math}
      ${shader.fragmentShader.slice(0,end)}
-     nodeEmission=vec4(0.0,0.0,0.0,gl_FragColor.a);
+     nodeEmission=vec4(0.0);
      if(nodeWeight>=0.0){
       vec3 ink=nodeLinear(acHueSource(nodeDisplay(max(gl_FragColor.rgb,vec3(0.0))),nodeHue.x,nodeHue.y));
       vec3 emitted=acSource(ink,nodeTuning.x,nodeTuning.y,nodeCap);
-      nodeEmission.rgb=emitted*nodeWeight;
+      nodeEmission=vec4(emitted,gl_FragColor.a*nodeWeight);
       gl_FragColor.rgb=vec3(0.0);
      }
      ${shader.fragmentShader.slice(end)}`;

@@ -20,6 +20,7 @@ type SourceUniforms={worldSourceMaterial:{value:Vector4};worldSourceBlackOnly:{v
 type CoreUniforms={worldInkMaterial:{value:Vector4};worldACBrightness:{value:number};worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
 type WorldGlowSource={field:TextureUniform;ready:NumberUniform;source:SourceUniforms;channel:'nodeGlow'|'binderGlow'};
 const emission=new WeakMap<Material,WorldGlowSource>();
+export const worldSpatialGlowSource=(material:Material)=>emission.get(material);
 export const worldSpatialGlowChannel=(material:Material)=>emission.get(material)?.channel;
 const emissionMasks=new WeakMap<Material,{gain:{value:number};state:{source?:WorldGlowSource}}>();
 const bloomViewport={value:new Vector2(1,1)};

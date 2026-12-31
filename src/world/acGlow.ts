@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from '../text/uiEmissionGpuPropagation.ts';
-import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
+import {acEmissionCompositeGLSL,acEmissionLimitGLSL} from '../text/uiEmissionACComposite.ts';
 import {activeUiEmission,activeACGlow,acTextEmissionEnabled,DEFAULT_AC_GLOW,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
@@ -20,7 +20,8 @@ export function worldACMode(search=typeof location==='undefined'?'':location.sea
 }
 export function worldACLabelsEnabled(search=typeof location==='undefined'?'':location.search){return !!worldACMode(search,true)&&new URLSearchParams(search).get('worldaclabels')!=='0';}
 const tex=()=>({value:null as T.Texture|null});
-function frameUniforms(){return {
+export function frameUniforms(){return {
+ worldACSeparate:{value:false},worldACNode:{value:false},worldACColorLimit:{value:new T.Vector2(-1,1)},
  worldACHalo:tex(),worldACCoverage:tex(),worldACLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new T.Vector2())},
  worldACPreview:{value:true},worldACSharp:{value:true},worldACHighlight:{value:0},worldACRadianceScale:{value:1},worldACAccumulation:{value:new T.Vector2(1,-1)},
  worldACResolved:{value:false},worldACResolvedHalo:tex(),
@@ -52,11 +53,22 @@ export const worldACCompositionGLSL=`
  ${worldACLayerGLSL}
  uniform sampler2D worldACHalo,worldACCoverage,worldACResolvedHalo;
  uniform vec2 worldACLevels[${AC_PREVIEW_LEVELS}],worldACAccumulation;
- uniform bool worldACPreview,worldACSharp,worldACResolved;
+ uniform bool worldACPreview,worldACSharp,worldACResolved,worldACNode,worldACSeparate;
+ uniform vec2 worldACColorLimit;
  uniform float worldACHighlight,worldACRadianceScale;
+ ${acEmissionLimitGLSL.replaceAll('acHighlight','worldACHighlight').replaceAll('acGlowColorLimit','worldACColorLimit')}
  vec3 worldACComposite(vec3 base,vec2 uv){
   vec4 emission;
-  if(worldACResolved)emission=texture2D(worldACResolvedHalo,uv);
+  if(worldACNode){
+   vec4 field=texture2D(worldACHalo,uv);
+   float scale=worldACAccumulation.x;
+   if(worldACAccumulation.y>=0.0&&field.a>0.0)scale=min(scale,worldACAccumulation.y/field.a);
+   vec3 light=field.rgb*(scale*worldACRadianceScale);
+   if(worldACSeparate)light*=field.a;
+   vec3 lit=limitEmissionColor(acResponse(light,worldACHighlight),light,field.a*scale);
+   emission=acEmissionLayer(displayColour(lit),0.0);
+   if(worldACSharp)emission*=1.0-clamp(texture2D(worldACCoverage,uv).a,0.0,1.0);
+  }else if(worldACResolved)emission=texture2D(worldACResolvedHalo,uv);
   else emission=worldACLayer(worldACHalo,worldACCoverage,worldACLevels,worldACPreview,worldACSharp,worldACHighlight,worldACRadianceScale,worldACAccumulation,uv);
   return emission.a>0.0?linearColour(emission.rgb+displayColour(base)*(1.0-emission.a)):base;
  }`;

@@ -5,7 +5,8 @@ import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
 import {acGpuSeedGLSL,acGpuKernelSeedGLSL,acGpuButterflyGLSL,acGpuCropGLSL,acGpuTilePlan,acGpuRoundoffFloor} from '../scene/uiEmissionGpuMath.mjs';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
 
-export type ACFieldKind='joint'|'coverage'|'color'|'radiance'|'radiance-emission';
+export type ACFieldKind='joint'|'coverage'|'color'|'radiance'|'radiance-emission'|'premultiplied'|'separate-radiance';
+const seedKind:Record<ACFieldKind,number>={joint:0,coverage:1,color:2,radiance:3,'radiance-emission':3,premultiplied:4,'separate-radiance':5};
 export type ACGpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
 export function supportsACGpu(renderer:THREE.WebGLRenderer){
  const gl=renderer.getContext();
@@ -84,15 +85,16 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   draw(spectrumCopy,spectrum);spectrumKey=next;
  }
  return {
+  get kernelMass(){return kernelMass;},
   convolve(raw:THREE.Texture,w:number,h:number,kind:ACFieldKind,ratio:number,s:ACGlowSettings,reuse?:ACGpuField):ACGpuField{
    const normalized=kind==='color'||kind==='radiance';
    const key=JSON.stringify([s.spread,s.distribution,ratio,normalized]);
    if(kernelKey!==key||!profile){
-    profile=acKernel(s.spread,s.distribution,ratio,kind==='radiance'?'color':kind==='radiance-emission'?'joint':kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
+    profile=acKernel(s.spread,s.distribution,ratio,normalized?'color':kind==='coverage'?'coverage':'joint');kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
     kernelTexture?.dispose();kernelTexture=undefined;
    }
    const r=profile.radius,{W,H,coreW,coreH}=acGpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
-   const withUniform=kind!=='coverage'&&kind!=='radiance'&&kind!=='radiance-emission'&&!s.cap,count=withUniform?2:1;
+   const withUniform=(kind==='joint'||kind==='color')&&!s.cap,count=withUniform?2:1;
    const reused=reuse&&reuse.target.width===w&&reuse.target.height===h&&reuse.target.textures.length===count?reuse:undefined;
    const output=reused?.target??target(count);
    if(!reused){
@@ -106,7 +108,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
     renderer.autoClear=false;
     for(const t of ping)t.setSize(W,H);
     if(r)prepareKernel(W,H,key);
-    seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=kind==='joint'?0:kind==='coverage'?1:kind==='color'?2:3;
+    seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=seedKind[kind];
     seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
     crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=acGpuRoundoffFloor(W,H,r,kernelMass);
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){

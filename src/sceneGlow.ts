@@ -54,29 +54,27 @@ export class SceneGlow extends Pass {
   private kernelAttachments=1;
   private acAttachments=2;
   private spread?:ReturnType<typeof createNodeSpread>;
-  private nodeProfile?:ACGlowSettings;
+  get nodeFrame(){return this.spread?.frame;}
   private cssWidth=1;
   private cssHeight=1;
   get nodeSpreadActive(){return !!this.spread?.active;}
-  setNodeSpread(profile:ACGlowSettings|undefined,width:number,height:number){
+  setNodeSpread(profile:ACGlowSettings|undefined,width:number,height:number,wallpaper=false){
     if(!this.bloom)return;
-    this.nodeProfile=profile;this.cssWidth=width;this.cssHeight=height;
+    this.cssWidth=width;this.cssHeight=height;
     if(!this.spread&&profile&&acTextEmissionEnabled(profile)&&profile.spread>0){
       // Allocate once, even across a drag through zero. Keep the existing
       // bloom input for every other carrier and share its depth/scene draw.
       this.spread=createNodeSpread();
       const {width:w,height:h}=this.target;this.target.dispose();
       this.target=new THREE.WebGLRenderTarget(w,h,{count:2,type:THREE.HalfFloatType});
-      const texture=this.target.textures[1];
-      texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;
-      this.spread.bindMix(this.mix,texture);
+      this.spread.bindMix(this.mix);
       // The final mix reads the composite directly. Unreal's redundant copy
       // back into its input would write over the second attachment.
       this.bloom.blendMaterial.visible=false;
       for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();
       this.cache.clear();
     }
-    this.spread?.configure(profile,Math.min(this.target.width/Math.max(1,width),this.target.height/Math.max(1,height)),this.target.height);
+    this.spread?.configure(profile,wallpaper);
   }
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
@@ -193,6 +191,7 @@ export class SceneGlow extends Pass {
     const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
     const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
     const node=!!this.spread?.active&&!!original.userData.edgeGlow&&worldSpatialGlowChannel(original)==='nodeGlow';
+    if(node&&fade>0)this.spread!.include(original);
     if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=node?fade:-1;
     const maskGain=node?1:direct?(local>0?1:0):local;
     if(color){if(tint&&!node)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
@@ -219,6 +218,11 @@ export class SceneGlow extends Pass {
     const saved: { object: THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite; material: THREE.Material | THREE.Material[];owner?:THREE.Object3D;intensity:number }[] = [];
     const excludedLabels:{object:THREE.Object3D;mask:number}[]=[];
     this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>(),layers=this.camera.layers.mask;
+    if(this.spread){
+      const size=this.spread.active?read:bloomSize(read.width,read.height);
+      this.target.setSize(size.width,size.height);
+      this.spread.begin(this.target.height);
+    }
     this.experiment?.beginSources?.();
     const sourceChannels:WorldSourceChannel[]=[];
     try {
@@ -279,7 +283,15 @@ export class SceneGlow extends Pass {
       }
       bindWorldSpatialBloomViewport(this.target.width,this.target.height);
       if(this.experiment?.includeWorldLabels)bindTextEmissionViewport(this.target.width,this.target.height);
-      renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
+      renderer.setRenderTarget(this.target);
+      if(this.spread?.active){
+        // A black Scene.background clears alpha to one. Separate propagation
+        // reads alpha as coverage, so empty pixels must be transparent.
+        const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+        this.scene.background=null;
+        try{renderer.setClearColor(0,0);renderer.clear();renderer.render(this.scene,this.camera);}
+        finally{renderer.setClearColor(clear,alpha);}
+      }else{renderer.clear();renderer.render(this.scene,this.camera);}
     } finally {
       for (const { object, material } of saved) object.material = material;
       for(const {object,mask}of excludedLabels)object.layers.mask=mask;
@@ -292,9 +304,10 @@ export class SceneGlow extends Pass {
       if(this.kernel.sourceControls){const second=this.kernel.secondHalo,third=this.kernel.thirdHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelThird.value=third??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;this.mix.uniforms.kernelTriple.value=!!third;}
       this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
     }else this.bloom!.render(renderer, write, this.target, delta, false);
+    this.spread?.propagate(renderer,this.target,Math.min(this.target.width/Math.max(1,this.cssWidth),this.target.height/Math.max(1,this.cssHeight)));
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
-  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height);if(this.spread)this.setNodeSpread(this.nodeProfile,this.cssWidth,this.cssHeight); }
-  override dispose() { this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
+  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
+  override dispose() { this.spread?.dispose();this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }

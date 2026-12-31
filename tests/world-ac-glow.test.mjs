@@ -9,9 +9,9 @@ import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,wo
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow,worldACMode,worldACLabelsEnabled,worldGeometryHaloWeight} from '../src/world/acGlow.ts';
 import {createSceneComposite} from '../src/world/composite.ts';
-import {nodeSpreadRadiance,nodeSpreadTuning} from '../src/world/nodeSpread.ts';
+import {nodeSpreadRadiance} from '../src/world/nodeSpread.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
-import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
+import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs,worldSpatialGlowSource} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
@@ -484,21 +484,45 @@ test('active graph AC keeps the accepted legacy path unless explicitly opting in
 
 test('default node spread reuses the native rim and mask, with preview still isolated',()=>{
  const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
- const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
-  getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
+ const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0,maxTextureSize:4096},getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
+  getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6,checkFramebufferStatus:()=>1,FRAMEBUFFER_COMPLETE:1}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
   getDrawingBufferSize:s=>s.set(256,192),getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clearDepth(){}});
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(),node=new T.Mesh(new T.PlaneGeometry(),atomicCarrierMaterial('#ff7000',1,.82,2));
  const rim={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader};node.material.onBeforeCompile(rim,{});
  const spatial=createWorldSpatialPaint();spatial.applyGlow(node.material,true,'nodeGlow');node.userData.glowIntensity=1;node.position.z=-2;scene.add(node);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
- let received,source,mask,baseRim;const render=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene){if(gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}else if(c?.layers.isEnabled(0)&&node.material.userData.edgeGlow)baseRim=rim.uniforms.carrierGlow.value;}render(s);};
+ let maskBackground;
+ let received,source,mask,baseRim;const render=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene){if(gpu.target?.textures.length===2){source=gpu.target;mask=node.material;maskBackground=s.background;}else if(c?.layers.isEnabled(0)&&node.material.userData.edgeGlow)baseRim=rim.uniforms.carrierGlow.value;}render(s);};
  const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
  const baseline=createSceneComposite(gpu,scene,camera);baseline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});baseline.resize(256,192);baseline.setGlowPalette(config(0),true);baseline.setLabelACActive(true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');
  baseline.setGlowPalette(config(12),true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'node-spread');
  const spreadTarget=source,spreadMask=mask;
- assert.ok(mask.userData.nodeSpreadWeight.value>=0);assert.equal(baseRim,2);assert.equal(source.textures[1].generateMipmaps,true);
- baseline.setGlowPalette(config(80),true);baseline.render();assert.equal(source,spreadTarget);assert.equal(mask,spreadMask);
+ assert.equal(maskBackground,null,'empty pixels in the coverage attachment must stay transparent');
+ assert.equal(received.worldACSeparate.value,false);
+ assert.equal(received.worldACAccumulation.value.y,-1);
+ assert.equal(received.worldACHalo.value.image.width,256);
+ assert.ok(mask.userData.nodeSpreadWeight.value>=0);assert.equal(baseRim,2);assert.equal(source.textures[1].generateMipmaps,false);
+ assert.equal(received.worldACNode.value,true);assert.equal(received.worldACPreview.value,false);
+ assert.equal(received.worldACHalo.value.type,T.FloatType);
+ assert.equal(received.worldACCoverage.value,source.textures[1]);
+ const field=received.worldACHalo.value;
+ baseline.setGlowPalette(config(80),true);baseline.render();assert.equal(source,spreadTarget);assert.equal(mask,spreadMask);assert.equal(received.worldACHalo.value,field);
+ // Once the wallpaper arrives, separate AC normalizes its color kernel
+ // independently while retaining the same unnormalized coverage field.
+ const input=worldSpatialGlowSource(node.material);
+ input.ready={value:1};input.field={value:new T.Texture()};
+ const separate=config(14);
+ Object.assign(separate.glowProfiles['ordinary:nodeGlow'],{propagation:'separate',stops:-4,uniform:3.5,distribution:-.9,sharp:false});
+ baseline.setGlowPalette(separate,true);baseline.render();
+ assert.equal(received.worldACSeparate.value,true);assert.equal(received.worldACSharp.value,false);
+ const mass=acKernel(14,-.9,1,'joint').values.reduce((sum,w)=>sum+w,0);
+ assert.ok(Math.abs(received.worldACRadianceScale.value*mass-3.5)<1e-6);
+ input.field.value.dispose();
+ const limited=config(12);limited.glowProfiles['ordinary:nodeGlow'].textAccumulationLimit=0;
+ baseline.setGlowPalette(limited,true);baseline.render();
+ assert.deepEqual(received.worldACAccumulation.value.toArray(),[0,0]);
+ assert.equal(baseline.renderWallpaperOnly(),true);assert.equal(received.worldACHalo.value,field);
  for(const channel of ['binderGlow',undefined]){
-  spatial.applyGlow(node.material,!!channel,channel);baseline.render();assert.equal(mask.userData.nodeSpreadWeight.value,-1);
+  spatial.applyGlow(node.material,!!channel,channel);baseline.render();assert.equal(mask.userData.nodeSpreadWeight.value,-1);assert.equal(received,undefined);
  }
  spatial.applyGlow(node.material,true,'nodeGlow');
  baseline.setGlowPalette(config(0),true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');
@@ -568,9 +592,4 @@ test('node spread preserves uniform and proportional light through filtering bef
   assert.equal((gain*.5+uniform)*.01*restore,(2**stops*.5+32)*.01);
  }
  assert.equal(nodeSpreadRadiance({...max,cap:true})[3],1);
- assert.equal(nodeSpreadRadiance({...max,textAccumulationLimit:0})[3],0);
- for(const distribution of [-1,1]){
-  const [inner,outer,blend]=nodeSpreadTuning(180,distribution,.25);
-  assert.ok(inner>0&&outer>inner&&blend>0&&blend<1);
- }
 });

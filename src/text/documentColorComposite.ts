@@ -4,7 +4,7 @@ import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
-import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
+import {acEmissionCompositeGLSL,acEmissionLimitGLSL} from './uiEmissionACComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
@@ -213,21 +213,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return light;
   }
-  vec3 limitGlowDisplayColor(vec3 rgb,vec3 start){
-   float startPeak=uiPeak(start),peak=uiPeak(rgb);
-   if(peak<=0.0||startPeak<=0.0)return vec3(0.0);
-   float saturation=1.0-min(rgb.r,min(rgb.g,rgb.b))/peak;
-   float startSaturation=1.0-min(start.r,min(start.g,start.b))/startPeak;
-   float value=min(peak,startPeak)*acGlowColorLimit.y;
-   float chromaScale=saturation>0.0?min(saturation,startSaturation)*acGlowColorLimit.x/saturation:0.0;
-   return value*(1.0-(1.0-rgb/peak)*chromaScale);
-  }
-  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
-   if(acGlowColorLimit.x<0.0)return visible;
-   if(mass<=0.0)return vec3(0.0);
-   vec3 start=clamp(displayColour(acResponse(light/mass,acHighlight)),0.0,1.0);
-   return linearColour(limitGlowDisplayColor(clamp(displayColour(visible),0.0,1.0),start));
-  }
+  ${acEmissionLimitGLSL}
   vec3 limitTextureColor(vec3 base,vec3 pattern,vec3 start){
    vec3 background=displayColour(base);
    vec3 delta=displayColour(pattern)-background;
