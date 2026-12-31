@@ -1,4 +1,4 @@
-import {createNodeSpread,activeSpread,shareGeometrySpread} from './world/nodeSpread.ts';
+import {createNodeSpread,planGeometrySpread} from './world/nodeSpread.ts';
 import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission,worldSpatialGlowChannel} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
@@ -54,32 +54,53 @@ export class SceneGlow extends Pass {
   private kernelAttachments=1;
   private acAttachments=2;
   private spread?:ReturnType<typeof createNodeSpread>;
-  get nodeFrame(){return this.spread?.frame;}
+  private extra?:ReturnType<typeof createNodeSpread>;
+  private combined?:WorldACFrame & Record<string,THREE.IUniform>;
+  get nodeFrame(){return this.combined?(this.spread?.frame||this.extra?.frame?this.combined:undefined):this.spread?.frame;}
   private cssWidth=1;
   private cssHeight=1;
   get nodeSpreadActive(){return !!this.spread?.active;}
-  private spreadNodes=false;
-  private spreadBinders=false;
+  private routes=new Map<WorldSourceChannel,number>();
   setNodeSpread(nodes:ACGlowSettings|undefined,width:number,height:number,wallpaper=false,binders?:ACGlowSettings,sameWallpaper=true){
     if(!this.bloom)return;
     this.cssWidth=width;this.cssHeight=height;
-    const node=activeSpread(nodes),binder=activeSpread(binders),profile=node??binder;
-    this.spreadNodes=!!node;
-    this.spreadBinders=!!binder&&(!node||shareGeometrySpread(node,binder,sameWallpaper));
-    if(!this.spread&&profile){
-      // Allocate once, even across a drag through zero. Keep the existing
-      // bloom input for every other carrier and share its depth/scene draw.
+    const {profiles,routes}=planGeometrySpread<WorldSourceChannel>([
+      {id:'nodeGlow',profile:nodes,wallpaper:0},
+      {id:'binderGlow',profile:binders,wallpaper:sameWallpaper?0:1}
+    ]);
+    this.routes=routes;
+    if(!this.spread&&!profiles.length)return;
+    const split=profiles.length>1;
+    if(!this.spread){
       this.spread=createNodeSpread();
-      const {width:w,height:h}=this.target;this.target.dispose();
-      this.target=new THREE.WebGLRenderTarget(w,h,{count:2,type:THREE.HalfFloatType});
       this.spread.bindMix(this.mix);
-      // The final mix reads the composite directly. Unreal's redundant copy
-      // back into its input would write over the second attachment.
+      // The final mix reads Unreal's composite directly. Its copy back
+      // would overwrite the other attachments of the shared mask.
       this.bloom.blendMaterial.visible=false;
+    }
+    if(split!==!!this.extra){
+      if(split){
+        this.extra=createNodeSpread();
+        const combined=this.combined={...this.spread.uniforms,worldACReady:{value:false},extraACReady:{value:false}} as WorldACFrame & Record<string,THREE.IUniform>;
+        for(const [name,u] of Object.entries(this.extra.uniforms))combined[name.replace('worldAC','extraAC')]=u;
+        Object.assign(this.mix.uniforms,combined);
+        this.mix.defines.WORLD_AC_SPLIT=1;
+      }else{
+        this.extra?.dispose();this.extra=undefined;this.combined=undefined;
+        delete this.mix.defines.WORLD_AC_SPLIT;
+        for(const name of Object.keys(this.mix.uniforms))if(name.startsWith('extraAC'))delete this.mix.uniforms[name];
+      }
+      this.mix.needsUpdate=true;
+    }
+    const count=split?3:2;
+    if(this.target.textures.length!==count){
+      const {width:w,height:h}=this.target;this.target.dispose();
+      this.target=new THREE.WebGLRenderTarget(w,h,{count,type:THREE.HalfFloatType});
       for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();
       this.cache.clear();
     }
-    this.spread?.configure(profile,wallpaper);
+    this.spread.configure(profiles[0],wallpaper);
+    this.extra?.configure(profiles[1],wallpaper);
   }
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
@@ -142,12 +163,15 @@ export class SceneGlow extends Pass {
   }
   private mask(original: THREE.Material, intensity: number,fade:number,owner:THREE.Object3D) {
     let sources=this.cache.get(owner);if(!sources){sources=new Map();this.cache.set(owner,sources);}
+    const route=this.spread?this.routes.get(worldSpatialGlowChannel(original)):undefined,slot=route??0;
+    const field=slot===1?this.extra:this.spread;
     const entry=sources.get(original);let material=entry?.material;if(entry)entry.frame=this.frame;
+    if(material&&field&&material.userData.spreadSlot!==slot){material.dispose();material=undefined;}
     if (!material) {
       if (original instanceof THREE.ShaderMaterial || original instanceof THREE.LineBasicMaterial || original instanceof THREE.PointsMaterial || original instanceof THREE.SpriteMaterial) material = original.clone();
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
-      this.spread?.bindMask(material,material instanceof THREE.MeshBasicMaterial||material instanceof THREE.LineBasicMaterial);
+      field?.bindMask(material,material instanceof THREE.MeshBasicMaterial||material instanceof THREE.LineBasicMaterial,slot,!!this.extra);
       if(this.experiment){
        const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false},group={value:0},groups=this.acAttachments/2;
        material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;material.userData.acSourceGroup=group;
@@ -195,9 +219,8 @@ export class SceneGlow extends Pass {
     // gain. Preserve projected detail fading, not the legacy glow slider.
     const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
     const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
-    const channel=material.userData.nodeSpreadWeight?worldSpatialGlowChannel(original):undefined;
-    const geometry=channel==='nodeGlow'?this.spreadNodes:channel==='binderGlow'&&this.spreadBinders;
-    const coverageOnly=geometry&&fade>0&&original.visible&&original.opacity>0&&this.spread!.include(original,owner);
+    const geometry=route!==undefined&&!!material.userData.nodeSpreadWeight;
+    const coverageOnly=geometry&&fade>0&&original.visible&&original.opacity>0&&field!.include(original,owner);
     if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=geometry?fade:-1;
     const maskGain=geometry?1:direct?(local>0?1:0):local;
     if(color){if(tint&&!geometry)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
@@ -228,6 +251,7 @@ export class SceneGlow extends Pass {
       const size=this.spread.active?read:bloomSize(read.width,read.height);
       this.target.setSize(size.width,size.height);
       this.spread.begin(this.camera,this.target.width,this.target.height);
+      this.extra?.begin(this.camera,this.target.width,this.target.height);
     }
     this.experiment?.beginSources?.();
     const sourceChannels:WorldSourceChannel[]=[];
@@ -310,10 +334,19 @@ export class SceneGlow extends Pass {
       if(this.kernel.sourceControls){const second=this.kernel.secondHalo,third=this.kernel.thirdHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelThird.value=third??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;this.mix.uniforms.kernelTriple.value=!!third;}
       this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
     }else this.bloom!.render(renderer, write, this.target, delta, false);
-    this.spread?.propagate(renderer,this.target,Math.min(this.target.width/Math.max(1,this.cssWidth),this.target.height/Math.max(1,this.cssHeight)));
+    if(this.spread){
+      const ratio=Math.min(this.target.width/Math.max(1,this.cssWidth),this.target.height/Math.max(1,this.cssHeight));
+      this.spread.propagate(renderer,this.target,ratio);
+      if(this.extra&&this.combined){
+        this.extra.propagate(renderer,this.target,ratio,2);
+        this.combined.worldACReady.value=this.spread.ready;
+        this.combined.extraACReady.value=this.extra.ready;
+        this.spread.setCompositeReady(this.spread.ready||this.extra.ready);
+      }
+    }
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
   override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
-  override dispose() { this.spread?.dispose();this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
+  override dispose() { this.extra?.dispose();this.spread?.dispose();this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }

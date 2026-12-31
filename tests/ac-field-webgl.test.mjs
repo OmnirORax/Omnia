@@ -98,6 +98,21 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
       nodes[0].position.z=-2.87;nodes[1].scale.setScalar(1.2);nodes[3].material.color.set('red');
       spatial.applyGlow(nodes[4].material,expected===4);
      }
+     const reference=capture(true),profile={...DEFAULT_AC_GLOW,spread:8,stops:2};
+     glow.setNodeSpread(profile,64,64,false,{...profile,spread:16});
+     const split=capture(true);
+     if(reference.mix.some((v,i)=>v!==split.mix[i]))throw Error('An empty second field changed node pixels');
+     const line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(-1,.8,-3),new T.Vector3(1,.8,-3)]),
+       new T.LineBasicMaterial({transparent:true,depthWrite:false,color:0xff0080}));
+     spatial.applyGlow(line.material,true,'binderGlow');scene.add(line);
+     const wide=capture(true);
+     glow.setNodeSpread(profile,64,64,false,{...profile,spread:2,stops:-4});
+     const narrow=capture(true);
+     if(!wide.mix.some((v,i)=>v!==narrow.mix[i])||wide.surface.some((v,i)=>v!==narrow.surface[i]))throw Error('Independent binder glow lost or base paint changed');
+     scene.remove(line);line.geometry.dispose();line.material.dispose();
+     glow.setNodeSpread(profile,64,64,false,profile);
+     const restored=capture(true);
+     if(reference.mix.some((v,i)=>v!==restored.mix[i]))throw Error('Node pixels changed after field reuse');
      renderer.setRenderTarget(null);glow.dispose();base.dispose();out.dispose();batches.dispose();
      geometry.dispose();for(const node of nodes)node.material.dispose();
     }

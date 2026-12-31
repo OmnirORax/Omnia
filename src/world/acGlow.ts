@@ -49,17 +49,12 @@ const worldACLayerGLSL=`
   if(sharp)emission*=1.0-clamp(textureLod(coverage,uv,0.0).r,0.0,1.0);
   return emission;
  }`;
-export const worldACCompositionGLSL=`
- ${worldACLayerGLSL}
- uniform sampler2D worldACHalo,worldACCoverage,worldACResolvedHalo;
- uniform vec2 worldACLevels[${AC_PREVIEW_LEVELS}],worldACAccumulation;
- uniform bool worldACPreview,worldACSharp,worldACResolved,worldACNode,worldACSeparate;
- uniform vec2 worldACColorLimit;
- uniform float worldACHighlight,worldACRadianceScale;
- ${acEmissionLimitGLSL.replaceAll('acHighlight','worldACHighlight').replaceAll('acGlowColorLimit','worldACColorLimit')}
- vec3 worldACComposite(vec3 base,vec2 uv){
-  vec4 emission;
-  if(worldACNode){
+// Specialize the same accepted radiance response for each packed field.
+// Only the split variant needs additional samplers.
+function geometryLayer(prefix:string){
+ const layer=` ${acEmissionLimitGLSL.replaceAll('acHighlight','worldACHighlight').replaceAll('acGlowColorLimit','worldACColorLimit')}
+ vec4 worldACGeometry(vec2 uv){
+   vec4 emission;
    vec4 field=texture2D(worldACHalo,uv);
    float scale=worldACAccumulation.x;
    if(worldACAccumulation.y>=0.0&&field.a>0.0)scale=min(scale,worldACAccumulation.y/field.a);
@@ -67,7 +62,43 @@ export const worldACCompositionGLSL=`
    if(worldACSeparate)light*=field.a;
    vec3 lit=limitEmissionColor(acResponse(light,worldACHighlight),light,field.a*scale);
    emission=acEmissionLayer(displayColour(lit),0.0);
-   if(worldACSharp)emission*=1.0-clamp(texture2D(worldACCoverage,uv).a,0.0,1.0);
+   return emission;
+ }`;
+ return layer.replaceAll('worldAC',prefix).replaceAll('limitEmissionColor',prefix+'Limit').replaceAll('limitGlowDisplayColor',prefix+'DisplayLimit');
+}
+export const worldACCompositionGLSL=`
+ ${worldACLayerGLSL}
+ uniform sampler2D worldACHalo,worldACCoverage,worldACResolvedHalo;
+ uniform vec2 worldACLevels[${AC_PREVIEW_LEVELS}],worldACAccumulation;
+ uniform bool worldACPreview,worldACSharp,worldACResolved,worldACNode,worldACSeparate;
+ uniform vec2 worldACColorLimit;
+ uniform float worldACHighlight,worldACRadianceScale;
+ ${geometryLayer('worldAC')}
+ #ifdef WORLD_AC_SPLIT
+ uniform sampler2D extraACHalo,extraACCoverage;
+ uniform vec2 extraACAccumulation,extraACColorLimit;
+ uniform bool extraACSharp,extraACSeparate,worldACReady,extraACReady;
+ uniform float extraACHighlight,extraACRadianceScale;
+ ${geometryLayer('extraAC')}
+ #endif
+ vec3 worldACComposite(vec3 base,vec2 uv){
+  vec4 emission;
+  if(worldACNode){
+   #ifdef WORLD_AC_SPLIT
+   if(worldACReady&&extraACReady){
+    vec3 light=worldACGeometry(uv).rgb+extraACGeometry(uv).rgb;
+    float protectedCoverage=worldACSharp?texture2D(worldACCoverage,uv).a:0.0;
+    if(extraACSharp)protectedCoverage+=texture2D(extraACCoverage,uv).a;
+    emission=acEmissionLayer(light/max(1.0,uiPeak(light)),0.0)*(1.0-clamp(protectedCoverage,0.0,1.0));
+   }else if(extraACReady){
+    emission=extraACGeometry(uv);
+    if(extraACSharp)emission*=1.0-clamp(texture2D(extraACCoverage,uv).a,0.0,1.0);
+   }else
+   #endif
+   {
+    emission=worldACGeometry(uv);
+    if(worldACSharp)emission*=1.0-clamp(texture2D(worldACCoverage,uv).a,0.0,1.0);
+   }
   }else if(worldACResolved)emission=texture2D(worldACResolvedHalo,uv);
   else emission=worldACLayer(worldACHalo,worldACCoverage,worldACLevels,worldACPreview,worldACSharp,worldACHighlight,worldACRadianceScale,worldACAccumulation,uv);
   return emission.a>0.0?linearColour(emission.rgb+displayColour(base)*(1.0-emission.a)):base;

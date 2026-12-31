@@ -150,8 +150,16 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     },
     without<T>(render:()=>T){const visible=mesh.visible;mesh.visible=false;try{return render();}finally{mesh.visible=visible;}},
     renderComposite(world:THREE.Texture,ac?:WorldACFrame){
-      const enabled=!!ac;
-      if(enabled!==Boolean(material.defines?.WORLD_AC)){material.defines=enabled?{WORLD_AC:1}:{};material.needsUpdate=true;}
+      const enabled=!!ac,split=!!ac&&'extraACReady' in ac;
+      if(enabled!==Boolean(material.defines?.WORLD_AC)||split!==Boolean(material.defines?.WORLD_AC_SPLIT)){
+        if(enabled)material.defines.WORLD_AC=1;else delete material.defines.WORLD_AC;
+        if(split)material.defines.WORLD_AC_SPLIT=1;
+        else{
+          delete material.defines.WORLD_AC_SPLIT;
+          delete material.uniforms.extraACHalo;delete material.uniforms.extraACCoverage;
+        }
+        material.needsUpdate=true;
+      }
       if(ac)Object.assign(material.uniforms,ac);
       else if(material.uniforms.worldACHalo){delete material.uniforms.worldACHalo;delete material.uniforms.worldACCoverage;delete material.uniforms.worldACResolvedHalo;}
       material.uniforms.worldLayer.value=world;material.uniforms.compositeWorld.value=1;

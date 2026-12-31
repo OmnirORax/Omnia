@@ -21,15 +21,21 @@ export function activeSpread(g?:ACGlowSettings){
  return g&&acTextEmissionEnabled(g)&&g.spread>0?g:undefined;
 }
 
-// The packed field has one source transform and one display response.
-// Core-only differences are resolved by the visible materials before this pass.
-export function shareGeometrySpread(a:ACGlowSettings,b:ACGlowSettings,sameWallpaper:boolean){
- return (a.propagation!=='separate'||sameWallpaper)&&a.propagation===b.propagation&&
-  a.spread===b.spread&&a.distribution===b.distribution&&a.highlight===b.highlight&&a.sharp===b.sharp&&
-  a.stops===b.stops&&a.uniform===b.uniform&&a.cap===b.cap&&acRawHueStrength(a)===acRawHueStrength(b)&&
-  acHueShift(a)===acHueShift(b)&&(a.textAccumulationLimit??-1)===(b.textAccumulationLimit??-1)&&
-  (a.colorLimit?.enabled?a.colorLimit.saturation:-1)===(b.colorLimit?.enabled?b.colorLimit.saturation:-1)&&
-  (a.colorLimit?.brightness??1)===(b.colorLimit?.brightness??1);
+// Plan at settings changes, never during scene traversal. The caller owns
+// target identity (category today, individual material/instance in future).
+// Core paint and local RGB do not affect the propagation identity.
+export function planGeometrySpread<K>(targets:readonly {id:K;profile?:ACGlowSettings;wallpaper:number}[]){
+ const slots=new Map<string,number>(),routes=new Map<K,number>(),profiles:ACGlowSettings[]=[];
+ for(const target of targets){
+  const g=activeSpread(target.profile);if(!g)continue;
+  const key=JSON.stringify([g.propagation,g.propagation==='separate'?target.wallpaper:null,
+   g.spread,g.distribution,g.highlight,g.sharp,g.stops,g.uniform,g.cap,acRawHueStrength(g),
+   acHueShift(g),g.textAccumulationLimit??-1,g.colorLimit?.enabled?g.colorLimit.saturation:-1,g.colorLimit?.brightness??1]);
+  let slot=slots.get(key);
+  if(slot===undefined){slot=profiles.length;slots.set(key,slot);profiles.push(g);}
+  routes.set(target.id,slot);
+ }
+ return {profiles,routes};
 }
 
 export function createNodeSpread(){
@@ -57,6 +63,8 @@ export function createNodeSpread(){
  let profile:ACGlowSettings|undefined,external=false,ready=false;
  return {
   get active(){return !!profile;},
+  uniforms:frame,
+  get ready(){return ready;},
   get frame(){return ready&&external?frame:undefined;},
   configure(g:ACGlowSettings|undefined,wallpaper:boolean){
    external=wallpaper;ready=false;internal.value=false;
@@ -76,10 +84,10 @@ export function createNodeSpread(){
    return coverageOnly.value;
   },
   begin(camera:T.Camera,width:number,height:number){bounds.begin(camera,width,height);source=undefined;maskHeight.value=height;ready=false;internal.value=false;},
-  propagate(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget,ratio:number){
+  propagate(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget,ratio:number,attachment=1){
    if(!profile||!source||!bounds.intersects(0,0,target.width,target.height,0))return;
    gpu??=createACGpuPropagation(renderer);
-   const mask=target.textures[1];
+   const mask=target.textures[attachment];
    const separate=coverageOnly.value;
    if(separate){
     const u=pack.uniforms,m=source.source;
@@ -96,6 +104,7 @@ export function createNodeSpread(){
    ready=true;internal.value=!external;
   },
   dispose(){quad.dispose();pack.dispose();packed.dispose();field?.dispose();gpu?.dispose();},
+  setCompositeReady(value:boolean){internal.value=value&&!external;},
   bindMix(mix:T.ShaderMaterial){
    Object.assign(mix.uniforms,frame,{nodeInternal:internal});
    mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+'float uiPeak(vec3 c){return max(c.r,max(c.g,c.b));}'+acEmissionCompositeGLSL+
@@ -104,16 +113,19 @@ export function createNodeSpread(){
     }`);
    mix.needsUpdate=true;
   },
-  bindMask(mask:T.Material,geometry:boolean){
+  bindMask(mask:T.Material,geometry:boolean,slot:number,split:boolean){
+   const outputs='layout(location=1) out vec4 nodeEmission;'+(split?'layout(location=2) out vec4 extraEmission;':'');
+   const clear='nodeEmission=vec4(0.0);'+(split?'extraEmission=vec4(0.0);':'');
+   mask.userData.spreadSlot=slot;
    const before=mask.onBeforeCompile,key=mask.customProgramCacheKey(),weight={value:-1};
    if(geometry)mask.userData.nodeSpreadWeight=weight;
    mask.onBeforeCompile=(shader,renderer)=>{
     before.call(mask,shader,renderer);
     const end=shader.fragmentShader.lastIndexOf('}');
     if(!geometry){
-     shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
+     shader.fragmentShader=`${outputs}
       ${shader.fragmentShader.slice(0,end)}
-      nodeEmission=vec4(0.0);
+      ${clear}
       ${shader.fragmentShader.slice(end)}`;
      return;
     }
@@ -122,22 +134,23 @@ export function createNodeSpread(){
     // wallpaper color conversion. A negative weight selects the original mask.
     const math=(SCENE_COLOR_SPACE_GLSL+acHueSourceGLSL+acSourceGLSL)
      .replaceAll('displayColour','nodeDisplay').replaceAll('linearColour','nodeLinear');
-    shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
+    shader.fragmentShader=`${outputs}
      uniform float nodeWeight;uniform vec4 nodeTuning;uniform vec2 nodeHue;uniform bool nodeCap,nodeCoverageOnly;
      ${math}
      ${shader.fragmentShader.slice(0,end)}
-     nodeEmission=vec4(0.0);
+     ${clear}
      if(nodeWeight>=0.0){
       nodeEmission.a=gl_FragColor.a*nodeWeight;
       if(!nodeCoverageOnly){
        vec3 ink=nodeLinear(acHueSource(nodeDisplay(max(gl_FragColor.rgb,vec3(0.0))),nodeHue.x,nodeHue.y));
        nodeEmission.rgb=acSource(ink,nodeTuning.x,nodeTuning.y,nodeCap);
       }
+      ${slot===1?'extraEmission=nodeEmission;nodeEmission=vec4(0.0);':''}
       gl_FragColor.rgb=vec3(0.0);
      }
      ${shader.fragmentShader.slice(end)}`;
    };
-   mask.customProgramCacheKey=()=>key+'|node-spread:'+geometry;
+   mask.customProgramCacheKey=()=>key+'|node-spread:'+geometry+':'+slot+':'+split;
   }
  };
 }

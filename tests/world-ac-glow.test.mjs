@@ -11,7 +11,7 @@ import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,wo
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow,worldACMode,worldACLabelsEnabled,worldGeometryHaloWeight} from '../src/world/acGlow.ts';
 import {createSceneComposite} from '../src/world/composite.ts';
-import {nodeSpreadRadiance} from '../src/world/nodeSpread.ts';
+import {nodeSpreadRadiance,planGeometrySpread} from '../src/world/nodeSpread.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs,worldSpatialGlowSource} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -670,13 +670,16 @@ test('geometry shares the node field without overriding independent binder setti
  try{
   pass.setNodeSpread(profile,128,128,false,{...profile,coreLock:false});
   assert.deepEqual([node,line,arrow,outline].map(weight),[.6,.6,.6,.6]);
-  const cached=mask(line);
+  assert.equal(mask(line).userData.spreadSlot,0);
   pass.setNodeSpread(profile,128,128,false,{...profile,spread:19});
-  assert.deepEqual([node,line,arrow,outline].map(weight),[.6,-1,-1,.6]);
-  assert.equal(mask(line),cached);
+  assert.deepEqual([node,line,arrow,outline].map(weight),[.6,.6,.6,.6]);
+  assert.deepEqual([node,line,arrow,outline].map(o=>mask(o).userData.spreadSlot),[0,1,1,0]);
+  const cached=mask(line);
   const split={...profile,propagation:'separate'};
   pass.setNodeSpread(split,128,128,true,split,false);
-  assert.equal(weight(line),-1);
+  assert.equal(weight(line),.6);
+  assert.equal(mask(line),cached);
+  assert.equal(mask(line).userData.spreadSlot,1);
   pass.setNodeSpread(undefined,128,128,true,split,false);
   assert.deepEqual([node,line,arrow,outline].map(weight),[-1,.6,.6,-1]);
   spatial.applyGlow(line.material,false);
@@ -710,4 +713,51 @@ test('vector visuals bind geometry once per paint change and leave character lab
  assert.equal(worldSpatialGlowSource(material).channel,'nodeGlow');
  bindVisualGeometry(group,m=>spatial.applyGlow(m,false));assert.equal(worldSpatialGlowSource(material),undefined);
  disposeVisual(group);disposeVisual(label);
+});
+
+test('resolved target grouping scales with distinct field settings, independent of target identity',()=>{
+ const targets=Array.from({length:10000},(_,id)=>({id,profile:{...DEFAULT_AC_GLOW,coreStops:id%4,spread:10+id%3},wallpaper:id%2}));
+ const {routes,profiles}=planGeometrySpread(targets);
+ assert.equal(routes.size,10000);assert.equal(profiles.length,3);
+ for(const t of targets)assert.equal(profiles[routes.get(t.id)].spread,t.profile.spread);
+ const separate={...DEFAULT_AC_GLOW,propagation:'separate'};
+ const variations=[separate,separate,{...separate,highlight:1},{...separate,colorLimit:{enabled:true,saturation:.5,brightness:.8}},{...separate,sourceMode:'hueShift'}];
+ const split=planGeometrySpread(variations.map((profile,id)=>({id,profile,wallpaper:id===1?1:0})));
+ assert.equal(split.profiles.length,5);
+});
+
+test('one mask draw feeds independent node and binder fields, clears hidden routes and rejoins',()=>{
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),pass=new SceneGlow(scene,camera,0);
+ const gpu=renderer(),base=new T.WebGLRenderTarget(128,128),out=base.clone();
+ Object.assign(gpu,{getContext:()=>({checkFramebufferStatus:()=>1,FRAMEBUFFER_COMPLETE:1}),capabilities:{maxTextureSize:4096},extensions:{has:()=>true},getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},getRenderTarget:()=>gpu.target,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0});
+ const node=new T.Mesh(new T.SphereGeometry(.3),atomicCarrierMaterial('#fff'));
+ const line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(-1,0,0),new T.Vector3(1,0,0)]));
+ const paint=createWorldSpatialPaint();
+ for(const o of [node,line]){
+  o.position.z=-3;o.geometry.computeBoundingSphere();scene.add(o);
+  paint.applyGlow(o.material,true,o===node?'nodeGlow':'binderGlow');
+ }
+ scene.updateMatrixWorld();camera.updateMatrixWorld();
+ const a={...DEFAULT_AC_GLOW,spread:6},b={...a,spread:15,highlight:.75,stops:4,propagation:'separate'};
+ const source=worldSpatialGlowSource(line.material);source.ready={value:1};source.field={value:new T.Texture()};
+ const draw=()=>{
+  gpu.draws.length=0;pass.render(gpu,out,base,0);
+  const masks=gpu.draws.filter(d=>d.scene===scene);
+  assert.equal(masks.length,1);
+  return masks[0].target.textures;
+ };
+ try{
+  pass.setSize(128,128);pass.setNodeSpread(a,128,128,true,b,false);
+  const textures=draw(),frame=pass.nodeFrame;
+  assert.equal(textures.length,3);
+  assert.equal(frame.worldACCoverage.value,textures[1]);assert.equal(frame.extraACCoverage.value,textures[2]);
+  assert.notEqual(frame.worldACHalo.value,frame.extraACHalo.value);
+  assert.equal(frame.worldACSeparate.value,false);assert.equal(frame.extraACSeparate.value,true);
+  assert.equal(frame.worldACHighlight.value,0);assert.equal(frame.extraACHighlight.value,.75);
+  node.visible=false;draw();assert.equal(pass.nodeFrame.worldACReady.value,false);assert.equal(pass.nodeFrame.extraACReady.value,true);
+  node.visible=true;line.visible=false;draw();assert.equal(pass.nodeFrame.extraACReady.value,false);
+  node.visible=false;draw();assert.equal(pass.nodeFrame,undefined);
+  node.visible=line.visible=true;pass.setNodeSpread(a,128,128,true,a);
+  assert.equal(draw().length,2);assert.equal(pass.nodeFrame.extraACReady,undefined);
+ }finally{pass.dispose();base.dispose();out.dispose();source.field.value.dispose();for(const o of [node,line]){o.geometry.dispose();o.material.dispose();}}
 });
