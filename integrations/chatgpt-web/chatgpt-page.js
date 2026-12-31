@@ -1570,7 +1570,7 @@
  const fileOnlyPart=text=>Boolean(text)&&text.split(/\n+/).every(line=>/^\[[^\n]+\]\(<[^>\n]+> "omnium-file:[^"\n]+"\)$/.test(line.trim()));
  // A media-only sibling is also an output continuation, even before prose.
  // Keep the existing single-body restriction for all other content.
- const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video)"\)\s*)+$/.test(text.trim());
+ const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video)(?::[^"]+)?"\)\s*)+$/.test(text.trim());
  const singleReplyParts=parts=>{
   if(!parts?.length)return false;
   const nonMedia=parts.filter(part=>!mediaOnlyPart(part));

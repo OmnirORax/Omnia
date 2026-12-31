@@ -1470,6 +1470,7 @@ test('correlated media-only and mixed replies preserve every visible media sibli
   const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,mediaOutput});
   assert.equal(result.type,'complete',result.message);
   assert.equal((result.text.match(/omnium-media:/g)||[]).length,4,result.text);
+  assert.match(pageSource,/omnium-media:\(\?:image\|audio\|video\)\(\?:\[\^"\]\+\)\?/);
   for(const name of ['nebula.png','second.png','audio.mp3','video.mp4'])assert.ok(result.text.includes(name),result.text);
   const videoMarker=result.text.match(/"omnium-media:video:([^"]+)"/);
   assert.ok(videoMarker,result.text);
