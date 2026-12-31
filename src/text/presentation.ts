@@ -20,7 +20,7 @@ import type { World,Structure } from '../core/model.ts';
 
 // Bind the actual response editor to its Builder document, independently of
 // the prompt editor and of presentation DOM attributes.
-type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number)=>HTMLElement};
+type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number,view:EditorView)=>HTMLElement};
 export const documentBuilderContext=Facet.define<DocumentBuilderContext,DocumentBuilderContext|undefined>({combine:values=>values[0]});
 function builderDocumentId(view:EditorView):string{
  const context=view.state.facet(documentBuilderContext);
@@ -429,7 +429,7 @@ class MessageFoldWidget extends WidgetType {
       header.append(button);
     }
     if(this.role==='Builder') {
-      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to);
+      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to,view);
       if(actions)header.append(actions);
     }
     return header;
