@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v24';
+const BRIDGE_REVISION='shared-turn-session-20261231-v25';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -107,10 +107,11 @@ async function refreshPairState(state,detail,expected){
  }));
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function readyChatGPTTab(tabId,timeout=15000){
+async function readyChatGPTTab(tabId,timeout=15000,creating=false){
  const until=Date.now()+timeout;
  while(Date.now()<until){
   const tab=await chrome.tabs.get(tabId);
+  if(creating&&(!tab.url||tab.url==='about:blank')&&(!tab.pendingUrl||isChatGPT(tab.pendingUrl))){await delay(250);continue;}
   if(!isChatGPT(tab.url))throw Error('The paired destination is no longer on ChatGPT. Open chatgpt.com in the paired tab.');
   if(tab.status==='complete'){
    const path=conversationPath(tab.url);
@@ -290,7 +291,7 @@ function historyImportEvent(reply,scope){
  return {type:'history-import',scope,turns,partial:reply.historyPartial===true,diagnostic:JSON.stringify({scope,received:turns.length,...reply.historyDiagnostic}).slice(0,2000)};
 }
 function connectSync(port){
- let link,closed=false,used=false;
+ let link,closed=false,used=false,creatingTab=false;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;closed=true;if(link)stopBinding(link);});
  port.onMessage.addListener(async message=>{
   // A heartbeat is valid for the lifetime of the bound port. It must not be
@@ -340,6 +341,15 @@ function connectSync(port){
     const reply=await sendToChatGPT(link.target,{type:'omnium-manual-stop',binding:link.id,id:task.id});
     if(currentBinding(link)&&link.job===task&&reply?.accepted!==true)notify(port,{type:'manual-progress',id:task.id,message:reply?.error||'Native Stop unavailable.'});
    }catch(error){if(currentBinding(link))notify(port,{type:'manual-progress',id:task.id,message:error?.message||'Native Stop unavailable.'});}
+   return;
+  }
+  if(message?.type==='branch-response'){
+   try{
+    if(!link||!currentBinding(link)||!link.ready||link.suspended||sessionBusy(link.target)||!validPrompt(message.prompt)||!validPrompt(message.response))throw Error('Link the original ChatGPT conversation and wait for generation to finish.');
+    const reply=await sendToChatGPT(link.target,{type:'omnium-branch-response',prompt:message.prompt,response:message.response,path:link.path,binding:link.id});
+    if(reply?.accepted!==true)throw Error(reply?.error||'Native branch action unavailable.');
+    notify(port,{type:'branch-response-result',accepted:true,message:'Branch requested in ChatGPT. Select the new chat from the Builder link menu.'});
+   }catch(error){notify(port,{type:'branch-response-result',accepted:false,message:error?.message||'Native branch action unavailable.'});}
    return;
   }
   if(message?.type==='read-aloud'){
@@ -392,6 +402,21 @@ function connectSync(port){
    return;
   }
   if(message?.type==='bridge-info'){notify(port,{type:'bridge-info',...bridgeInfo()});return;}
+  if(message?.type==='create-tab'){
+   if(creatingTab||used)return;creatingTab=true;
+   try{
+    const pair=await pairing();
+    if(!pair.wantSource||!isPairedSource(port.sender,pair))throw Error('Enable the Builder extension on this Omnium tab first.');
+    const tab=await chrome.tabs.create({url:'https://chatgpt.com/',active:false,...(Number.isInteger(port.sender.tab.windowId)?{windowId:port.sender.tab.windowId}:{})});
+    if(!Number.isInteger(tab.id))throw Error('New ChatGPT tab is unavailable.');
+    const {path}=await readyChatGPTTab(tab.id,15000,true);
+    if(path!=='/')throw Error('The new tab did not open an empty ChatGPT conversation. Select the intended tab manually.');
+    await numberOpenChatGPTTabs();
+    if(!closed)notify(port,{type:'create-tab-result',targetId:tab.id});
+   }catch(error){if(!closed)notify(port,{type:'create-tab-result',message:error?.message||'Cannot create ChatGPT tab.'});}
+   finally{creatingTab=false;}
+   return;
+  }
   if(message?.type==='list-tabs'){
    try{notify(port,{type:'tabs-result',tabs:await listBuilderTabs(port.sender,documentIdOf(message))});}catch(error){notify(port,{type:'tabs-result',tabs:[],message:error?.message||'Cannot list ChatGPT tabs.'});}return;
   }

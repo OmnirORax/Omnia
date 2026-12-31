@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v24';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v25';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -35,6 +35,32 @@ export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
    });
    port.postMessage({type:'list-tabs',documentId});
   }catch{finish(Error('Could not list ChatGPT tabs.'));}
+ });
+}
+/** Create an independent ChatGPT tab, then use the normal explicit-link path. */
+export function createBuilderTab(documentId:string):Promise<number>{
+ const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
+ if(!runtime?.connect)return Promise.reject(Error('Install the Builder extension and reload Omnium.'));
+ return new Promise((resolve,reject)=>{
+  let port:BridgePort|undefined,done=false,requested=false;
+  const finish=(error?:Error,targetId?:number)=>{if(done)return;done=true;clearTimeout(timer);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(targetId!);};
+  const timer=setTimeout(()=>finish(Error('New chat could not be confirmed. Check the ChatGPT tabs before trying again.')),20_000);
+  try{
+   port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});
+   port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder connection unavailable.'));});
+   port.onMessage.addListener(raw=>{
+    const reply=raw as {type?:string;message?:string;bridgeRevision?:string;targetId?:number};
+    if(reply?.type==='bridge-info'&&!requested){
+     if(reply.bridgeRevision!==BUILDER_BRIDGE_REVISION){finish(Error(bridgeUpdateMessage));return;}
+     requested=true;port!.postMessage({type:'create-tab',documentId});return;
+    }
+    if(reply?.type==='create-tab-result'&&requested){
+     if(reply.message||!Number.isSafeInteger(reply.targetId)){finish(Error(reply.message||'New ChatGPT tab unavailable.'));return;}
+     finish(undefined,reply.targetId);
+    }else if(reply?.type==='error')finish(Error(reply.message||bridgeUpdateMessage));
+   });
+   port.postMessage({type:'bridge-info'});
+  }catch{finish(Error('Could not create a ChatGPT tab.'));}
  });
 }
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
@@ -156,6 +182,10 @@ function receiveWidgetResult(value:unknown,port:BridgePort,onEvent:(event:Builde
 export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
 export function startBuilderVoice(end=false,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'start-voice',end});return true;}catch{return false;}}
 export function readBuilderAloud(documentId='',target?:{prompt:string;response:string}):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud',...target});return true;}catch{return false;}}
+export function branchBuilderResponse(documentId:string,target:{prompt:string;response:string}):boolean{
+ const port=syncPorts.get(documentId);if(!port||!target.prompt.trim()||!target.response.trim()||target.prompt.length>200000||target.response.length>200000)return false;
+ try{port.postMessage({type:'branch-response',...target});return true;}catch{return false;}
+}
 export function toggleBuilderActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 export function activateBuilderFile(fileId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);if(!builderSyncPort||!fileId||fileId.length>100)return false;try{builderSyncPort.postMessage({type:'file-action',fileId});return true;}catch{return false;}}
 
@@ -178,6 +208,7 @@ export type BuilderSyncEvent=
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
  | {type:'start-voice-result';message:string;active?:boolean}
  | {type:'read-aloud-result';message:string}
+ | {type:'branch-response-result';accepted:boolean;message:string}
  | {type:'file-action-result';fileId:string;accepted:boolean;message:string}
  | {type:'ready';connectionLabel?:string;conversationTitle?:string}
  | {type:'link-info';connectionLabel:string;conversationTitle?:string}
@@ -248,6 +279,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     }
     if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
     if(event.type==='start-voice-result'){onEvent({type:'start-voice-result',message:event.message||'',active:(value as {active?:boolean}).active});return;}
+    if(event.type==='branch-response-result'){onEvent({type:'branch-response-result',accepted:(value as {accepted?:boolean}).accepted===true,message:event.message||'ChatGPT branch unavailable.'});return;}
     if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}
     if(event.type==='file-action-result'){
      const reply=value as {fileId?:unknown;accepted?:unknown;message?:string};

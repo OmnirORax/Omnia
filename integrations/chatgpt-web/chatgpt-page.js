@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v24';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v25';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2074,6 +2074,46 @@
   }
   return one(plain);
  }
+ function responseMoreActions(controls,last){
+  const describe=node=>({label:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',testid:node.getAttribute('data-testid')||'',popup:node.getAttribute('aria-haspopup')||'',state:node.getAttribute('data-state')||''});
+  const exact=controls.filter(node=>node!==last&&/^more actions$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
+  return exact.length?exact:controls.filter(node=>node!==last&&/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' ')));
+ }
+ let branchActionRunning=false;
+ async function branchNativeResponse(message){
+  if(branchActionRunning||active||generating()||widgetActionRunning)throw Error('Wait for ChatGPT to finish its current action.');
+  if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation())throw Error('The original ChatGPT conversation is not linked.');
+  branchActionRunning=true;
+  const stillLinked=()=>sync?.id===message.binding&&sync.path===message.path&&conversation()===message.path&&!active&&!generating();
+  try{
+   const target=findResponseTarget(message.prompt,message.response);
+   if(!target?.scope)throw Error('Could not uniquely match this Builder response in the linked ChatGPT conversation.');
+   const isBranch=node=>/^(branch in new chat|branch into new chat|branch in a new chat)$/i.test(normalized(node.getAttribute('aria-label')||node.getAttribute('title')||node.innerText||node.textContent));
+   const controls=visibleMatches(target.scope,'button,[role="button"]').filter(node=>!node.closest(contentSelector+',pre,code,form,[role="menu"]'));
+   const direct=controls.filter(isBranch);
+   if(direct.length>1)throw Error('Multiple Branch controls exist for this response.');
+   if(direct.length===1){if(!stillLinked())throw Error('The linked response changed.');if(direct[0].disabled||direct[0].getAttribute('aria-disabled')==='true')throw Error('Native Branch is disabled.');direct[0].click();return;}
+   const menu=one(responseMoreActions(controls,target.copy));
+   if(!menu)throw Error('Could not uniquely locate the selected response More menu.');
+   const menuItems=()=>visibleMatches(document,'[role="menuitem"],[role="menu"] button');
+   const previous=new Set(menuItems());
+   menu.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
+   await pause(150);
+   if(!stillLinked())throw Error('The linked response changed.');
+   if(menu.getAttribute('data-state')!=='open'&&menu.getAttribute('aria-expanded')!=='true')menu.click();
+   for(let i=0;i<30&&stillLinked();i++){
+    const items=menuItems().filter(node=>!previous.has(node)&&isBranch(node));
+    if(items.length>1)throw Error('Multiple native Branch menu items found.');
+    if(items.length===1){
+     const item=items[0];
+     if(item.disabled||item.getAttribute('aria-disabled')==='true')throw Error('Native Branch is disabled.');
+     item.click();return;
+    }
+    await pause(100);
+   }
+   throw Error('Native Branch in new chat menu item unavailable.');
+  }finally{branchActionRunning=false;}
+ }
  async function retryNative(job,prompt){
   try{
    if(generating())throw Error('ChatGPT is still generating.');
@@ -2119,8 +2159,7 @@
      directControl.click();void report(job,'progress',{phase:'identified',message:'Native ChatGPT Retry clicked; waiting for replacement…'});
      await waitForReply(job,prompt,snapshot);return;
     }
-    const exact=controls.filter(node=>node!==last&&/^more actions$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
-    const matches=exact.length?exact:controls.filter(node=>node!==last&&/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' ')));
+    const matches=responseMoreActions(controls,last);
     if(matches.length===1&&(scope||controls.length>=3))menu=matches[0];
     await report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry candidates='+matches.length+'; selected='+Boolean(menu)});
    }
@@ -2968,6 +3007,9 @@
     for(let i=0;i<30;i++){await pause(100);if(Boolean(voiceExit())===!end){respond({accepted:true,active:!end});return;}}
     respond({accepted:false,active:Boolean(voiceExit()),error:'Native voice state could not be confirmed.'});
    })().catch(error=>respond({accepted:false,error:String(error)}));return true;
+  }
+  if(message?.type==='omnium-branch-response'){
+   void branchNativeResponse(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error?.message||String(error)}));return true;
   }
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
