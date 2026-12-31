@@ -340,8 +340,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-role { display:inline-flex; vertical-align:middle; align-items:center; gap:.3em; width:auto; height:auto; color:var(--document-text-color,var(--visual-text-color,#deded7)); -webkit-text-fill-color:currentColor; }
 .document-chat-role svg { display:block; flex:none; width:1.35em; height:1.35em; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.document-chat-role .document-message-fold { display:inline-grid; place-items:center; flex:none; width:1.25em; height:1.25em; min-width:1.25em; padding:0; border:1px solid color-mix(in srgb,currentColor 35%,transparent); border-radius:3px; font-size:.8em; line-height:1; }
-.document-chat-role .document-message-fold:hover { background:color-mix(in srgb,currentColor 14%,transparent); }
+.document-chat-role .document-message-fold, .document-chat-role .document-message-fold:hover, .document-chat-role .document-message-fold:focus, .document-chat-role .document-message-fold:focus-visible { appearance:none; -webkit-appearance:none; display:inline-grid; place-items:center; flex:none; width:1.25em; height:1.25em; min-width:1.25em; padding:0; border:0 !important; border-radius:0; outline:0 !important; box-shadow:none !important; background:transparent !important; color:inherit; font:inherit; font-size:.95em; font-weight:600; line-height:1; }
 .cm-line.document-message-collapsed { display:none !important; }
 
 .node-document-panel .cm-line.document-chat-role-gap { line-height:0; font-size:0; min-height:0; padding:0; }

@@ -404,7 +404,7 @@ class ChatRoleWidget extends WidgetType {
     paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
     span.append(svg);
     if(this.toggle){
-      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'▸':'▾';
+      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'↑':'↓';
       button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
       button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
