@@ -85,3 +85,11 @@ test('all non-table rich block decorations in the main renderer check collapsed 
  assert.match(presentation,/if\(isCollapsed\(node\.from,node\.to\)\)return false/);
  assert.match(presentation,/renderedTables\.some\(table=>node\.from>=table\.from&&node\.to<=table\.to\)/);
 });
+
+test('role headings and fold arrows are decorated independently of viewport visibleRanges',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ const start=presentation.indexOf('const allRoleLines:{from:number;to:number}[]=[];');
+ const visible=presentation.indexOf('for (const visible of view.visibleRanges)',start);
+ assert.ok(start>=0&&visible>start);
+ assert.ok(presentation.indexOf('new MessageFoldWidget(match[1],collapsed',start)<visible);
+});

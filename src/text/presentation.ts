@@ -591,25 +591,33 @@ export function documentPresentation(read: () => World) {
           ranges.push(Decoration.line({class:'document-message-collapsed'}).range(bodyLine.from));
         }
       }
+      // Keep role widgets and fold arrows independent of viewport visibility.
+      // Collapsing body blocks can otherwise make CodeMirror omit their headings
+      // from visibleRanges, which removes the only control that can expand them.
+      const allRoleLines:{from:number;to:number}[]=[];
+      for(let n=1;n<=doc.lines;n++){
+        const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
+        if(match){
+          allRoleLines.push(line);
+          const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
+          const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
+          const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
+          ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));
+          if(foldable&&hasMultipleRows){
+            const collapsed=collapsedMessages.has(line.from);
+            ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,()=>{
+              this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
+            }),side:1}).range(line.to));
+          }
+        }
+        if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+      }
       const linksSeen=new Set<number>();
       for (const visible of view.visibleRanges) {
-        const roleLines:{from:number;to:number}[]=[];
+        const roleLines:{from:number;to:number}[]=allRoleLines.filter(line=>line.from>=visible.from&&line.to<=visible.to);
         for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
           const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
-          if(match){
-            roleLines.push(line);
-            const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
-            const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
-            const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
-            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));
-            if(foldable&&hasMultipleRows){
-              const collapsed=collapsedMessages.has(line.from);
-              ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,()=>{
-                this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
-              }),side:1}).range(line.to));
-            }
-          }
-          if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+          if(match)roleLines.push(line);
         }
         const renderedTables:{from:number;to:number}[]=[];
         tree.iterate({from:visible.from,to:visible.to,enter:node=>{
