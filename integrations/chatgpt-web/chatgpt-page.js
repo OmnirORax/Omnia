@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v22';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v23';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -89,6 +89,12 @@
  const turnSelector=roleSelector+','+wrapperSelector;
  const explicitCopySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
  const copySelector=explicitCopySelector+',button[aria-label="Copy"]';
+ // The current public action row uses --actions-opacity even without a
+ // toolbar role. Treat the row as the boundary, not just its Copy button.
+ const nativeTurnToolbarSelector='[data-testid="turn-actions"],[data-testid="response-actions"],[class*="opacity-(--actions-opacity)"],[class*="opacity-[var(--actions-opacity)]"]';
+ const nativeTurnToolbar=node=>node?.closest(nativeTurnToolbarSelector);
+ const userToolbarAction='button[aria-label="Share prompt"],button[aria-label="Edit prompt"],button[aria-label="Edit message"],button[data-testid="edit-message-button"]';
+ const userToolbar=row=>Boolean(row?.querySelector(userToolbarAction));
  const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
  // A generic Copy inside a known message body is a content action, not a turn boundary.
  const turnCopyCandidate=node=>node.matches(copySelector)&&!node.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&(node.matches(explicitCopySelector)||!node.closest(contentSelector+',form,[role="tabpanel"]'));
@@ -453,6 +459,10 @@
  function turnContent(node,role,history=false){
   const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
   const scope=inner||node;
+  // A role marker can belong to just the first fragment; preserve sibling
+  // rendered output within the same recognized historical assistant turn.
+  if(history&&role==='assistant'&&inner&&node!==inner&&
+   [...node.querySelectorAll(contentSelector+',img,audio,video,iframe,'+responseWidgetSelector)].some(part=>!inner.contains(part)&&!part.contains(inner)&&layoutVisible(part)&&(!part.matches(responseWidgetSelector)||!nativeReplyChrome(part))))return node;
   const body=scope.querySelector(contentSelector);
   if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video,iframe')].some(media=>!body.contains(media)&&visible(media)))return scope;
   if(history&&role==='assistant'&&body){
@@ -491,7 +501,7 @@
    for(const action of (history?visibleMatches(document,selector):visibleMatches(document,selector).slice(-12))){
     let scope=action.parentElement;
     for(let depth=0;scope&&depth<8;depth++,scope=scope.parentElement){
-     if(scope.matches('main,body,html,[role="main"],nav,aside')||(history&&role==='assistant'?composerBoundaryEditors(scope).length:scope.querySelector(editable)))break;
+     if(scope.matches('main,body,html,[role="main"],nav,aside')||(history&&role==='assistant'?composerBoundaryEditors(scope,false).length:scope.querySelector(editable)))break;
      if(records.some(r=>r.node.contains?.(scope)||scope.contains?.(r.node)))break;
      const bodies=visibleMatches(scope,contentSelector).filter(body=>!body.contains?.(action));
      if(history&&role==='assistant'){
@@ -570,6 +580,8 @@
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
  // Generic actions in a native response toolbar are not reply widgets.
  function nativeReplyChrome(node){
+  if(nativeTurnToolbar(node))return true;
+  if(node.matches('button[aria-label="Share prompt"]')&&!node.closest(contentSelector+',form,[role="group"],[role="tabpanel"]'))return true;
   if(node.matches(assistantActionSelector+','+explicitCopySelector+','+editActionSelector))return true;
   if(node.matches(directRetrySelector+',button[aria-label="Share"]')&&!node.closest(contentSelector+',form,[role="group"],[role="tabpanel"]'))return true;
   if(node.closest('[role="toolbar"],[data-testid="turn-actions"],[data-testid="response-actions"]'))return true;
@@ -1444,6 +1456,7 @@
  function markdown(node){
   if(node.nodeType===3)return mdEscape(String(node.nodeValue??'').replace(/[\t\r\n ]+/g,' '));
   if(node.nodeType!==1)return '';
+  if(nativeTurnToolbar(node))return '';
   if(node.matches(resourceRowSelector)){
    const files=[...node.querySelectorAll('button[aria-label="Download file"]')].map(fileArtifactMarkdown).filter(Boolean);
    if(files.length)return '\n\n'+files.join('\n')+'\n\n';
@@ -1602,7 +1615,7 @@
  function childrenForCell(cell){return markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n+/g,' ');}
  function contentText(node,formatted=true){
   if(node.nodeType===3)return String(node.nodeValue??'');
-  if(!layoutVisible(node))return '';
+  if(!layoutVisible(node)||nativeTurnToolbar(node))return '';
   if(formatted&&node.matches(responseWidgetSelector)){const widget=responseWidgetMarkdown(node);if(widget)return widget;}
   if(node.matches(chromeOnly))return formatted?markdown(node):'';
   if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
@@ -1657,6 +1670,12 @@
  // with the prompt, then render the response's toolbar separately. Use the
  // two newly observed empty action rows as boundaries, not a whole-page read.
  function contentBetween(from,to,mediaRoots,innerCopies,trustedHistory=false,plain=false){
+  // Edit/Share next to the user's Copy belong to the same action row,
+  // not to the response interval.
+  const fromRow=from.matches(copySelector+','+editActionSelector)&&nativeTurnToolbar(from);
+  const toRow=to.matches(copySelector+','+editActionSelector)&&nativeTurnToolbar(to);
+  if(fromRow&&!fromRow.contains(to))from=fromRow;
+  if(toRow&&!toRow.contains(from))to=toRow;
   if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
   const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
   const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
@@ -1678,6 +1697,8 @@
   for(const branch of branches){
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
+    if(branch.matches(nativeTurnToolbarSelector))return; // a competing turn boundary
+    if(branch.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')&&!branch.closest(contentSelector)&&/^you said:?$/i.test(normalized(textOf(branch))))return;
     if(composerBoundaryEditors(branch,!trustedHistory).length||turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))||branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length||branch.matches(roleSelector)&&explicitRole(branch)==='user'||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)==='user'))return;
     if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
    }
@@ -1693,6 +1714,22 @@
  // A media-only sibling is also an output continuation, even before prose.
  // Keep the existing single-body restriction for all other content.
  const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video|embed)(?::[^"]+)?"\)\s*)+$/.test(text.trim());
+ function nativeBoundedReply(promptLeaf,copies){
+  const following=copies.filter(copy=>Boolean(promptLeaf.compareDocumentPosition(copy)&4));
+  const first=following.find(copy=>userToolbar(nativeTurnToolbar(copy)));
+  if(!first)return;
+  const before=contentBetween(promptLeaf,first,undefined,undefined,false,true);
+  const samePrompt=part=>normalized(part).replace(/^(you said|your message):\s*/i,'')===normalized(textOf(promptLeaf));
+  if(!before||before.some(part=>!samePrompt(part)))return;
+  const start=nativeTurnToolbar(first);
+  const after=following.filter(copy=>!start.contains(copy)&&Boolean(first.compareDocumentPosition(copy)&4));
+  const target=after.find(copy=>nativeTurnToolbar(copy));
+  if(!target||userToolbar(nativeTurnToolbar(target))||!historyStrongCopy(target))return;
+  const between=after.filter(copy=>Boolean(copy.compareDocumentPosition(target)&4));
+  const roots=[],parts=contentBetween(first,target,roots,new Set(between),true);
+  if(!parts?.length)return;
+  return {node:nativeTurnToolbar(target),copy:target,promptBoundary:start,text:replyBody(joinResponseBlocks(parts)),mediaRoots:roots};
+ }
  const singleReplyParts=parts=>{
   if(!parts?.length)return false;
   const nonMedia=parts.filter(part=>!mediaOnlyPart(part));
@@ -1752,6 +1789,10 @@
    }
    if(!foundScope)scopeBlocked++;
   }
+  // Independently identified native action rows may enclose several
+  // prose/widget fragments and intrinsic Copy controls.
+  const bounded=nativeBoundedReply(promptLeaf,eligibleCopies.filter(copy=>!beforeCopies.has(copy)));
+  if(bounded)return {answer:bounded,newCopies,adjacentRows,readable:1,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between:bounded.mediaRoots.length};
   // This fallback only activates in the observed two-empty-row case.
   // The first Copy must follow the exact prompt with no other text between;
   // the second must follow a single, distinct visible body.
@@ -1790,7 +1831,7 @@
    return '';
   }
   const parts=[];let examined=0;
-  for(let node=copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
+  for(let node=nativeTurnToolbar(copies[0])||copies[0],depth=0;node?.parentElement&&depth<32;node=node.parentElement,depth++){
    const parent=node.parentElement;
    if(parent.matches('html,body,nav,aside,header,[role="dialog"]'))break;
    const siblings=[...parent.childNodes];
@@ -1800,7 +1841,7 @@
      if(!layoutVisible(branch))continue;
      // Stop at the actual composer, not at an editable widget within the response.
      if(composerBoundaryEditors(branch).length)return singleReplyParts(parts)?parts.join('\n\n'):'';
-     if(branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector)&&!mediaButton(branch))continue;
+     if(nativeTurnToolbar(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector)&&!mediaButton(branch))continue;
      if(visibleMatches(branch,copySelector).some(turnCopyCandidate))return '';
     }
     const value=replyContentText(branch).trim();
@@ -2492,6 +2533,8 @@
   return nodes.filter(node=>!node.closest(nonMessage)&&(!node.closest(contentSelector)||node.closest('[data-message-author-role="user"],[data-turn="user"]'))&&!nodes.some(other=>other!==node&&node.contains(other))).sort((a,b)=>historyBefore(a,b)?-1:1);
  }
  function historyStrongCopy(copy){
+  const row=nativeTurnToolbar(copy);
+  if(row&&!userToolbar(row))return true;
   if(copy.matches(explicitCopySelector))return true;
   // Buttons may be wrapped individually; find the toolbar without climbing
   // past another Copy's ownership boundary.
@@ -2559,6 +2602,22 @@
   const headings=historyHeadings();stats.headings=headings.length;
   headingHistoryPairs(headings,copies,pairs,records,busy,stats);
   const strongCopy=historyStrongCopy;
+  for(const copy of copies){
+   if(!userToolbar(nativeTurnToolbar(copy)))continue;
+   // If author detection already paired a partial body, the independently
+   // bounded native interval is better evidence of its complete extent.
+   const owner=pairs.find(pair=>pair.anchor.contains(copy));
+   const leaf=owner&&one(plainPromptLeaves(owner.prompt,owner.anchor));
+   const candidate=leaf?{leaf,prompt:owner.prompt}:promptAtCopy(copy);
+   if(!candidate)continue;
+   const existing=owner||pairs.find(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor));
+   if(existing&&normalized(existing.prompt)!==normalized(candidate.prompt))continue;
+   const match=nativeBoundedReply(candidate.leaf,copies);
+   if(match){
+    const pair={anchor:existing?.anchor||candidate.leaf,key:existing?.key,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots};
+    if(existing)pairs[pairs.indexOf(existing)]=pair;else pairs.push(pair);
+   }
+  }
   for(let i=0;i<edits.length;i++){
    const edit=edits[i],candidate=promptAtCopy(edit);if(!candidate)continue;
    if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
