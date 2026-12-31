@@ -202,7 +202,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const icons:Record<string,string[]>={
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
-    'Branch chat':['M6 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 18a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M18 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 3v9a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V9'],
+    'Branch chat':['M6 3v12','M18 6a3 3 0 1 0-3-3','M6 6a3 3 0 1 0-3-3','M6 21a3 3 0 1 0 0-6','M18 6v3a6 6 0 0 1-6 6H9'],
     'End Voice':['M6 6l12 12','M18 6L6 18'],
     'Start Voice':['M3 10v4','M7 6v12','M12 3v18','M17 6v12','M21 10v4'],
     Send:['M12 20V4','m5 11 7-7 7 7'],

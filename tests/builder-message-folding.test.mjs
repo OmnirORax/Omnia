@@ -110,3 +110,12 @@ test('Builder response actions use a branch glyph and borderless native icon but
  assert.match(styles,/border:0!important;border-color:transparent!important;outline:0!important/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:disabled/);
 });
+
+test('response action icons remain legible when disabled while borders stay removed',()=>{
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ const block=styles.slice(styles.indexOf('.cm-builder-response-actions button.document-chat-icon,'),styles.indexOf('.document-tools .document-chat-icon {'));
+ assert.match(block,/border:0!important/);
+ assert.match(block,/opacity:1!important/);
+ assert.match(block,/color:inherit!important/);
+ assert.match(block,/stroke:currentColor/);
+});
