@@ -333,7 +333,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
     if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
-    readAloud.hidden=!builderLinked;readAloud.disabled=busy||nativeBusy||!builderLinked;
+    readAloud.hidden=isBuilder();readAloud.disabled=busy||nativeBusy||!builderLinked;
     editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.getAttribute('aria-label')==='Branch chat'));
     regenerate.disabled=busy||(isBuilder()?nativeBusy||!builderLinked:(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
@@ -486,7 +486,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){diagnosticResult.textContent=controller.signal.aborted?'Diagnostics cancelled.':error instanceof Error?error.message:String(error);}
     finally{diagnosticsAbort=undefined;loading=false;diagnosticRun.textContent='Run';updateControls();}
   };
-  const builderUsage=document.createElement('span');builderUsage.className='document-chat-usage';builderUsage.hidden=true;builderUsage.style.whiteSpace='nowrap';
+  const builderUsage=document.createElement('span');builderUsage.className='document-chat-usage';builderUsage.hidden=true;builderUsage.style.whiteSpace='nowrap';builderUsage.style.display='inline-flex';builderUsage.style.alignItems='center';builderUsage.style.gap='4px';
   const builderPicker=makeButton('Model');builderPicker.title='Open native Builder model picker';
   const builderChoices=document.createElement('select');builderChoices.setAttribute('aria-label','Builder model menu');
   const builderChoiceRoot=document.createElement('span');builderChoiceRoot.append(builderChoices);builderChoiceRoot.hidden=true;
@@ -994,7 +994,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   category('Diagnostics',diagnosticPanel,builderDiagnostics);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderImportRoot,builderTabRoot]};
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderImportRoot,builderTabRoot]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
@@ -1317,8 +1317,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='native-state'){
       const usage=event.usage;
-      const label=usage&&builderLinked?'5h '+usage.fiveHour+'% · W '+usage.weekly+'% left':'';
-      if(builderUsage.textContent!==label){builderUsage.textContent=label;builderUsage.title=label&&usage?'ChatGPT allowance remaining: 5-hour '+usage.fiveHour+'%; weekly '+usage.weekly+'%.':'';}
+      const label=usage&&builderLinked?'5-hour · '+usage.fiveHour+'% left; Weekly · '+usage.weekly+'% left':'';
+      if(builderUsage.title!==label){
+        builderUsage.replaceChildren();builderUsage.title=label;
+        if(usage&&label){
+          const meter=(name:string,remaining:number)=>{
+            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('role','img');svg.setAttribute('aria-label',name+' · '+remaining+'% left');svg.style.width='20px';svg.style.height='20px';svg.style.flex='none';
+            const title=document.createElementNS(svg.namespaceURI,'title');title.textContent=name+' · '+remaining+'% left';svg.append(title);
+            for(const track of [true,false]){const ring=document.createElementNS(svg.namespaceURI,'circle');ring.setAttribute('cx','12');ring.setAttribute('cy','12');ring.setAttribute('r','9');ring.setAttribute('fill','none');ring.setAttribute('stroke','currentColor');ring.setAttribute('stroke-width','2.5');ring.setAttribute('opacity',track?'.22':'1');if(!track){ring.setAttribute('pathLength','100');ring.setAttribute('stroke-dasharray',Math.max(0,Math.min(100,remaining))+' 100');ring.setAttribute('transform','rotate(-90 12 12)');ring.setAttribute('stroke-linecap','round');}svg.append(ring);}
+            return svg;
+          };
+          builderUsage.append(meter('5-hour',usage.fiveHour),meter('Weekly',usage.weekly));
+        }
+      }
       builderUsage.hidden=!label;
       onNativeState(event.busy,event.message,event.idle);return;
     }
