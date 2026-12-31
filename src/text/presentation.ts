@@ -584,8 +584,11 @@ export function documentPresentation(read: () => World) {
           const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
           if(match){
             roleLines.push(line);
-            const foldable=match[1]==='You'||match[1]==='Builder',collapsed=foldable&&collapsedMessages.has(line.from);
-            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,foldable?()=>{
+            const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
+            const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
+            const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||bodyText.length>90));
+            const collapsed=foldable&&collapsedMessages.has(line.from);
+            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,hasMultipleRows?()=>{
               this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
             }:undefined)}).range(line.from,line.to));
           }
