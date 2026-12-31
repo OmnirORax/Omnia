@@ -2058,6 +2058,14 @@ for(const plain of [false,true]){
   const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'first answer'}});
   assert.equal(result.accepted,true);assert.deepEqual(clicks,['read-1']);
  });
+ test('targeted Read aloud does not depend on a unique Copy control',async()=>{
+  const {clicks,prior}=historicalFixture(plain);
+  const toolbar=prior[1].children.at(-1);
+  const duplicate=new FixtureNode('button',{'aria-label':'Copy'});
+  toolbar.children.unshift(duplicate);duplicate.parent=toolbar;
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'first answer'}});
+  assert.equal(result.accepted,true);assert.deepEqual(clicks,['read-1']);
+ });
  test('targeted Retry chooses the older '+(plain?'plain':'marked')+' response, not the latest',async()=>{
   const {clicks,prior}=historicalFixture(plain);
   const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'retry',prompt:'same prompt',response:'first answer'}});

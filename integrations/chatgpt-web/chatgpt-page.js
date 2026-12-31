@@ -62,12 +62,12 @@
   })):undefined;
  }
  const generating=()=>{
-  if(visibleMatches(document,stopSelector).some(node=>!node.closest(contentSelector+','+wrapperSelector)))return true;
-  // A generic Stop label is meaningful only on the active composer, not
-  // on arbitrary controls elsewhere in a conversation (e.g. audio playback).
+  // The composer Stop control is the sole generation signal. Do not let
+  // unrelated Stop controls elsewhere in the conversation delay completion.
   const box=composer(),region=box?.closest(composerRegion);
   return Boolean(region&&visibleMatches(region,'button').some(button=>
-   /^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim())
+   !button.disabled&&button.getAttribute('aria-disabled')!=='true'&&
+   (button.matches(stopSelector)||/^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim()))
   ));
  };
  // Native composer mode is a second independent completion signal. A
@@ -1867,16 +1867,26 @@
    const scope=answer.node.closest(actionWrapperSelector)||answer.node;
    const copies=visibleMatches(scope,copySelector).filter(turnCopyCandidate);
    const direct=forRetry?one(visibleMatches(scope,directRetrySelector).filter(node=>!node.closest(contentSelector))):undefined;
-   if(copies.length<=1||direct)matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies[0],answer,direct});
+   // The exact prompt/response pair is the identity. Copy controls are
+   // optional UI affordances and may be duplicated by code blocks or layouts.
+   matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies.length===1?copies[0]:undefined,answer,direct,scope});
   }
   if(matches.length)return one(matches);
-  // Plain layouts lack message IDs. Limit correlation to the prompt's own
-  // immediately following action interval; duplicated pairs are ambiguous.
+  // Plain layouts may expose the response body without a unique Copy
+  // toolbar. Match the exact body in the DOM interval after the exact prompt.
   const plain=[];
   for(const leaf of plainPromptLeaves(prompt)){
    if(turns.some(turn=>turn.role==='assistant'&&turn.node.contains(leaf)))continue;
    const match=adjacentReply(leaf,new Set(),true).answer;
-   if(match?.copy&&normalized(replyBody(match.text))===normalized(response))plain.push({leaf,copy:match.copy,old:replyBody(match.text)});
+   if(match&&normalized(replyBody(match.text))===normalized(response)){
+    plain.push({leaf,copy:match.copy,old:replyBody(match.text),answer:{node:match.node,content:match.node},scope:match.node.closest(actionWrapperSelector)||match.node});
+    continue;
+   }
+   const following=visibleMatches(document,contentSelector).filter(node=>
+    node!==leaf&&!leaf.contains(node)&&!node.contains(leaf)&&Boolean(leaf.compareDocumentPosition(node)&4)&&
+    !node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
+   const exact=following.filter(node=>normalized(replyContentText(node))===normalized(response));
+   if(exact.length===1)plain.push({leaf,old:response,answer:{node:exact[0],content:exact[0]},scope:exact[0].closest(actionWrapperSelector)||exact[0]});
   }
   return one(plain);
  }
@@ -2596,7 +2606,7 @@
    if(message.response!==undefined||message.prompt!==undefined){
     if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()){respond({accepted:false,error:'The original ChatGPT conversation is not linked.'});return;}
     const target=findResponseTarget(message.prompt,message.response);
-    scope=target?.answer?.node?.closest(actionWrapperSelector)||target?.answer?.node;
+    scope=target?.scope||target?.answer?.node?.closest(actionWrapperSelector)||target?.answer?.node;
     last=target?.copy;
    }else last=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')).at(-1);
    if(!scope&&last)scope=last.closest(actionWrapperSelector)||last.parentElement;
