@@ -13,19 +13,28 @@ export function createNodeGlowBounds(){
   },
   include(object:T.Object3D){
    if(full)return;
-   if(!(object instanceof T.Mesh)||object instanceof T.InstancedMesh){full=true;return;}
+   if(!(object instanceof T.Mesh||object instanceof T.Line)||object instanceof T.InstancedMesh||object instanceof T.SkinnedMesh){full=true;return;}
    const sphere=object.geometry.boundingSphere;
-   if(!sphere||sphere.center.lengthSq()!==0){full=true;return;}
+   if(!sphere){full=true;return;}
    // The analytic mask vertex shader expands by at most half the radius.
    const radius=1.5*sphere.radius;
+   const pad=object instanceof T.Line?2:0;
    clip.multiplyMatrices(viewProjection,object.matrixWorld);
+   if(sphere.center.lengthSq()!==0){
+    // Binder vertices are in world coordinates. Translate the projection
+    // to the local bounding center before testing the eye plane.
+    const {x,y,z}=sphere.center,e=clip.elements;
+    for(let i=0;i<4;i++)e[12+i]+=x*e[i]+y*e[4+i]+z*e[8+i];
+   }
    const m=clip.elements,wExtent=radius*(Math.abs(m[3])+Math.abs(m[7])+Math.abs(m[11]));
    if(m[15]+wExtent<=0)return;
    if(m[15]<=wExtent){full=true;return;}
    box.min.setScalar(-radius);box.max.setScalar(radius);box.applyMatrix4(clip);
-   if(box.min.x>1||box.max.x< -1||box.min.y>1||box.max.y< -1)return;
+   const left=(box.min.x+1)*width/2-pad,bottom=(box.min.y+1)*height/2-pad;
+   const right=(box.max.x+1)*width/2+pad,top=(box.max.y+1)*height/2+pad;
+   if(left>width||right<0||bottom>height||top<0)return;
    const region=regions[count]??=new T.Vector4();count++;
-   region.set((box.min.x+1)*width/2,(box.min.y+1)*height/2,(box.max.x+1)*width/2,(box.max.y+1)*height/2);
+   region.set(left,bottom,right,top);
   },
   intersects(x:number,y:number,w:number,h:number,padding:number){
    if(full)return true;

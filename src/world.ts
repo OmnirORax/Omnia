@@ -70,7 +70,7 @@ import { createWorldNavigator } from './navigation/worldNavigator.ts';
 import { createNavigatorDrive } from './navigation/navigatorDrive.ts';
 import { expansionState, nodeContentVisible } from './graph/nodePresentation.ts';
 import { latticeFrame } from './latticeField.ts';
-import { visualObject, disposeVisual } from './visualScene.ts';
+import {bindVisualGeometry, visualObject, disposeVisual } from './visualScene.ts';
 import { paintSamples } from './omnic/paintStroke.ts';
 import { createPipeline } from './world/render.ts';
 import { label, disposeLabel, labelGeometryKey, updateLabelPaint } from './world/labels.ts';
@@ -166,12 +166,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.object=visualObject({...visual.actual.visual,assetId:result.asset.id,character:undefined},[result.asset],text=>label(text),request,{},RENDER_BUDGET.omnicTextureEdge);
       if(previousPosition)visual.object.position.copy(previousPosition);
       visual.object.userData.glyphKey=result.key;visual.object.userData.omnic=true;visual.object.userData.motion=result.motion;visual.object.userData.origin=visual.node.origin;visual.object.scale.setScalar(visual.actual.visual?.size??1.4);visual.presentation.add(visual.object);
-      if(!editing&&!result.motion){
-        for(const child of visual.object.children)if(child.userData.vectorGlyph)for(const mesh of child.children)if(mesh instanceof T.Mesh&&!Array.isArray(mesh.material)){
-          visual.object.userData.omnicGlowMaterial=mesh.material;
-          spatialPaint.applyGlow(mesh.material,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow'));
-        }
-      }
+      bindVisualGeometry(visual.object,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow')?autoGeometry:manualGeometry);
     }
     visual.object.quaternion.identity();return result.motion;
   }
@@ -447,14 +442,18 @@ export function createWorld(host: HTMLElement, input: Input) {
     }
   }
   const spatialPaint=createWorldSpatialPaint();
+  const autoGeometry=(material:T.Material)=>spatialPaint.applyGlow(material,true);
+  const manualGeometry=(material:T.Material)=>spatialPaint.applyGlow(material,false);
   const manualSurface=(node:Structure)=>!!(node.colorOverride||node.variantOf&&node.overrides?.includes('color')||node.color!==defaults.color);
   const automaticSurface=(candidate:World,node:Structure)=>
     ruleAuto(candidate.appearance?.imageColors?.default,'nodes')&&!manualSurface(node);
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
-    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined,ruleAutoGlow(rule,'nodeGlow')||ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'nodeGlow'));
+    const nodeGlow=ruleAutoGlow(rule,'nodeGlow'),binderGlow=ruleAutoGlow(rule,'binderGlow');
     const selectedPatterns=patternSourceTargets(rule,candidate.appearance?.text?.palette,['nodes','binders','nodeGlow','binderGlow']);
-    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns,{nodeGlow:ruleAutoGlow(rule,'nodeGlow'),binderGlow:ruleAutoGlow(rule,'binderGlow')});
+    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined,nodeGlow||binderGlow,nodeGlow,binderGlow,
+      selectedPatterns.has('nodeGlow')===selectedPatterns.has('binderGlow'));
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns,{nodeGlow,binderGlow});
   }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
@@ -525,8 +524,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(visual.contour.outline.material,automatic,actual.brightness);
     const autoGlow=ruleAutoGlow(candidate.appearance?.imageColors?.default,'nodeGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
-    const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
-    if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow);
+    if(visual.object)bindVisualGeometry(visual.object,autoGlow?autoGeometry:manualGeometry);
     const carrierOpacity=1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency;
     visual.contour.outline.material.opacity=carrierOpacity;
     updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*carrierOpacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);

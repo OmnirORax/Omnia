@@ -17,6 +17,21 @@ export function nodeSpreadRadiance(g:ACGlowSettings){
  return [gain/scale,g.uniform/scale,g.highlight,scale] as const;
 }
 
+export function activeSpread(g?:ACGlowSettings){
+ return g&&acTextEmissionEnabled(g)&&g.spread>0?g:undefined;
+}
+
+// The packed field has one source transform and one display response.
+// Core-only differences are resolved by the visible materials before this pass.
+export function shareGeometrySpread(a:ACGlowSettings,b:ACGlowSettings,sameWallpaper:boolean){
+ return (a.propagation!=='separate'||sameWallpaper)&&a.propagation===b.propagation&&
+  a.spread===b.spread&&a.distribution===b.distribution&&a.highlight===b.highlight&&a.sharp===b.sharp&&
+  a.stops===b.stops&&a.uniform===b.uniform&&a.cap===b.cap&&acRawHueStrength(a)===acRawHueStrength(b)&&
+  acHueShift(a)===acHueShift(b)&&(a.textAccumulationLimit??-1)===(b.textAccumulationLimit??-1)&&
+  (a.colorLimit?.enabled?a.colorLimit.saturation:-1)===(b.colorLimit?.enabled?b.colorLimit.saturation:-1)&&
+  (a.colorLimit?.brightness??1)===(b.colorLimit?.brightness??1);
+}
+
 export function createNodeSpread(){
  const tuning={value:new T.Vector4()},hue={value:new T.Vector2()},cap={value:false};
  const bounds=createNodeGlowBounds(),coverageOnly={value:false};
@@ -45,7 +60,7 @@ export function createNodeSpread(){
   get frame(){return ready&&external?frame:undefined;},
   configure(g:ACGlowSettings|undefined,wallpaper:boolean){
    external=wallpaper;ready=false;internal.value=false;
-   profile=g&&acTextEmissionEnabled(g)&&g.spread>0?g:undefined;
+   profile=activeSpread(g);
    if(!g||!profile)return;
    tuning.value.set(...nodeSpreadRadiance(g));
    hue.value.set(acRawHueStrength(g),acHueShift(g));cap.value=g.cap;
@@ -89,13 +104,13 @@ export function createNodeSpread(){
     }`);
    mix.needsUpdate=true;
   },
-  bindMask(mask:T.Material,atomic:boolean){
+  bindMask(mask:T.Material,geometry:boolean){
    const before=mask.onBeforeCompile,key=mask.customProgramCacheKey(),weight={value:-1};
-   if(atomic)mask.userData.nodeSpreadWeight=weight;
+   if(geometry)mask.userData.nodeSpreadWeight=weight;
    mask.onBeforeCompile=(shader,renderer)=>{
     before.call(mask,shader,renderer);
     const end=shader.fragmentShader.lastIndexOf('}');
-    if(!atomic){
+    if(!geometry){
      shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
       ${shader.fragmentShader.slice(0,end)}
       nodeEmission=vec4(0.0);
@@ -122,7 +137,7 @@ export function createNodeSpread(){
      }
      ${shader.fragmentShader.slice(end)}`;
    };
-   mask.customProgramCacheKey=()=>key+'|node-spread:'+atomic;
+   mask.customProgramCacheKey=()=>key+'|node-spread:'+geometry;
   }
  };
 }

@@ -28,9 +28,12 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  const explicitACMode=worldACMode(search),activeACMode=worldACMode(search,true),includeACLabels=worldACLabelsEnabled(search);
  let graphACActive=false,labelACActive=false,pipelineACMode:WorldACMode|undefined,acSupported:boolean|undefined,acFailed=false;
  const defaultMode=!new URLSearchParams(search).has('worldac');
- let nodeActive=false;
+ let nodeActive=false,binderActive=false,sameWallpaper=true;
  const updateNodeSpread=()=>{
-  if(defaultMode&&!acFailed)bloom?.setNodeSpread(nodeActive&&(acSupported??=supportsACGpu(renderer))?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height,!!wallpaper?.visible);
+  if(!defaultMode||acFailed||!bloom)return;
+  const supported=(nodeActive||binderActive)&&(acSupported??=supportsACGpu(renderer));
+  bloom.setNodeSpread(supported&&nodeActive?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height,!!wallpaper?.visible,
+   supported&&binderActive?effectiveMotifGlow(palette,'binderGlow'):undefined,sameWallpaper);
  };
  const selectedACMode=()=>{
   const requested=(graphACActive||includeACLabels&&labelACActive)?activeACMode:explicitACMode;
@@ -60,7 +63,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
       try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
       catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
     },
-    setGlowPalette(value?:TextPalette,activeGraph=false,activeNode=activeGraph){palette=value;nodeActive=activeNode;updateNodeSpread();graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
+    setGlowPalette(value?:TextPalette,activeGraph=false,activeNode=activeGraph,activeBinder=false,sharedSource=true){palette=value;nodeActive=activeNode;binderActive=activeBinder;sameWallpaper=sharedSource;updateNodeSpread();graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
     setLabelACActive(active:boolean){labelACActive=active;cached=false;},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {

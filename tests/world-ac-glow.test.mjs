@@ -656,3 +656,58 @@ test('sparse glow clears prior positions, skips empty tiles and retains the docu
  assert.equal(gpu.target,null);
  field.dispose();doc.dispose();driver.dispose();raw.dispose();
 });
+
+test('geometry shares the node field without overriding independent binder settings or native coverage',()=>{
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),pass=new SceneGlow(scene,camera,0);
+ const spatial=createWorldSpatialPaint(),line=new T.Line(),arrow=new T.Mesh(),outline=new T.Mesh(),node=new T.Mesh(new T.SphereGeometry(),atomicCarrierMaterial('#fff'));
+ const profile={...DEFAULT_AC_GLOW,spread:18};
+ for(const o of [node,line,arrow,outline]){
+  o.position.z=-4;o.updateMatrixWorld();o.geometry.computeBoundingSphere();
+  spatial.applyGlow(o.material,true,o===line||o===arrow?'binderGlow':'nodeGlow');
+ }
+ const mask=o=>pass.mask(o.material,.25,.6,o);
+ const weight=o=>mask(o).userData.nodeSpreadWeight.value;
+ try{
+  pass.setNodeSpread(profile,128,128,false,{...profile,coreLock:false});
+  assert.deepEqual([node,line,arrow,outline].map(weight),[.6,.6,.6,.6]);
+  const cached=mask(line);
+  pass.setNodeSpread(profile,128,128,false,{...profile,spread:19});
+  assert.deepEqual([node,line,arrow,outline].map(weight),[.6,-1,-1,.6]);
+  assert.equal(mask(line),cached);
+  const split={...profile,propagation:'separate'};
+  pass.setNodeSpread(split,128,128,true,split,false);
+  assert.equal(weight(line),-1);
+  pass.setNodeSpread(undefined,128,128,true,split,false);
+  assert.deepEqual([node,line,arrow,outline].map(weight),[-1,.6,.6,-1]);
+  spatial.applyGlow(line.material,false);
+  assert.equal(weight(line),-1);
+ }finally{pass.dispose();for(const o of [node,line,arrow,outline]){o.geometry.dispose();o.material.dispose();}}
+});
+
+test('world-space connector endpoints and arrowheads only activate nearby glow tiles',()=>{
+ const bounds=createNodeGlowBounds(),camera=new T.PerspectiveCamera(90,2,.1,100);
+ for(const object of [new T.Line(),new T.Mesh()]){
+  object.geometry.setFromPoints([new T.Vector3(-10,0,-10),new T.Vector3(-9,0,-10),new T.Vector3(-10,1,-10)]);
+  object.geometry.computeBoundingSphere();
+  bounds.begin(camera,1000,500);bounds.include(object);
+  assert.ok(bounds.intersects(0,0,500,500,0));
+  assert.ok(!bounds.intersects(500,0,500,500,20));
+  object.geometry.dispose();object.material.dispose();
+ }
+});
+
+test('vector visuals bind geometry once per paint change and leave character labels alone',async()=>{
+ const {visualObject,bindVisualGeometry,disposeVisual}=await import('../src/visualScene.ts');
+ const {rememberVectorAsset}=await import('../src/omnic/vectorPlan.ts');
+ const asset={id:'a',kind:'image'};
+ rememberVectorAsset(asset,{bounds:{x:0,y:0,width:20,height:20},nodes:[{kind:'circle',x:10,y:10,radius:5,thickness:1,opacity:1,fill:true,color:'#fff'}]});
+ const group=visualObject({assetId:'a'},[asset],()=>{},()=>{}),label=visualObject({character:'a'},[],()=>new T.Mesh(),()=>{});
+ const spatial=createWorldSpatialPaint();let count=0;
+ const enable=m=>{count++;spatial.applyGlow(m,true);};
+ bindVisualGeometry(group,enable);bindVisualGeometry(group,enable);bindVisualGeometry(label,enable);
+ assert.equal(count,1);
+ const material=group.children[0].children[0].material;
+ assert.equal(worldSpatialGlowSource(material).channel,'nodeGlow');
+ bindVisualGeometry(group,m=>spatial.applyGlow(m,false));assert.equal(worldSpatialGlowSource(material),undefined);
+ disposeVisual(group);disposeVisual(label);
+});

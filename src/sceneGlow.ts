@@ -1,4 +1,4 @@
-import {createNodeSpread} from './world/nodeSpread.ts';
+import {createNodeSpread,activeSpread,shareGeometrySpread} from './world/nodeSpread.ts';
 import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission,worldSpatialGlowChannel} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
@@ -58,10 +58,15 @@ export class SceneGlow extends Pass {
   private cssWidth=1;
   private cssHeight=1;
   get nodeSpreadActive(){return !!this.spread?.active;}
-  setNodeSpread(profile:ACGlowSettings|undefined,width:number,height:number,wallpaper=false){
+  private spreadNodes=false;
+  private spreadBinders=false;
+  setNodeSpread(nodes:ACGlowSettings|undefined,width:number,height:number,wallpaper=false,binders?:ACGlowSettings,sameWallpaper=true){
     if(!this.bloom)return;
     this.cssWidth=width;this.cssHeight=height;
-    if(!this.spread&&profile&&acTextEmissionEnabled(profile)&&profile.spread>0){
+    const node=activeSpread(nodes),binder=activeSpread(binders),profile=node??binder;
+    this.spreadNodes=!!node;
+    this.spreadBinders=!!binder&&(!node||shareGeometrySpread(node,binder,sameWallpaper));
+    if(!this.spread&&profile){
       // Allocate once, even across a drag through zero. Keep the existing
       // bloom input for every other carrier and share its depth/scene draw.
       this.spread=createNodeSpread();
@@ -142,7 +147,7 @@ export class SceneGlow extends Pass {
       if (original instanceof THREE.ShaderMaterial || original instanceof THREE.LineBasicMaterial || original instanceof THREE.PointsMaterial || original instanceof THREE.SpriteMaterial) material = original.clone();
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
-      this.spread?.bindMask(material,!!original.userData.edgeGlow);
+      this.spread?.bindMask(material,material instanceof THREE.MeshBasicMaterial||material instanceof THREE.LineBasicMaterial);
       if(this.experiment){
        const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false},group={value:0},groups=this.acAttachments/2;
        material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;material.userData.acSourceGroup=group;
@@ -190,11 +195,12 @@ export class SceneGlow extends Pass {
     // gain. Preserve projected detail fading, not the legacy glow slider.
     const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
     const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
-    const node=!!this.spread?.active&&!!original.userData.edgeGlow&&worldSpatialGlowChannel(original)==='nodeGlow';
-    const coverageOnly=node&&fade>0&&this.spread!.include(original,owner);
-    if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=node?fade:-1;
-    const maskGain=node?1:direct?(local>0?1:0):local;
-    if(color){if(tint&&!node)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
+    const channel=material.userData.nodeSpreadWeight?worldSpatialGlowChannel(original):undefined;
+    const geometry=channel==='nodeGlow'?this.spreadNodes:channel==='binderGlow'&&this.spreadBinders;
+    const coverageOnly=geometry&&fade>0&&original.visible&&original.opacity>0&&this.spread!.include(original,owner);
+    if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=geometry?fade:-1;
+    const maskGain=geometry?1:direct?(local>0?1:0):local;
+    if(color){if(tint&&!geometry)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
     // Shaders declaring this capability supply their own emission-only bloom mask.
     // Share live uniforms so audio/time/texture changes cannot freeze in a cached clone.
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && original.uniforms.sceneGlowPass) {
