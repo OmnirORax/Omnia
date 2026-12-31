@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resizeCorner,resizeEdge,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
+import {resizeCorner,resizeEdge,resizeFromCorner,resizeSymmetry,windowResize} from '../src/ui/windowResize.ts';
 
 const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
 test('all four corners keep the opposite corner anchored',()=>{
@@ -65,4 +65,13 @@ test('straight frame edges resize only their own axis',()=>{
 test('straight resize hit strips extend nine pixels inward on every edge',()=>{
  for(const [x,y,edge] of [[109,180,'w'],[431,180,'e'],[270,89,'n'],[270,271,'s']])assert.equal(resizeEdge(box,x,y),edge);
  for(const [x,y] of [[110,180],[430,180],[270,90],[270,270]])assert.equal(resizeEdge(box,x,y),undefined);
+});
+
+test('viewport-aligned axes resize from the grabbed edge while free axes remain symmetric',()=>{
+ const view={left:0,top:0,width:800,height:600},right={left:460,top:80,width:340,height:200};
+ const mode=resizeSymmetry(right,view);assert.deepEqual(mode,{x:false,y:true});
+ assert.deepEqual(resizeFromCorner(right,'w',30,0,limits,mode),{left:490,top:80,width:310,height:200});
+ assert.deepEqual(resizeFromCorner(right,'nw',30,20,limits,mode),{left:490,top:100,width:310,height:160});
+ const full={left:0,top:0,width:800,height:600};assert.deepEqual(resizeSymmetry(full,view),{x:false,y:false});
+ assert.deepEqual(resizeSymmetry(box,view),{x:true,y:true});
 });

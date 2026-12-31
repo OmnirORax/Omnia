@@ -20,12 +20,12 @@ export function resizeEdge(box:Rect,x:number,y:number,hit=9):ResizeDirection|und
  if(nearest<0||nearest>hit)return;
  return nearest===left?'w':nearest===right?'e':nearest===top?'n':'s';
 }
-export function resizeFromCorner(box:Rect,corner:ResizeDirection,dx:number,dy:number,limits:Limits,symmetric=false):Rect{
+export function resizeFromCorner(box:Rect,corner:ResizeDirection,dx:number,dy:number,limits:Limits,symmetric:boolean|{x:boolean;y:boolean}=false):Rect{
+ const sx=typeof symmetric==='boolean'?symmetric:symmetric.x,sy=typeof symmetric==='boolean'?symmetric:symmetric.y;
  const west=corner.endsWith('w'),north=corner.startsWith('n');
- const width=corner.includes('w')||corner.includes('e')?Math.max(limits.minWidth,Math.min(limits.maxWidth,box.width+(west?-dx:dx)*(symmetric?2:1))):box.width;
- const height=corner.includes('n')||corner.includes('s')?Math.max(limits.minHeight,Math.min(limits.maxHeight,box.height+(north?-dy:dy)*(symmetric?2:1))):box.height;
- if(symmetric)return {left:box.left+(box.width-width)/2,top:box.top+(box.height-height)/2,width,height};
- return {left:west?box.left+box.width-width:box.left,top:north?box.top+box.height-height:box.top,width,height};
+ const width=corner.includes('w')||corner.includes('e')?Math.max(limits.minWidth,Math.min(limits.maxWidth,box.width+(west?-dx:dx)*(sx?2:1))):box.width;
+ const height=corner.includes('n')||corner.includes('s')?Math.max(limits.minHeight,Math.min(limits.maxHeight,box.height+(north?-dy:dy)*(sy?2:1))):box.height;
+ return {left:sx?box.left+(box.width-width)/2:west?box.left+box.width-width:box.left,top:sy?box.top+(box.height-height)/2:north?box.top+box.height-height:box.top,width,height};
 }
 const resizable = new Map<HTMLElement,(before:string)=>void>();
 const opposite = {e:'w',w:'e',n:'s',s:'n'} as const;
@@ -57,12 +57,15 @@ function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:num
 function applyResize(root:HTMLElement,box:Rect){
  Object.assign(root.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`});
 }
+export function resizeSymmetry(box:Rect,view:Rect){
+ return {x:box.left>view.left+1&&box.left+box.width<view.left+view.width-1,y:box.top>view.top+1&&box.top+box.height<view.top+view.height-1};
+}
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
  resizable.set(root,record);
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
- let active:{pointer:number;corner:ResizeDirection;primary:ReturnType<typeof pickup>;neighbor?:ReturnType<typeof pickup>;x:number;y:number;released:boolean;pressedAt:number}|undefined;
+ let active:{pointer:number;corner:ResizeDirection;primary:ReturnType<typeof pickup>;neighbor?:ReturnType<typeof pickup>;symmetric:{x:boolean;y:boolean};x:number;y:number;released:boolean;pressedAt:number}|undefined;
  const cursor=(corner?:ResizeDirection)=>{
   const value=corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
@@ -89,14 +92,15 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    primary.box=fitted;
    applyResize(root,fitted);
   }
+  const symmetric=neighbor?{x:false,y:false}:resizeSymmetry(primary.box,view);
   if(!neighbor){
    const box=primary.box, x=box.left+box.width/2, y=box.top+box.height/2;
-   primary.limits.maxWidth=Math.min(primary.limits.maxWidth,2*Math.min(x-view.left,view.left+view.width-x));
-   primary.limits.maxHeight=Math.min(primary.limits.maxHeight,2*Math.min(y-view.top,view.top+view.height-y));
+   primary.limits.maxWidth=Math.min(primary.limits.maxWidth,symmetric.x?2*Math.min(x-view.left,view.left+view.width-x):corner.includes('w')?box.left+box.width-view.left:view.left+view.width-box.left);
+   primary.limits.maxHeight=Math.min(primary.limits.maxHeight,symmetric.y?2*Math.min(y-view.top,view.top+view.height-y):corner.includes('n')?box.top+box.height-view.top:view.top+view.height-box.top);
    primary.limits.minWidth=Math.min(primary.limits.minWidth,primary.limits.maxWidth);
    primary.limits.minHeight=Math.min(primary.limits.minHeight,primary.limits.maxHeight);
   }
-  active={released:false,pressedAt:performance.now(),pointer:event.pointerId,corner,primary,neighbor,x:event.clientX,y:event.clientY};
+  active={released:false,pressedAt:performance.now(),pointer:event.pointerId,corner,primary,neighbor,symmetric,x:event.clientX,y:event.clientY};
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
  },{capture:true,signal});
@@ -117,7 +121,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    dx=horizontal?movement:0;dy=horizontal?0:movement;
    applyResize(neighbor.root,resizeFromCorner(neighbor.box,opposite[corner as keyof typeof opposite],dx,dy,neighbor.limits));
   }
-  applyResize(root,resizeFromCorner(primary.box,corner,dx,dy,primary.limits,!neighbor));
+  applyResize(root,resizeFromCorner(primary.box,corner,dx,dy,primary.limits,active.symmetric));
  },{capture:true,signal});
  function finish(cancel:boolean){
   if(!active)return;
