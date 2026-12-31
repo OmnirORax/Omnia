@@ -23,7 +23,7 @@ import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,documentBoldStroke} from '../properties/embolden.ts';
 
-import {glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,type GlyphBounds} from './glyphRasterLayout.ts';
+import {glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,nativeGlyphPadding,type GlyphBounds} from './glyphRasterLayout.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const AC_PAD=Math.max(PAD,AC_GLOW_MAX_SPREAD+2);
@@ -44,7 +44,7 @@ export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;con
 type PaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
 type PaintVector={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
 export type MaskLayout=Bounds&{runs:GlyphRun[];shapes?:PaintShape[];vectors?:PaintVector[]};
-type MeasuredGlow={position:Position;layout:MaskLayout};
+type MeasuredGlow={position:Position;layout:MaskLayout|undefined};
 
 function readPosition(view:EditorView,point:PixelLayout['point']):Position|undefined{
  if(Math.abs(view.scaleX-1)>.01||Math.abs(view.scaleY-1)>.01)return;
@@ -487,11 +487,16 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if(closed||failed||!position){suspend();return;}
   const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
   if(!paint||!palette){suspend();return;}
-  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',!paint.fixedGlow),pad=AC_PAD;
+  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',!paint.fixedGlow);
   if(!ac){suspend();return;}
   const {x,y,width,height,screenX,screenY,layerX,layerY}=position;
+  // Remember native fallback sizes too, so restoring the prior F2 size triggers measurement.
+  renderedWidth=width;renderedHeight=height;
+  const ratio=window.devicePixelRatio||1;
+  const pad=nativeGlyphPadding(position,AC_PAD,ratio);
+  if(pad===undefined){suspend();return;}
   const paintChanged=lastPaint!==paint;
-  if(!maskLayout||measuredViewportWidth!==width||!glyphMaskCovers(maskLayout,position,pad)){
+  if(!maskLayout||measuredViewportWidth!==width||glyphRasterRatio(maskLayout,ratio)<ratio||!glyphMaskCovers(maskLayout,position,pad)){
    suspend();refreshLayout();return;
   }
   if(!maskLayout.runs.length){suspend();return;}
@@ -505,10 +510,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
    if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
    const sizeX=width+2*pad,sizeY=height+2*pad;
-   const deviceRatio=window.devicePixelRatio||1,edgeLimit=renderer.capabilities.maxTextureSize;
-   const ratio=glyphRasterRatio(maskLayout,deviceRatio,edgeLimit);
-   const outputRatio=glyphRasterRatio({width:sizeX,height:sizeY},deviceRatio,edgeLimit);
-   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio]);
+   if(Math.max(maskLayout.width,maskLayout.height)*ratio>renderer.capabilities.maxTextureSize){suspend();return;}
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,pad]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=surface.rasterize(maskLayout,ratio);
@@ -516,7 +519,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     marksDirty=true;
    }
    if(!drawn.length){suspend();return;}
-   const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX-pad,screenY-pad,sizeX,sizeY,outputRatio,maskRatio);
+   const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX-pad,screenY-pad,sizeX,sizeY,ratio,maskRatio);
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
@@ -554,18 +557,21 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     frameHost.setAttribute(activeAttribute,'');
     layer.hidden=false;visible=true;
    }
-   renderedWidth=width;renderedHeight=height;
    lastKey=drawKey;lastPaint=paint;
   }catch{fail();}
  }
  return {
   read(layout:PixelLayout){
    const position=failed?undefined:readPosition(view,layout.point);
-   return position?{position,layout:readMask(position,layout,maskLayout,AC_PAD)}:undefined;
+   if(!position)return;
+   const pad=nativeGlyphPadding(position,AC_PAD,globalThis.devicePixelRatio||1);
+   if(pad===undefined)return {position,layout:undefined};
+   return {position,layout:readMask(position,layout,maskLayout,pad)};
   },
   update(measured:MeasuredGlow|undefined){
    if(!measured){maskLayout=undefined;invalidateMask();suspend();return;}
    const {position,layout}=measured;
+   if(!layout){maskLayout=undefined;invalidateMask();renderedWidth=position.width;renderedHeight=position.height;suspend();return;}
    // CodeMirror can replace viewport spans between its measure read and write.
    if(layout.runs.some(run=>!view.contentDOM.contains(run.element))||((layout.shapes??[]).some(shape=>shape.elements.some(element=>!view.contentDOM.contains(element)))||(layout.vectors??[]).some(shape=>!view.contentDOM.contains(shape.owner)))){
     maskLayout=undefined;invalidateMask();suspend();refreshLayout();return;
