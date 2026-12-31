@@ -566,13 +566,15 @@ export function documentPresentation(read: () => World) {
       }
       const isCollapsed=(from:number,to:number)=>collapsedRanges.some(range=>from>=range.from&&to<=range.to);
       const ranges: import('@codemirror/state').Range<Decoration>[] = [];
-      // Line decorations hide each body line without creating a multi-line
-      // inline replacement, which CodeMirror cannot safely render.
+      // Keep exactly the first visual row visible. Clamp that source line,
+      // then hide every subsequent source line without a multi-line replacement.
       for(const range of collapsedRanges){
-        for(let number=doc.lineAt(range.from).number;number<=doc.lines;number++){
+        const firstLine=doc.lineAt(range.from);
+        ranges.push(Decoration.line({class:'document-message-first-row-collapsed'}).range(firstLine.from));
+        for(let number=firstLine.number+1;number<=doc.lines;number++){
           const bodyLine=doc.line(number);
           if(bodyLine.from>=range.to)break;
-          if(bodyLine.from>=range.from)ranges.push(Decoration.line({class:'document-message-collapsed'}).range(bodyLine.from));
+          ranges.push(Decoration.line({class:'document-message-collapsed'}).range(bodyLine.from));
         }
       }
       const linksSeen=new Set<number>();

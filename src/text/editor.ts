@@ -90,7 +90,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
-  host.addEventListener('keydown',event => {event.stopPropagation();});
+  host.addEventListener('keydown',event => {
+    if(event.ctrlKey&&event.altKey&&!event.metaKey&&!event.shiftKey&&(event.code==='Digit2'||event.key==='2')){
+      event.preventDefault();event.stopImmediatePropagation();
+      if(editor){setAllDocumentMessagesCollapsed(editor,!areAllDocumentMessagesCollapsed(editor));syncMessageCollapseToggle(editor);}
+      return;
+    }
+    event.stopPropagation();
+  },true);
   host.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.repeat){event.preventDefault();event.stopImmediatePropagation();}},true);
   const run = (command: StateCommand, target=editor) => { if (target) { command(target); target.focus(); } };
   let headingMenu: HTMLElement | undefined;
@@ -1580,7 +1587,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
   const bindings=[
-      {key:'Ctrl-Alt-2',run:(v:EditorView)=>{setAllDocumentMessagesCollapsed(v,!areAllDocumentMessagesCollapsed(v));syncMessageCollapseToggle(v);return true;}},
       { key:'Escape',run: (v:EditorView) => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
       ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);draftEditor?.focus();return true;}}]:[]),
     ...editingBindings,

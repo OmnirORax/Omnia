@@ -7,9 +7,8 @@ const source='**You**\nPrompt first row\nPrompt second row\n\n**Builder**\nReply
 test('You message folding always preserves its first content row',()=>{
  const from=source.indexOf('**You**');
  const range=builderMessageBodyRange(source,from);
- assert.deepEqual(range,{from:source.indexOf('Prompt second row'),to:source.indexOf('**Builder**')});
- assert.equal(source.slice(range.from,range.to).trim(),'Prompt second row');
- assert.ok(source.slice(source.indexOf('Prompt first row'),range.from).includes('Prompt first row'));
+ assert.deepEqual(range,{from:source.indexOf('Prompt first row'),to:source.indexOf('**Builder**')});
+ assert.equal(source.slice(range.from,range.to).trim(),'Prompt first row\\nPrompt second row');
 });
 test('Builder message folding preserves its first row and stops before next You heading',()=>{
  const from=source.indexOf('**Builder**');
@@ -20,7 +19,7 @@ test('Builder message folding preserves its first row and stops before next You 
 test('the final Builder message can fold its later rows through end of document',()=>{
  const from=source.lastIndexOf('**Builder**');
  const range=builderMessageBodyRange(source,from);
- assert.deepEqual(range,{from:source.indexOf('Second reply second row'),to:source.length});
+ assert.deepEqual(range,{from:source.indexOf('Second reply first row'),to:source.length});
 });
 test('a single-row message remains visible and is not marked foldable',()=>{
  assert.equal(builderMessageBodyRange('**You**\nOnly row',0),undefined);
@@ -49,7 +48,7 @@ test('AI controls and Ctrl+Alt+2 use the same all-message toggle',()=>{
  assert.match(editor,/'Messages collapsed':\[/);
  assert.doesNotMatch(editor,/Messages: (?:expanded|collapsed)/);
  assert.match(editor,/setAllDocumentMessagesCollapsed\(editor,!areAllDocumentMessagesCollapsed\(editor\)\)/);
- assert.match(editor,/key:'Ctrl-Alt-2',run:/);
+ assert.match(editor,/event\\.ctrlKey&&event\\.altKey/);\n assert.match(editor,/event\\.code==='Digit2'/);\n assert.doesNotMatch(editor,/key:'Ctrl-Alt-2',run:/);
  assert.match(editor,/Collapse \/ expand all messages/);
 });
 test('individual fold controls still invoke their native click callback',()=>{
