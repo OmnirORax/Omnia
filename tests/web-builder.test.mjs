@@ -203,12 +203,15 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
    if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
    if(turnLayout==='plainEmpty'){answer.innerText='';}
-   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy','plainBoundaryPromptEcho'].includes(turnLayout)){
+   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy','plainBoundaryPromptEcho','plainBoundaryCopyNested'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
     user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?new FixtureNode('div'):toolbar;
     if(turnLayout==='plainBoundaryPromptEcho'){
    const echo=new FixtureNode('div');echo.innerText=userText;user.children.splice(1,0,echo);echo.parent=user;
   }
+   if(turnLayout==='plainBoundaryCopyNested'){
+    const promptBody=user.children[0];const promptCopy=user.children[1];promptBody.children.push(promptCopy);promptCopy.parent=promptBody;
+   }
   if(turnLayout==='plainBoundaryStreaming'){
      answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
      const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
@@ -776,7 +779,7 @@ test('stable multiple unassociated Copy controls return diagnostics promptly wit
 });
 
 test('two empty action rows recover a single visible body between prompt Copy and response Copy',async()=>{
- for(const turnLayout of ['plainBoundary','plainBoundaryPromptEcho']){
+ for(const turnLayout of ['plainBoundary','plainBoundaryPromptEcho','plainBoundaryCopyNested']){
   const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout});
   assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
  }

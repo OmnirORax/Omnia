@@ -1644,7 +1644,7 @@
    // between its body and its own Copy action. Permit that one exact prompt
    // echo, but never arbitrary intervening prose. The interval between the
    // two newly-created actions must still contain one distinct reply body.
-   const promptOnlyGap=Array.isArray(before)&&before.length<=1&&before.every(part=>!normalized(part)||normalized(part)===normalized(textOf(promptLeaf)));
+   const promptOnlyGap=before===undefined?(promptLeaf.contains(first)||first.contains(promptLeaf)):Array.isArray(before)&&before.length<=1&&before.every(part=>!normalized(part)||normalized(part)===normalized(textOf(promptLeaf)));
    if(promptOnlyGap&&singleReplyParts(body)&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,copy:second,text:body.join('\n\n'),mediaRoots});
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
