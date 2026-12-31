@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v28';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v29';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2784,14 +2784,28 @@
  // ChatGPT often keeps the entire conversation mounted, but very long
  // conversations may virtualize older turns. Visit the public scroll region
  // only for an explicit history import, preserving the user's scroll position.
- const historyKey=turn=>turn.key||JSON.stringify([turn.prompt,turn.response]);
+ // Public widget identities survive a remount; their generated IDs and
+ // current UI state do not. Use the same structural reply identity as the
+ // document reconciliation for unmarked virtualized conversation windows.
+ function historyResponseIdentity(response){
+  let leadingActivity=false;
+  const identity=response.trim().replace(/\[(?:\\.|[^\]\\])*\]\(<omnium-widget:(widget-[a-z0-9-]+)> "omnium-widget:([^"\r\n]+)"\)/g,(marker,id,json,offset)=>{
+   let state;try{state=JSON.parse(decodeURIComponent(json));}catch{return marker;}
+   if(state?.version!==1||state.id!==id||typeof state.label!=='string'||!['choice','action','input','slider','dropdown'].includes(state.kind))return marker;
+   if(offset===0&&state.kind==='action'&&state.variant==='disclosure'&&/^Worked for (?:\d{1,4}[hms](?:\s+|$))+$/i.test(state.label)){leadingActivity=true;return '';}
+   return '\u0000'+widgetIdentity(state)+'\u0000';
+  }).trim();
+  return identity||(leadingActivity?'\u0000native-work-duration\u0000':response.trim());
+ }
+ const historyKey=turn=>({native:turn.key,content:JSON.stringify([turn.prompt.trim(),historyResponseIdentity(turn.response)])});
  function mergeHistoryWindows(earlier,later){
   const a=earlier.map(historyKey),b=later.map(historyKey);
   if(!a.length)return later;if(!b.length)return earlier;
-  const contains=(hay,needle)=>hay.some((_,i)=>needle.every((key,j)=>hay[i+j]===key));
+  const same=(left,right)=>Boolean(left&&right&&(left.native&&right.native?left.native===right.native:left.content===right.content));
+  const contains=(hay,needle)=>hay.some((_,i)=>needle.every((key,j)=>same(hay[i+j],key)));
   if(contains(a,b))return earlier;
   if(contains(b,a))return later;
-  for(let n=Math.min(a.length,b.length);n>0;n--)if(a.slice(-n).every((key,i)=>key===b[i]))return [...earlier,...later.slice(n)];
+  for(let n=Math.min(a.length,b.length);n>0;n--)if(a.slice(-n).every((key,i)=>same(key,b[i])))return [...earlier,...later.slice(n)];
   return [...earlier,...later];
  }
  function conversationScroller(){

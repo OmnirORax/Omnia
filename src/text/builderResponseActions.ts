@@ -1,3 +1,5 @@
+import {parseResponseWidget} from './responseWidgets.ts';
+
 /** Existing document role delimiters define the response's exact editable range. */
 export function builderResponseRanges(source:string){
  if(!source.includes('**Builder**'))return [];
@@ -28,11 +30,27 @@ export type BuilderResponseRange=ReturnType<typeof builderResponseRanges>[number
 // Insert only missing exact prompt/response pairs. Match from the end so
 // repeated identical turns and a previous Current import remain ordered.
 type HistoryTurn={prompt:string;response:string};
+// Widget IDs are scoped to a page session, and displayed control state may
+// change after live capture. Compare the public control's structure instead;
+// preserve all surrounding prose and ordered occurrences. An optional leading
+// native work-duration disclosure is metadata, not part of the actual reply.
+function historyResponseIdentity(response:string){
+ let leadingActivity=false;
+ const identity=response.trim().replace(/\[(?:\\.|[^\]\\])*\]\(<(omnium-widget:widget-[a-z0-9-]+)> "(omnium-widget:[^"\r\n]+)"\)/g,(marker,destination,title,offset)=>{
+  const w=parseResponseWidget(destination,title);
+  if(!w)return marker;
+  if(offset===0&&w.kind==='action'&&w.variant==='disclosure'&&/^Worked for (?:\d{1,4}[hms](?:\s+|$))+$/i.test(w.label)){leadingActivity=true;return '';}
+  return '\u0000'+JSON.stringify([w.kind,w.label,'variant' in w?w.variant:w.kind==='slider'?[w.min,w.max]:null])+'\u0000';
+ }).trim();
+ return identity|| (leadingActivity?'\u0000native-work-duration\u0000':response.trim());
+}
 function matchHistory(existing:readonly BuilderResponseRange[],turns:readonly HistoryTurn[]){
  const matched=new Map<number,number>();
+ const keys=existing.map(turn=>[turn.prompt,historyResponseIdentity(turn.response)]);
  let cursor=existing.length-1;
  for(let i=turns.length-1;i>=0;i--){
-  for(let j=cursor;j>=0;j--)if(existing[j].prompt===turns[i].prompt.trim()&&existing[j].response===turns[i].response.trim()){matched.set(i,j);cursor=j-1;break;}
+  const prompt=turns[i].prompt.trim(),response=historyResponseIdentity(turns[i].response);
+  for(let j=cursor;j>=0;j--)if(keys[j][0]===prompt&&keys[j][1]===response){matched.set(i,j);cursor=j-1;break;}
  }
  return matched;
 }
@@ -82,6 +100,16 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
   if(match)owned.add(match.index);
  }
  const changes:HistoryChange[]=builderHistoryInsertions(source,turns);
+ // Rebind matched widgets to the current page's IDs without appending another
+ // copy of the response. Do not overwrite locally edited prose or drop a
+ // previously captured activity disclosure when the current snapshot lacks it.
+ for(const [turnIndex,index] of matched){
+  const range=existing[index],incoming=turns[turnIndex].response.trim();
+  if(range.response===incoming||!incoming.includes('omnium-widget:'))continue;
+  const oldActivity=/^\[Worked for [^\]\n]+\]\(<omnium-widget:[^\n]+\)\s*/.exec(range.response)?.[0]||'';
+  const next=oldActivity&&!/^\[Worked for /.test(incoming)?oldActivity+incoming:incoming;
+  if(next!==range.response)changes.push({from:range.from,to:range.to,insert:'**Builder**\n'+next});
+ }
  if(!partial)for(const index of owned){
   if(selected.has(index))continue;
   const range=existing[index],trailing=/^\s*/.exec(source.slice(range.to))?.[0].length??0;
@@ -102,7 +130,7 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
   const candidate=nextAll.find(mark=>mark.from===mapped&&mark.signature===saved.signature);
   if(candidate&&!nextMarks.some(mark=>mark.from===candidate.from))nextMarks.push(candidate);
  }
- return {changes,ownership:{source:historyFingerprint(result),marks:nextMarks},removed:changes.filter(change=>change.to!==undefined&&change.to>change.from).length};
+ return {changes,ownership:{source:historyFingerprint(result),marks:nextMarks},removed:changes.filter(change=>change.to!==undefined&&change.to>change.from&&!change.insert).length};
 }
 
 // A single interrupted live generation owns a particular saved document range.
