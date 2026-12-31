@@ -11,11 +11,12 @@ import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {GraphGlowExperiment} from '../sceneGlow.ts';
 export type WorldACMode='preview'|'exact';
-/** Normal graph AC uses the bounded preview renderer. The URL modes remain
- * comparison overrides; they no longer select whether active graph AC works. */
+/** Keep the new renderer opt-in until it matches the accepted world appearance.
+ * Leave activation routing in place for the post-parity rollout. */
+const DEFAULT_WORLD_AC=false;
 export function worldACMode(search=typeof location==='undefined'?'':location.search,activeGraph=false):WorldACMode|undefined{
  const mode=new URLSearchParams(search).get('worldac');
- return mode==='preview'||mode==='exact'?mode:mode===null&&activeGraph?'preview':undefined;
+ return mode==='preview'||mode==='exact'?mode:mode===null&&activeGraph&&DEFAULT_WORLD_AC?'preview':undefined;
 }
 export function worldACLabelsEnabled(search=typeof location==='undefined'?'':location.search){return !!worldACMode(search,true)&&new URLSearchParams(search).get('worldaclabels')!=='0';}
 const tex=()=>({value:null as T.Texture|null});

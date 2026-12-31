@@ -174,7 +174,7 @@ export class SceneGlow extends Pass {
       material.uniforms.sceneGlowPass.value=maskGain>0?maskGain:-1;
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
-    paintWorldSpatialEmission(original,material,maskGain,!direct||!tint);
+    paintWorldSpatialEmission(original,material,maskGain,!direct||!tint,direct);
     if(this.kernel?.sourceControls){
       // Preserve the accepted legacy source and its local intensity. Apply
       // uniform direction per fragment before the emitters overlap.

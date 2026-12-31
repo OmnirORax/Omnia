@@ -455,10 +455,13 @@ test('non-pattern world glow uses raw backdrop RGB, not its metadata alpha',()=>
  const spatial=createWorldSpatialPaint(),original=new T.MeshBasicMaterial(),mask=new T.MeshBasicMaterial();
  try{
   spatial.update(palette({centerImagePixels:true}),new Set(['binderGlow']));
-  spatial.applyGlow(original,true,'nodeGlow');paintWorldSpatialEmission(original,mask,1);
+  spatial.applyGlow(original,true,'nodeGlow');paintWorldSpatialEmission(original,mask,1,true,true);
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};mask.onBeforeCompile(shader,{});
   assert.match(shader.fragmentShader,/diffuseColor\.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
   assert.doesNotMatch(shader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);
+  const legacy=new T.MeshBasicMaterial();paintWorldSpatialEmission(original,legacy,1);
+  const legacyShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};legacy.onBeforeCompile(legacyShader,{});
+  assert.match(legacyShader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);legacy.dispose();
  }finally{spatial.update();original.dispose();mask.dispose();}
 });
 
@@ -471,14 +474,14 @@ test('world appearance invalidation includes text edges but excludes unrelated U
 });
 
 
-test('active graph AC selects the preview renderer without an experimental URL',()=>{
- assert.equal(worldACMode('',true),'preview');assert.equal(worldACMode('',false),undefined);
+test('active graph AC keeps the accepted legacy path unless explicitly opting into preview',()=>{
+ assert.equal(worldACMode('',true),undefined);assert.equal(worldACMode('',false),undefined);
  for(const query of ['?worldac=legacy','?worldac=kernel','?worldac=response','?worldac=controls','?worldac=sources'])assert.equal(worldACMode(query,true),undefined);
  assert.equal(worldACMode('?worldac=exact',true),'exact');assert.equal(worldACMode('?worldac=preview',false),'preview');
- assert.equal(worldACLabelsEnabled(''),true);assert.equal(worldACLabelsEnabled('?worldac=legacy'),false);assert.equal(worldACLabelsEnabled('?worldaclabels=0'),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
+ assert.equal(worldACLabelsEnabled(''),false);assert.equal(worldACLabelsEnabled('?worldac=legacy'),false);assert.equal(worldACLabelsEnabled('?worldaclabels=0'),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
 });
 
-test('normal compositor receives live node spread, retains its source target on slider edits, and returns to legacy when deactivated',()=>{
+test('default compositor retains legacy while opted-in preview receives live node spread and falls back on GPU rejection',()=>{
  const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
  const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
   getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
@@ -487,14 +490,15 @@ test('normal compositor receives live node spread, retains its source target on 
  const rim={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader};node.material.onBeforeCompile(rim,{});
  const spatial=createWorldSpatialPaint();spatial.applyGlow(node.material,true,'nodeGlow');node.userData.glowIntensity=1;node.position.z=-2;scene.add(node);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
  let received,source,mask,baseRim;const render=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene){if(gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}else if(c?.layers.isEnabled(0)&&node.material.userData.edgeGlow)baseRim=rim.uniforms.carrierGlow.value;}render(s);};
- const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
  const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
+ const baseline=createSceneComposite(gpu,scene,camera);baseline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});baseline.resize(256,192);baseline.setGlowPalette(config(12),true);baseline.setLabelACActive(true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');baseline.dispose();
+ globalThis.location={search:'?worldac=preview'};
+ const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
  try{
   pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);assert.equal(baseRim,2);assert.equal(rim.uniforms.carrierGlow.value,2);
   const firstSource=source,firstMask=mask,firstFrame=received,levels=received.worldACLevels.value.map(v=>v.toArray());
   pipeline.setGlowPalette(config(80),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.equal(source,firstSource);assert.equal(mask,firstMask);assert.equal(received,firstFrame);assert.notDeepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels);
   pipeline.setGlowPalette(config(12),true);pipeline.render();assert.deepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels,'cancel restores the prior spread without rebuilding');
-  spatial.applyGlow(node.material,false);pipeline.setGlowPalette(config(12),false);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);assert.equal(gpu.domElement.dataset.worldACFields,undefined);assert.equal(baseRim,2);
   // A GPU rejection should not disable the entire graph compositing pipeline.
   spatial.applyGlow(node.material,true,'nodeGlow');pipeline.setGlowPalette(config(12),true);
   const draw=gpu.render,warning=console.warn;let failures=0;
@@ -504,8 +508,8 @@ test('normal compositor receives live node spread, retains its source target on 
  }finally{pipeline.dispose();node.geometry.dispose();node.material.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });
 
-test('normal compositor enables label-only AC and preserves manual native ink on fallback',()=>{
- const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
+test('opted-in compositor enables label-only AC and preserves manual native ink on fallback',()=>{
+ const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:'?worldac=preview'};
  const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
   getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
   getDrawingBufferSize:s=>s.set(256,192),getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clearDepth(){}});
