@@ -1,3 +1,4 @@
+import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {bindWorldSpatialViewport} from './spatialMaterialPaint.ts';
 import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
@@ -24,6 +25,11 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  const search=typeof location==='undefined'?'':location.search,kernelMode=worldKernelMode(search);
  const explicitACMode=worldACMode(search),activeACMode=worldACMode(search,true),includeACLabels=worldACLabelsEnabled(search);
  let graphACActive=false,labelACActive=false,pipelineACMode:WorldACMode|undefined,acSupported:boolean|undefined,acFailed=false;
+ const defaultMode=!new URLSearchParams(search).has('worldac');
+ let nodeActive=false;
+ const updateNodeSpread=()=>{
+  if(defaultMode&&!acFailed)bloom?.setNodeSpread(nodeActive?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height);
+ };
  const selectedACMode=()=>{
   const requested=(graphACActive||includeACLabels&&labelACActive)?activeACMode:explicitACMode;
   return requested&&!acFailed&&(acSupported??=supportsACGpu(renderer))?requested:undefined;
@@ -52,12 +58,12 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
       try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
       catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
     },
-    setGlowPalette(value?:TextPalette,activeGraph=false){palette=value;graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
+    setGlowPalette(value?:TextPalette,activeGraph=false,activeNode=activeGraph){palette=value;nodeActive=activeNode;updateNodeSpread();graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
     setLabelACActive(active:boolean){labelACActive=active;cached=false;},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
-      height = h;cached=false;cachedDepth=null;
+      height = h;cached=false;updateNodeSpread();cachedDepth=null;
       ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
@@ -82,7 +88,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
               kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
               kernel?.configure?.(palette,width,height);
               bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
-              bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
+              bloom.configure(appearance.glow, appearance.glowSpread);updateNodeSpread();composer.addPass(bloom);
             }
             if(!nativeWallpaper){output = new OutputPass();composer.addPass(output);}
             composer.renderToScreen=!nativeWallpaper;
@@ -105,7 +111,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           cached=nativeWallpaper;cachedDepth=depth;
           if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
           else if(renderer.domElement.dataset.worldACFields!==undefined)delete renderer.domElement.dataset.worldACFields;
-          if(!kernelMode){const status=ac?'ac-'+mode:glow?'legacy':'disabled';if(renderer.domElement.dataset.worldGlowMode!==status)renderer.domElement.dataset.worldGlowMode=status;}
+          if(!kernelMode){const status=ac?'ac-'+mode:bloom?.nodeSpreadActive?'node-spread':glow?'legacy':'disabled';if(renderer.domElement.dataset.worldGlowMode!==status)renderer.domElement.dataset.worldGlowMode=status;}
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.
@@ -115,11 +121,11 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           }
           return;
         } catch(error) {
-          if(mode||kernelMode)console.warn('World AC rendering failed',error);
+          if(mode||kernelMode||bloom?.nodeSpreadActive)console.warn('World AC rendering failed',error);
           if(kernelMode)renderer.domElement.dataset.worldGlowMode='render-failed';
           // If the device rejects the AC shader or target, retry once through
           // the existing bloom path instead of permanently losing compositing.
-          if(mode){acFailed=true;disposeBloom();renderer.setRenderTarget(null);this.render();return;}
+          if(mode||bloom?.nodeSpreadActive){acFailed=true;disposeBloom();renderer.setRenderTarget(null);this.render();return;}
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }

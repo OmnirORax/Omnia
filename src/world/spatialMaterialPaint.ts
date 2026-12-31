@@ -61,7 +61,7 @@ if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
  // Preserve legacy mask weighting; direct AC instead consumes backdrop RGB.
  vec4 fieldSample=texture2D(spatialWorldField,gl_FragCoord.xy/spatialWorldViewport);
  vec3 rawInk=fieldSample.rgb,sourceRaw=worldSourceHasColor?worldSourceColor:rawInk,sourceInk=acSourceInk(sourceRaw,worldSourceMaterial,worldSourceBlackOnly);
- diffuseColor.rgb=linearColour(sourceInk)*${isEmission&&!directEmission?'fieldSample.a*':''}spatialWorldWeight;
+ diffuseColor.rgb=linearColour(sourceInk)*${isEmission&&!directEmission?(material.userData.nodeSpreadWeight?'(nodeWeight>=0.0?1.0:fieldSample.a)*':'fieldSample.a*'):''}spatialWorldWeight;
  ${core?'if(worldACEnabled&&(!worldACLocked||worldACTuning.w>0.0))diffuseColor.rgb=acCoreInk(displayColour(diffuseColor.rgb),worldACLocked,worldACTuning.x,worldACTuning.y,worldACCap,worldACTuning.z,worldACTuning.w);if(worldACBrightness!=1.0)diffuseColor.rgb=linearColour(clamp(displayColour(diffuseColor.rgb)*worldACBrightness,0.0,1.0));if(any(notEqual(worldInkMaterial.yz,vec2(0.0)))){bool neutral=uiNeutralEffect(sourceRaw,worldSourceMaterial.w>0.0?worldSourceMaterial.w:.09,worldSourceBlackOnly);if(!(int(worldInkMaterial.w)>=2&&neutral))diffuseColor.rgb=linearColour(acOffsetInk(displayColour(diffuseColor.rgb),sourceInk,worldInkMaterial.yz,neutral&&worldSourceMaterial.w>0.0));}':''}
 }`);
  };

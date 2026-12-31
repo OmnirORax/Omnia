@@ -1,3 +1,4 @@
+import {createNodeSpread} from './world/nodeSpread.ts';
 import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission,worldSpatialGlowChannel} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
@@ -52,6 +53,31 @@ export class SceneGlow extends Pass {
   private kernel?:WorldKernelComparison;
   private kernelAttachments=1;
   private acAttachments=2;
+  private spread?:ReturnType<typeof createNodeSpread>;
+  private nodeProfile?:ACGlowSettings;
+  private cssWidth=1;
+  private cssHeight=1;
+  get nodeSpreadActive(){return !!this.spread?.active;}
+  setNodeSpread(profile:ACGlowSettings|undefined,width:number,height:number){
+    if(!this.bloom)return;
+    this.nodeProfile=profile;this.cssWidth=width;this.cssHeight=height;
+    if(!this.spread&&profile&&acTextEmissionEnabled(profile)&&profile.spread>0){
+      // Allocate once, even across a drag through zero. Keep the existing
+      // bloom input for every other carrier and share its depth/scene draw.
+      this.spread=createNodeSpread();
+      const {width:w,height:h}=this.target;this.target.dispose();
+      this.target=new THREE.WebGLRenderTarget(w,h,{count:2,type:THREE.HalfFloatType});
+      const texture=this.target.textures[1];
+      texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;
+      this.spread.bindMix(this.mix,texture,()=>this.legacyStrength);
+      // The final mix reads the composite directly. Unreal's redundant copy
+      // back into its input would write over the second attachment.
+      this.bloom.blendMaterial.visible=false;
+      for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();
+      this.cache.clear();
+    }
+    this.spread?.configure(profile,Math.min(this.target.width/Math.max(1,width),this.target.height/Math.max(1,height)));
+  }
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
     super();
@@ -118,6 +144,7 @@ export class SceneGlow extends Pass {
       if (original instanceof THREE.ShaderMaterial || original instanceof THREE.LineBasicMaterial || original instanceof THREE.PointsMaterial || original instanceof THREE.SpriteMaterial) material = original.clone();
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
+      this.spread?.bindMask(material,!!original.userData.edgeGlow);
       if(this.experiment){
        const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false},group={value:0},groups=this.acAttachments/2;
        material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;material.userData.acSourceGroup=group;
@@ -165,8 +192,10 @@ export class SceneGlow extends Pass {
     // gain. Preserve projected detail fading, not the legacy glow slider.
     const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
     const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
-    const maskGain=direct?(local>0?1:0):local;
-    if(color){if(tint)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
+    const node=!!this.spread?.active&&!!original.userData.edgeGlow&&worldSpatialGlowChannel(original)==='nodeGlow';
+    if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=node?fade:-1;
+    const maskGain=node?1:direct?(local>0?1:0):local;
+    if(color){if(tint&&!node)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
     // Shaders declaring this capability supply their own emission-only bloom mask.
     // Share live uniforms so audio/time/texture changes cannot freeze in a cached clone.
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && original.uniforms.sceneGlowPass) {
@@ -208,7 +237,7 @@ export class SceneGlow extends Pass {
         const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
         if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
-        if(owner&&(intensity>0||(Array.isArray(object.material)?object.material.some(m=>!!this.sourceProfile(m)):!!this.sourceProfile(object.material)))){
+        if(owner&&(intensity>0||this.spread?.active||(Array.isArray(object.material)?object.material.some(m=>!!this.sourceProfile(m)):!!this.sourceProfile(object.material)))){
           const sourceScale=(material:THREE.Material)=>material.visible&&material.opacity>0?this.scale(object,material):1;
           const fade=Array.isArray(object.material)?Math.min(...object.material.map(sourceScale)):sourceScale(object.material);
           ownerScales.set(owner,Math.min(ownerScales.get(owner)??1,fade));
@@ -266,6 +295,6 @@ export class SceneGlow extends Pass {
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
-  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
+  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height);if(this.spread)this.setNodeSpread(this.nodeProfile,this.cssWidth,this.cssHeight); }
   override dispose() { this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }

@@ -427,7 +427,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     ruleAuto(candidate.appearance?.imageColors?.default,'nodes')&&!manualSurface(node);
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
-    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined,ruleAutoGlow(rule,'nodeGlow')||ruleAutoGlow(rule,'binderGlow'));
+    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined,ruleAutoGlow(rule,'nodeGlow')||ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'nodeGlow'));
     const selectedPatterns=patternSourceTargets(rule,candidate.appearance?.text?.palette,['nodes','binders','nodeGlow','binderGlow']);
     spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns,{nodeGlow:ruleAutoGlow(rule,'nodeGlow'),binderGlow:ruleAutoGlow(rule,'binderGlow')});
   }

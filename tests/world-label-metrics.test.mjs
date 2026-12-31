@@ -6,9 +6,9 @@ function canvasFixture(){const previous=globalThis.document;let advance=8,resolv
 test('world text preserves measured font proportions at narrow and wide glyph advances',()=>{const f=canvasFixture();try{const mesh=textSprite('Efficiency significance','#ffffff',false,false,false,'sans',0,'#ffffff',{},true);try{const texture=mesh.material.map.image;assert.ok(Math.abs(mesh.scale.x/mesh.scale.y-texture.width/texture.height)<1e-10);assert.ok(Math.abs(mesh.scale.y-.6)<1e-10);}finally{disposeLabel(mesh);}}finally{f.restore();}});
 test('font load replaces texture metrics and preserves authored font-size scale',async()=>{const f=canvasFixture();try{const mesh=label('Efficiency significance',{font:'data:font/ttf;base64,AAEAAA==',fontSize:24});const oldWidth=mesh.scale.x;f.fontReady();await new Promise(resolve=>setImmediate(resolve));try{assert.ok(mesh.scale.x>oldWidth);assert.ok(Math.abs(mesh.scale.x/mesh.scale.y-mesh.material.map.image.width/mesh.material.map.image.height)<1e-10);const scale=mesh.scale.clone();updateLabelPaint(mesh,{font:'data:font/ttf;base64,AAEAAA==',fontSize:24,color:'#ff8800'});assert.deepEqual(mesh.scale,scale);}finally{disposeLabel(mesh);}}finally{f.restore();}});
 
-test('default world labels reuse coverage for AC intensity and spread, with a native manual halo',()=>{
+test('opted-in world labels reuse coverage for AC intensity and spread, with a native manual halo',()=>{
  const f=canvasFixture(),prior=Object.getOwnPropertyDescriptor(globalThis,'location');
- Object.defineProperty(globalThis,'location',{configurable:true,value:{search:''}});
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{search:'?worldac=preview'}});
  const palette=(spread,stops)=>({version:2,mode:'text',colors:['#ffffff'],uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,spread,stops}}});
  try{const mesh=label('AC label',{glow:.4,glowSpread:5,palette:palette(5,2)}),texture=mesh.material.map,version=texture.version;
   try{

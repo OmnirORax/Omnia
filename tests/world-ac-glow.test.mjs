@@ -481,7 +481,7 @@ test('active graph AC keeps the accepted legacy path unless explicitly opting in
  assert.equal(worldACLabelsEnabled(''),false);assert.equal(worldACLabelsEnabled('?worldac=legacy'),false);assert.equal(worldACLabelsEnabled('?worldaclabels=0'),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
 });
 
-test('default compositor retains legacy while opted-in preview receives live node spread and falls back on GPU rejection',()=>{
+test('default node spread reuses the native rim and mask, with preview still isolated',()=>{
  const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
  const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
   getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
@@ -491,7 +491,17 @@ test('default compositor retains legacy while opted-in preview receives live nod
  const spatial=createWorldSpatialPaint();spatial.applyGlow(node.material,true,'nodeGlow');node.userData.glowIntensity=1;node.position.z=-2;scene.add(node);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
  let received,source,mask,baseRim;const render=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene){if(gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}else if(c?.layers.isEnabled(0)&&node.material.userData.edgeGlow)baseRim=rim.uniforms.carrierGlow.value;}render(s);};
  const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
- const baseline=createSceneComposite(gpu,scene,camera);baseline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});baseline.resize(256,192);baseline.setGlowPalette(config(12),true);baseline.setLabelACActive(true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');baseline.dispose();
+ const baseline=createSceneComposite(gpu,scene,camera);baseline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});baseline.resize(256,192);baseline.setGlowPalette(config(0),true);baseline.setLabelACActive(true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');
+ baseline.setGlowPalette(config(12),true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'node-spread');
+ const spreadTarget=source,spreadMask=mask;
+ assert.ok(mask.userData.nodeSpreadWeight.value>=0);assert.equal(baseRim,2);assert.equal(source.textures[1].generateMipmaps,true);
+ baseline.setGlowPalette(config(80),true);baseline.render();assert.equal(source,spreadTarget);assert.equal(mask,spreadMask);
+ for(const channel of ['binderGlow',undefined]){
+  spatial.applyGlow(node.material,!!channel,channel);baseline.render();assert.equal(mask.userData.nodeSpreadWeight.value,-1);
+ }
+ spatial.applyGlow(node.material,true,'nodeGlow');
+ baseline.setGlowPalette(config(0),true);baseline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');
+ assert.equal(mask.userData.nodeSpreadWeight.value,-1);baseline.dispose();source=mask=undefined;
  globalThis.location={search:'?worldac=preview'};
  const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
  try{

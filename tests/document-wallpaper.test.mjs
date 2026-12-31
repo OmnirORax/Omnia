@@ -113,7 +113,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
 
   spatialPaint.applyGlow(body,true);
-  paintWorldSpatialEmission(body,mask,.4);
+  paintWorldSpatialEmission(body,mask,.4,true,true);
   const shader={uniforms:{},fragmentShader:'#include <color_fragment>'};
   mask.onBeforeCompile(shader,renderer);
   assert.strictEqual(shader.uniforms.spatialWorldField.value,output.textures[0]);
