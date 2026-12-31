@@ -42,7 +42,9 @@ test('document presentation exposes shared collapse state and per-line hiding',(
 test('AI controls and Ctrl+Alt+2 use the same all-message toggle',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  assert.match(editor,/messageCollapseToggle=makeButton\(''\)/);
- assert.match(editor,/setIcon\(messageCollapseToggle,collapsed\?'Messages expanded':'Messages collapsed',collapsed\?'Expand all messages':'Collapse all messages'\)/);
+ assert.match(editor,/setIcon\(messageCollapseToggle,collapsed\?'Messages collapsed':'Messages expanded',collapsed\?'Expand all messages':'Collapse all messages'\)/);
+ assert.match(editor,/'Messages collapsed':\[[^\n]*'M12 17V7','M8 11l4-4 4 4'/);
+ assert.match(editor,/'Messages expanded':\[[^\n]*'M12 7v10','M8 13l4 4 4-4'/);
  assert.match(editor,/'Messages expanded':\[/);
  assert.match(editor,/'Messages collapsed':\[/);
  assert.doesNotMatch(editor,/Messages: (?:expanded|collapsed)/);

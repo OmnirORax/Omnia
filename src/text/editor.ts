@@ -175,7 +175,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function syncMessageCollapseToggle(target=editor){
     if(!target)return;
     const collapsed=areAllDocumentMessagesCollapsed(target);
-    setIcon(messageCollapseToggle,collapsed?'Messages expanded':'Messages collapsed',collapsed?'Expand all messages':'Collapse all messages');
+    setIcon(messageCollapseToggle,collapsed?'Messages collapsed':'Messages expanded',collapsed?'Expand all messages':'Collapse all messages');
     messageCollapseToggle.setAttribute('aria-pressed',String(collapsed));
   }
   messageCollapseToggle.onclick=()=>{
@@ -211,8 +211,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0'],
     'Web search':['M11 3a8 8 0 1 0 0 16a8 8 0 0 0 0-16','M21 21l-4.35-4.35','M3 11h16','M11 3a14 14 0 0 1 0 16','M11 3a14 14 0 0 0 0 16'],
     Generation:['M4 6h16','M4 12h16','M4 18h16','M8 3v6','M16 9v6','M10 15v6'],
-    'Messages expanded':['M4 5.5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z','M8 11h8','M12 15l-4-4','M12 15l4-4'],
-    'Messages collapsed':['M4 5.5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z','M8 11h8','M12 7l-4 4','M12 7l4 4'],
+    'Messages expanded':['M4 5.5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z','M12 7v10','M8 13l4 4 4-4'],
+    'Messages collapsed':['M4 5.5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z','M12 17V7','M8 11l4-4 4 4'],
     Context:['M12 3v6','M5 15v-3h14v3','M12 9v3','M9 3h6v6H9z','M2 15h6v6H2z','M16 15h6v6h-6z'],
     Tools:['M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-4 4-4-4z'],
     Usage:['M4 20V4','M4 20h16','M8 16v-5','M13 16V7','M18 16V3'],
