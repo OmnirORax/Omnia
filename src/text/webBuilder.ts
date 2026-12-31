@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v26';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v27';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -39,23 +39,24 @@ export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
  });
 }
 /** Create an independent ChatGPT tab, then use the normal explicit-link path. */
-export function createBuilderTab(documentId:string,mode:BuilderChatMode='regular'):Promise<number>{
+export function createBuilderTab(documentId:string,mode:BuilderChatMode='regular',onDiagnostic?:(message:string)=>void):Promise<number>{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Builder extension and reload Omnium.'));
  return new Promise((resolve,reject)=>{
   let port:BridgePort|undefined,done=false,requested=false;
   const finish=(error?:Error,targetId?:number)=>{if(done)return;done=true;clearTimeout(timer);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(targetId!);};
-  const timer=setTimeout(()=>finish(Error('New chat could not be confirmed. Check the ChatGPT tabs before trying again.')),35_000);
+  const timer=setTimeout(()=>finish(Error('New chat could not be confirmed. Check the ChatGPT tabs before trying again.')),45_000);
   try{
    port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-builder-sync-v1'});
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error('Builder connection unavailable.'));});
    port.onMessage.addListener(raw=>{
-    const reply=raw as {type?:string;message?:string;bridgeRevision?:string;targetId?:number};
+    const reply=raw as {type?:string;message?:string;bridgeRevision?:string;targetId?:number;diagnostic?:string};
     if(reply?.type==='bridge-info'&&!requested){
      if(reply.bridgeRevision!==BUILDER_BRIDGE_REVISION){finish(Error(bridgeUpdateMessage));return;}
      requested=true;port!.postMessage({type:'create-tab',documentId,...(mode==='regular'?{}:{mode})});return;
     }
     if(reply?.type==='create-tab-result'&&requested){
+     if(typeof reply.diagnostic==='string')onDiagnostic?.(reply.diagnostic.slice(0,3500));
      if(reply.message||!Number.isSafeInteger(reply.targetId)){finish(Error(reply.message||'New ChatGPT tab unavailable.'));return;}
      finish(undefined,reply.targetId);
     }else if(reply?.type==='error')finish(Error(reply.message||bridgeUpdateMessage));

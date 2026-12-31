@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v26';
+const BRIDGE_REVISION='shared-turn-session-20261231-v27';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -415,6 +415,7 @@ function connectSync(port){
   if(message?.type==='bridge-info'){notify(port,{type:'bridge-info',...bridgeInfo()});return;}
   if(message?.type==='create-tab'){
    if(creatingTab||used)return;creatingTab=true;
+   let diagnostic;
    try{
     const pair=await pairing();
     if(!pair.wantSource||!isPairedSource(port.sender,pair))throw Error('Enable the Builder extension on this Omnium tab first.');
@@ -434,11 +435,12 @@ function connectSync(port){
       }
      }
      const confirmed=await chrome.tabs.sendMessage(tab.id,{type:'omnium-create-temporary-chat',mode},{frameId:0});
+     diagnostic=confirmed?.diagnostic;
      if(confirmed?.accepted!==true||confirmed.mode!==mode)throw Error(confirmed?.error||'Temporary chat mode was not confirmed. Check the new tab; it was not linked.');
     }
     await numberOpenChatGPTTabs();
     if(!closed)notify(port,{type:'create-tab-result',targetId:tab.id});
-   }catch(error){if(!closed)notify(port,{type:'create-tab-result',message:error?.message||'Cannot create ChatGPT tab.'});}
+   }catch(error){if(!closed)notify(port,{type:'create-tab-result',message:error?.message||'Cannot create ChatGPT tab.',...(diagnostic?{diagnostic:JSON.stringify(diagnostic).slice(0,3500)}:{})});}
    finally{creatingTab=false;}
    return;
   }

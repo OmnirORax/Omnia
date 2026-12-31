@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v26';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v27';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2907,32 +2907,45 @@
  async function configureTemporaryChat(mode){
   if(!['personalized','unpersonalized'].includes(mode)||configuringTemporary)throw Error('Invalid temporary chat request.');
   configuringTemporary=true;
-  const controlSelector='button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="radio"],[role="option"]';
-  const label=node=>normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
+  const controlSelector='button,[role="button"],[role="switch"],[role="menuitem"],[role="menuitemradio"],[role="radio"],[role="option"]';
+  const accessibleRef=node=>['aria-labelledby','aria-describedby'].flatMap(attr=>(node.getAttribute(attr)||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById?.(id))).filter(Boolean).map(textOf).join(' ');
+  const explicitLabel=node=>normalized(node.getAttribute('aria-label')||node.getAttribute('title')||accessibleRef(node));
+  const label=node=>explicitLabel(node)||normalized(textOf(node));
   const usableControl=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true';
   const controls=()=>visibleMatches(document,controlSelector).filter(usableControl);
   const mainControl=node=>!node.closest('nav,aside,[role="navigation"],[role="dialog"],[role="menu"],[role="listbox"],'+contentSelector);
+  // The actual new-chat toggle is a button with aria-label="Temporary chat".
+  // It can be under header navigation; do not exclude it on that basis.
+  // Never target a chat title, reply widget, or a duplicate ambiguous control.
+  const nativeChrome=node=>!node.closest('[role="dialog"],[role="menu"],[role="listbox"],[data-message-author-role],[data-turn-id],[data-testid^="conversation-turn-"]');
+  const isToggleLabel=value=>/^(temporary|temporary chat|start temporary chat|turn on temporary chat|enable temporary chat)(?:\s*\([^)]*\))?$/i.test(value);
+  const toggleCandidates=()=>controls().filter(node=>nativeChrome(node)&&node.matches('button,[role="button"],[role="switch"]')&&(isToggleLabel(explicitLabel(node))||mainControl(node)&&isToggleLabel(label(node))||/^(temporary-chat(?:-toggle|-button|-mode|-mode-button)?|temp-chat-toggle)$/i.test(node.getAttribute('data-testid')||'')));
   const modeName=node=>/^(personalized|unpersonalized)$/i.test(label(node))?label(node).toLowerCase():undefined;
-  const chip=()=>one(controls().filter(node=>mainControl(node)&&modeName(node)));
+  const chip=()=>one(controls().filter(node=>nativeChrome(node)&&modeName(node)));
   const temporaryOn=()=>{
    const box=composer(),heading=visibleMatches(document,'h1,h2,h3,[role="heading"],[data-testid*="temporary-chat"]').some(node=>/^temporary chat$/i.test(normalized(textOf(node))));
-   const toggled=controls().some(node=>mainControl(node)&&(/^(exit|disable|turn off|leave) temporary chat$/i.test(label(node))||/^(temporary|temporary chat)$/i.test(label(node))&&node.getAttribute('aria-pressed')==='true'));
+   const toggled=controls().some(node=>nativeChrome(node)&&(/^(exit|disable|turn off|leave) temporary chat$/i.test(label(node))||isToggleLabel(label(node))&&(node.getAttribute('aria-pressed')==='true'||node.getAttribute('aria-checked')==='true')));
    return heading||toggled||Boolean(box&&(/^(temporary chat|message temporary chat)$/i.test(inputLabel(box))||box.querySelector('[data-placeholder="Temporary chat" i]')));
   };
-  const stillEmpty=()=>!sync&&!active&&!generating()&&conversation()==='/'&&Boolean(composer())&&!draftText(composer()).trim();
-  const assertEmpty=()=>{if(!stillEmpty()||readTurns().some(turn=>turn.role==='user'||turn.role==='assistant'))throw Error('Temporary chat must be configured before the first prompt.');};
-  const waitFor=async(check,attempts=25)=>{for(let i=0;i<attempts;i++){if(!stillEmpty())throw Error('The new chat changed before setup finished.');const result=check();if(result)return result;await pause(100);}};
+  const stillEmpty=()=>{const box=composer();return !sync&&!active&&!generating()&&conversation()==='/'&&(!box||!draftText(box).trim());};
+  const assertEmpty=()=>{if(!stillEmpty()||!composer()||readTurns().some(turn=>turn.role==='user'||turn.role==='assistant'))throw Error('Temporary chat must be configured before the first prompt.');};
+  const waitFor=async(check,attempts=25)=>{for(let i=0;i<attempts;i++){if(!stillEmpty())throw Error('The new chat changed before setup finished.');const result=composer()&&check();if(result)return result;await pause(100);}};
   try{
+   if(!await waitFor(composer,50))throw Error('The new ChatGPT composer did not load. The new tab was not linked.');
    assertEmpty();
    if(!temporaryOn()){
-    const toggle=one(controls().filter(node=>mainControl(node)&&/^(temporary|temporary chat|start temporary chat|turn on temporary chat|enable temporary chat)$/i.test(label(node))));
-    if(!toggle)throw Error('Native Temporary chat toggle unavailable. Configure the new tab manually; it was not linked.');
-    const priorChip=chip();toggle.click();
+    // The composer may hydrate before the header/temporary-chat toolbar.
+    const ready=await waitFor(()=>temporaryOn()?'active':one(toggleCandidates()),50);
+    if(!ready)throw Error('Native Temporary chat toggle unavailable or ambiguous. Configure the new tab manually; it was not linked.');
+    if(ready!=='active'){
+    assertEmpty();
+    const priorChip=chip();ready.click();
     if(!await waitFor(()=>temporaryOn()||!priorChip&&Boolean(chip())))throw Error('Temporary chat could not be confirmed. The new tab was not linked.');
+    }
    }
    const current=await waitFor(chip);
    if(current&&modeName(current)===mode)return mode;
-   const trigger=current||one(controls().filter(node=>mainControl(node)&&/^(personalization|temporary chat settings)$/i.test(label(node))));
+   const trigger=current||one(controls().filter(node=>nativeChrome(node)&&/^(personalization|temporary chat settings)$/i.test(label(node))));
    if(!trigger)throw Error('Temporary chat personalization selection unavailable. The new tab was not linked.');
    assertEmpty();
    const before=new Set(controls());
@@ -2954,10 +2967,22 @@
    return mode;
   }finally{configuringTemporary=false;}
  }
+ function temporaryControlDiagnostic(){
+  try{
+   const relevant=/temporary|personaliz|incognito|private chat/i;
+   const safe=value=>relevant.test(value||'')?String(value).slice(0,90):undefined;
+   const candidates=conversation()==='/'?[...document.querySelectorAll('button,[role="button"],[role="switch"],[role="menuitemradio"],[role="option"]')].map(node=>{
+    const label=safe(node.getAttribute('aria-label')),title=safe(node.getAttribute('title')),testid=safe(node.getAttribute('data-testid'));
+    if(!label&&!title&&!testid)return;
+    return {tag:node.tagName,label,title,testid,visible:visible(node),disabled:Boolean(node.disabled||node.getAttribute('aria-disabled')==='true'),navigation:Boolean(node.closest('nav,aside,[role="navigation"]')),content:Boolean(node.closest(contentSelector)),state:node.getAttribute('data-state')||undefined};
+   }).filter(Boolean).slice(0,12):[];
+   return {pageVisibility:document.visibilityState||'unknown',root:conversation()==='/',composer:Boolean(composer()),candidates};
+  }catch{return {unavailable:true};}
+ }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-create-temporary-chat'){
-   void configureTemporaryChat(message.mode).then(mode=>respond({accepted:true,mode}),error=>respond({accepted:false,error:error?.message||String(error)}));return true;
+   void configureTemporaryChat(message.mode).then(mode=>respond({accepted:true,mode}),error=>respond({accepted:false,error:error?.message||String(error),diagnostic:temporaryControlDiagnostic()}));return true;
   }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),activeJobId:active?.id,completedJobId:activityJob?.completed?activityJob.id:undefined,voiceActive:Boolean(voiceExit())});return;}
   if(message?.type==='omnium-sync-start'||message?.type==='omnium-history-import'){

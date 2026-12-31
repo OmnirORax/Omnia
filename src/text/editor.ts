@@ -1007,10 +1007,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const request=++tabMenuRequest;
     creatingBuilderTab=true;builderTabDropdown.close();updateControls();feedback('Opening a new ChatGPT chat…');
     try{
-      const targetId=await createBuilderTab(builderDocumentId,mode);
+      const targetId=await createBuilderTab(builderDocumentId,mode,detail=>{if(view.root.isConnected)recordBuilderDiagnostic('APP temporary-chat '+detail);});
       if(request!==tabMenuRequest||!view.root.isConnected||!isBuilder()||chatting||builderRunning||managedDelta)return;
       unlinkBuilder(false);linkBuilder(true,targetId);
-    }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP create-chat '+mode+' failed: '+message);feedback(message);}}
     finally{creatingBuilderTab=false;if(view.root.isConnected)updateControls();}
   };
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
