@@ -32,9 +32,9 @@ test('collapsed rendering clamps exactly the first visual row and hides later so
  assert.match(styles,/\.cm-line\.document-message-first-row-collapsed/);
  assert.match(styles,/white-space:nowrap !important/);
  assert.match(styles,/\.cm-line\.document-message-collapsed \{ display:none !important; \}/);
- assert.match(styles,/button\\.document-message-fold[^{]*\\{ all:unset !important/);
+ assert.match(styles,/button\.document-message-fold[^{]*\{ all:unset !important/);
  assert.match(styles,/border:0 none transparent !important/);
- assert.match(presentation,/button\\.style\\.setProperty\\(name,value,'important'\\)/);
+ assert.match(presentation,/button\.style\.setProperty\(name,value,'important'\)/);
 });
 test('message collapse remains available through the AI UI toggle without a global keyboard shortcut',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
@@ -43,7 +43,7 @@ test('message collapse remains available through the AI UI toggle without a glob
 });
 test('individual fold controls still invoke their native click callback',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(presentation,/button\.addEventListener\('click',event=>\{event\.preventDefault\(\);event\.stopPropagation\(\);this\.toggle\?\.\(\);\}\)/);
+ assert.match(presentation,/button\.addEventListener\('click',event=>\{event\.preventDefault\(\);event\.stopPropagation\(\);this\.toggle\(\);\}\)/);
  assert.match(presentation,/setOneMessageCollapsed\.of\(\{from:line\.from,collapsed:!collapsed\}\)/);
 });
 
