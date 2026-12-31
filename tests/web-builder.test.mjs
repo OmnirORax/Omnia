@@ -1758,7 +1758,7 @@ test('outbound Builder forwards cumulative deltas only after submission',async()
 test('confirmed native idle releases stalled local capture, but transient idle does not',async()=>{
  const {stripTypeScriptTypes}=await import('node:module');
  const source=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- const body=source.slice(source.indexOf('  function onNativeState('),source.indexOf('  function readResponseAloud('));
+ const body=source.slice(source.indexOf('  function onNativeState('),source.indexOf('  async function retryBuilder('));
  let clock=100,stops=0;
  const ctx={nativeBusy:false,builderRunning:true,captureSawNative:false,captureSubmitted:false,nativeIdleSince:0,manualBuilder:undefined,performance:{now:()=>clock},updateControls(){},feedback(){},stopCurrentGeneration(){stops++;ctx.builderRunning=false;}};
  const state=runInNewContext(stripTypeScriptTypes(body)+'\nonNativeState',ctx);
