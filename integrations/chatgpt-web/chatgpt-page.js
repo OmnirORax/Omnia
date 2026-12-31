@@ -2014,7 +2014,7 @@
   // ChatGPT's idle composer and exact turn anchor are stronger completion
   // signals than a long generic quiet period. Keep the composer-idle guard
   // conservative because transient Stop-button gaps can precede more tokens.
-  const REPLY_STABILITY_MS=350,COMPOSER_IDLE_SETTLE_MS=6000,REPLY_POLL_MS=150;
+  const REPLY_STABILITY_MS=350,STOP_DISAPPEAR_SETTLE_MS=400,REPLY_POLL_MS=100;
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
@@ -2108,9 +2108,9 @@
     if(job.binding&&(!sync||sync.id!==job.binding||path!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now(),busy=generating();
     if(busy){sawGenerating=true;idleSince=0;}
-    else if(sawGenerating&&(composerIdle()||job.stopRequested)){idleSince||=now;}
+    else if(sawGenerating){idleSince||=now;}
     else idleSince=0;
-    const composerFinished=Boolean(idleSince&&now-idleSince>=COMPOSER_IDLE_SETTLE_MS);
+    const composerFinished=Boolean(idleSince&&now-idleSince>=STOP_DISAPPEAR_SETTLE_MS);
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(snapshot.adoptedLeaf&&plainUser&&lastUser&&(lastUser.node===plainUser||lastUser.node.contains(plainUser))&&matchesPrompt(lastUser,prompt,attachments)){ourUser=lastUser;plainUser=undefined;}
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -2198,8 +2198,9 @@
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-      // Require the response toolbar OR an observed generating-to-idle
-      // composer transition sustained for six seconds, plus a correlated body.
+      // Once ChatGPT's native Stop control has been observed, its disappearance
+      // is the completion signal. Debounce brief DOM gaps, then require a
+      // stable correlated response snapshot before committing.
       if(result&&answer&&(ready||composerFinished)&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
        if(result!==stable){stable=result;stableAt=now;}
        else if(now-stableAt>=REPLY_STABILITY_MS){await completeReply(result,[answer.content]);return;}
