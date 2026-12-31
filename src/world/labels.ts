@@ -2,7 +2,7 @@ import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {WORLD_TEXT_LAYER,nativeTextMaterial} from './textPass.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
-import {packedTextureGlow,packGlowCoverage,packWorldContourDistance,updateTextureGlowColor,updateTextureTextPalette,updateTextureGlowStrength} from '../textureGlow.ts';
+import {packedTextureGlow,packGlowCoverage,packWorldContourDistance,updateTextureGlowColor,updateTextureTextPalette} from '../textureGlow.ts';
 import {worldACLabelsEnabled} from './acGlow.ts';
 import {imageHull} from './contentEnvelope.ts';
 import * as THREE from 'three';
@@ -59,10 +59,10 @@ export function textSprite(value: string, color: string, selected = false, node 
       ctx.globalAlpha = surface.opacity ?? 1;
       ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.globalAlpha = 1;
     }
-    drawInk(ctx,contentOnly?"#ffffff":ink,canonical?0:glow,spread);
+    drawInk(ctx,contentOnly?"#ffffff":ink,glow,spread);
     if(contentOnly){
       const combined=ctx.getImageData(0,0,canvas.width,canvas.height);
-      if(!canonical&&glow>0){const clean=sharpTextContext(canvas.width,canvas.height);drawInk(clean,"#ffffff",0,spread);packGlowCoverage(clean.getImageData(0,0,canvas.width,canvas.height).data,combined.data);}
+      if(glow>0){const clean=sharpTextContext(canvas.width,canvas.height);drawInk(clean,"#ffffff",0,spread);packGlowCoverage(clean.getImageData(0,0,canvas.width,canvas.height).data,combined.data);}
       else packGlowCoverage(combined.data,combined.data);
       if(contourPacked)packWorldContourDistance(combined.data,canvas.width,canvas.height);
       ctx.putImageData(combined,0,0);
@@ -88,7 +88,7 @@ export function textSprite(value: string, color: string, selected = false, node 
       side: THREE.DoubleSide,
     }),
   );
-  if(contentOnly){packedTextureGlow(sprite.material,canonical);updateTextureGlowStrength(sprite.material,textGlow);nativeTextMaterial(sprite.material);sprite.layers.set(WORLD_TEXT_LAYER);}
+  if(contentOnly){packedTextureGlow(sprite.material,canonical);nativeTextMaterial(sprite.material);sprite.layers.set(WORLD_TEXT_LAYER);}
   sprite.userData.setTextContour=(active:boolean)=>{
     if(!contentOnly||!active||contourPacked)return;
     const combined=ctx.getImageData(0,0,canvas.width,canvas.height);
@@ -119,9 +119,9 @@ export function textSprite(value: string, color: string, selected = false, node 
     const next = JSON.stringify([border, ink, glow,spread]);
     if (next === paintKey) return;
     paintKey = next;
-    const rasterChanged=!contentOnly||!canonical&&(glow!==currentStyle[2]||spread!==currentStyle[3]);
+    const rasterChanged=!contentOnly||(glow!==currentStyle[2]||spread!==currentStyle[3]);
     currentStyle = [border, ink, glow,spread];
-    if(contentOnly){sprite.material.color.set(ink);updateTextureGlowColor(sprite.material,sprite.userData.glowColor??ink);updateTextureGlowStrength(sprite.material,glow);}
+    if(contentOnly){sprite.material.color.set(ink);updateTextureGlowColor(sprite.material,sprite.userData.glowColor??ink);}
     if(rasterChanged){paint(border,ink,glow,spread);texture.needsUpdate=true;}
     sprite.userData.textColor = ink;
   };

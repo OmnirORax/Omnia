@@ -23,9 +23,9 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  let kernel:ReturnType<typeof createWorldKernelComparison>;
  const search=typeof location==='undefined'?'':location.search,kernelMode=worldKernelMode(search);
  const explicitACMode=worldACMode(search),activeACMode=worldACMode(search,true),includeACLabels=worldACLabelsEnabled(search);
- let graphACActive=false,pipelineACMode:WorldACMode|undefined,acSupported:boolean|undefined,acFailed=false;
+ let graphACActive=false,labelACActive=false,pipelineACMode:WorldACMode|undefined,acSupported:boolean|undefined,acFailed=false;
  const selectedACMode=()=>{
-  const requested=graphACActive?activeACMode:explicitACMode;
+  const requested=(graphACActive||includeACLabels&&labelACActive)?activeACMode:explicitACMode;
   return requested&&!acFailed&&(acSupported??=supportsACGpu(renderer))?requested:undefined;
  };
  // Quest's mobile depth resolve can leave the label pass with an invalid
@@ -49,10 +49,11 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  setWallpaper(value:WallpaperComposite){wallpaper=value;cached=false;},
     renderWallpaperOnly(){
       if(!cached||!composer||!wallpaper?.visible||failed)return false;
-      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth);return true;}
+      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
       catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
     },
     setGlowPalette(value?:TextPalette,activeGraph=false){palette=value;graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
+    setLabelACActive(active:boolean){labelACActive=active;cached=false;},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
@@ -100,7 +101,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             // output colour conversion once, in the wallpaper's final shader.
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
-          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
+          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
           cached=nativeWallpaper;cachedDepth=depth;
           if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
           else if(renderer.domElement.dataset.worldACFields!==undefined)delete renderer.domElement.dataset.worldACFields;

@@ -185,6 +185,7 @@ export class SceneGlow extends Pass {
   }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number) {
     const saved: { object: THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite; material: THREE.Material | THREE.Material[];owner?:THREE.Object3D;intensity:number }[] = [];
+    const excludedLabels:{object:THREE.Object3D;mask:number}[]=[];
     this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>(),layers=this.camera.layers.mask;
     this.experiment?.beginSources?.();
     const sourceChannels:WorldSourceChannel[]=[];
@@ -194,7 +195,13 @@ export class SceneGlow extends Pass {
       this.scene.traverseVisible(object => {
         if(!object.layers.test(this.camera.layers))return;
         if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
-        const label=this.experiment?.includeWorldLabels&&!Array.isArray(object.material)?worldLabelEmission(object.material):undefined;
+        const isWorldLabel=!!this.experiment?.includeWorldLabels&&object.layers.isEnabled(WORLD_TEXT_LAYER);
+        const label=isWorldLabel&&!Array.isArray(object.material)?worldLabelEmission(object.material):undefined;
+        // Manual or disabled labels stay in the native text pass only. Do not
+        // draw a zero-emission quad or inherit a node's glow.
+        if(isWorldLabel&&(!label?.settings||label.strength<=0)){
+          excludedLabels.push({object,mask:object.layers.mask});object.layers.mask=0;return;
+        }
         const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
         if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
@@ -244,6 +251,7 @@ export class SceneGlow extends Pass {
       renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
     } finally {
       for (const { object, material } of saved) object.material = material;
+      for(const {object,mask}of excludedLabels)object.layers.mask=mask;
       this.scene.background = background;this.camera.layers.mask=layers;
     }
     for(const [owner,sources]of this.cache){for(const [original,entry]of sources)if(entry.frame!==this.frame){entry.material.dispose();sources.delete(original);}if(!sources.size)this.cache.delete(owner);}

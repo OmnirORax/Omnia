@@ -1,6 +1,7 @@
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
 import {createWorldSpatialPaint,worldPaintConsumerInputs} from './world/spatialMaterialPaint.ts';
-import {effectivePaintTuning} from './scene/imageV2Settings.ts';
+import {worldLabelEmission} from './textureGlow.ts';
+import {effectiveMotifGlow,effectivePaintTuning} from './scene/imageV2Settings.ts';
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
@@ -532,9 +533,11 @@ export function createWorld(host: HTMLElement, input: Input) {
     renderedAppearanceInputs=inputs;
     updateSpatialField(candidate);
     const inherit=createInheritanceReader(candidate);
-    const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
-    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const inheritedNode=inherit(node),actual=resolveNodeAppearance(candidate,inheritedNode);styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))),candidate,inheritedNode);}
     const text=worldTextPaint(candidate);
+    let labelAC=!text.fixedGlow&&!!effectiveMotifGlow(text.palette??text.fieldPalette,'textGlow');
+    const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
+    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const inheritedNode=inherit(node),actual=resolveNodeAppearance(candidate,inheritedNode);styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))),candidate,inheritedNode);labelAC ||= !!worldLabelEmission(visual.text.material)?.settings;}
+    pipeline.setLabelACActive(labelAC);
     for(const cached of edgeCaptions.values())updateLabelPaint(cached.mesh,text);
     const readPaint=connectorPaintReader(candidate);
     for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);connector.line.userData.baseOpacity=paint.opacity;connector.line.userData.baseColor=paint.color;for(const mesh of [connector.line,connector.arrow]){mesh.material.opacity=connector.line.userData.highlighted?1:paint.opacity;mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;spatialPaint.applyGlow(mesh.material,ruleAutoGlow(candidate.appearance?.imageColors?.default,'binderGlow'),'binderGlow');mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);connector.line.userData.spatialAutomatic=paint.spatialAutomatic;connector.line.userData.spatialBrightness=paint.brightness;spatialPaint.apply(mesh.material,!connector.line.userData.highlighted&&paint.spatialAutomatic,paint.brightness,'binders');} }
@@ -554,7 +557,8 @@ export function createWorld(host: HTMLElement, input: Input) {
     for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if(visual.aiBadge)disposeLabel(visual.aiBadge);if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
     updateSpatialField(next);
     updateAIIndicators(next);
-    const inherit=createInheritanceReader(next);
+    const inherit=createInheritanceReader(next),text=worldTextPaint(next);
+    let labelAC=!text.fixedGlow&&!!effectiveMotifGlow(text.palette??text.fieldPalette,'textGlow');
     for (const node of next.nodes) {
       const inheritedNode=inherit(node),actual = resolveNodeAppearance(next,inheritedNode), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
       let visual=visuals.get(id);
@@ -575,9 +579,10 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       visual.node=node;visual.group.quaternion.set(node.orientation?.x??0,node.orientation?.y??0,node.orientation?.z??0,node.orientation?.w??1);visual.group.position.copy(new T.Vector3(...vector(cellPoint(grid.cells.get(id)!,scale))));
       visual.body.scale.setScalar(scale);visual.slot.scale.setScalar(scale);
-      styleVisual(visual,actual,textPaint,next,inheritedNode);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
+      styleVisual(visual,actual,textPaint,next,inheritedNode);labelAC ||= !!worldLabelEmission(visual.text.material)?.settings;visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
       visual.group.visible=true;
     }
+    pipeline.setLabelACActive(labelAC);
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
     refreshWindowOcclusion();refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();

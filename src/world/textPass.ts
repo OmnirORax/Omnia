@@ -1,4 +1,4 @@
-import {bindTextWallpaper} from '../textureGlow.ts';
+import {bindTextWallpaper,bindWorldLabelAC} from '../textureGlow.ts';
 import {mergeVisibleTextBounds,visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {createTextWork} from '../text/textWork.ts';
 import * as T from 'three';
@@ -51,8 +51,8 @@ export function bindWorldText(renderer:T.WebGLRenderer){
  bindTextWallpaper(uniforms.worldTextViewport.value.x,uniforms.worldTextViewport.value.y);
 }
 /** Does not re-render graph geometry or allocate a full-resolution offscreen target. */
-export function renderWorldText(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,depth:T.DepthTexture){
+export function renderWorldText(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,depth:T.DepthTexture,acLabels=false){
  const mask=camera.layers.mask,background=scene.background,autoClear=renderer.autoClear;
- try{uniforms.worldTextDepth.value=depth;bindWorldText(renderer);uniforms.worldTextDepthEnabled.value=1;camera.layers.set(WORLD_TEXT_LAYER);scene.background=null;renderer.autoClear=false;renderer.setRenderTarget(null);renderer.clearDepth();renderer.render(scene,camera);}
- finally{camera.layers.mask=mask;scene.background=background;renderer.autoClear=autoClear;uniforms.worldTextDepthEnabled.value=0;uniforms.worldTextDepth.value=null;}
+ try{bindWorldLabelAC(acLabels);uniforms.worldTextDepth.value=depth;bindWorldText(renderer);uniforms.worldTextDepthEnabled.value=1;camera.layers.set(WORLD_TEXT_LAYER);scene.background=null;renderer.autoClear=false;renderer.setRenderTarget(null);renderer.clearDepth();renderer.render(scene,camera);}
+ finally{bindWorldLabelAC(false);camera.layers.mask=mask;scene.background=background;renderer.autoClear=autoClear;uniforms.worldTextDepthEnabled.value=0;uniforms.worldTextDepth.value=null;}
 }

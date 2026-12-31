@@ -1,9 +1,9 @@
 import {acSourceTuning,acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms} from './properties/acSourceInk.ts';
 import {acEdgeContrastGLSL} from './properties/uiEdgeContrast.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth} from './scene/imageV2Settings.ts';
+import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth} from './scene/imageV2Settings.ts';
 import {acquireTextWallpaper,screenSpatialPalette} from './scene/documentWallpaper.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
-import {activeUiEmission,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
+import {activeUiEmission,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
 import {TEXT_EMISSION_THRESHOLD} from './properties/textGlow.ts';
 import type {TextPalette} from './properties/textPalette.ts';
@@ -52,15 +52,18 @@ export function packWorldContourDistance(data:Uint8ClampedArray,width:number,hei
 }
 const wallpaperViewport={value:new T.Vector2(1,1)},emissionViewport={value:new T.Vector2(1,1)};
 export function bindTextEmissionViewport(width:number,height:number){emissionViewport.value.set(width,height);}
+// The native ink pass suppresses only the authored halo replaced by a successful AC pass.
+const worldLabelAC={value:false};
+export function bindWorldLabelAC(enabled:boolean){worldLabelAC.value=enabled;}
 export type WorldLabelEmission={settings?:ACGlowSettings;strength:number};
 export function bindTextWallpaper(width:number,height:number){
  wallpaperViewport.value.set(width,height);
 }
 const emptyPattern=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);emptyPattern.needsUpdate=true;
-type State={sourceMaterial:{value:T.Vector4};sourceBlackOnly:{value:boolean};sourceColor:{value:T.Vector3};sourceHasColor:{value:boolean};glowMaterial:{value:T.Vector4};glowBlackOnly:{value:boolean};inkMaterial:{value:T.Vector4};brightness:{value:number};contourSource:{value:T.Vector4};contourMaterial:{value:T.Vector4};contourColor:{value:T.Vector3};contourHasColor:{value:boolean};contourTuning:{value:T.Vector3};contourFillOpacity:{value:number};contourMapped:boolean;canonical:boolean;authoredStrength:number;emission:WorldLabelEmission;acEnabled:{value:boolean};acLocked:{value:boolean};acCap:{value:boolean};acTuning:{value:T.Vector4};imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};manualFill:{value:boolean};textMapped:boolean;glowMapped:boolean;patternSource:boolean;patternContour:boolean;patternGlow:boolean;detail:{value:number};color:{value:T.Color};paletteKey?:string};
+type State={sourceMaterial:{value:T.Vector4};sourceBlackOnly:{value:boolean};sourceColor:{value:T.Vector3};sourceHasColor:{value:boolean};glowMaterial:{value:T.Vector4};glowBlackOnly:{value:boolean};inkMaterial:{value:T.Vector4};brightness:{value:number};contourSource:{value:T.Vector4};contourMaterial:{value:T.Vector4};contourColor:{value:T.Vector3};contourHasColor:{value:boolean};contourTuning:{value:T.Vector3};contourFillOpacity:{value:number};canonical:boolean;emission:WorldLabelEmission;acEnabled:{value:boolean};acLocked:{value:boolean};acCap:{value:boolean};acTuning:{value:T.Vector4};imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};manualFill:{value:boolean};patternSource:boolean;patternContour:boolean;patternGlow:boolean;detail:{value:number};color:{value:T.Color};paletteKey?:string};
 const sizes=new WeakMap<T.Material,State>();
 export function worldLabelEmission(material:T.Material):WorldLabelEmission|undefined{const state=sizes.get(material);return state?.canonical?state.emission:undefined;}
-export function updateTextureGlowStrength(material:T.Material,strength:number){const state=sizes.get(material);if(!state?.canonical)return;state.authoredStrength=strength;state.emission.strength=state.emission.settings&&!state.fixedGlow.value?1:strength;}
+
 export function updateTextureGlowSize(material:T.MeshBasicMaterial){
  const state=sizes.get(material),image=material.map?.image as {width:number;height:number}|undefined;
  if(state&&image)state.detail.value=TEXT_STEM_PIXELS/Math.max(1,image.height);
@@ -79,13 +82,10 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
  state.contourSource.value.set(...contourUniforms.source);state.contourMaterial.value.set(...contourUniforms.ink);state.contourColor.value.set(...contourUniforms.color);state.contourHasColor.value=contourUniforms.hasColor;
  state.contourTuning.value.set(effectiveContourWidth(palette),contour.brightness,contourActive?1-contour.transparency:0);
  state.contourFillOpacity.value=contourActive?1-tuning.transparency:1;
- state.contourMapped=motifMapped(palette,'textContour');
  state.acEnabled.value=ac.enabled;state.acLocked.value=ac.locked;state.acCap.value=ac.cap;state.acTuning.value.set(...ac.tuning);
  state.fixedGlow.value=fixedGlow;
- if(state.canonical){state.emission.settings=effectiveMotifGlow(palette,'textGlow',!fixedGlow);updateTextureGlowStrength(material,state.authoredStrength);}
+ if(state.canonical){state.emission.settings=fixedGlow?undefined:glow;state.emission.strength=state.emission.settings&&acTextEmissionEnabled(state.emission.settings)?1:0;}
  state.manualFill.value=manualFill;
- state.textMapped=motifMapped(palette,'text');
- state.glowMapped=motifMapped(palette,'textGlow');
  state.patternSource=patternSource;state.patternContour=patternContour;state.patternGlow=patternGlow;
  const includePattern=patternSource||patternContour||patternGlow;
  const sourcePalette=palette?(includePattern?palette:screenSpatialPalette({...palette,debugPattern:undefined})):undefined;
@@ -97,7 +97,7 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
 }
 /** World text uses its existing coverage with canonical AC source colors. */
 export function packedTextureGlow(material:T.MeshBasicMaterial,canonical=false){
- const state:State={sourceMaterial:{value:new T.Vector4(1,0,1,0)},sourceBlackOnly:{value:false},sourceColor:{value:new T.Vector3()},sourceHasColor:{value:false},glowMaterial:{value:new T.Vector4(1,0,1,0)},glowBlackOnly:{value:false},inkMaterial:{value:new T.Vector4()},brightness:{value:1},contourSource:{value:new T.Vector4(1,0,1,0)},contourMaterial:{value:new T.Vector4()},contourColor:{value:new T.Vector3()},contourHasColor:{value:false},contourTuning:{value:new T.Vector3(1,1,0)},contourFillOpacity:{value:1},contourMapped:false,canonical,authoredStrength:0,emission:{strength:0},acEnabled:{value:false},acLocked:{value:true},acCap:{value:false},acTuning:{value:new T.Vector4(1,0,0,0)},fixedGlow:{value:false},manualFill:{value:false},textMapped:false,glowMapped:false,patternSource:false,patternContour:false,patternGlow:false,detail:{value:0},color:{value:material.color.clone()}};
+ const state:State={sourceMaterial:{value:new T.Vector4(1,0,1,0)},sourceBlackOnly:{value:false},sourceColor:{value:new T.Vector3()},sourceHasColor:{value:false},glowMaterial:{value:new T.Vector4(1,0,1,0)},glowBlackOnly:{value:false},inkMaterial:{value:new T.Vector4()},brightness:{value:1},contourSource:{value:new T.Vector4(1,0,1,0)},contourMaterial:{value:new T.Vector4()},contourColor:{value:new T.Vector3()},contourHasColor:{value:false},contourTuning:{value:new T.Vector3(1,1,0)},contourFillOpacity:{value:1},canonical,emission:{strength:0},acEnabled:{value:false},acLocked:{value:true},acCap:{value:false},acTuning:{value:new T.Vector4(1,0,0,0)},fixedGlow:{value:false},manualFill:{value:false},patternSource:false,patternContour:false,patternGlow:false,detail:{value:0},color:{value:material.color.clone()}};
  material.addEventListener('dispose',()=>{state.imageFrame?.release();state.imageFrame=undefined;});
  sizes.set(material,state);updateTextureGlowSize(material);declareGlowDetail(material,state.detail);
  attachMaterialCoverage(material,target=>{
@@ -108,30 +108,32 @@ export function packedTextureGlow(material:T.MeshBasicMaterial,canonical=false){
    shader.uniforms.textContourFillOpacity=state.contourFillOpacity;
    const sourceMask=target!==material&&state.canonical;
    const imagePixels=target===material&&!!state.imageFrame;
+   if(target===material&&state.canonical)Object.assign(shader.uniforms,{worldLabelAC,labelAutomaticAC:{get value(){return !!state.emission.settings;}}});
    if(sourceMask)Object.assign(shader.uniforms,{textGlowMaterial:state.glowMaterial,textGlowBlackOnly:state.glowBlackOnly,textFixedGlow:state.fixedGlow,wallpaperViewport:emissionViewport,
     imagePixelFrameReady:{get value(){return Number(!!state.imageFrame?.colorTextures);}},
-    fieldGlow:{get value(){return state.imageFrame?.colorTextures?.[state.patternGlow?0:state.glowMapped?2:1]??emptyPattern;}}});
+    fieldGlow:{get value(){return state.imageFrame?.colorTextures?.[state.patternGlow?0:1]??emptyPattern;}}});
    if(imagePixels){
     Object.assign(shader.uniforms,{textSourceMaterial:state.sourceMaterial,textSourceBlackOnly:state.sourceBlackOnly,textSourceColor:state.sourceColor,textSourceHasColor:state.sourceHasColor,textGlowMaterial:state.glowMaterial,textGlowBlackOnly:state.glowBlackOnly,textInkMaterial:state.inkMaterial,textACBrightness:state.brightness,textACEnabled:state.acEnabled,textACLocked:state.acLocked,textACCap:state.acCap,textACTuning:state.acTuning,
      textFixedGlow:state.fixedGlow,textManualFill:state.manualFill,wallpaperViewport,
      textContourSource:state.contourSource,textContourMaterial:state.contourMaterial,textContourColor:state.contourColor,textContourHasColor:state.contourHasColor,textContourTuning:state.contourTuning,
-     textContourSameSource:{get value(){return (state.patternSource?0:state.textMapped?2:1)===(state.patternContour?0:state.contourMapped?2:1);}},
-     fieldContour:{get value(){return state.imageFrame?.colorTextures?.[state.patternContour?0:state.contourMapped?2:1]??emptyPattern;}},
+     textContourSameSource:{get value(){return (state.patternSource?0:1)===(state.patternContour?0:1);}},
+     fieldContour:{get value(){return state.imageFrame?.colorTextures?.[state.patternContour?0:1]??emptyPattern;}},
      imagePixelFrameReady:{get value(){return Number(!!state.imageFrame?.colorTextures);}},
-     fieldFill:{get value(){return state.imageFrame?.colorTextures?.[state.patternSource?0:state.textMapped?2:1]??emptyPattern;}},
-     fieldGlow:{get value(){return state.imageFrame?.colorTextures?.[state.patternGlow?0:state.glowMapped?2:1]??emptyPattern;}},
+     fieldFill:{get value(){return state.imageFrame?.colorTextures?.[state.patternSource?0:1]??emptyPattern;}},
+     fieldGlow:{get value(){return state.imageFrame?.colorTextures?.[state.patternGlow?0:1]??emptyPattern;}},
     });
    }
    const coverage=target===material?`
     float clean=coverage.r;
-    float halo=${state.canonical?'0.0':'max(0.0,coverage.g-clean)'};
+    float halo=max(0.0,coverage.g-clean);
+    ${state.canonical?'if(worldLabelAC&&labelAutomaticAC)halo=0.0;':''}
     vec3 ink=diffuseColor.rgb,glow=glowInkColor;
     ${imagePixels?`float contourAlpha=0.0;vec3 contourInk=vec3(0.0);
     if(imagePixelFrameReady>.5){
      vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
      vec3 rawInk=texture2D(fieldFill,screenUV).rgb,sourceRaw=textSourceHasColor?textSourceColor:rawInk,sourceInk=sourceRaw;
      if(!textManualFill){sourceInk=acSourceInk(sourceRaw,textSourceMaterial,textSourceBlackOnly);ink=linearColour(sourceInk);}
-     if(!textFixedGlow)glow=linearColour(acSourceInk(texture2D(fieldGlow,screenUV).rgb,textGlowMaterial,textGlowBlackOnly));
+     if(!textFixedGlow&&halo>0.0)glow=linearColour(acSourceInk(texture2D(fieldGlow,screenUV).rgb,textGlowMaterial,textGlowBlackOnly));
      if(textACEnabled&&(!textACLocked||(!textManualFill&&textACTuning.w>0.0)))
       ink=acCoreInk(displayColour(ink),textACLocked,textACTuning.x,textACTuning.y,textACCap,textACTuning.z,textManualFill?0.0:textACTuning.w);
      if(textACBrightness!=1.0)ink=linearColour(clamp(displayColour(ink)*textACBrightness,0.0,1.0));
@@ -159,7 +161,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial,canonical=false){
    const wallpaperShader=imagePixels?sourceMath+acEmissionCompositeGLSL+acEdgeContrastGLSL+acMaterialInkGLSL+`uniform bool textACEnabled,textACLocked,textACCap,textSourceBlackOnly,textSourceHasColor,textContourHasColor;uniform vec4 textACTuning,textSourceMaterial,textInkMaterial;uniform vec3 textSourceColor,textContourColor;uniform float textACBrightness;uniform vec2 wallpaperViewport;
     uniform bool textFixedGlow,textManualFill,textContourSameSource;uniform float imagePixelFrameReady;uniform sampler2D fieldFill,fieldGlow,fieldContour;
     uniform vec4 textContourSource,textContourMaterial;uniform vec3 textContourTuning;`:sourceMask?sourceMath+'uniform bool textFixedGlow;uniform vec2 wallpaperViewport;uniform float imagePixelFrameReady;uniform sampler2D fieldGlow;':'';
-   shader.fragmentShader=wallpaperShader+'uniform vec3 glowInkColor;uniform float textContourFillOpacity;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader=wallpaperShader+(target===material&&state.canonical?'uniform bool worldLabelAC,labelAutomaticAC;\n':'')+'uniform vec3 glowInkColor;uniform float textContourFillOpacity;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
     vec4 coverage=texture2D(map,vMapUv,${target===material?'-0.5':'0.0'});
     ${coverage}

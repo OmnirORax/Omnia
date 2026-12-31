@@ -1,3 +1,5 @@
+import {packedTextureGlow,updateTextureTextPalette} from '../src/textureGlow.ts';
+import {inheritMaterialCoverage} from '../src/materialCoverage.ts';
 import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/spatialMaterialPaint.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,7 +91,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
  uniforms.image.value=new T.Texture();
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
  let first,second;
- const spatialPaint=createWorldSpatialPaint(),body=new T.MeshBasicMaterial(),mask=new T.MeshBasicMaterial();
+ const spatialPaint=createWorldSpatialPaint(),body=new T.MeshBasicMaterial(),mask=new T.MeshBasicMaterial(),label=new T.MeshBasicMaterial(),labelMask=new T.MeshBasicMaterial();
  try{
   wallpaper.resize(160,80);
   const palette={mode:'text',distribution:'pixels',ink:'pale',colors:['#00ffff','#000000'],
@@ -116,7 +118,20 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   mask.onBeforeCompile(shader,renderer);
   assert.strictEqual(shader.uniforms.spatialWorldField.value,output.textures[0]);
   assert.equal(shader.uniforms.spatialWorldWeight.value,.4);
-  assert.match(shader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);
+  assert.match(shader.fragmentShader,/diffuseColor\.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
+  assert.doesNotMatch(shader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);
+  // A mapped glyph carrier with no selected pattern must use the existing
+  // backdrop attachment, not a nonexistent third texture.
+  packedTextureGlow(label,true);
+  updateTextureTextPalette(label,{...palette,motifMapping:true,motifChannels:['glyphGlow']});
+  inheritMaterialCoverage(label,labelMask);
+  const labelShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};
+  labelMask.onBeforeCompile(labelShader,renderer);
+  assert.equal(labelShader.uniforms.imagePixelFrameReady.value,1);
+  assert.strictEqual(labelShader.uniforms.fieldGlow.value,output.textures[1]);
+  updateTextureTextPalette(label,palette,false,false,undefined,false,false,false,true);
+  assert.strictEqual(labelShader.uniforms.fieldGlow.value,output.textures[0]);
+  assert.equal(draws,1);
   spatialPaint.applyGlow(body,false);
   paintWorldSpatialEmission(body,mask,.4);
   assert.equal(shader.uniforms.spatialWorldReady.value,0,'manual glow returns to the original mask color');
@@ -125,7 +140,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
  }finally{
   first?.release();
   second?.release();
-  spatialPaint.update();body.dispose();mask.dispose();
+  spatialPaint.update();body.dispose();mask.dispose();label.dispose();labelMask.dispose();
   wallpaper.dispose();
   globalThis.document=previousDocument;
  }

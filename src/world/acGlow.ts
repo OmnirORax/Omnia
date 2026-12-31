@@ -17,7 +17,7 @@ export function worldACMode(search=typeof location==='undefined'?'':location.sea
  const mode=new URLSearchParams(search).get('worldac');
  return mode==='preview'||mode==='exact'?mode:mode===null&&activeGraph?'preview':undefined;
 }
-export function worldACLabelsEnabled(search=typeof location==='undefined'?'':location.search){return !!worldACMode(search)&&new URLSearchParams(search).get('worldaclabels')==='1';}
+export function worldACLabelsEnabled(search=typeof location==='undefined'?'':location.search){return !!worldACMode(search,true)&&new URLSearchParams(search).get('worldaclabels')!=='0';}
 const tex=()=>({value:null as T.Texture|null});
 function frameUniforms(){return {
  worldACHalo:tex(),worldACCoverage:tex(),worldACLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new T.Vector2())},

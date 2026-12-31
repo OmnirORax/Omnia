@@ -2,7 +2,7 @@ import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
+import {packedTextureGlow,bindWorldLabelAC,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
 import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,worldSourcePlan} from '../src/world/kernelComparison.ts';
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
@@ -65,11 +65,11 @@ test('world preview applies independent source coefficients before mixing and re
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
 
-test('opt-in world labels reuse the graph emission draw, independent of node glow',()=>{
+test('world labels reuse the graph emission draw, independent of node glow',()=>{
  const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(128,128);
  const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material),owner=new T.Group();
  owner.userData.glowIntensity=0;mesh.layers.set(WORLD_TEXT_LAYER);mesh.position.z=-2;owner.add(mesh);scene.add(owner);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
- packedTextureGlow(material,true);updateTextureGlowStrength(material,0);
+ packedTextureGlow(material,true);
  const local=palette({motifMapping:true,motifChannels:['glyphGlow'],motifGlow:{stops:7,uniform:3,spread:80}});
  updateTextureTextPalette(material,local);driver.configure(palette(),128,128);pass.setSize(128,128);
  assert.equal(worldLabelEmission(material).strength,1);
@@ -80,9 +80,12 @@ test('opt-in world labels reuse the graph emission draw, independent of node glo
   assert.deepEqual(mask.userData.acSourceTuning.value.toArray().slice(0,3),[128,3,1/131]);
   const sourceShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};
   mask.onBeforeCompile(sourceShader,{});assert.ok(sourceShader.uniforms.fieldGlow);assert.deepEqual(sourceShader.uniforms.wallpaperViewport.value.toArray(),[128,128]);
-  const coreShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(coreShader,{});assert.ok(coreShader.fragmentShader.includes('float halo=0.0;'));
+  const coreShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(coreShader,{});assert.ok(coreShader.fragmentShader.includes('if(worldLabelAC&&labelAutomaticAC)halo=0.0;'));
+  assert.equal(coreShader.uniforms.labelAutomaticAC.value,true);
+  bindWorldLabelAC(true);assert.equal(coreShader.uniforms.worldLabelAC.value,true);bindWorldLabelAC(false);assert.equal(coreShader.uniforms.worldLabelAC.value,false);
   updateTextureTextPalette(material,local,true);assert.equal(worldLabelEmission(material).strength,0);
-  updateTextureGlowStrength(material,.5);assert.equal(worldLabelEmission(material).strength,.5);
+  assert.equal(worldLabelEmission(material).settings,undefined);assert.equal(coreShader.uniforms.labelAutomaticAC.value,false);
+  gpu.render=()=>{assert.equal(mesh.layers.mask,0);assert.equal(mesh.material,material);};pass.render(gpu,base,base,0);assert.equal(mesh.layers.mask,1<<WORLD_TEXT_LAYER);
   gpu.render=()=>{throw Error('draw failed');};assert.throws(()=>pass.render(gpu,base,base,0),/draw failed/);
   assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),false);assert.equal(mesh.material,material);
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
@@ -338,7 +341,7 @@ test('world label fill and contour use independent material uniforms and opacity
   assert.deepEqual(u.textContourTuning.value.toArray(),[2,.8,.75]);assert.equal(u.textContourFillOpacity.value,0);
   assert.equal(u.textContourSameSource.value,true);
   const mapped={...p,motifMapping:true,motifChannels:['textContour'],paintTuning:{...p.paintTuning,'motif:textContour':{brightness:.4,transparency:0,contourWidth:1.5,material}}};
-  updateTextureTextPalette(label,mapped,false,false,undefined,true);
+  updateTextureTextPalette(label,mapped,false,false,undefined,true,false,true);
   assert.deepEqual(u.textContourTuning.value.toArray(),[1.5,.4,1]);assert.equal(u.textContourSameSource.value,false);
   assert.equal(u.textSourceMaterial.value.z,.2);
   assert.equal(updateTextureTextPalette(label,mapped,false,false,undefined,false),false);
@@ -440,7 +443,7 @@ test('active graph AC selects the preview renderer without an experimental URL',
  assert.equal(worldACMode('',true),'preview');assert.equal(worldACMode('',false),undefined);
  for(const query of ['?worldac=legacy','?worldac=kernel','?worldac=response','?worldac=controls','?worldac=sources'])assert.equal(worldACMode(query,true),undefined);
  assert.equal(worldACMode('?worldac=exact',true),'exact');assert.equal(worldACMode('?worldac=preview',false),'preview');
- assert.equal(worldACLabelsEnabled(''),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
+ assert.equal(worldACLabelsEnabled(''),true);assert.equal(worldACLabelsEnabled('?worldac=legacy'),false);assert.equal(worldACLabelsEnabled('?worldaclabels=0'),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
 });
 
 test('normal compositor receives live node spread, retains its source target on slider edits, and returns to legacy when deactivated',()=>{
@@ -466,4 +469,27 @@ test('normal compositor receives live node spread, retains its source target on 
   try{pipeline.render();assert.equal(failures,1);assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);pipeline.render();assert.equal(failures,1);}
   finally{console.warn=warning;gpu.render=draw;}
  }finally{pipeline.dispose();node.geometry.dispose();node.material.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
+});
+
+test('normal compositor enables label-only AC and preserves manual native ink on fallback',()=>{
+ const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
+ const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
+  getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
+  getDrawingBufferSize:s=>s.set(256,192),getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clearDepth(){}});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),geometry=new T.PlaneGeometry(),label=new T.Mesh(geometry,new T.MeshBasicMaterial()),manual=new T.Mesh(geometry,new T.MeshBasicMaterial()),owner=new T.Group();
+ owner.userData.glowIntensity=2;for(const m of [label,manual]){packedTextureGlow(m.material,true);m.layers.set(WORLD_TEXT_LAYER);m.position.z=-2;owner.add(m);}scene.add(owner);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ const original=label.material,manualOriginal=manual.material,shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};original.onBeforeCompile(shader,{});
+ let source,sourceDraws=0,nativeDraws=0,nativeAC,frame,mask,fail=false;
+ const draw=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene&&gpu.target?.textures.length===2){source=gpu.target;sourceDraws++;assert.equal(manual.layers.mask,0);assert.equal(manual.material,manualOriginal);mask=label.material;if(fail)throw Error('AC rejected');}
+  if(s===scene&&c?.layers.mask===1<<WORLD_TEXT_LAYER){nativeDraws++;nativeAC=shader.uniforms.worldLabelAC.value;assert.equal(label.material,original);assert.equal(manual.layers.mask,1<<WORLD_TEXT_LAYER);}draw(s);};
+ const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,next)=>{frame=next;}});pipeline.resize(256,192);
+ const config=spread=>palette({glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,spread}}});
+ try{
+  updateTextureTextPalette(original,config(12));pipeline.setGlowPalette(undefined,false);pipeline.setLabelACActive(true);pipeline.render();
+  assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.equal(sourceDraws,1);assert.equal(nativeDraws,1);assert.equal(nativeAC,true);assert.equal(shader.uniforms.worldLabelAC.value,false);
+  const target=source,previous=mask,levels=frame.worldACLevels.value.map(v=>v.toArray());
+  updateTextureTextPalette(original,config(80));pipeline.render();assert.equal(sourceDraws,2);assert.equal(source,target);assert.equal(mask,previous);assert.notDeepEqual(frame.worldACLevels.value.map(v=>v.toArray()),levels);
+  fail=true;const warning=console.warn;console.warn=()=>{};try{pipeline.render();}finally{console.warn=warning;}
+  assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(nativeAC,false);assert.equal(label.material,original);assert.equal(manual.layers.mask,1<<WORLD_TEXT_LAYER);
+ }finally{pipeline.dispose();geometry.dispose();original.dispose();manualOriginal.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });
