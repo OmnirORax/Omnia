@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v27';
+const BRIDGE_REVISION='shared-turn-session-20261231-v28';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -332,7 +332,7 @@ function connectSync(port){
    if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
    try{
     const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path,...(message.type==='native-state'&&Date.now()<link.adoptUntil&&!link.job&&!link.session.live&&!activeJobs.has(link.target)?{adoptRunning:true}:{})},{frameId:0});
-    if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
+    if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,usage:reply?.accepted===true?reply.usage:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
    }catch(error){if(currentBinding(link)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
    return;
   }
@@ -517,7 +517,7 @@ function connectSync(port){
     notify(port,readyEvent(link));
     if(recovered)notify(port,{type:'resume-complete',id:recovered.id,prompt:recovered.prompt,text:recovered.text});
     if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
-    if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle});
+    if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle,usage:native.usage});
    const queued=link.initialReports;link.initialReports=undefined;
    link.replayingInitial=true;try{for(const {message,sender,mirror} of queued||[])if(message.id!==recovered?.id)handleBoundReport(message,sender,link,mirror);}finally{link.replayingInitial=false;}
   }catch(error){
@@ -646,7 +646,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
    if(!job||!currentJob(job)||job.target===undefined||!job.path)return;
    try{
     const reply=await chrome.tabs.sendMessage(job.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',id:job.id,path:job.path},{frameId:0});
-    if(currentJob(job))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
+    if(currentJob(job))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,usage:reply?.accepted===true?reply.usage:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
    }catch(error){if(currentJob(job)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
    return;
   }

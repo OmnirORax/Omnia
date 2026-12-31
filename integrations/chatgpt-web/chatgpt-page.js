@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v27';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v28';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -21,6 +21,15 @@
  const unique=nodes=>[...new Set(nodes)];
  const one=nodes=>nodes.length===1?nodes[0]:undefined;
  const visibleMatches=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+ // Read only the public account Usage control, not conversation widgets.
+ function nativeUsage(){
+  const button=one(visibleMatches(document,'button[aria-label="Usage"][aria-haspopup="menu"][aria-description]').filter(node=>!node.closest('main,[role="main"],[data-message-author-role]')));
+  const description=button?.getAttribute('aria-description')||'';
+  const match=/^\s*5-hour usage:\s*(\d{1,3})%\s+left\.\s*Weekly usage:\s*(\d{1,3})%\s+left\.?\s*$/i.exec(description);
+  if(!match)return null;
+  const fiveHour=Number(match[1]),weekly=Number(match[2]);
+  return fiveHour<=100&&weekly<=100?{fiveHour,weekly}:null;
+ }
  function composer(){
   // Prefer known prompt identities (including a wrapper around the actual input).
   const explicit=unique([...document.querySelectorAll(explicitComposer)].flatMap(node=>node.matches(editable)?[node]:[...node.querySelectorAll(editable)]).filter(usable));
@@ -3164,7 +3173,7 @@
     }catch{}
    }
    if(message.type==='omnium-native-stop'&&busy&&!nativeStop()){respond({accepted:false,busy,error:'The native Stop control could not be uniquely identified.'});return;}
-   const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle()});return;
+   const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle(),usage:nativeUsage()});return;
   }
   if(message?.type==='omnium-manual-stop'){
    const job=active;

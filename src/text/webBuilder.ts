@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v27';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v28';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -16,6 +16,12 @@ const parseAttachment=(file:BuilderAttachment)=>{
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
 export type BuilderTab={id:number;label:string;title:string;current:boolean;busy:boolean;linked?:number;otherWindow?:boolean};
+export type BuilderUsage={fiveHour:number;weekly:number};
+function validateBuilderUsage(value:unknown):BuilderUsage|null{
+ if(!value||typeof value!=='object')return null;
+ const {fiveHour,weekly}=value as Partial<BuilderUsage>;
+ return typeof fiveHour==='number'&&Number.isInteger(fiveHour)&&fiveHour>=0&&fiveHour<=100&&typeof weekly==='number'&&Number.isInteger(weekly)&&weekly>=0&&weekly<=100?{fiveHour,weekly}:null;
+}
 export type BuilderChatMode='regular'|'personalized'|'unpersonalized';
 export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
@@ -214,7 +220,7 @@ export type BuilderSyncEvent=
  | {type:'file-action-result';fileId:string;accepted:boolean;message:string}
  | {type:'ready';connectionLabel?:string;conversationTitle?:string}
  | {type:'link-info';connectionLabel:string;conversationTitle?:string}
- | {type:'native-state';busy?:boolean;message?:string;idle?:boolean}
+ | {type:'native-state';busy?:boolean;message?:string;idle?:boolean;usage:BuilderUsage|null}
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'resume-complete';id:string;prompt:string;text:string}
@@ -258,7 +264,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
     if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
-    if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean};if(ready)onEvent({type:'native-state',busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true});return;}
+    if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean;usage?:unknown};if(ready)onEvent({type:'native-state',busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true,usage:validateBuilderUsage(info.usage)});return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}
     if(event.type==='ready'||event.type==='link-info'){
      const info=value as {connectionLabel?:unknown;conversationTitle?:unknown;bridgeRevision?:string;extensionVersion?:string};
