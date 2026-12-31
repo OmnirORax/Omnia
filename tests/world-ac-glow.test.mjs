@@ -1,3 +1,4 @@
+import {atomicCarrierMaterial} from '../src/atomicCarrier.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from '../src/world/acGlow.ts';
 import {createSceneComposite} from '../src/world/composite.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
-import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
+import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs,bindWorldSpatialAC} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
@@ -59,8 +60,12 @@ test('world preview applies independent source coefficients before mixing and re
  try{
   pass.render(gpu,base,base,0);assert.equal(mesh.material,material);assert.equal(pass.bloom,null);
   assert.equal(gpu.draws.length,1);assert.equal(pass.needsSwap,false);
-  assert.equal(captured.tuning[0],32);assert.equal(captured.tuning[1],3);assert.ok(Math.abs(captured.tuning[2]-.5/35)<1e-12);assert.equal(captured.coverage,1);assert.equal(captured.color,1);
-  mesh.userData.glowColor='#00ff00';pass.render(gpu,base,base,0);
+  assert.equal(captured.tuning[0],32);assert.equal(captured.tuning[1],3);assert.ok(Math.abs(captured.tuning[2]-1/35)<1e-12);assert.equal(captured.coverage,1);assert.equal(captured.color,1);
+  mesh.userData.glowColor='#00ff00';mesh.userData.glowIntensity=0;pass.render(gpu,base,base,0);
+  assert.deepEqual(captured.tuning,[32,3,1/35,0]);assert.equal(captured.color,1);assert.equal(captured.coverage,1);
+  driver.configure(palette({motifMapping:true,motifChannels:['nodeGlow'],motifGlow:{stops:5,uniform:3,spread:80,textEmissionEnabled:false}}),128,128);
+  mesh.userData.glowIntensity=2;pass.render(gpu,base,base,0);assert.equal(captured.coverage,0);assert.equal(captured.tuning[2],0);
+  spatial.applyGlow(material,false);mesh.userData.glowIntensity=.5;pass.render(gpu,base,base,0);
   assert.equal(captured.tuning[0],1);assert.equal(captured.tuning[1],0);assert.equal(captured.color,0);
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
@@ -119,7 +124,7 @@ test('world emission selects the active field profile, not globally configured b
   assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACRadianceScale.value,66);
   label.visible=false;body.visible=false;binder.material.opacity=1;pass.render(gpu,base,base,0);
   assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACHighlight.value,.8);
-  body.visible=true;body.userData.glowIntensity=0;pass.render(gpu,base,base,0);
+  body.visible=true;body.userData.glowIntensity=0;spatial.applyGlow(body.material,false);pass.render(gpu,base,base,0);
   assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACHighlight.value,.8);
   assert.equal(mask.userData.acEmissionEnabled.value,0);assert.equal(gpu.draws.length,6);
  }finally{pass.dispose();base.dispose();body.geometry.dispose();geometry.dispose();body.material.dispose();binder.material.dispose();label.material.dispose();}
@@ -451,22 +456,23 @@ test('normal compositor receives live node spread, retains its source target on 
  const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
   getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
   getDrawingBufferSize:s=>s.set(256,192),getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clearDepth(){}});
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(),node=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial());
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),node=new T.Mesh(new T.PlaneGeometry(),atomicCarrierMaterial('#ff7000',1,.82,2));
+ const rim={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader};node.material.onBeforeCompile(rim,{});
  const spatial=createWorldSpatialPaint();spatial.applyGlow(node.material,true,'nodeGlow');node.userData.glowIntensity=1;node.position.z=-2;scene.add(node);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
- let received,source,mask;const render=gpu.render.bind(gpu);gpu.render=s=>{if(s===scene&&gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}render(s);};
+ let received,source,mask,baseRim;const render=gpu.render.bind(gpu);gpu.render=(s,c)=>{if(s===scene){if(gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}else if(c?.layers.isEnabled(0)&&node.material.userData.edgeGlow)baseRim=rim.uniforms.carrierGlow.value;}render(s);};
  const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
  const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
  try{
-  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);
+  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);assert.equal(baseRim,0);assert.equal(rim.uniforms.carrierGlow.value,2);
   const firstSource=source,firstMask=mask,firstFrame=received,levels=received.worldACLevels.value.map(v=>v.toArray());
   pipeline.setGlowPalette(config(80),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.equal(source,firstSource);assert.equal(mask,firstMask);assert.equal(received,firstFrame);assert.notDeepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels);
   pipeline.setGlowPalette(config(12),true);pipeline.render();assert.deepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels,'cancel restores the prior spread without rebuilding');
-  spatial.applyGlow(node.material,false);pipeline.setGlowPalette(config(12),false);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);assert.equal(gpu.domElement.dataset.worldACFields,undefined);
+  spatial.applyGlow(node.material,false);pipeline.setGlowPalette(config(12),false);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);assert.equal(gpu.domElement.dataset.worldACFields,undefined);assert.equal(baseRim,2);
   // A GPU rejection should not disable the entire graph compositing pipeline.
   spatial.applyGlow(node.material,true,'nodeGlow');pipeline.setGlowPalette(config(12),true);
   const draw=gpu.render,warning=console.warn;let failures=0;
-  gpu.render=s=>{if(s===scene&&gpu.target?.textures.length===2){failures++;throw Error('AC attachment rejected');}draw(s);};console.warn=()=>{};
-  try{pipeline.render();assert.equal(failures,1);assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);pipeline.render();assert.equal(failures,1);}
+  gpu.render=(s,c)=>{if(s===scene&&gpu.target?.textures.length===2){failures++;throw Error('AC attachment rejected');}draw(s,c);};console.warn=()=>{};
+  try{pipeline.render();assert.equal(failures,1);assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);assert.equal(baseRim,2);pipeline.render();assert.equal(failures,1);}
   finally{console.warn=warning;gpu.render=draw;}
  }finally{pipeline.dispose();node.geometry.dispose();node.material.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });
@@ -492,4 +498,20 @@ test('normal compositor enables label-only AC and preserves manual native ink on
   fail=true;const warning=console.warn;console.warn=()=>{};try{pipeline.render();}finally{console.warn=warning;}
   assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(nativeAC,false);assert.equal(label.material,original);assert.equal(manual.layers.mask,1<<WORLD_TEXT_LAYER);
  }finally{pipeline.dispose();geometry.dispose();original.dispose();manualOriginal.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
+});
+
+test('enrolled atomic spheres suppress the legacy rim only while AC owns the graph draw',async()=>{
+ const material=atomicCarrierMaterial('#ff7000',1,.82,2),mask=new T.MeshBasicMaterial(),spatial=createWorldSpatialPaint();
+ const {inheritMaterialCoverage}=await import('../src/materialCoverage.ts');
+ const shader=()=>({uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader});
+ try{
+  spatial.applyGlow(material,true,'nodeGlow');
+  const native=shader();material.onBeforeCompile(native,{});inheritMaterialCoverage(material,mask);
+  const emission=shader();mask.onBeforeCompile(emission,{});
+  assert.equal(native.uniforms.carrierGlow.value,2);
+  bindWorldSpatialAC(true);assert.equal(native.uniforms.carrierGlow.value,0);assert.equal(emission.uniforms.carrierGlow.value,0);
+  assert.equal(material.userData.edgeGlow.value,2,'authored setting is unchanged');
+  spatial.applyGlow(material,false);assert.equal(native.uniforms.carrierGlow.value,2);
+  spatial.applyGlow(material,true);bindWorldSpatialAC(false);assert.equal(native.uniforms.carrierGlow.value,2);
+ }finally{bindWorldSpatialAC(false);material.dispose();mask.dispose();}
 });

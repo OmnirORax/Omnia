@@ -107,10 +107,10 @@ export class SceneGlow extends Pass {
     const pixels=projectedGlowDetail(detail,matrix.elements,this.camera.matrixWorldInverse.elements,this.camera.projectionMatrix.elements[5],this.outputHeight,this.camera instanceof THREE.PerspectiveCamera,bound?.center??this.zero);
     return glowScale(pixels);
   }
-  private sourceProfile(original:THREE.Material,tint:unknown,label:ReturnType<typeof worldLabelEmission>){
-    return this.experiment?.directSource?(label?label.settings:this.experiment.sourceSettings?.(tint?undefined:worldSpatialGlowChannel(original))):undefined;
+  private sourceProfile(original:THREE.Material,label=this.experiment?.includeWorldLabels?worldLabelEmission(original):undefined){
+    return this.experiment?.directSource?(label?label.settings:this.experiment.sourceSettings?.(worldSpatialGlowChannel(original))):undefined;
   }
-  private mask(original: THREE.Material, intensity: number,owner:THREE.Object3D) {
+  private mask(original: THREE.Material, intensity: number,fade:number,owner:THREE.Object3D) {
     let sources=this.cache.get(owner);if(!sources){sources=new Map();this.cache.set(owner,sources);}
     const entry=sources.get(original);let material=entry?.material;if(entry)entry.frame=this.frame;
     if (!material) {
@@ -159,10 +159,12 @@ export class SceneGlow extends Pass {
     material.depthTest = original.depthTest; material.depthWrite = original.depthWrite; material.alphaTest = original.alphaTest;
     material.visible = original.visible;
     const label=this.experiment?.includeWorldLabels?worldLabelEmission(original):undefined;
-    const color = (material as Colored).color,tint=label?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
-    const direct=!!this.experiment?.directSource,ac=direct?this.sourceProfile(original,tint,label):undefined;
-    const local=direct&&ac&&!acTextEmissionEnabled(ac)?0:intensity;
-    const maskGain=direct?(local>0?1:0):intensity;
+    const direct=!!this.experiment?.directSource,ac=this.sourceProfile(original,label);
+    // The enabled AC carrier owns the source, not the saved legacy tint or
+    // gain. Preserve projected detail fading, not the legacy glow slider.
+    const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
+    const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
+    const maskGain=direct?(local>0?1:0):local;
     if(color){if(tint)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
     // Shaders declaring this capability supply their own emission-only bloom mask.
     // Share live uniforms so audio/time/texture changes cannot freeze in a cached clone.
@@ -205,7 +207,7 @@ export class SceneGlow extends Pass {
         const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
         if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
-        if(owner&&intensity>0){
+        if(owner&&(intensity>0||(Array.isArray(object.material)?object.material.some(m=>!!this.sourceProfile(m)):!!this.sourceProfile(object.material)))){
           const sourceScale=(material:THREE.Material)=>material.visible&&material.opacity>0?this.scale(object,material):1;
           const fade=Array.isArray(object.material)?Math.min(...object.material.map(sourceScale)):sourceScale(object.material);
           ownerScales.set(owner,Math.min(ownerScales.get(owner)??1,fade));
@@ -222,15 +224,14 @@ export class SceneGlow extends Pass {
       // visible draw list (no additional scene traversal or GPU pass).
       if(this.experiment?.includeSourceSettings){
        const include=this.experiment.includeSourceSettings;
-       const visit=(m:THREE.Material,tint:unknown)=>{
+       const visit=(m:THREE.Material,intensity:number)=>{
         if(!m.visible||m.opacity<=0)return;
-        const label=this.experiment?.includeWorldLabels?worldLabelEmission(m):undefined;
-        include(this.sourceProfile(m,label?undefined:tint,label));
+        const ac=this.sourceProfile(m);
+        if(ac?acTextEmissionEnabled(ac):intensity>0)include(ac);
        };
-       for(const {object,material,owner,intensity}of saved){
-        if(intensity*(owner?ownerScales.get(owner)??1:1)<=0)continue;
-        const tint=inheritedOwner(object,'glowColor')?.userData.glowColor;
-        if(Array.isArray(material))for(const m of material)visit(m,tint);else visit(material,tint);
+       for(const {material,owner,intensity}of saved){
+        if((owner?ownerScales.get(owner)??1:1)<=0)continue;
+        if(Array.isArray(material))for(const m of material)visit(m,intensity);else visit(material,intensity);
        }
       }
       this.experiment?.endSources?.();
@@ -243,7 +244,7 @@ export class SceneGlow extends Pass {
        }
       }
       for(const {object,material,owner,intensity}of saved){
-        const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
+        const fade=owner?ownerScales.get(owner)??1:1,mask=(source:THREE.Material)=>this.mask(source,intensity,fade,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);
       }
       bindWorldSpatialBloomViewport(this.target.width,this.target.height);

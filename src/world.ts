@@ -168,7 +168,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(!editing&&!result.motion){
         for(const child of visual.object.children)if(child.userData.vectorGlyph)for(const mesh of child.children)if(mesh instanceof T.Mesh&&!Array.isArray(mesh.material)){
           visual.object.userData.omnicGlowMaterial=mesh.material;
-          spatialPaint.applyGlow(mesh.material,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow')&&!visual.actual.glowColor);
+          spatialPaint.applyGlow(mesh.material,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow'));
         }
       }
     }
@@ -499,7 +499,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const autoGlow=ruleAutoGlow(candidate.appearance?.imageColors?.default,'nodeGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
     const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
-    if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow&&!actual.glowColor);
+    if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow);
     const carrierOpacity=1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency;
     visual.contour.outline.material.opacity=carrierOpacity;
     updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*carrierOpacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);

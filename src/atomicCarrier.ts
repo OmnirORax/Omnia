@@ -1,3 +1,4 @@
+import {worldSpatialACOwnsGlow} from './world/spatialMaterialPaint.ts';
 import {glowScaleGLSL} from './glowScale.ts';
 import {SPHERE_VISUAL_DEFAULTS} from './properties/sphereVisualDefaults.ts';
 import {attachMaterialCoverage,declareGlowDetail} from './materialCoverage.ts';
@@ -17,7 +18,7 @@ export function atomicCarrierMaterial(color:THREE.ColorRepresentation,opacity=1,
  material.userData.translucencyRadius={value:translucencyRadius};
  attachMaterialCoverage(material,target=>{
   target.onBeforeCompile=shader=>{
-   shader.uniforms.carrierTranslucency=material.userData.translucency;shader.uniforms.carrierGlow=material.userData.edgeGlow;
+   shader.uniforms.carrierTranslucency=material.userData.translucency;shader.uniforms.carrierGlow={get value(){return worldSpatialACOwnsGlow(material)?0:material.userData.edgeGlow.value;}};
    shader.uniforms.carrierAuthoredOpacity=material.userData.authoredOpacity;shader.uniforms.carrierTranslucencyRadius=material.userData.translucencyRadius;
    shader.vertexShader='varying vec3 carrierViewNormal; varying vec3 carrierViewPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
 vec3 carrierNormal = normal;

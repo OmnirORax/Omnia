@@ -1,4 +1,4 @@
-import {bindWorldSpatialViewport} from './spatialMaterialPaint.ts';
+import {bindWorldSpatialViewport,bindWorldSpatialAC} from './spatialMaterialPaint.ts';
 import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import type {WallpaperComposite} from '../scene/wallpaper.ts';
@@ -91,7 +91,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           }
           const {width:graphWidth,height:graphHeight,depthTexture:depth}=composer.readBuffer;
           bindWorldSpatialViewport(graphWidth,graphHeight);
-          if(nativeWallpaper&&wallpaper){
+          bindWorldSpatialAC(!!ac&&graphACActive);
+          try{if(nativeWallpaper&&wallpaper){
             const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
             try{
               scene.background=null;renderer.setClearColor(0,0);
@@ -101,6 +102,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             // output colour conversion once, in the wallpaper's final shader.
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
+          }finally{bindWorldSpatialAC(false);}
           if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
           cached=nativeWallpaper;cachedDepth=depth;
           if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
