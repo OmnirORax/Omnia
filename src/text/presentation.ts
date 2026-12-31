@@ -134,7 +134,8 @@ function fileCardIconData(file:FileArtifactMetadata){
 }
 class DocumentResponseWidget extends WidgetType {
  private dropdowns=new WeakMap<HTMLElement,()=>void>();
- constructor(readonly snapshot:ResponseWidget){super();}
+ readonly snapshot:ResponseWidget;
+ constructor(snapshot:ResponseWidget){super();this.snapshot=snapshot;}
  eq(other:DocumentResponseWidget){return JSON.stringify(this.snapshot)===JSON.stringify(other.snapshot);}
  toDOM(view:EditorView){
   const w=this.snapshot;
