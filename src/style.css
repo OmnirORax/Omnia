@@ -413,6 +413,28 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-account[hidden] { display:none; }
 
 .document-chat-role { display:inline-flex; vertical-align:middle; align-items:center; gap:.3em; width:auto; height:auto; color:var(--document-text-color,var(--visual-text-color,#deded7)); -webkit-text-fill-color:currentColor; }
+.cm-builder-response-actions button.document-chat-role {
+ display:inline-flex!important;vertical-align:middle!important;align-items:center!important;justify-content:center!important;
+ width:1.35em!important;height:1.35em!important;min-width:1.35em!important;min-height:1.35em!important;
+ padding:0!important;margin:0!important;border:0!important;border-image:none!important;
+ outline:0!important;box-shadow:none!important;background:transparent!important;
+ color:var(--document-text-color,var(--visual-text-color,#deded7))!important;
+ -webkit-text-fill:currentColor!important;opacity:1!important;filter:none!important;
+ cursor:pointer!important;pointer-events:auto!important;
+}
+.cm-builder-response-actions button.document-chat-role:disabled {
+ opacity:1!important;filter:none!important;cursor:default!important;pointer-events:none!important;
+}
+.cm-builder-response-actions button.document-chat-role svg {
+ display:block!important;flex:none!important;width:1.35em!important;height:1.35em!important;
+ fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;
+ stroke-linecap:round!important;stroke-linejoin:round!important;
+}
+.cm-builder-response-actions button.document-chat-role:active:not(:disabled) {
+ transform:scale(.92)!important;filter:brightness(1.18)!important;
+}
+.cm-builder-response-actions button.document-chat-role.action-success {color:#65e6a5!important;}
+.cm-builder-response-actions button.document-chat-role.action-failure {color:#ff7777!important;}
 .document-chat-role svg { display:block; flex:none; width:1.35em; height:1.35em; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .document-chat-role button.document-message-fold, .document-chat-role button.document-message-fold:hover, .document-chat-role button.document-message-fold:focus, .document-chat-role button.document-message-fold:focus-visible, .document-chat-role button.document-message-fold:active { all:unset !important; appearance:none !important; -webkit-appearance:none !important; display:inline-grid !important; place-items:center !important; width:1.25em !important; height:1.25em !important; min-width:1.25em !important; padding:0 !important; margin:0 !important; border:0 none transparent !important; border-image:none !important; outline:0 none transparent !important; outline-offset:0 !important; box-shadow:none !important; background:transparent !important; color:inherit !important; font:inherit !important; font-size:.95em !important; font-weight:600 !important; line-height:1 !important; --omnium-spatial-hide-border:transparent !important; --visual-text-border-shadow:none !important; --omnium-spatial-background:transparent !important; }
 .node-document-panel .cm-line.document-message-first-row-collapsed { display:block !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; height:1.45em !important; max-height:1.45em !important; line-height:1.45em !important; }

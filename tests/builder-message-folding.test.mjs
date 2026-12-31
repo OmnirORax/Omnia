@@ -211,3 +211,14 @@ test('Builder response actions are excluded from both global button background a
  assert.match(background,/not\(\.cm-builder-response-actions button\)/);
  assert.match(contour,/not\(\.cm-builder-response-actions button\)/);
 });
+
+test('Builder response actions use the same document chat-role paint path as Builder and You icons',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
+ assert.match(editor,/classList\.add\('document-chat-icon','document-chat-role'\)/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-role\s*\{/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-role:disabled\s*\{[^}]*opacity:1!important/s);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-role svg\s*\{[^}]*stroke:currentColor!important/s);
+ assert.doesNotMatch(registry,/not\(\.cm-builder-response-actions button\)/);
+});

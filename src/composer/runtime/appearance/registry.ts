@@ -247,12 +247,12 @@ part("ui.swatches", "ui.fields", "Color swatch contours", {
 });
 branch("ui.buttons", "ui.contents", "Buttons / action controls");
 part("ui.buttons.background", "ui.buttons", "Background", {
-  selector: "button:not(.appearance-target):not(.appearance-lock):not([data-ui-paint-owner]):not(.radial-menu button):not(.cm-builder-response-actions button)",
+  selector: "button:not(.appearance-target):not(.appearance-lock):not([data-ui-paint-owner]):not(.radial-menu button)",
   css: "background-color",
   legacy: "controlBackground",
 });
 part("ui.buttons.contour", "ui.buttons", "Contour", {
-  selector: "button:not([data-ui-paint-owner]):not(.radial-menu button):not(.cm-builder-response-actions button)",
+  selector: "button:not([data-ui-paint-owner]):not(.radial-menu button)",
   css: "border-color",
   legacy: "accent",
 });
