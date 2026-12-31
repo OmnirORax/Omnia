@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v25';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v26';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2100,7 +2100,7 @@
    menu.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
    await pause(150);
    if(!stillLinked())throw Error('The linked response changed.');
-   if(menu.getAttribute('data-state')!=='open'&&menu.getAttribute('aria-expanded')!=='true')menu.click();
+   if(!menuItems().some(node=>!previous.has(node))&&menu.getAttribute('data-state')!=='open'&&menu.getAttribute('aria-expanded')!=='true')menu.click();
    for(let i=0;i<30&&stillLinked();i++){
     const items=menuItems().filter(node=>!previous.has(node)&&isBranch(node));
     if(items.length>1)throw Error('Multiple native Branch menu items found.');
@@ -2901,8 +2901,64 @@
   document.removeEventListener('keydown',captureManual,true);
  }
  function voiceExit(){return one(visibleMatches(document,'button[aria-label="End voice" i],button[aria-label="End voice mode" i],button[aria-label="Exit voice mode" i],button[aria-label="End conversation" i],button[aria-label="End call" i],button[title="End voice" i],button[title="Exit voice mode" i]'));}
+ // Configure a new empty native temporary chat only. Do not edit global
+ // personalization or infer success from a click alone.
+ let configuringTemporary=false;
+ async function configureTemporaryChat(mode){
+  if(!['personalized','unpersonalized'].includes(mode)||configuringTemporary)throw Error('Invalid temporary chat request.');
+  configuringTemporary=true;
+  const controlSelector='button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="radio"],[role="option"]';
+  const label=node=>normalized(node.getAttribute('aria-label')||node.getAttribute('title')||textOf(node));
+  const usableControl=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true';
+  const controls=()=>visibleMatches(document,controlSelector).filter(usableControl);
+  const mainControl=node=>!node.closest('nav,aside,[role="navigation"],[role="dialog"],[role="menu"],[role="listbox"],'+contentSelector);
+  const modeName=node=>/^(personalized|unpersonalized)$/i.test(label(node))?label(node).toLowerCase():undefined;
+  const chip=()=>one(controls().filter(node=>mainControl(node)&&modeName(node)));
+  const temporaryOn=()=>{
+   const box=composer(),heading=visibleMatches(document,'h1,h2,h3,[role="heading"],[data-testid*="temporary-chat"]').some(node=>/^temporary chat$/i.test(normalized(textOf(node))));
+   const toggled=controls().some(node=>mainControl(node)&&(/^(exit|disable|turn off|leave) temporary chat$/i.test(label(node))||/^(temporary|temporary chat)$/i.test(label(node))&&node.getAttribute('aria-pressed')==='true'));
+   return heading||toggled||Boolean(box&&(/^(temporary chat|message temporary chat)$/i.test(inputLabel(box))||box.querySelector('[data-placeholder="Temporary chat" i]')));
+  };
+  const stillEmpty=()=>!sync&&!active&&!generating()&&conversation()==='/'&&Boolean(composer())&&!draftText(composer()).trim();
+  const assertEmpty=()=>{if(!stillEmpty()||readTurns().some(turn=>turn.role==='user'||turn.role==='assistant'))throw Error('Temporary chat must be configured before the first prompt.');};
+  const waitFor=async(check,attempts=25)=>{for(let i=0;i<attempts;i++){if(!stillEmpty())throw Error('The new chat changed before setup finished.');const result=check();if(result)return result;await pause(100);}};
+  try{
+   assertEmpty();
+   if(!temporaryOn()){
+    const toggle=one(controls().filter(node=>mainControl(node)&&/^(temporary|temporary chat|start temporary chat|turn on temporary chat|enable temporary chat)$/i.test(label(node))));
+    if(!toggle)throw Error('Native Temporary chat toggle unavailable. Configure the new tab manually; it was not linked.');
+    const priorChip=chip();toggle.click();
+    if(!await waitFor(()=>temporaryOn()||!priorChip&&Boolean(chip())))throw Error('Temporary chat could not be confirmed. The new tab was not linked.');
+   }
+   const current=await waitFor(chip);
+   if(current&&modeName(current)===mode)return mode;
+   const trigger=current||one(controls().filter(node=>mainControl(node)&&/^(personalization|temporary chat settings)$/i.test(label(node))));
+   if(!trigger)throw Error('Temporary chat personalization selection unavailable. The new tab was not linked.');
+   assertEmpty();
+   const before=new Set(controls());
+   const newlyOpened=()=>controls().filter(node=>!before.has(node)&&node!==trigger);
+   trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
+   await pause(150);
+   if(!newlyOpened().length&&trigger.getAttribute('aria-expanded')!=='true'&&trigger.getAttribute('data-state')!=='open')trigger.click();
+   const option=await waitFor(()=>one(newlyOpened().filter(node=>{
+    const value=label(node).toLowerCase();
+    return value===mode||value.startsWith(mode+' ');
+   })));
+   if(!option)throw Error('The requested temporary chat personalization option is unavailable. The new tab was not linked.');
+   assertEmpty();
+   option.click();
+   // Some versions expose a settings dialog instead of an immediate menu.
+   const done=one(newlyOpened().filter(node=>/^done$/i.test(label(node))&&node.closest('[role="dialog"]')));
+   done?.click();
+   if(!await waitFor(()=>{const selected=chip();return selected&&modeName(selected)===mode;}))throw Error('The requested personalization mode could not be confirmed. The new tab was not linked.');
+   return mode;
+  }finally{configuringTemporary=false;}
+ }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
+  if(message?.type==='omnium-create-temporary-chat'){
+   void configureTemporaryChat(message.mode).then(mode=>respond({accepted:true,mode}),error=>respond({accepted:false,error:error?.message||String(error)}));return true;
+  }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),activeJobId:active?.id,completedJobId:activityJob?.completed?activityJob.id:undefined,voiceActive:Boolean(voiceExit())});return;}
   if(message?.type==='omnium-sync-start'||message?.type==='omnium-history-import'){
    const starting=message.type==='omnium-sync-start';

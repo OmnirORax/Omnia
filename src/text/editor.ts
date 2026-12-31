@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChange} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -220,7 +220,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Builder:[builderIconPath],
     Actor:['M13 2 4 14h7l-1 8 10-12h-7z'],
     'Builder link':['M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2','M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2'],
-    'Branch chat':['M6 3v12a3 3 0 1 0 0 6 3 3 0 0 0 0-6','M6 9h6a6 6 0 0 0 6-6','M15 3h6v6'],
     'Workspace tools':['M3 7h18v13H3z','M7 7V4h10v3','M8 12h8','M12 8v8'],
     'Reasoning summary':['M9 18h6','M10 22h4','M8 14c-1.5-1.1-2.5-2.8-2.5-4.8a6.5 6.5 0 0 1 13 0c0 2-1 3.7-2.5 4.8-.8.6-1 1.1-1 2H9c0-.9-.2-1.4-1-2z'],
     'Generate image':['M4 4h16v16H4z','M4 16l5-5 4 4 3-3 4 4','M9 8h.01']
@@ -989,23 +988,26 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     try{
       const tabs=await listBuilderTabs(builderDocumentId);
       if(request!==tabMenuRequest||!view.root.isConnected||!isBuilder()||chatting||builderRunning)return;
-      const options=tabs.map(tab=>new Option(tab.label+' · '+tab.title+(tab.busy?' (generating)':tab.linked&&!tab.current?' (linked)':''),String(tab.id)));
+      const tabOption=(tab:typeof tabs[number])=>new Option(tab.label+' · '+tab.title+(tab.busy?' (generating)':tab.linked&&!tab.current?' (linked)':''),String(tab.id));
+      const group=(label:string,options:HTMLOptionElement[])=>{const result=document.createElement('optgroup');result.label=label;result.append(...options);return result;};
       const placeholder=new Option('Choose ChatGPT tab','');placeholder.disabled=true;
-      builderTabSelect.replaceChildren(placeholder,new Option('+ New ChatGPT chat','new'),...options);builderTabSelect.value=String(tabs.find(tab=>tab.current)?.id??'');builderTabDropdown.sync();
+      const local=tabs.filter(tab=>!tab.otherWindow),other=tabs.filter(tab=>tab.otherWindow);
+      builderTabSelect.replaceChildren(placeholder,group('Create chat',[new Option('+ Regular chat','new'),new Option('+ Temporary · personalized','personalized'),new Option('+ Temporary · unpersonalized','unpersonalized')]),...(local.length?[group('This window',local.map(tabOption))]:[]),...(other.length?[group('Other windows',other.map(tabOption))]:[]));builderTabSelect.value=String(tabs.find(tab=>tab.current)?.id??'');builderTabDropdown.sync();
       builderSyncButton.focus({preventScroll:true});builderTabDropdown.open();
     }catch(error){if(request===tabMenuRequest)feedback(error instanceof Error?error.message:String(error));}
   };
   builderTabSelect.onchange=async()=>{
     if(chatting||builderRunning||creatingBuilderTab||!builderTabSelect.value)return;
     const choice=builderTabSelect.value;
-    if(choice!=='new'){
+    const mode:BuilderChatMode|undefined=choice==='new'?'regular':choice==='personalized'||choice==='unpersonalized'?choice:undefined;
+    if(!mode){
       const targetId=Number(choice);if(!Number.isSafeInteger(targetId))return;
       unlinkBuilder(false);linkBuilder(true,targetId);return;
     }
     const request=++tabMenuRequest;
     creatingBuilderTab=true;builderTabDropdown.close();updateControls();feedback('Opening a new ChatGPT chat…');
     try{
-      const targetId=await createBuilderTab(builderDocumentId);
+      const targetId=await createBuilderTab(builderDocumentId,mode);
       if(request!==tabMenuRequest||!view.root.isConnected||!isBuilder()||chatting||builderRunning||managedDelta)return;
       unlinkBuilder(false);linkBuilder(true,targetId);
     }catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -1264,7 +1266,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       return;
     }
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
-    if(event.type==='branch-response-result'){branchPending=false;updateControls();feedback(event.message);return;}
+    if(event.type==='branch-response-result'){branchPending=false;updateControls();recordBuilderDiagnostic('APP branch '+(event.accepted?'requested':'failed')+': '+event.message);feedback(event.message);return;}
     if(event.type==='read-aloud-result'){feedback(event.message);return;}
     if(event.type==='file-action-result'){recordBuilderDiagnostic('file-action '+JSON.stringify(event).slice(0,800));feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
@@ -1401,7 +1403,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     toDOM(view:EditorView){
       const row=document.createElement('span');row.className='cm-builder-response-actions';
       const retry=makeButton('Regenerate'),read=makeButton('Read aloud'),branch=makeButton('Branch chat');
-      setIcon(retry,'Regenerate');setIcon(read,'Read aloud');setIcon(branch,'Branch chat');
+      setIcon(retry,'Regenerate');setIcon(read,'Read aloud');branch.textContent='Branch';branch.title='Branch chat from this response';branch.setAttribute('aria-label','Branch chat');
       retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();branch.disabled=retry.disabled||branchPending;
       const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
       retry.onclick=()=>{const response=selected();if(response)void retryBuilder(response.from);};

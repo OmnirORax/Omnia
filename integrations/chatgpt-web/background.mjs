@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v25';
+const BRIDGE_REVISION='shared-turn-session-20261231-v26';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -33,11 +33,22 @@ async function listBuilderTabs(sender,documentId){
  const source=sender?.tab?.id,pair=await pairing();
  if(!isPairedSource(sender,pair)||!pair.wantSource)throw Error('Enable the Builder extension on this Omnium tab first.');
  const tabs=await numberOpenChatGPTTabs();
- return tabs.filter(tab=>conversationPath(tab.url)&&tab.status==='complete').map(tab=>{
+ const candidates=tabs.filter(tab=>conversationPath(tab.url)&&tab.status==='complete'&&Boolean(tab.incognito)===Boolean(sender.tab.incognito)).map(tab=>{
   const links=linksFor(tab.id);
-  const own=links.some(link=>link.source===source&&link.documentId===documentId);
-  return {id:tab.id,label:connectionLabel(tab.id),title:conversationTitle(tab)||'ChatGPT',current:own,busy:sessionBusy(tab.id),linked:links.length};
- }).sort((a,b)=>Number(a.label)-Number(b.label));
+  const current=links.some(link=>link.source===source&&link.documentId===documentId);
+  const otherWindow=Number.isInteger(sender.tab.windowId)&&Number.isInteger(tab.windowId)&&tab.windowId!==sender.tab.windowId;
+  return {id:tab.id,label:connectionLabel(tab.id),title:conversationTitle(tab)||'ChatGPT',current,busy:sessionBusy(tab.id),linked:links.length,otherWindow,path:conversationPath(tab.url)};
+ });
+ // Retain distinct chats with identical titles and each unsaved/temporary
+ // root. Multiple tabs on the exact same saved conversation are redundant:
+ // prefer this document's linked tab, then a tab in the current window.
+ const best=new Map();
+ for(const tab of candidates){
+  const key=tab.path==='/'?'tab:'+tab.id:tab.path.replace(/\/$/,'');
+  const previous=best.get(key),priority=choice=>Number(choice.current)*4+Number(!choice.otherWindow)*2+Number(choice.busy);
+  if(!previous||priority(tab)>priority(previous))best.set(key,tab);
+ }
+ return [...best.values()].sort((a,b)=>Number(a.otherWindow)-Number(b.otherWindow)||Number(a.label)-Number(b.label)).map(({path,...tab})=>tab);
 }
 const conversationTitle=tab=>typeof tab?.title==='string'?tab.title.trim().slice(0,200):'';
 const connectionInfo=link=>({connectionLabel:link.connectionLabel,conversationTitle:link.conversationTitle});
@@ -407,10 +418,24 @@ function connectSync(port){
    try{
     const pair=await pairing();
     if(!pair.wantSource||!isPairedSource(port.sender,pair))throw Error('Enable the Builder extension on this Omnium tab first.');
+    const mode=message.mode??'regular';
+    if(!['regular','personalized','unpersonalized'].includes(mode))throw Error('Invalid new chat mode.');
     const tab=await chrome.tabs.create({url:'https://chatgpt.com/',active:false,...(Number.isInteger(port.sender.tab.windowId)?{windowId:port.sender.tab.windowId}:{})});
     if(!Number.isInteger(tab.id))throw Error('New ChatGPT tab is unavailable.');
     const {path}=await readyChatGPTTab(tab.id,15000,true);
     if(path!=='/')throw Error('The new tab did not open an empty ChatGPT conversation. Select the intended tab manually.');
+    if(mode!=='regular'){
+     // Configure only the newly created main frame, before exposing its ID
+     // for linking. Never fall back to a normal chat or change account settings.
+     for(let attempt=0;;attempt++){
+      try{await probePage(tab.id);break;}catch(error){
+       if(attempt>=9||!/receiving end does not exist|could not establish connection/i.test(error?.message||''))throw error;
+       await delay(250);
+      }
+     }
+     const confirmed=await chrome.tabs.sendMessage(tab.id,{type:'omnium-create-temporary-chat',mode},{frameId:0});
+     if(confirmed?.accepted!==true||confirmed.mode!==mode)throw Error(confirmed?.error||'Temporary chat mode was not confirmed. Check the new tab; it was not linked.');
+    }
     await numberOpenChatGPTTabs();
     if(!closed)notify(port,{type:'create-tab-result',targetId:tab.id});
    }catch(error){if(!closed)notify(port,{type:'create-tab-result',message:error?.message||'Cannot create ChatGPT tab.'});}
