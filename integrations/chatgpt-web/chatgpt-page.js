@@ -3,8 +3,8 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v18';
- let active,sync,activityJob;
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v19';
+ let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
  const activityControlLabelsById=new Map();
@@ -1743,6 +1743,7 @@
  const report=(job,type,data={})=>{
   if(typeof data.text==='string'&&(type==='complete'||data.phase==='delta')){data={...data,text:prepareFileOutput(data.text)};if(data.phase==='delta')job.lastText=data.text;}
   const path=followFirstTurn(job);
+  if(type==='complete'&&typeof data.text==='string')lastCompletedTurn={id:job.id,path,prompt:job.prompt||'[Attachment submitted]',text:data.text};
   const binding=job.binding;
   if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
   // Extension reloads invalidate existing content-script contexts. The
@@ -2556,10 +2557,14 @@
    if(typeof message.id!=='string'||conversation()!==message.path||!starting&&sync?.id!==message.id){respond({accepted:false,error:'Open a linked ChatGPT conversation tab before importing.'});return;}
    if(starting){
     if(sync?.id===message.id){sync.path=message.path;resumeSync();const busy=generating();respond({accepted:true,busy,idle:!busy&&composerIdle()});if(busy&&message.adoptRunning===true)adoptInFlightTurn();return;}
-    stopSync();sync={id:message.id,path:message.path};
+    // A reconstructed worker binding may adopt the exact surviving page job.
+    // Transfer its identity instead of cancelling and creating a second capture.
+    if(message.resumeJobId&&active?.id===message.resumeJobId&&followFirstTurn(active)===message.path&&(active.binding&&active.binding===sync?.id||!active.binding&&message.adoptRunning===true)){
+     detachSync();sync={id:message.id,path:message.path};active.binding=sync.id;
+    }else{stopSync();sync={id:message.id,path:message.path};}
     resumeSync();
    }
-   const busy=generating(),scope=message.importScope;
+   const busy=generating(),scope=starting&&message.resumeJobId&&active?.id===message.resumeJobId?'live':message.importScope;
    let history=[],historyPartial=false,error='';
    try{history=importConversation(scope,busy);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
    const diagnostic=()=>{try{const records=readTurns();return {scope,busy,users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
@@ -2575,6 +2580,12 @@
     return true;
    }
    deliver(history,historyPartial||busy&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<Math.max(0,scope-1)));return;
+  }
+  if(message?.type==='omnium-resume-turn'){
+   if(sync?.id!==message.binding||conversation()!==message.path){respond({accepted:false});return;}
+   if(lastCompletedTurn?.id===message.jobId&&lastCompletedTurn.path===message.path){respond({accepted:true,completed:true,...lastCompletedTurn});return;}
+   if(active?.id===message.jobId&&followFirstTurn(active)===message.path){respond({accepted:true,completed:false,id:active.id,prompt:active.prompt,text:active.lastText});return;}
+   respond({accepted:false});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){

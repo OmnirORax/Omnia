@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v18';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v19';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -40,7 +40,7 @@ export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 const taskPorts=new Map<string,BridgePort>(),syncPorts=new Map<string,BridgePort>();
 export function toggleBuilderTaskActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId),builderTaskPort=taskPorts.get(documentId);if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false,documentId='',response?:string,onNativeState?:(busy:boolean|undefined,message?:string,idle?:boolean)=>void):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:(jobId?:string)=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false,documentId='',response?:string,onNativeState?:(busy:boolean|undefined,message?:string,idle?:boolean)=>void):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -50,7 +50,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
  return new Promise((resolve,reject)=>{
   let nativePoll:ReturnType<typeof setInterval>|undefined;
   let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,versionTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false,chunkAck:(()=>void)|undefined,awaitingVersion=Boolean(documentId);
-  const acknowledgeSubmission=()=>{if(!submitted){submitted=true;onSubmitted();}};
+  const acknowledgeSubmission=(id?:string)=>{if(!submitted){submitted=true;onSubmitted(id);}};
   const finish=(error?:Error,text?:string)=>{if(done)return;done=true;clearInterval(nativePoll);if(taskPorts.get(documentId)===port)taskPorts.delete(documentId);chunkAck?.();chunkAck=undefined;clearTimeout(timer);clearTimeout(versionTimer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
   const abort=()=>finish(Error('Stopped waiting. The ChatGPT task may still be running; check the paired tab before retrying.'));
   const timer=setTimeout(()=>finish(Error('Builder timed out. Check the paired ChatGPT tab before retrying.')),21*60_000);
@@ -62,7 +62,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
    port.onDisconnect.addListener(()=>{void runtime.lastError;finish(Error(awaitingVersion?bridgeUpdateMessage:'Builder bridge disconnected. Check installation and the paired ChatGPT tab before retrying.'));});
    port.onMessage.addListener(value=>{
     if(done)return;
-    const message=value as {type?:string;text?:string;message?:string;phase?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode;bridgeRevision?:string;extensionVersion?:string};
+    const message=value as {type?:string;id?:string;text?:string;message?:string;phase?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode;bridgeRevision?:string;extensionVersion?:string};
     if(awaitingVersion){
      if(message?.type!=='bridge-info'||message.bridgeRevision!==BUILDER_BRIDGE_REVISION){finish(Error(bridgeUpdateMessage));return;}
      awaitingVersion=false;clearTimeout(versionTimer);onStatus('LIVE DIAG widget-bridge '+JSON.stringify({revision:message.bridgeRevision,extension:message.extensionVersion}));startTransfer();return;
@@ -74,14 +74,14 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     if(message?.type==='activity-clear'){onActivity({type:'activity-clear'});return;}
     if(message?.type==='progress'&&typeof message.message==='string'){
      if(!isBuilderDiagnosticProgress(message.message))lastStatus=message.message;
-     if(message.phase==='submitted'||message.phase==='identified'){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}}
+     if(message.phase==='submitted'||message.phase==='identified'){try{acknowledgeSubmission(typeof message.id==='string'&&message.id.length<=200?message.id:undefined);}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}}
      // Deadline belongs to the foreground app, not to the throttled target tab.
      if(message.phase==='submitted'&&turnTimer===undefined)turnTimer=setTimeout(()=>finish(Error('Builder sent the prompt but could not identify the new ChatGPT turn within 25 seconds. '+lastStatus+' Check the paired tab before retrying.')),25_000);
      if(message.phase==='identified'&&turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}
      onStatus(message.message);
     }
     else if(message?.type==='delta'&&submitted&&typeof message.text==='string'&&message.text.length<=200000){if(turnTimer!==undefined){clearTimeout(turnTimer);turnTimer=undefined;}try{onDelta(message.text);}catch(error){finish(error instanceof Error?error:Error('Could not stream Builder text.'));}}
-    else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission();}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
+    else if(message?.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=200000){try{acknowledgeSubmission(typeof message.id==='string'&&message.id.length<=200?message.id:undefined);}catch(error){finish(error instanceof Error?error:Error('Could not record submitted Builder message.'));return;}finish(undefined,message.text);}
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
    const startTransfer=()=>{try{
@@ -178,6 +178,7 @@ export type BuilderSyncEvent=
  | {type:'native-state';busy?:boolean;message?:string;idle?:boolean}
  | {type:'pending'}
  | {type:'error';message:string}
+ | {type:'resume-complete';id:string;prompt:string;text:string}
  | {type:'manual-start';id:string}
  | {type:'manual-submitted';id:string;prompt:string;retryResponse?:string}
  | {type:'manual-activity';id:string;activityId:string;label:string;expanded:boolean;toggleable:boolean}
@@ -191,7 +192,7 @@ export type BuilderSyncEvent=
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
 /** One live document link, independent of outbound Builder requests. */
-export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false,targetId?:number,importScope?:BuilderImportScope):()=>void{
+export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false,targetId?:number,importScope?:BuilderImportScope,resumeJobId?:string):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
  let nativePoll:ReturnType<typeof setInterval>|undefined;
@@ -248,7 +249,8 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
      return;
     }
     const id=event.id;if(typeof id!=='string')return;
-    if(event.type==='manual-start')onEvent({type:event.type,id});
+    if(event.type==='resume-complete'&&ready&&typeof event.prompt==='string'&&event.prompt.length<=200000&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,prompt:event.prompt,text:event.text});
+    else if(event.type==='manual-start')onEvent({type:event.type,id});
     else if(event.type==='manual-activity'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.expanded==='boolean')onEvent({type:'manual-activity',id,activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:true});
     else if(event.type==='manual-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'manual-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='manual-activity-content'&&typeof event.activityId==='string'&&typeof event.label==='string'&&typeof event.text==='string'&&event.text.length<=20000)onEvent({type:'manual-activity-content',id,activityId:event.activityId,label:event.label,text:event.text});
@@ -260,7 +262,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
    deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),25_000);
-   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{}),...(importScope!==undefined?{importScope}:{})}:{})});
+   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{}),...(importScope!==undefined?{importScope}:{}),...(resumeJobId?{resumeJobId}:{})}:{})});
   }catch{fail('Could not link the Builder extension.');}
  });
  return close;

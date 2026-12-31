@@ -104,3 +104,33 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
  }
  return {changes,ownership:{source:historyFingerprint(result),marks:nextMarks},removed:changes.filter(change=>change.to!==undefined&&change.to>change.from).length};
 }
+
+// A single interrupted live generation owns a particular saved document range.
+// Store only coordinates and content fingerprints, not another transcript.
+export type InterruptedBuilderTurn={id:string;from:number;length:number;prefixLength:number;responseLength:number;leading:number;signature:string;prefixSignature:string};
+export function interruptedBuilderTurn(id:string,from:number,prefix:string,response:string):InterruptedBuilderTurn{
+ const raw=prefix+(response?response+'\n\n':'');
+ return {id,from,length:raw.length,prefixLength:prefix.length,responseLength:response.length,leading:prefix.startsWith('\n\n')?2:0,signature:historyFingerprint(raw),prefixSignature:historyFingerprint(prefix)};
+}
+export function readInterruptedBuilderTurn(raw:string|null):InterruptedBuilderTurn|undefined{
+ try{
+  const v=raw?JSON.parse(raw):undefined,sig=(x:unknown)=>typeof x==='string'&&/^\d+:[0-9a-f]{1,8}:[0-9a-f]{1,8}$/.test(x);
+  if(!v||typeof v.id!=='string'||!v.id||v.id.length>200||![v.from,v.length,v.prefixLength,v.responseLength,v.leading].every(x=>Number.isSafeInteger(x)&&x>=0)||v.leading!==0&&v.leading!==2||v.length!==v.prefixLength+v.responseLength+(v.responseLength?2:0)||v.prefixLength<20||!sig(v.signature)||!sig(v.prefixSignature))return;
+  return v;
+ }catch{return;}
+}
+export function locateInterruptedBuilderTurn(source:string,mark:InterruptedBuilderTurn){
+ const matches=(from:number)=>from>=0&&from+mark.length<=source.length&&historyFingerprint(source.slice(from,from+mark.prefixLength))===mark.prefixSignature&&historyFingerprint(source.slice(from,from+mark.length))===mark.signature;
+ let from=mark.from;
+ if(!matches(from)){
+  const candidates:number[]=[];
+  for(const marker of source.matchAll(/^\*\*You\*\*$/gm)){
+   const start=marker.index!-mark.leading;
+   if(matches(start))candidates.push(start);
+   if(candidates.length>1)return;
+  }
+  if(candidates.length!==1)return;
+  from=candidates[0];
+ }
+ return {from,to:from+mark.length,prefix:source.slice(from,from+mark.prefixLength),response:source.slice(from+mark.prefixLength,from+mark.prefixLength+mark.responseLength)};
+}

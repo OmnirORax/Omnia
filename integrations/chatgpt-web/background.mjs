@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v18';
+const BRIDGE_REVISION='shared-turn-session-20261231-v19';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -424,9 +424,10 @@ function connectSync(port){
    if(!currentBinding(link))return;
    const explicit=destination.explicit||message.chooseCurrent===true;
    const scope=message.importScope;
-   const importScope=!running&&explicit&&(scope==='all'||scope==='live'||Number.isSafeInteger(scope)&&scope>=1&&scope<=1000)?scope:'live';
+   const resumeJobId=typeof message.resumeJobId==='string'&&message.resumeJobId.length<=200?message.resumeJobId:undefined;
+   const importScope=!running&&(!resumeJobId||session.live?.id!==resumeJobId)&&explicit&&(scope==='all'||scope==='live'||Number.isSafeInteger(scope)&&scope>=1&&scope<=1000)?scope:'live';
    // Every subscriber shares one page bridge and native capture.
-    if(!session.ready)session.ready=sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,importScope,adoptRunning:!running});
+    if(!session.ready)session.ready=sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,importScope,adoptRunning:!running,...(resumeJobId?{resumeJobId}:{})});
     const established=await session.ready;
    if(established?.accepted!==true)throw Error(established?.error||'Reload the paired ChatGPT tab and link it again.');
    const reply=existing?(importScope==='live'?{accepted:true}:await sendToChatGPT(link.target,{type:'omnium-history-import',id:link.id,path,importScope})):established;
@@ -438,14 +439,35 @@ function connectSync(port){
      // Recover an unobserved native run even when the link is restored automatically.
      try{native=await chrome.tabs.sendMessage(link.target,{type:'omnium-native-state',binding:link.id,path:link.path,resumeSync:true,adoptRunning:!activeJobs.has(link.target)&&!session.live},{frameId:0});}catch{native=undefined;}
     }
+    let recovered;
+    if(resumeJobId){
+     try{
+      const snapshot=await chrome.tabs.sendMessage(link.target,{type:'omnium-resume-turn',binding:link.id,path:link.path,jobId:resumeJobId},{frameId:0});
+      if(currentBinding(link)&&snapshot?.accepted===true&&snapshot.id===resumeJobId){
+       if(snapshot.completed===true&&validPrompt(snapshot.text)&&validPrompt(snapshot.prompt))recovered=snapshot;
+       else if(snapshot.completed===false&&!session.live){
+        const sender={tab:{id:link.target},url:'https://chatgpt.com'+link.path},base={binding:link.id,id:resumeJobId,path:link.path,type:'progress'};
+        // Prepend the recovered start before any reports that arrived while
+        // the worker was recovering this binding, including a terminal report.
+        const waiting=link.initialReports||[];link.initialReports=[];
+        relayShared(session,{...base,phase:'manual-start'},sender,true);
+        if(validPrompt(snapshot.prompt))relayShared(session,{...base,phase:'identified',prompt:snapshot.prompt},sender,true);
+        if(validPrompt(snapshot.text))relayShared(session,{...base,phase:'delta',text:snapshot.text},sender,true);
+        link.initialReports.push(...waiting);
+        for(const entry of waiting)if(entry.message.id===resumeJobId)rememberLive(session,entry.message,entry.sender,entry.mirror);
+       }
+      }
+     }catch{}
+    }
     if(!currentBinding(link))return;
     link.adoptUntil=Date.now()+5000;link.ready=true;await paintLink(link,'connected','Document connection live.');
     if(!currentBinding(link))return;
     notify(port,readyEvent(link));
+    if(recovered)notify(port,{type:'resume-complete',id:recovered.id,prompt:recovered.prompt,text:recovered.text});
     if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
     if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle});
    const queued=link.initialReports;link.initialReports=undefined;
-   link.replayingInitial=true;try{for(const {message,sender,mirror} of queued||[])handleBoundReport(message,sender,link,mirror);}finally{link.replayingInitial=false;}
+   link.replayingInitial=true;try{for(const {message,sender,mirror} of queued||[])if(message.id!==recovered?.id)handleBoundReport(message,sender,link,mirror);}finally{link.replayingInitial=false;}
   }catch(error){
    if(link&&currentBinding(link))stopBinding(link,error.message);
    else if(!closed){void syncDesiredPairing();notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
@@ -723,9 +745,9 @@ function handleBoundReport(message,sender,link,mirror=false){
    }return;
   }
   if(message.phase==='activity-clear'){job.activityIds?.clear();notifyTask(job,{type:'activity-clear'});return;}
-  notifyTask(job,{type:'progress',message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
+  notifyTask(job,{type:'progress',id:job.id,message:typeof message.message==='string'?message.message:'ChatGPT is working…',phase:message.phase==='submitted'||message.phase==='identified'?message.phase:undefined});return;
  }
- if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){if(binding&&binding.source===job.source&&binding.documentId===job.documentId&&binding.target===job.target)binding.outboundActivityJob=job;notifyTask(job,{type:'complete',text:message.text});}
+ if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){if(binding&&binding.source===job.source&&binding.documentId===job.documentId&&binding.target===job.target)binding.outboundActivityJob=job;notifyTask(job,{type:'complete',id:job.id,text:message.text});}
  else notifyTask(job,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);
 }
