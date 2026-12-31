@@ -140,7 +140,7 @@ const SCREEN_COLOR_PICKER_ID='world:screen-color';
 let gGlowKey:'d'|'h'|'i'|'o'|undefined;
 let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
+const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph & world colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
 const endG=()=>{setValueDragShortcutTarget();finishGS();gGlowKey=undefined;gHeld=false;};
 const resetG=()=>{gGlowKey=undefined;gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
 window.addEventListener('blur',resetG);

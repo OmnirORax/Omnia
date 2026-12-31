@@ -4,7 +4,7 @@ import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/sp
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette,glyphSmoothing,setGlyphSmoothing} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette,glyphSmoothing,setGlyphSmoothing,previewGlyphSmoothing} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
@@ -74,6 +74,8 @@ test('canonical source field shares AC and backdrop attachments without an M map
 });
 
 test('world labels acquire the canonical AC field without a bitmap readback', {timeout:5000}, async()=>{
+ const saved=glyphSmoothing();
+ setGlyphSmoothing(false,50);
  const previousDocument=globalThis.document;
  globalThis.document={documentElement:{style:{removeProperty(){}}}};
  let target=null,output,draws=0,painted;
@@ -132,6 +134,25 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   updateTextureTextPalette(label,palette,false,false,undefined,false,false,false,true);
   assert.strictEqual(labelShader.uniforms.fieldGlow.value,output.textures[0]);
   assert.equal(draws,1);
+  const binder=new T.MeshBasicMaterial(),binderShader={uniforms:{},fragmentShader:'#include <color_fragment>'};
+  spatialPaint.apply(binder,true,1,'binders');
+  binder.onBeforeCompile(binderShader,renderer);
+  const checkScale=async(change,width,height)=>{
+   const next=new Promise(resolve=>{painted=resolve;});
+   change();await next;
+   assert.deepEqual([output.width,output.height],[width,height]);
+   for(const field of [surfaceShader.uniforms.spatialWorldField,binderShader.uniforms.spatialWorldField,
+    shader.uniforms.spatialWorldField,labelShader.uniforms.fieldGlow]){
+    assert.strictEqual(field.value,output.textures[0]);
+   }
+  };
+  await checkScale(()=>setGlyphSmoothing(true),80,40);
+  await checkScale(()=>previewGlyphSmoothing(75),40,20);
+  await checkScale(()=>previewGlyphSmoothing(),80,40);
+  await checkScale(()=>setGlyphSmoothing(true,99),1,1);
+  await checkScale(()=>setGlyphSmoothing(false),160,80);
+  assert.equal(draws,6,'one shared field draw per size change');
+  binder.dispose();
   spatialPaint.applyGlow(body,false);
   paintWorldSpatialEmission(body,mask,.4);
   assert.equal(shader.uniforms.spatialWorldReady.value,0,'manual glow returns to the original mask color');
@@ -141,7 +162,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   first?.release();
   second?.release();
   spatialPaint.update();body.dispose();mask.dispose();label.dispose();labelMask.dispose();
-  wallpaper.dispose();
+  wallpaper.dispose();setGlyphSmoothing(saved.enabled,saved.amount);
   globalThis.document=previousDocument;
  }
 });
