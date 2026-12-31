@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='media-capture-20261231-v5';
+ const PAGE_BRIDGE_REVISION='widget-actions-20261231-v4';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1073,11 +1073,6 @@
   return value.slice(0,value.indexOf(value.trim()))+'['+body+'](<#> "omnium-style:'+encodeURIComponent(JSON.stringify(metadata))+'")'+value.slice(value.indexOf(value.trim())+value.trim().length);
  }
  const resourceRowSelector='[class~="group/resource-row"],[class~="group/resource-card"]';
- const mediaSelector='img,audio,video';
- // Only a visible media-bearing button is response content; arbitrary
- // toolbars, navigation and other controls remain excluded.
- const mediaButton=node=>node.matches('button,[role="button"]')&&[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
- const hasReplyMedia=node=>node.matches(mediaSelector)&&layoutVisible(node)||[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
  const semanticSelector='span[style],span[class],mark,small,[data-testid*="badge" i],h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
@@ -1380,13 +1375,10 @@
   if(['IMG','AUDIO','VIDEO'].includes(tag)){
    const kind=tag==='IMG'?'image':tag.toLowerCase();
    const label=node.getAttribute('alt')||node.getAttribute('aria-label')||kind;
-   // The actual selected source is preferred; lazy/native source children
-   // may supply a usable URL before the media element starts playback.
-   const sources=[node.currentSrc,node.getAttribute('src'),...Array.from(node.querySelectorAll('source[src]'),source=>source.getAttribute('src'))];
-   for(const source of sources)try{
-    if(!source)continue;
+   const source=node.currentSrc||node.getAttribute('src')||node.querySelector('source[src]')?.getAttribute('src');
+   try{
     const url=new URL(source,location.href);
-    if(url.protocol==='https:'&&!url.username&&!url.password)return '!['+mdEscape(label.replace(/\s+/g,' ')).replace(/[\[\]]/g,ch=>'\\'+ch)+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
+    if(source&&url.protocol==='https:')return '!['+mdEscape(label).replace(/[\[\]]/g,ch=>'\\'+ch)+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
    }catch{}
    return mdEscape(label);
   }
@@ -1523,7 +1515,7 @@
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
     if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
-    if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
+    if(branch.matches(chromeOnly)&&!(mediaRoots&&branch.matches(responseWidgetSelector)))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
    const text=(mediaRoots?replyContentText(branch):contentText(branch)).trim();
@@ -1534,14 +1526,7 @@
  // A separate generated-file group is a continuation of the same reply,
  // not a second message body. Never relax the interval for arbitrary prose.
  const fileOnlyPart=text=>Boolean(text)&&text.split(/\n+/).every(line=>/^\[[^\n]+\]\(<[^>\n]+> "omnium-file:[^"\n]+"\)$/.test(line.trim()));
- // A media-only sibling is also an output continuation, even before prose.
- // Keep the existing single-body restriction for all other content.
- const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video)"\)\s*)+$/.test(text.trim());
- const singleReplyParts=parts=>{
-  if(!parts?.length)return false;
-  const nonMedia=parts.filter(part=>!mediaOnlyPart(part));
-  return nonMedia.length<=1||nonMedia.slice(1).every(fileOnlyPart);
- };
+ const singleReplyParts=parts=>Boolean(parts?.length)&&(parts.length===1||parts.slice(1).every(fileOnlyPart));
  function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies){
   const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
@@ -1562,7 +1547,7 @@
     // Hidden input templates are not a competing composer. A visible composer
     // following the Copy action is also outside the response text boundary.
     if(visibleMatches(reply,editable).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
-    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&(contentText(node,false).trim()||hasReplyMedia(node)));
+    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&contentText(node,false).trim());
     const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!visibleMatches(node,editable).length&&contentText(node,false).trim());
     // An intervening visible body is normally ambiguous. The sole exception
     // is a single copy-free content sibling directly preceding an explicitly
@@ -1575,8 +1560,7 @@
      const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
      if(!specific||gap.some(node=>visibleMatches(node,editable).length||visibleMatches(node,copySelector).some(copy=>!copy.closest('pre,code')))){gapBlocked++;break;}
      const parts=gap.map(node=>replyContentText(node).trim()).filter(Boolean);
-     const combined=[...parts,...(result?[result]:[])];
-     if(!singleReplyParts(combined)||result&&!fileOnlyPart(result)&&!mediaOnlyPart(result)&&!parts.every(mediaOnlyPart)){gapBlocked++;break;}
+     if(!singleReplyParts(parts)||result&&!fileOnlyPart(result)){gapBlocked++;break;}
      result=[...parts,...(result?[result]:[])].join('\n\n');
     }
     adjacentRows++;
@@ -1624,13 +1608,13 @@
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>128)return '';
     if(branch.nodeType===1){
-     if(!layoutVisible(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector)&&!mediaButton(branch))continue;
+     if(!layoutVisible(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector))continue;
      // Never capture the composer or anything beyond it.
      if(visibleMatches(branch,editable).length)return singleReplyParts(parts)?parts.join('\n\n'):'';
      if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
     }
     const value=replyContentText(branch).trim();
-    if(value){if(!singleReplyParts([...parts,value]))return '';if(!parts.length)plainStreamNode=branch.nodeType===1?branch:branch.parentElement;parts.push(value);}
+    if(value){if(parts.length&&!fileOnlyPart(value))return '';if(!parts.length)plainStreamNode=branch.nodeType===1?branch:branch.parentElement;parts.push(value);}
    }
    if(parent.matches('main,[role="main"]'))break;
   }
