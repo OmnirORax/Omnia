@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='media-embeds-20261231-v11';
+const BRIDGE_REVISION='adopt-active-turn-20261231-v12';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -344,7 +344,7 @@ function connectSync(port){
    if(destination.explicit)await chrome.storage.local.set({['builder-disabled:'+link.target]:false});
    await saveAssignment(link);
    if(!currentBinding(link))return;
-   const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path});
+   const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,adoptRunning:!running&&(destination.explicit||message.chooseCurrent===true)});
    if(!currentBinding(link))return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    link.ready=true;await paintLink(link,'connected','Document connection live.');
@@ -483,7 +483,7 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   const link=binding;
   const path=reportPath(sender,message);
   if(!link||message.binding!==link.id||sender?.tab?.id!==link.target||!path)return;
-  if(link.path==='/'&&link.job?.id===message.id)adoptConversation(link.target,path);
+  if(link.path==='/'&&(link.job?.id===message.id||!active&&message.type==='progress'&&message.phase==='manual-start'&&(!link.job||link.job.completed)))adoptConversation(link.target,path);
   if(path!==link.path&&!(link.job?.originPath==='/'&&path==='/'))return;
   if(!isSyncResult({...sender,url:'https://chatgpt.com'+link.path},link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){

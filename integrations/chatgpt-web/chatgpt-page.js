@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='media-embeds-20261231-v11';
+ const PAGE_BRIDGE_REVISION='adopt-active-turn-20261231-v12';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1099,12 +1099,12 @@
   return value.slice(0,value.indexOf(value.trim()))+'['+body+'](<#> "omnium-style:'+encodeURIComponent(JSON.stringify(metadata))+'")'+value.slice(value.indexOf(value.trim())+value.trim().length);
  }
  const resourceRowSelector='[class~="group/resource-row"],[class~="group/resource-card"]';
- const mediaSelector='img,audio,video';
+ const mediaSelector='img,audio,video,iframe';
  // Only a visible media-bearing button is response content; arbitrary
  // toolbars, navigation and other controls remain excluded.
  const mediaButton=node=>node.matches('button,[role="button"]')&&[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
  const hasReplyMedia=node=>node.matches(mediaSelector)&&layoutVisible(node)||[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
- const semanticSelector='span[style],span[class],mark,small,[data-testid*="badge" i],h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
+ const semanticSelector='span[style],span[class],mark,small,[data-testid*="badge" i],h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,iframe,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
  const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
@@ -1995,8 +1995,8 @@
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
-   const start=Date.now();let sawGenerating=false,idleSince=0,stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
-   ourUser=snapshot.retryUser;plainUser=snapshot.retryLeaf;if(plainUser)plainEvidenceAt=Date.now();
+   const start=Date.now();let sawGenerating=Boolean(snapshot.adopted),idleSince=0,stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   ourUser=snapshot.adoptedUser||snapshot.retryUser;plainUser=snapshot.adoptedLeaf||snapshot.retryLeaf;if(plainUser)plainEvidenceAt=Date.now();
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
    let reportedMatch='none',lastPublicActivityAt=-Infinity,reportedPublicActivity,reportedActivitySignature='',reportedActivityRegionSignature='',reportedActivityTreeSignature='',pageMutations=0,responseMutations=0,characterMutations=0,childMutations=0,lastMutationAt=0,lastDiagnosticAt=0,plainStreamMutations=0,plainStreamTextMutations=0,plainStreamChildMutations=0,plainStreamLastMutationAt=0,plainStreamCaptureAt=0;
@@ -2228,7 +2228,7 @@
        // reject a removed/changed prompt or later matching leaf outside it.
        const replyRoots=(match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode]).filter(Boolean);
        const leaves=plainPromptLeaves(prompt).filter(node=>!replyRoots.some(root=>root===node||root.contains(node)));
-       if(!visible(plainUser)||normalized(textOf(plainUser))!==normalized(prompt)||(!snapshot.retryLeaf&&plainBeforeNodes.has(plainUser))||(!snapshot.targetedRetry&&leaves.at(-1)!==plainUser)){
+       if(!visible(plainUser)||normalized(textOf(plainUser))!==normalized(prompt)||(!snapshot.retryLeaf&&!snapshot.adoptedLeaf&&plainBeforeNodes.has(plainUser))||(!snapshot.targetedRetry&&leaves.at(-1)!==plainUser)){
         void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-correlation '+JSON.stringify({pinned:visible(plainUser),exact:normalized(textOf(plainUser))===normalized(prompt),latest:leaves.at(-1)===plainUser,remaining:leaves.length,roots:replyRoots.length})});
         throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
        }
@@ -2250,6 +2250,54 @@
    observer?.disconnect();
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');
   }catch(error){observer?.disconnect();clearTimeout(activitySnapshotTimer);if(activityJob===job)activityJob=undefined;fail(job,error instanceof Error?error.message:'Could not operate the ChatGPT interface.');}
+ }
+ // Linking to an ongoing native response is an observation, not a submission.
+ // Pin a rendered user turn and keep only its current response interval.
+ function inFlightTurn(){
+  const turns=readTurns(),user=turns.findLast(turn=>turn.role==='user');
+  if(user){
+   const following=turns.slice(turns.indexOf(user)+1);
+   // A completed latest response while Stop is visible may mean an older
+   // turn is being regenerated. Never attach that task to the latest prompt.
+   if(following.length>1||following.some(turn=>turn.role!=='assistant'||completedCopy(turn)))return;
+   const prompt=turnText(user,'user');
+   if(!prompt||prompt.length>200000)return;
+   const snapshot=beforeTurn(prompt);snapshot.adoptedUser=user;
+   return {prompt,snapshot,anchor:user.node};
+  }
+  // An unmarked layout has no author IDs. Accept only the last generic
+  // message Copy control with a uniquely bounded prompt and a separate
+  // readable streaming body after it; never guess from arbitrary text.
+  if(turns.length)return;
+  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),copy=copies.at(-1);
+  if(!copy||copy.matches(assistantActionSelector)||copy.matches(explicitCopySelector))return;
+  for(let row=copy.parentElement,depth=0;row&&depth<12;row=row.parentElement,depth++){
+   if(row.matches('main,body,html,[role="main"],nav,aside')||composerBoundaryEditors(row).length)break;
+   if(visibleMatches(row,copySelector).filter(turnCopyCandidate).length!==1||visibleMatches(row,assistantActionSelector).length)break;
+   const prompt=precedingText(row,copy).trim();
+   if(!prompt||prompt.length>200000)continue;
+   const leaves=plainPromptLeaves(prompt).filter(node=>row.contains(node)),leaf=one(leaves);
+   if(!leaf)continue;
+   const snapshot=beforeTurn(prompt);snapshot.beforeCopies.delete(copy);snapshot.adoptedLeaf=leaf;
+   const preview=plainStreamingText(leaf,snapshot.beforeCopies);
+   if(preview&&plainStreamNode)return {prompt,snapshot,anchor:leaf};
+  }
+ }
+ function adoptInFlightTurn(){
+  if(!sync||active||!generating())return;
+  const turn=inFlightTurn();
+  if(!turn)return;
+  const {prompt,snapshot,anchor}=turn;
+  snapshot.adopted=true;
+  // Existing activity after the current prompt belongs to this run.
+  // Keep the older controls excluded from the activity snapshot.
+  for(const node of snapshot.beforeActivity.keys())if(anchor.compareDocumentPosition(node)&4&&!anchor.contains(node))snapshot.beforeActivity.delete(node);
+  activityJob?.observer?.disconnect();
+  const job={id:crypto.randomUUID(),binding:sync.id,path:conversation(),prompt,promptEditor:composer()};
+  active=job;activityJob=job;
+  void report(job,'progress',{phase:'manual-start',message:'Adopting the ChatGPT response already in progress…'});
+  void report(job,'progress',{phase:'identified',message:'Existing ChatGPT turn identified; capturing its response…'});
+  void waitForReply(job,prompt,snapshot);
  }
  // Watch only explicit native submit gestures, never drafts or unrelated input.
  // Native ChatGPT handles the actual send; confirmation still requires a new turn.
@@ -2286,7 +2334,7 @@
    if(sync?.id===message.id){sync.path=message.path;respond({accepted:true});return;}
    stopSync();sync={id:message.id,path:message.path};
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
-   respond({accepted:true});return;
+   respond({accepted:true});if(message.adoptRunning===true)adoptInFlightTurn();return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
