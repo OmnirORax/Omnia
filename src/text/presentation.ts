@@ -401,16 +401,32 @@ class DocumentMediaWidget extends WidgetType {
 }
 
 class ChatRoleWidget extends WidgetType {
-  readonly role:string;
-  constructor(role:string){super();this.role=role;}
-  eq(other:ChatRoleWidget){return this.role===other.role;}
-  toDOM(){
+  readonly role:string;readonly collapsed:boolean;readonly showArrow:boolean;readonly from:number;readonly to:number;readonly toggle?:()=>void;
+  constructor(role:string,collapsed=false,showArrow=false,from=0,to=0,toggle?:()=>void){super();this.role=role;this.collapsed=collapsed;this.showArrow=showArrow;this.from=from;this.to=to;this.toggle=toggle;}
+  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.to===other.to;}
+  toDOM(view:EditorView){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox',this.role==='ChatGPT'?'0 0 32 32':'0 0 24 24');svg.setAttribute('aria-hidden','true');
     const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
     paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
-    span.append(svg);return span;
+    span.append(svg);
+    if(this.role==='Builder'){
+      const header=document.createElement('span');header.className='document-message-header-actions';header.style.cssText='display:inline-flex;align-items:center;vertical-align:middle;gap:.3em;white-space:nowrap';
+      if(this.showArrow&&this.toggle){
+        const button=document.createElement('button');button.type='button';button.className='document-message-fold';
+        const arrow=document.createElement('span');arrow.className='cm-image-palette document-message-fold-glyph';arrow.textContent=this.collapsed?'↑':'↓';button.append(arrow);
+        for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
+        button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
+        button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
+        button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
+        header.append(button);
+      }
+      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to,view);
+      if(actions)header.append(actions);
+      if(header.childNodes.length)span.append(header);
+    }
+    return span;
   }
 }
 class MessageFoldWidget extends WidgetType {
@@ -614,12 +630,11 @@ export function documentPresentation(read: () => World) {
           const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
           const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
           const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
-          ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));
-          if((foldable&&hasMultipleRows)||(match[1]==='Builder'&&bodyRange)){
-            const collapsed=collapsedMessages.has(line.from);
-            ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,()=>{
-              this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
-            },foldable&&hasMultipleRows,line.from,bodyRange?.to??line.to),side:1}).range(line.to));
+          const collapsed=collapsedMessages.has(line.from);
+          const toggle=()=>this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
+          ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,match[1]==='Builder'&&hasMultipleRows,line.from,bodyRange?.to??line.to,toggle)}).range(line.from,line.to));
+          if(match[1]==='You'&&hasMultipleRows){
+            ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,toggle,true,line.from,bodyRange?.to??line.to),side:1}).range(line.to));
           }
         }
         if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
