@@ -94,9 +94,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.ctrlKey&&event.altKey&&!event.metaKey&&!event.shiftKey&&(event.code==='Digit2'||event.key==='2')){
       event.preventDefault();event.stopImmediatePropagation();
       if(editor){setAllDocumentMessagesCollapsed(editor,!areAllDocumentMessagesCollapsed(editor));syncMessageCollapseToggle(editor);}
-      return;
     }
-    event.stopPropagation();
   },true);
   host.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.repeat){event.preventDefault();event.stopImmediatePropagation();}},true);
   const run = (command: StateCommand, target=editor) => { if (target) { command(target); target.focus(); } };

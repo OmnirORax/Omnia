@@ -72,3 +72,13 @@ test('fold arrow has an independent widget so toggling cannot recreate the role 
  assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
  assert.match(presentation,/eq\(other:ChatRoleWidget\)\{return this\.role===other\.role;\}/);
 });
+
+test('Ctrl+Alt+2 capture handler does not swallow ordinary editor shortcuts such as Ctrl+A',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const start=editor.indexOf("host.addEventListener('keydown',event => {");
+ const end=editor.indexOf("},true);",start);
+ const handler=editor.slice(start,end);
+ assert.match(handler,/event\.ctrlKey&&event\.altKey/);
+ assert.doesNotMatch(handler,/event\.stopPropagation\(\)/);
+ assert.match(handler,/event\.stopImmediatePropagation\(\)/);
+});
