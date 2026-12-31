@@ -2012,8 +2012,9 @@
  }
  async function waitForReply(job,prompt,snapshot,attachments=[]){
   // ChatGPT's idle composer and exact turn anchor are stronger completion
-  // signals than a long generic quiet period. Keep a brief render guard.
-  const REPLY_STABILITY_MS=350,COMPOSER_IDLE_SETTLE_MS=1200,REPLY_POLL_MS=150;
+  // signals than a long generic quiet period. Keep the composer-idle guard
+  // conservative because transient Stop-button gaps can precede more tokens.
+  const REPLY_STABILITY_MS=350,COMPOSER_IDLE_SETTLE_MS=6000,REPLY_POLL_MS=150;
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
