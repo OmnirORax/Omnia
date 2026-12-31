@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='independent-stop-20261231-v14';
+export const BUILDER_BRIDGE_REVISION='history-recovery-20261231-v15';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -161,11 +161,12 @@ export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,n
 }
 export type BuilderImportScope='live'|'all'|number;
 export type BuilderImportedTurn={prompt:string;response:string};
+export function importBuilderHistory(documentId:string,importScope:BuilderImportScope):boolean{const port=syncPorts.get(documentId);if(!port||importScope==='live')return false;try{port.postMessage({type:'history-import',importScope});return true;}catch{return false;}}
 export function stopBuilderNative(documentId:string):boolean{const port=syncPorts.get(documentId)||taskPorts.get(documentId);if(!port)return false;try{port.postMessage({type:'native-stop'});return true;}catch{return false;}}
 export function abandonBuilderManual(documentId:string,id:string):boolean{const port=syncPorts.get(documentId);if(!port||!id)return false;try{port.postMessage({type:'manual-abandon',id});return true;}catch{return false;}}
 export function stopBuilderManual(documentId:string,id:string):boolean{const port=syncPorts.get(documentId);if(!port||!id)return false;try{port.postMessage({type:'manual-stop',id});return true;}catch{return false;}}
 export type BuilderSyncEvent=
- | {type:'history-import';turns:BuilderImportedTurn[];partial:boolean}
+ | {type:'history-import';turns:BuilderImportedTurn[];partial:boolean;diagnostic?:string}
  | {type:'widget-states';states:ResponseWidget[]}
  | {type:'widget-action-diagnostic';message:string}
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
@@ -235,7 +236,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     }
     if(event.type==='history-import'){
      const turns=(value as {turns?:unknown}).turns;
-     if(ready&&Array.isArray(turns))onEvent({type:'history-import',partial:(value as {partial?:unknown}).partial===true,turns:turns.filter((turn):turn is BuilderImportedTurn=>Boolean(turn&&typeof turn.prompt==='string'&&turn.prompt.trim()&&turn.prompt.length<=200000&&typeof turn.response==='string'&&turn.response.trim()&&turn.response.length<=200000))});
+     if(ready&&Array.isArray(turns))onEvent({type:'history-import',partial:(value as {partial?:unknown}).partial===true,diagnostic:typeof (value as {diagnostic?:unknown}).diagnostic==='string'?(value as {diagnostic:string}).diagnostic:undefined,turns:turns.filter((turn):turn is BuilderImportedTurn=>Boolean(turn&&typeof turn.prompt==='string'&&turn.prompt.trim()&&turn.prompt.length<=200000&&typeof turn.response==='string'&&turn.response.trim()&&turn.response.length<=200000))});
      return;
     }
     if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}

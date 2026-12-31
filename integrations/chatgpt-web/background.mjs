@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='independent-stop-20261231-v14';
+const BRIDGE_REVISION='history-recovery-20261231-v15';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -259,6 +259,10 @@ chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
  if(pair.source!==id&&pair.target!==id)return;
  if(change.status==='loading'||change.status==='complete'||change.url)await syncDesiredPairing();
 });
+function historyImportEvent(reply,scope){
+ const turns=(Array.isArray(reply.history)?reply.history:[]).filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
+ return {type:'history-import',turns,partial:reply.historyPartial===true,diagnostic:JSON.stringify({scope,received:turns.length,...reply.historyDiagnostic}).slice(0,2000)};
+}
 function connectSync(port){
  let link,closed=false,used=false;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;closed=true;if(link)stopBinding(link);});
@@ -270,6 +274,21 @@ function connectSync(port){
   }
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
+  }
+  if(message?.type==='history-import'){
+   const scope=message.importScope;
+   if(!link||!currentBinding(link)||!link.ready||link.suspended||link.importing)return;
+   if(scope!=='all'&&!(Number.isSafeInteger(scope)&&scope>=1&&scope<=1000))return;
+   link.importing=true;link.initialReports=[];link.initialPath=link.path;
+   try{
+    const reply=await sendToChatGPT(link.target,{type:'omnium-history-import',id:link.id,path:link.path,importScope:scope});
+    if(currentBinding(link)){
+     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT history import unavailable.');
+     notify(port,historyImportEvent(reply,scope));
+    }
+   }catch(error){if(currentBinding(link))notify(port,{type:'history-import',turns:[],partial:true,diagnostic:JSON.stringify({scope,error:error?.message||'Import unavailable.'})});}
+   finally{link.importing=false;const queued=link.initialReports;link.initialReports=undefined;if(currentBinding(link)){link.replayingInitial=true;try{for(const {message,sender} of queued||[])handlePageReport(message,sender);}finally{link.replayingInitial=false;}}}
+   return;
   }
   if(message?.type==='native-state'||message?.type==='native-stop'){
    if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
@@ -376,10 +395,7 @@ function connectSync(port){
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    link.ready=true;await paintLink(link,'connected','Document connection live.');
    notify(port,readyEvent(link));
-   if(importScope!=='live'&&Array.isArray(reply.history)){
-    const turns=reply.history.filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
-    notify(port,{type:'history-import',turns,partial:reply.historyPartial===true});
-   }
+   if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
    const queued=link.initialReports;link.initialReports=undefined;
    link.replayingInitial=true;try{for(const {message,sender} of queued||[])handlePageReport(message,sender);}finally{link.replayingInitial=false;}
   }catch(error){

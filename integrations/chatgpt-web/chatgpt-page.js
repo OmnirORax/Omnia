@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='independent-stop-20261231-v14';
+ const PAGE_BRIDGE_REVISION='history-recovery-20261231-v15';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -462,7 +462,7 @@
   let value=role==='assistant'?replyContentText(record.content):textOf(record.content);
   return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
  }
- function readTurns(prompt){
+ function readTurns(prompt,history=false){
   const nodes=[...document.querySelectorAll(turnSelector)].filter(visible);
   const records=[],selected=new Set();
   for(const node of nodes){
@@ -484,7 +484,7 @@
   // response action paired with a single message body supplies an independent
   // structural signal. Never fall back to a random last text block.
   for(const [selector,role] of [[editActionSelector,'user'],[replyActionSelector,'assistant']]){
-   for(const action of visibleMatches(document,selector).slice(-12)){
+   for(const action of (history?visibleMatches(document,selector):visibleMatches(document,selector).slice(-12))){
     let scope=action.parentElement;
     for(let depth=0;scope&&depth<8;depth++,scope=scope.parentElement){
      if(scope.matches('main,body,html,[role="main"],nav,aside')||scope.querySelector(editable))break;
@@ -520,7 +520,7 @@
   // Exact response-level actions are safe even when the response is nested.
   const explicit='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
   const exact=visibleMatches(wrapper,explicit);
-  if(exact.length||visibleMatches(wrapper,'button[aria-label="Good response"],button[aria-label="Bad response"],button[data-testid="good-response-turn-action-button"],button[data-testid="bad-response-turn-action-button"]').length)return true;
+  if(exact.length||visibleMatches(wrapper,directRetrySelector).some(button=>!button.closest(contentSelector))||visibleMatches(wrapper,'button[aria-label="Good response"],button[aria-label="Bad response"],button[data-testid="good-response-turn-action-button"],button[data-testid="bad-response-turn-action-button"]').length)return true;
   // A generic copy button inside the message may belong to a code block.
   return visibleMatches(wrapper,'button[aria-label="Copy"]').some(button=>!button.closest('pre,code')&&(!content.contains?.(button)||button.closest('[data-testid="turn-actions"],[data-testid="response-actions"]')));
  }
@@ -533,8 +533,8 @@
  // and the prompt's own message action. Do not copy the page, use the
  // clipboard, or guess from an arbitrary last text block.
  const nonMessage='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],button,pre,code,'+editable;
- function plainPromptLeaves(prompt){
-  const expected=normalized(prompt),root=document.body;
+ function plainPromptLeaves(prompt,scope){
+  const expected=normalized(prompt),root=scope||document.body;
   if(!root||!expected)return [];
   const walker=document.createTreeWalker(root,4),matches=new Set();
   for(let i=0,text;i<15000&&(text=walker.nextNode());i++){
@@ -1730,7 +1730,7 @@
   return out.join('\n');
  }
  const report=(job,type,data={})=>{
-  if(typeof data.text==='string'&&(type==='complete'||data.phase==='delta'))data={...data,text:prepareFileOutput(data.text)};
+  if(typeof data.text==='string'&&(type==='complete'||data.phase==='delta')){data={...data,text:prepareFileOutput(data.text)};if(data.phase==='delta')job.lastText=data.text;}
   const path=followFirstTurn(job);
   const binding=job.binding;
   if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
@@ -1850,7 +1850,8 @@
  }
  // Resolve a completed response using both sides of the document turn.
  // Never fall back to the latest toolbar for a supplied historical target.
- function findResponseTarget(prompt,response){
+ const directRetrySelector='button[aria-label="Retry" i],button[aria-label="Try again" i],button[aria-label="Regenerate response" i],button[aria-label="Regenerate" i],button[data-testid="regenerate-response-button"]';
+ function findResponseTarget(prompt,response,forRetry=false){
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>200000||typeof response!=='string'||!response.trim()||response.length>200000)return;
   const turns=readTurns(prompt),matches=[];
   for(let i=0;i<turns.length;i++){
@@ -1858,8 +1859,10 @@
    const next=turns.findIndex((turn,j)=>j>i&&turn.role==='user');
    const answer=turns.slice(i+1,next<0?undefined:next).findLast(turn=>turn.role==='assistant');
    if(!answer||normalized(turnText(answer,'assistant'))!==normalized(response))continue;
-   const copies=visibleMatches(answer.node.closest(actionWrapperSelector)||answer.node,copySelector).filter(turnCopyCandidate);
-   if(copies.length===1)matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies[0],answer});
+   const scope=answer.node.closest(actionWrapperSelector)||answer.node;
+   const copies=visibleMatches(scope,copySelector).filter(turnCopyCandidate);
+   const direct=forRetry?one(visibleMatches(scope,directRetrySelector).filter(node=>!node.closest(contentSelector))):undefined;
+   if(copies.length===1||direct)matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies[0],answer,direct});
   }
   if(matches.length)return one(matches);
   // Plain layouts lack message IDs. Limit correlation to the prompt's own
@@ -1877,11 +1880,11 @@
    if(generating())throw Error('ChatGPT is still generating.');
    if(job.path&&job.path!==conversation())throw Error('The paired ChatGPT conversation changed.');
    const turns=readTurns(prompt),snapshot=beforeTurn(prompt);
-   let user,leaf,old,last;
+   let user,leaf,old,last,direct;
    if(job.response!==undefined){
-    const target=findResponseTarget(prompt,job.response);
+    const target=findResponseTarget(prompt,job.response,true);
     if(!target)throw Error('Could not uniquely match this Builder response in the linked ChatGPT conversation.');
-    ({user,leaf,old,copy:last}=target);
+    ({user,leaf,old,copy:last,direct}=target);
     // Keep only this response and its prompt action eligible, not other
     // previously completed response toolbars.
     snapshot.beforeCopies.delete(last);
@@ -1899,13 +1902,24 @@
     last=copies.at(-1);
    }
    job.promptEditor=composer();
-   if(!old||!last)throw Error('Could not identify the existing response to retry.');
+   if(!old||!last&&!direct)throw Error('Could not identify the existing response to retry.');
+   if(direct){
+    snapshot.retryUser=user;snapshot.retryLeaf=user?undefined:leaf;snapshot.retryOld=old;
+    direct.click();void report(job,'progress',{phase:'identified',message:'Native ChatGPT Retry clicked; waiting for replacement…'});
+    await waitForReply(job,prompt,snapshot);return;
+   }
    let menu;
    for(let root=last?.parentElement,depth=0;root&&depth<6&&!menu;root=root.parentElement,depth++){
     const controls=[...root.querySelectorAll('button,[role="button"]')].filter(visible);
     if(controls.filter(node=>node.matches(copySelector)).length!==1)break;
     const describe=node=>({label:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',testid:node.getAttribute('data-testid')||'',popup:node.getAttribute('aria-haspopup')||'',state:node.getAttribute('data-state')||''});
     if(controls.length>=3)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG retry toolbar '+JSON.stringify(controls.map(describe))});
+    const directControl=one(controls.filter(node=>node!==last&&node.matches(directRetrySelector)));
+    if(directControl){
+     snapshot.retryUser=user;snapshot.retryLeaf=user?undefined:leaf;snapshot.retryOld=old;
+     directControl.click();void report(job,'progress',{phase:'identified',message:'Native ChatGPT Retry clicked; waiting for replacement…'});
+     await waitForReply(job,prompt,snapshot);return;
+    }
     const exact=controls.filter(node=>node!==last&&/^more actions$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim()));
     const matches=exact.length?exact:controls.filter(node=>node!==last&&/more|ellipsis|overflow/i.test(Object.values(describe(node)).join(' ')));
     if(matches.length===1&&controls.length>=3)menu=matches[0];
@@ -1922,7 +1936,7 @@
     const items=[...document.querySelectorAll('[role="menuitem"],[role="menu"] button')].filter(visible);
     const signature=JSON.stringify({state:menu.getAttribute('data-state'),expanded:menu.getAttribute('aria-expanded'),items:items.map(node=>({text:normalized(node.innerText||node.textContent),label:node.getAttribute('aria-label')}))});
     if(signature!==lastMenu){lastMenu=signature;await diag('menu '+signature);}
-    const matches=items.filter(node=>/^retry$/i.test(normalized(node.innerText||node.textContent))||/^retry$/i.test(node.getAttribute('aria-label')||''));
+    const matches=items.filter(node=>/^(retry|try again|regenerate(?: response)?)$/i.test(normalized(node.innerText||node.textContent))||/^(retry|try again|regenerate(?: response)?)$/i.test(node.getAttribute('aria-label')||''));
     if(matches.length===1){retry=matches[0];break;}await pause(100);
    }
    if(!retry||active!==job){await diag('Retry item unavailable');throw Error('Native Retry menu item unavailable.');}
@@ -2085,7 +2099,7 @@
     if(job.binding&&(!sync||sync.id!==job.binding||path!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now(),busy=generating();
     if(busy){sawGenerating=true;idleSince=0;}
-    else if(sawGenerating&&composerIdle()){idleSince||=now;}
+    else if(sawGenerating&&(composerIdle()||job.stopRequested)){idleSince||=now;}
     else idleSince=0;
     const composerFinished=Boolean(idleSince&&now-idleSince>=6000);
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
@@ -2249,6 +2263,7 @@
     // Never leave an identified turn permanently busy after the native
     // composer has returned to its idle controls. Normal completion wins
     // above; if the final DOM cannot be correlated, retain streamed text.
+    if(job.stopRequested&&!busy&&idleSince&&now-idleSince>=6000&&job.lastText){await completeReply(job.lastText,[]);return;}
     if(idleSince&&now-idleSince>=15000&&!stableAt)throw Error('ChatGPT finished, but Builder could not finalize its response. Received text was retained; use Current to recover the completed turn.');
     await pause(500);
    }
@@ -2258,38 +2273,52 @@
  }
  // Linking to an ongoing native response is an observation, not a submission.
  // Pin a rendered user turn and keep only its current response interval.
+ const assistantOnlyActions=assistantActionSelector.split(',').filter(selector=>!copySelector.split(',').includes(selector)).join(',');
  function promptAtCopy(copy){
-  if(!copy||copy.matches(assistantActionSelector)||copy.matches(explicitCopySelector))return;
-  for(let row=copy.parentElement,depth=0;row&&depth<12;row=row.parentElement,depth++){
+  if(!copy||/copy response/i.test([copy.getAttribute('aria-label'),copy.getAttribute('title')].join(' ')))return;
+  const edit=copy.matches(editActionSelector);
+  for(let row=copy.parentElement,depth=0;row&&depth<32;row=row.parentElement,depth++){
    if(row.matches('main,body,html,[role="main"],nav,aside')||composerBoundaryEditors(row).length)break;
-   if(visibleMatches(row,copySelector).filter(turnCopyCandidate).length!==1||visibleMatches(row,assistantActionSelector).length)break;
+   const copies=visibleMatches(row,copySelector).filter(turnCopyCandidate);
+   if(copies.length>1||(!edit&&copies.length!==1)||visibleMatches(row,assistantOnlyActions).length)break;
+   if(row.closest(roleSelector)&&explicitRole(row.closest(roleSelector))==='assistant')break;
    const prompt=precedingText(row,copy).trim();
    if(!prompt||prompt.length>200000)continue;
-   const leaf=one(plainPromptLeaves(prompt).filter(node=>row.contains(node)));
-   if(leaf)return {prompt,leaf};
+   const leaves=plainPromptLeaves(prompt,row).filter(node=>row.contains(node));
+   // The public turn action identifies its own row even if a fragmented
+   // multiline prompt is not a single searchable text leaf.
+   const leaf=one(leaves)||[...row.querySelectorAll(contentSelector)].find(node=>visible(node)&&normalized(textOf(node))===normalized(prompt));
+   if(leaf)return {prompt:textOf(leaf)||prompt,leaf,row};
+   // A rendered row's complete plain text can identify a direct-text prompt.
+   if(normalized(textOf(row))===normalized(prompt))return {prompt:textOf(row),leaf:row,row};
   }
  }
  function inFlightTurn(){
   const turns=readTurns(),user=turns.findLast(turn=>turn.role==='user');
   if(user){
    const following=turns.slice(turns.indexOf(user)+1);
-   if(following.length<=1&&!following.some(turn=>turn.role!=='assistant'||completedCopy(turn))){
+   if(following.length<=1&&following.every(turn=>turn.role==='assistant')){
     const prompt=turnText(user,'user');
-    if(prompt&&prompt.length<=200000){
+    if(prompt&&prompt.length<=200000&&(!following.length||!completedCopy(following[0]))){
      const snapshot=beforeTurn(prompt);snapshot.adoptedUser=user;
      return {prompt,snapshot,anchor:user.node};
     }
    }
   }
-  // An unmarked current prompt may coexist with earlier marked turns.
-  // Never pick a Copy belonging to an already recognized assistant.
-  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),copy=copies.at(-1);
-  if(!copy||turns.some(turn=>turn.role==='assistant'&&turn.node.contains(copy)))return;
-  const candidate=promptAtCopy(copy);if(!candidate)return;
-  const {prompt,leaf}=candidate,snapshot=beforeTurn(prompt);
-  snapshot.beforeCopies.delete(copy);snapshot.adoptedLeaf=leaf;
-  const preview=plainStreamingText(leaf,snapshot.beforeCopies);
-  if(preview&&plainStreamNode)return {prompt,snapshot,anchor:leaf};
+  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
+  const candidates=[...copies,...edits].sort((a,b)=>a===b?0:a.compareDocumentPosition(b)&4?-1:1);
+  for(const action of candidates.reverse()){
+   if(turns.some(turn=>turn.role==='assistant'&&turn.node.contains(action)))continue;
+   const candidate=promptAtCopy(action);if(!candidate)continue;
+   const {prompt,leaf,row}=candidate;
+   // Do not mistake a previous generic assistant Copy for the new prompt.
+   const later=copies.filter(copy=>!row.contains(copy)&&Boolean(action.compareDocumentPosition(copy)&4));
+   if(later.length)continue;
+   const snapshot=beforeTurn(prompt);snapshot.adoptedLeaf=leaf;
+   for(const own of copies.filter(copy=>row.contains(copy)))snapshot.beforeCopies.delete(own);
+   const preview=plainStreamingText(leaf,snapshot.beforeCopies);
+   if(preview||action.matches(editActionSelector)||copies.at(-1)===action&&copies.length%2===1)return {prompt,snapshot,anchor:leaf};
+  }
  }
  // Collect only completed, author/action-correlated turns. The live turn is
  // reserved separately, so a partially generated message never imports twice.
@@ -2297,26 +2326,43 @@
   if(scope==='live'||scope===undefined)return [];
   const limit=scope==='all'?Infinity:Math.max(0,Number(scope)-(busy?1:0));
   if(!limit)return [];
-  const records=readTurns(),pairs=[];
+  const records=readTurns(undefined,true),pairs=[];
   for(let index=0;index<records.length;index++){
    const user=records[index],answer=records[index+1];
-   if(user.role!=='user'||answer?.role!=='assistant'||!completedCopy(answer))continue;
+   if(user.role!=='user'||answer?.role!=='assistant'||busy&&!records.slice(index+2).some(turn=>turn.role==='user')&&!completedCopy(answer))continue;
    pairs.push({anchor:user.node,key:user.id&&answer.id?user.id+':'+answer.id:undefined,prompt:turnText(user,'user'),answer,roots:[answer.content]});
   }
   // In a completely unmarked layout use consecutive Copy boundaries, with
   // a structurally correlated reply for each pair. A gap is not a license
   // to shift the pairing by one and import assistant text as a user message.
-  if(!records.some(record=>record.role==='user')){
+  {
    const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate);
    for(let index=0;index+1<copies.length;index+=2){
     const first=copies[index],second=copies[index+1],candidate=promptAtCopy(first);
-    if(!candidate)break;
+    if(!candidate)continue;
     const excludedCopies=new Set(copies.filter(copy=>copy!==first&&copy!==second));
     const match=adjacentReply(candidate.leaf,excludedCopies,true).answer;
-    if(!match||match.copy!==second)break;
+    if(!match||match.copy!==second)continue;
+    if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
+    if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
     pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
    }
   }
+  // Explicit Edit anchors are independent of Copy parity. Associate only the
+  // next response action before another Edit, never a later conversation turn.
+  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
+  for(let i=0;i<edits.length;i++){
+   const edit=edits[i],candidate=promptAtCopy(edit);if(!candidate)continue;
+   if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
+   if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
+   const next=edits[i+1],eligible=copies.filter(copy=>Boolean(edit.compareDocumentPosition(copy)&4)&&(!next||Boolean(copy.compareDocumentPosition(next)&4))&&!candidate.row.contains(copy));
+   if(eligible.length!==1)continue;
+   const own=copies.filter(copy=>candidate.row.contains(copy));
+   const match=adjacentReply(candidate.leaf,new Set(copies.filter(copy=>!own.includes(copy)&&copy!==eligible[0])),true).answer;
+   if(match?.copy!==eligible[0])continue;
+   pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
+  }
+  pairs.sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
   const selected=pairs.slice(-limit),out=[];
   for(const pair of selected){
    const prompt=pair.prompt?.trim(),response=prepareFileOutput(pair.answer?turnText(pair.answer,'assistant'):pair.text||'');
@@ -2396,6 +2442,7 @@
      await pause(500);
     }
     if(active===job){
+     if(job.stopRequested&&job.prompt&&job.lastText){job.completed=true;const delivery=report(job,'complete',{text:job.lastText});active=undefined;await delivery;return;}
      const latest=importConversation(1,false).at(-1);
      if(latest&&(!previous||latest.prompt!==previous.prompt||latest.response!==previous.response)&&conversation()===job.path){
       job.prompt=latest.prompt;void report(job,'progress',{phase:'identified',message:'Completed native turn identified.'});
@@ -2444,26 +2491,29 @@
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),activeJobId:active?.id,completedJobId:activityJob?.completed?activityJob.id:undefined,voiceActive:Boolean(voiceExit())});return;}
-  if(message?.type==='omnium-sync-start'){
-   if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
-   if(sync?.id===message.id){sync.path=message.path;respond({accepted:true});return;}
-   stopSync();sync={id:message.id,path:message.path};
-   document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+  if(message?.type==='omnium-sync-start'||message?.type==='omnium-history-import'){
+   const starting=message.type==='omnium-sync-start';
+   if(typeof message.id!=='string'||conversation()!==message.path||!starting&&sync?.id!==message.id){respond({accepted:false,error:'Open a linked ChatGPT conversation tab before importing.'});return;}
+   if(starting){
+    if(sync?.id===message.id){sync.path=message.path;respond({accepted:true});return;}
+    stopSync();sync={id:message.id,path:message.path};
+    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+   }
    const busy=generating(),scope=message.importScope;
-   let history=[],historyPartial=false;try{history=importConversation(scope,busy);}catch{historyPartial=true;}
-   // Never scroll a generating conversation out from under its live capture.
-   // If older DOM is virtualized, a subsequent explicit import can fill it.
-   const scroller=!busy&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<scope)?conversationScroller():undefined;
+   let history=[],historyPartial=false,error='';
+   try{history=importConversation(scope,busy);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
+   const diagnostic=()=>{try{const records=readTurns();return {scope,busy,users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
+   const deliver=(result,partial)=>{respond({accepted:true,history:result,historyPartial:partial,historyDiagnostic:diagnostic()});if((!starting||message.adoptRunning===true)&&generating())adoptInFlightTurn();};
+   const scroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<scope)?conversationScroller():undefined;
    if(scroller){
     let original=history;try{if(scope!=='all')original=importConversation('all',false);}catch{historyPartial=true;}
     void loadHistory(scope,original,scroller,message.id).then(result=>{
      if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
-     respond({accepted:true,history:result.history,historyPartial:result.partial});
-     if(message.adoptRunning===true&&generating())adoptInFlightTurn();
-    }).catch(()=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}respond({accepted:true,history,historyPartial:true});if(message.adoptRunning===true&&generating())adoptInFlightTurn();});
+     deliver(result.history,result.partial||historyPartial);
+    }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
     return true;
    }
-   respond({accepted:true,history,historyPartial:historyPartial||busy&&scope==='all'});if(message.adoptRunning===true&&busy)adoptInFlightTurn();return;
+   deliver(history,historyPartial||busy&&scope==='all');return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
@@ -2591,6 +2641,17 @@
    const authorized=message.binding?sync?.id===message.binding:active?.id===message.id;
    if(!authorized||conversation()!==message.path){respond({accepted:false,error:'The linked ChatGPT conversation changed.'});return;}
    const busy=generating();
+   if(message.type==='omnium-native-stop'&&busy&&active&&(!active.binding||active.binding===message.binding)){
+    const job=active;job.stopRequested=true;
+    try{const turn=job.binding?inFlightTurn():undefined;
+    if(turn&&(!job.prompt||job.prompt===turn.prompt)){
+     job.prompt=turn.prompt;void report(job,'progress',{phase:'identified',message:'Native turn identified before Stop.'});
+     const answer=readTurns().findLast(record=>record.role==='assistant'&&Boolean(turn.anchor.compareDocumentPosition(record.node)&4));
+     const text=turn.snapshot.adoptedUser?streamingAssistantTextAfter(turn.snapshot.adoptedUser)||(answer?turnText(answer,'assistant'):''):plainStreamingText(turn.snapshot.adoptedLeaf,turn.snapshot.beforeCopies);
+     if(text&&normalized(text)!==normalized(turn.prompt))void report(job,'progress',{phase:'delta',text});
+    }
+    }catch{}
+   }
    if(message.type==='omnium-native-stop'&&busy&&!nativeStop()){respond({accepted:false,busy,error:'The native Stop control could not be uniquely identified.'});return;}
    const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle()});return;
   }
