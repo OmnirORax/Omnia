@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='linked-turn-20261231-v10';
+ const PAGE_BRIDGE_REVISION='media-embeds-20261231-v11';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -455,7 +455,7 @@
   const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
   const scope=inner||node;
   const body=scope.querySelector(contentSelector);
-  if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video')].some(media=>!body.contains(media)&&visible(media)))return scope;
+  if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video,iframe')].some(media=>!body.contains(media)&&visible(media)))return scope;
   return body||scope;
  }
  function turnText(record,role){
@@ -1327,7 +1327,7 @@
  }
  function joinResponseBlocks(parts){
   const cardBlock=part=>part.trim().split('\n').every(line=>/\]\(<[^>]+> "omnium-file:[^"]*%22presentation%22%3A%22card%22[^"]*"\)$/.test(line));
-  const imageBlock=part=>{const value=part.trim();return value.startsWith('![')&&value.includes('](<https://')&&value.endsWith('"omnium-media:image")');};
+  const imageBlock=part=>{const value=part.trim();return value.startsWith('![')&&value.includes('](<https://')&&/"omnium-media:(?:image|embed)(?::[^"]+)?")$/.test(value);};
   return parts.reduce((out,part,index)=>out+(index?(imageBlock(parts[index-1])&&imageBlock(part)?' ':cardBlock(parts[index-1])&&cardBlock(part)?'\n':'\n\n'):'')+part,'');
  }
  function markdown(node){
@@ -1352,7 +1352,7 @@
    if(node.matches('button,[role="button"]')&&layoutVisible(node)){
     const file=fileArtifactMarkdown(node);
     if(file)return file;
-    return [...node.querySelectorAll('img,audio,video')].map(markdown).filter(Boolean).join('\n\n');
+    return [...node.querySelectorAll('img,audio,video,iframe')].map(markdown).filter(Boolean).join('\n\n');
    }
    return '';
   }
@@ -1403,6 +1403,17 @@
    if(node.querySelector('img,audio,video'))return children();
    const value=children(),label=value.trim(),href=node.getAttribute('href')||'';
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
+  }
+  if(tag==='IFRAME'){
+   const allowedHosts=new Set(['youtube.com','www.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com','player.vimeo.com','www.dailymotion.com','player.twitch.tv']);
+   try{
+    const url=new URL(node.getAttribute('src')||'',location.href),host=url.hostname.toLowerCase();
+    if(url.protocol!=='https:'||!allowedHosts.has(host))return '';
+    const provider=host.includes('youtube')?'youtube':host.includes('vimeo')?'vimeo':host.includes('dailymotion')?'dailymotion':'twitch';
+    const metadata={version:1,kind:'embed',provider,width:Number(node.getAttribute('width'))>0?Number(node.getAttribute('width')):undefined,height:Number(node.getAttribute('height'))>0?Number(node.getAttribute('height')):undefined,allowFullscreen:node.hasAttribute('allowfullscreen')};
+    const label=mdEscape((node.getAttribute('title')||'Embedded video').replace(/\s+/g,' ')).replace(/[\[\]]/g,ch=>'\\'+ch);
+    return '!['+label+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:embed:'+encodeURIComponent(JSON.stringify(metadata))+'")';
+   }catch{return '';}
   }
   if(['IMG','AUDIO','VIDEO'].includes(tag)){
    const kind=tag==='IMG'?'image':tag.toLowerCase();
@@ -1570,7 +1581,7 @@
  const fileOnlyPart=text=>Boolean(text)&&text.split(/\n+/).every(line=>/^\[[^\n]+\]\(<[^>\n]+> "omnium-file:[^"\n]+"\)$/.test(line.trim()));
  // A media-only sibling is also an output continuation, even before prose.
  // Keep the existing single-body restriction for all other content.
- const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video)(?::[^"]+)?"\)\s*)+$/.test(text.trim());
+ const mediaOnlyPart=text=>Boolean(text)&&/^(?:!\[(?:\\.|[^\]\n])*\]\(<[^>\n]+> "omnium-media:(?:image|audio|video|embed)(?::[^"]+)?"\)\s*)+$/.test(text.trim());
  const singleReplyParts=parts=>{
   if(!parts?.length)return false;
   const nonMedia=parts.filter(part=>!mediaOnlyPart(part));

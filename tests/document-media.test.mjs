@@ -22,3 +22,11 @@ test('audio and video players use source metadata, native controls and responsiv
  assert.match(presentation,/width:100%;max-width:100%/);
  assert.match(presentation,/max-height:min\(60vh,32rem\)/);
 });
+
+test('provider embeds are captured as responsive, allowlisted iframe players',()=>{
+ assert.match(presentation,/kind:'audio'\|'video'\|'embed'/);
+ assert.match(presentation,/frame\.src=this\.url/);
+ assert.match(presentation,/frame\.referrerPolicy='strict-origin-when-cross-origin'/);
+ assert.match(presentation,/frame\.allowFullscreen=true/);
+ assert.match(presentation,/aspect-ratio:16\/9/);
+});

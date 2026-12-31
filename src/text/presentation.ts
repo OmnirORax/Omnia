@@ -254,7 +254,7 @@ class DocumentResponseWidget extends WidgetType {
 
 type ResponseMediaSource={url:string;type?:string};
 type ResponseMediaTrack={src:string;kind?:string;srclang?:string;label?:string;default?:boolean};
-type ResponseMediaMetadata={version:1;kind:'audio'|'video';sources:ResponseMediaSource[];poster?:string;tracks?:ResponseMediaTrack[];width?:number;height?:number};
+type ResponseMediaMetadata={version:1;kind:'audio'|'video'|'embed';sources?:ResponseMediaSource[];poster?:string;tracks?:ResponseMediaTrack[];width?:number;height?:number;provider?:string;allowFullscreen?:boolean};
 class DocumentMediaWidget extends WidgetType {
  readonly kind:string;readonly url:string;readonly label:string;readonly metadata?:ResponseMediaMetadata;
  constructor(kind:string,url:string,label:string,metadata?:ResponseMediaMetadata){super();this.kind=kind;this.url=url;this.label=label;this.metadata=metadata;}
@@ -266,6 +266,12 @@ class DocumentMediaWidget extends WidgetType {
    wrapper.style.cssText+='width:clamp(120px,calc((100% - 24px)/3),180px);margin:0 6px 6px 0;overflow:hidden;border-radius:8px';
    const image=document.createElement('img');image.alt=this.label;image.loading='lazy';image.referrerPolicy='no-referrer';image.style.cssText='display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;cursor:zoom-in';image.src=this.url;
    const link=document.createElement('a');link.href=this.url;link.target='_blank';link.rel='noopener noreferrer';link.style.cssText='display:block;width:100%;height:100%';link.append(image);wrapper.append(link);
+  }else if(this.kind==='embed'){
+   const frame=document.createElement('iframe');frame.src=this.url;frame.title=this.label;frame.loading='lazy';frame.referrerPolicy='strict-origin-when-cross-origin';
+   frame.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';if(this.metadata?.allowFullscreen)frame.allowFullscreen=true;
+   frame.style.cssText='display:block;width:100%;max-width:100%;aspect-ratio:16/9;height:auto;border:0;border-radius:8px';
+   wrapper.style.cssText+='display:block;width:min(100%,560px);';wrapper.append(frame);
+   const open=document.createElement('a');open.href=this.url;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Open video';open.style.color='inherit';wrapper.append(open);
   }else{
    const media=document.createElement(this.kind==='audio'?'audio':'video');media.controls=true;media.preload='none';media.setAttribute('aria-label',this.label);
    if(this.kind==='audio')media.style.cssText='display:block;width:100%;max-width:100%';
@@ -461,7 +467,7 @@ export function documentPresentation(read: () => World) {
           if(node.name==='Image'){
             const url=node.node.getChild('URL'),title=node.node.getChild('LinkTitle');
             const titleText=title?doc.sliceString(title.from+1,title.to-1):'';
-            const mediaMatch=titleText.match(/^omnium-media:(image|audio|video)(?::(.+))?$/),kind=mediaMatch?.[1]??(titleText?'': 'image');
+            const mediaMatch=titleText.match(/^omnium-media:(image|audio|video|embed)(?::(.+))?$/),kind=mediaMatch?.[1]??(titleText?'': 'image');
             const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
             if(url&&kind&&!editing){
               try{
@@ -471,7 +477,9 @@ export function documentPresentation(read: () => World) {
                   if(mediaMatch?.[2])try{
                     const value=JSON.parse(decodeURIComponent(mediaMatch[2]));
                     const safe=(input:unknown)=>{if(typeof input!=='string')return;const candidate=new URL(input);return candidate.protocol==='https:'&&!candidate.username&&!candidate.password?candidate.href:undefined;};
-                    if(value?.version===1&&value.kind===kind&&(kind==='audio'||kind==='video')&&Array.isArray(value.sources)){
+                    if(value?.version===1&&value.kind===kind&&kind==='embed'&&['youtube','vimeo','dailymotion','twitch'].includes(value.provider)){
+                      metadata={version:1,kind:'embed',provider:value.provider,...(Number.isFinite(value.width)&&value.width>0?{width:value.width}:{}),...(Number.isFinite(value.height)&&value.height>0?{height:value.height}:{}),...(value.allowFullscreen===true?{allowFullscreen:true}:{})};
+                    }else if(value?.version===1&&value.kind===kind&&(kind==='audio'||kind==='video')&&Array.isArray(value.sources)){
                       const sources=value.sources.flatMap((source:unknown)=>{const item=source as {url?:unknown;type?:unknown};const href=safe(item?.url);return href?[{url:href,...(typeof item.type==='string'?{type:item.type}:{})}]:[];});
                       const tracks=Array.isArray(value.tracks)?value.tracks.flatMap((track:unknown)=>{const item=track as {src?:unknown;kind?:unknown;srclang?:unknown;label?:unknown;default?:unknown};const src=safe(item?.src);return src?[{src,...(typeof item.kind==='string'?{kind:item.kind}:{}),...(typeof item.srclang==='string'?{srclang:item.srclang}:{}),...(typeof item.label==='string'?{label:item.label}:{}),...(item.default===true?{default:true}:{})}]:[];}):[];
                       metadata={version:1,kind:kind as 'audio'|'video',sources:sources.length?sources:[{url:parsed.href}],...(safe(value.poster)?{poster:safe(value.poster)}:{}),tracks,...(Number.isFinite(value.width)&&value.width>0?{width:value.width}:{}),...(Number.isFinite(value.height)&&value.height>0?{height:value.height}:{})};
