@@ -356,7 +356,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 }
 .cm-builder-response-actions button.document-chat-icon svg {
  color:var(--document-math-color,currentColor);
- filter:drop-shadow(0 0 1px rgb(0 0 0 / .8));
+ filter:drop-shadow(0 0 1px rgb(0 0 0 / .8)) var(--document-response-action-glow,);
 }
 .cm-builder-response-actions button.document-chat-icon:is(.action-success,.action-failure) svg {
  color:inherit;

@@ -40,7 +40,7 @@ import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEf
 import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
-import {textGlowShadow} from '../properties/textGlow.ts';
+import {textGlowFilter,textGlowShadow} from '../properties/textGlow.ts';
 import { readPaint } from '../core/appearance.ts';
 import { nativeDocumentTextPaint,setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
@@ -1842,7 +1842,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const size=documentFontPixels(paint,fontSizeOffset);
     const nativeMath=nativeDocumentTextPaint(paint);
     const nativeMathColor=paintColor({color:nativeMath.color,opacity:nativeMath.opacity});
-    const nativeMathShadow=textGlowShadow(nativeMath.glow,paintColor({color:nativeMath.glowColor}),nativeMath.glowSpread);
+    const nativeGlowColor=paintColor({color:nativeMath.glowColor});
+    const nativeMathShadow=textGlowShadow(nativeMath.glow,nativeGlowColor,nativeMath.glowSpread);
+    const actionGlow=textGlowFilter(nativeMath.glow,nativeGlowColor,nativeMath.glowSpread);
+    host.style.setProperty('--document-response-action-glow',actionGlow);
     for(const surface of [host,draftHost]){
       setDOMTextPaint(surface.style,paint);
       surface.style.fontSize=`${size}px`;
