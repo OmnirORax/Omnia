@@ -55,7 +55,7 @@ import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, s
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
-import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs,documentBuilderContext } from './presentation.ts';
+import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs,documentBuilderContext,setAllDocumentMessagesCollapsed,areAllDocumentMessagesCollapsed } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean,generated?:{from:number;insert:string}) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
@@ -169,6 +169,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   try{if(builderAvailable&&(sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))==='builder'||(!sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))&&sessionStorage.getItem('omnium.builder-link.1:'+JSON.stringify(origin))==='1')))aiMode='builder';}catch{}
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
   const modeButton=makeButton('Actor');
+  const messageCollapseToggle=makeButton('Messages: expanded');
+  messageCollapseToggle.title='Collapse or expand every You and Builder message. Shortcut: Ctrl+Alt+2';
+  messageCollapseToggle.setAttribute('aria-pressed','false');
+  function syncMessageCollapseToggle(target=editor){
+    if(!target)return;
+    const collapsed=areAllDocumentMessagesCollapsed(target);
+    messageCollapseToggle.textContent=collapsed?'Messages: collapsed':'Messages: expanded';
+    messageCollapseToggle.setAttribute('aria-pressed',String(collapsed));
+  }
+  messageCollapseToggle.onclick=()=>{
+    if(!editor)return;
+    setAllDocumentMessagesCollapsed(editor,!areAllDocumentMessagesCollapsed(editor));
+    syncMessageCollapseToggle();editor.focus();
+  };
   const isBuilder=()=>aiMode==='builder';
   const speedLabel=document.createElement('label'),speedSlider=document.createElement('input');
   speedLabel.className='scene-slider scene-value-box';
@@ -922,7 +936,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(modeButton,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
+  controls.replaceChildren(modeButton,messageCollapseToggle,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
@@ -1564,6 +1578,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       ...markdownKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, ...defaultKeymap,
   ];
   const bindings=[
+      {key:'Ctrl-Alt-2',run:(v:EditorView)=>{setAllDocumentMessagesCollapsed(v,!areAllDocumentMessagesCollapsed(v));syncMessageCollapseToggle(v);return true;}},
       { key:'Escape',run: (v:EditorView) => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
       ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);draftEditor?.focus();return true;}}]:[]),
     ...editingBindings,
@@ -1650,7 +1665,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) {save();queueSourceReview();} }),
+    EditorView.updateListener.of(update => { if (update.docChanged) {save();queueSourceReview();} syncMessageCollapseToggle(update.view); }),
   ] }) });
   releaseShortcuts=shortcuts.subscribe(()=>{draftEditor?.dispatch({effects:draftShortcuts.reconfigure(draftBindings())});if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
   const labels=new Map(documentShortcutCatalog().map(item=>[item.id,item.label]));
@@ -1778,7 +1793,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,show(){const wasPending=closePending;closePending=false;view.show();if(wasPending){editor?.requestMeasure();refreshAppearance();}},refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
-const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
+const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Ctrl-Alt-2':'Collapse / expand all messages','Escape':'Close / cancel'};
 export function documentShortcutCatalog(){
  const custom=Object.entries(DOCUMENT_SHORTCUT_LABELS).map(([key,label])=>({key,run:Object.assign(()=>true,{shortcutLabel:label})}));
  const headings=[1,2,3,4,5,6].map(n=>({key:`Mod-F${n}`,run:Object.assign(()=>true,{shortcutLabel:`Heading ${n}`})}));

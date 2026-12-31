@@ -141,8 +141,12 @@ export function builderMessageBodyRange(source:string,headingFrom:number){
  const lineEnd=source.indexOf('\n',headingFrom),end=lineEnd<0?source.length:lineEnd;
  const heading=source.slice(headingFrom,end);
  if(!/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(heading))return;
- const from=end<source.length?end+1:end;
- const next=/^\*\*(?:You|ChatGPT|Builder)\*\*[ \t]*$/gm;next.lastIndex=from;
+ const bodyFrom=end<source.length?end+1:end;
+ const next=/^\*\*(?:You|ChatGPT|Builder)\*\*[ \t]*$/gm;next.lastIndex=bodyFrom;
  const match=next.exec(source),to=match?.index??source.length;
- return to>from?{from,to}:undefined;
+ if(to<=bodyFrom)return;
+ // Keep the first content row visible; only the remaining rows are foldable.
+ const firstRowEnd=source.indexOf('\n',bodyFrom);
+ const from=firstRowEnd<0?to:Math.min(to,firstRowEnd+1);
+ return to>from&&source.slice(from,to).trim()?{from,to}:undefined;
 }
