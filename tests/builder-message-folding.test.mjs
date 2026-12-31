@@ -93,3 +93,9 @@ test('role headings and fold arrows are decorated independently of viewport visi
  assert.ok(start>=0&&visible>start);
  assert.ok(presentation.indexOf('new MessageFoldWidget(match[1],collapsed',start)<visible);
 });
+
+test('collapse transitions request a CodeMirror layout remeasurement so expanded hidden lines re-enter the viewport',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/if\(collapseChanged\)update\.view\.requestMeasure\(\)/);
+ assert.match(presentation,/const collapseChanged=update\.transactions\.some\(tr=>tr\.effects\.some\(effect=>effect\.is\(setOneMessageCollapsed\)\|\|effect\.is\(setAllMessagesCollapsed\)\)\)/);
+});

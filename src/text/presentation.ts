@@ -565,7 +565,11 @@ export function documentPresentation(read: () => World) {
     }
     destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
-      if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)||effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
+      const collapseChanged=update.transactions.some(tr=>tr.effects.some(effect=>effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed)));
+      if (collapseChanged || update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
+      // display:none changes complete CodeMirror line geometry. Re-measure after
+      // fold transitions so expanding restores lines previously removed from viewport.
+      if(collapseChanged)update.view.requestMeasure();
     }
     build(view: EditorView) {
       const world=read();if(world!==this.world){this.world=undefined;this.nodes.clear();this.assets.clear();}
