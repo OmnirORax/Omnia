@@ -1409,12 +1409,19 @@
    const label=node.getAttribute('alt')||node.getAttribute('aria-label')||kind;
    // The actual selected source is preferred; lazy/native source children
    // may supply a usable URL before the media element starts playback.
-   const sources=[node.currentSrc,node.getAttribute('src'),...Array.from(node.querySelectorAll('source[src]'),source=>source.getAttribute('src'))];
-   for(const source of sources)try{
-    if(!source)continue;
-    const url=new URL(source,location.href);
-    if(url.protocol==='https:'&&!url.username&&!url.password)return '!['+mdEscape(label.replace(/\s+/g,' ')).replace(/[\[\]]/g,ch=>'\\'+ch)+'](<'+url.href.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "omnium-media:'+kind+'")';
-   }catch{}
+   const safeMediaUrl=value=>{try{const url=new URL(value,location.href);return url.protocol==='https:'&&!url.username&&!url.password?url.href:undefined;}catch{}};
+   const sourceNodes=[...node.querySelectorAll('source[src]')];
+   const sources=[node.currentSrc,node.getAttribute('src'),...sourceNodes.map(source=>source.getAttribute('src'))]
+    .map((source,index)=>{const url=source&&safeMediaUrl(source);if(!url)return undefined;const type=index>1?sourceNodes[index-2]?.getAttribute('type'):undefined;return {url,...(type?{type}:{})};})
+    .filter((source,index,all)=>source&&all.findIndex(item=>item?.url===source.url)===index);
+   if(sources.length){
+    const poster=kind==='video'?safeMediaUrl(node.getAttribute('poster')):undefined;
+    const metadata={version:1,kind,sources,...(poster?{poster}:{}),
+     tracks:[...node.querySelectorAll('track[src]')].flatMap(track=>{const src=safeMediaUrl(track.getAttribute('src'));return src?[{src,...(track.getAttribute('kind')?{kind:track.getAttribute('kind')}:{ }),...(track.getAttribute('srclang')?{srclang:track.getAttribute('srclang')}:{ }),...(track.getAttribute('label')?{label:track.getAttribute('label')}:{ }),...(track.hasAttribute('default')?{default:true}:{})}]:[];}),
+     ...(Number(node.getAttribute('width'))>0?{width:Number(node.getAttribute('width'))}:{}),...(Number(node.getAttribute('height'))>0?{height:Number(node.getAttribute('height'))}:{})};
+    const title=kind==='image'?'omnium-media:image':'omnium-media:'+kind+':'+encodeURIComponent(JSON.stringify(metadata));
+    return '!['+mdEscape(label.replace(/\s+/g,' ')).replace(/[\[\]]/g,ch=>'\\'+ch)+'](<'+sources[0].url.replace(/[<>\s]/g,ch=>encodeURIComponent(ch))+'> "'+title+'")';
+   }
    return mdEscape(label);
   }
   if(node.matches(mathSelector)){

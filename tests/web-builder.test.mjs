@@ -283,8 +283,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const image=new FixtureNode('img',{src:'https://example.com/nebula.png',alt:'Nebula [one]'});
    const button=new FixtureNode('button',{'aria-label':'View image'},[image]);
    const other=new FixtureNode('div',{},[new FixtureNode('img',{src:'https://example.com/second.png',alt:'Second image'})]);
-   const sound=new FixtureNode('audio',{'aria-label':'Pronunciation'},[new FixtureNode('source',{src:'https://example.com/audio.mp3'})]);
-   const movie=new FixtureNode('video',{src:'https://example.com/video.mp4','aria-label':'Video'});
+   const sound=new FixtureNode('audio',{'aria-label':'Pronunciation'},[new FixtureNode('source',{src:'https://example.com/audio.mp3',type:'audio/mpeg'})]);
+   const movie=new FixtureNode('video',{src:'https://example.com/video.mp4','aria-label':'Video',poster:'https://example.com/poster.jpg',width:'1280',height:'720'},[
+    new FixtureNode('source',{src:'https://example.com/video.webm',type:'video/webm'}),
+    new FixtureNode('track',{src:'https://example.com/captions.vtt',kind:'captions',srclang:'en',label:'English',default:''})
+   ]);
    const hidden=new FixtureNode('img',{src:'https://example.com/hidden.png','aria-hidden':'true'});
    const group=[button,other,sound,movie,hidden];
    const parent=turnLayout==='plainBoundary'?user:turn;
@@ -1468,6 +1471,15 @@ test('correlated media-only and mixed replies preserve every visible media sibli
   assert.equal(result.type,'complete',result.message);
   assert.equal((result.text.match(/omnium-media:/g)||[]).length,4,result.text);
   for(const name of ['nebula.png','second.png','audio.mp3','video.mp4'])assert.ok(result.text.includes(name),result.text);
+  const videoMarker=result.text.match(/"omnium-media:video:([^"]+)"/);
+  assert.ok(videoMarker,result.text);
+  const video=JSON.parse(decodeURIComponent(videoMarker[1]));
+  assert.equal(video.poster,'https://example.com/poster.jpg');
+  assert.deepEqual(video.sources.map(source=>source.url),['https://example.com/video.mp4','https://example.com/video.webm']);
+  assert.deepEqual(video.tracks.map(track=>({kind:track.kind,srclang:track.srclang,label:track.label,default:track.default})),[{kind:'captions',srclang:'en',label:'English',default:true}]);
+  assert.equal(video.width,1280);assert.equal(video.height,720);
+  const audioMarker=result.text.match(/"omnium-media:audio:([^"]+)"/);
+  assert.ok(audioMarker,result.text);assert.equal(JSON.parse(decodeURIComponent(audioMarker[1])).sources[0].type,'audio/mpeg');
   assert.ok(!result.text.includes('hidden.png'),result.text);
   assert.equal(result.text.includes('Media reply'),mediaOutput==='mixed');
  }

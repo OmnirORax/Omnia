@@ -12,3 +12,13 @@ test('response gallery thumbnails override the inline-image glyph height cap',()
  assert.match(presentation,/width:clamp\(120px,calc\(\(100% - 24px\)\/3\),180px\)/);
  assert.match(presentation,/aspect-ratio:4\/3;object-fit:cover/);
 });
+
+test('audio and video players use source metadata, native controls and responsive sizing',()=>{
+ assert.match(presentation,/type ResponseMediaMetadata=/);
+ assert.match(presentation,/media\.controls=true/);
+ assert.match(presentation,/media\.preload='none'/);
+ assert.match(presentation,/media\.setAttribute\('poster',this\.metadata\.poster\)/);
+ assert.match(presentation,/document\.createElement\('track'\)/);
+ assert.match(presentation,/width:100%;max-width:100%/);
+ assert.match(presentation,/max-height:min\(60vh,32rem\)/);
+});
