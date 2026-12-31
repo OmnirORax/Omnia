@@ -170,7 +170,9 @@ test('Builder response actions show success and failure glyphs and restore their
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(editor,/'Action succeeded':\[/);
  assert.match(editor,/'Action failed':\[/);
- assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean\)/);
+ assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean,identity:string,view:EditorView\)/);
+ assert.match(editor,/responseActionFeedback\.set\(identity,state\)/);
+ assert.match(editor,/row\.dataset\.responseIdentity!==identity/);
  assert.match(editor,/retryBuilder\(response\.from\)\.then\(success=>showResponseActionResult/);
  assert.match(editor,/readBuilderAloud\(builderDocumentId/);
  assert.match(editor,/branchBuilderResponse\(builderDocumentId/);
