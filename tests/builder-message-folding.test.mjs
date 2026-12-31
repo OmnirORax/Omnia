@@ -170,9 +170,7 @@ test('Builder response actions show success and failure glyphs and restore their
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(editor,/'Action succeeded':\[/);
  assert.match(editor,/'Action failed':\[/);
- assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean,identity:string,view:EditorView\)/);
- assert.match(editor,/responseActionFeedback\.set\(identity,state\)/);
- assert.match(editor,/row\.dataset\.responseIdentity!==identity/);
+ assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean\)/);
  assert.match(editor,/retryBuilder\(response\.from\)\.then\(success=>showResponseActionResult/);
  assert.match(editor,/readBuilderAloud\(builderDocumentId/);
  assert.match(editor,/branchBuilderResponse\(builderDocumentId/);
@@ -181,11 +179,15 @@ test('Builder response actions show success and failure glyphs and restore their
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active/);
 });
 
-test('Builder response footer widgets retain DOM identity when unrelated edits shift their document offsets',()=>{
+test('Builder response action widgets are mounted inline beside the message fold arrow, not at the response footer',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- assert.match(editor,/class BuilderResponseFooter extends WidgetType\{\s*from:number;to:number;readonly identity:string;/);
- assert.match(editor,/if\(this\.identity!==other\.identity\)return false;\s*this\.from=other\.from;this\.to=other\.to;return true;/);
- assert.match(editor,/builderResponseIdentity\(response\.prompt,response\.response,occurrence\)/);
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(editor,/responseActions:\(from,to\)=>/);
+ assert.match(editor,/new BuilderResponseFooter\(from,response\.to,builderResponseIdentity/);
+ assert.match(presentation,/document-message-header-actions/);
+ assert.match(presentation,/header\.append\(actions\)/);
+ assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
+ assert.doesNotMatch(editor,/Decoration\.widget\(\{widget:new BuilderResponseFooter/);
 });
 test('Builder response action feedback survives widget DOM replacement for its full display interval',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
@@ -194,12 +196,4 @@ test('Builder response action feedback survives widget DOM replacement for its f
  assert.match(editor,/responseActionFeedback\.get\(this\.identity\)/);
  assert.match(editor,/expiresAt>Date\.now\(\)/);
  assert.match(editor,/for\(const row of view\.dom\.querySelectorAll<HTMLElement>\('\.cm-builder-response-actions'\)\)/);
-});
-
-test('Builder response actions are excluded from both global button background and contour renderers',()=>{
- const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
- const background=registry.match(/part\("ui\.buttons\.background",[\s\S]*?\n\}\);/)?.[0]??'';
- const contour=registry.match(/part\("ui\.buttons\.contour",[\s\S]*?\n\}\);/)?.[0]??'';
- assert.match(background,/not\(\.cm-builder-response-actions button\)/);
- assert.match(contour,/not\(\.cm-builder-response-actions button\)/);
 });

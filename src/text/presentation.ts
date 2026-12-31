@@ -20,7 +20,7 @@ import type { World,Structure } from '../core/model.ts';
 
 // Bind the actual response editor to its Builder document, independently of
 // the prompt editor and of presentation DOM attributes.
-type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void};
+type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number)=>HTMLElement};
 export const documentBuilderContext=Facet.define<DocumentBuilderContext,DocumentBuilderContext|undefined>({combine:values=>values[0]});
 function builderDocumentId(view:EditorView):string{
  const context=view.state.facet(documentBuilderContext);
@@ -414,17 +414,25 @@ class ChatRoleWidget extends WidgetType {
   }
 }
 class MessageFoldWidget extends WidgetType {
-  readonly role:string;readonly collapsed:boolean;readonly toggle:()=>void;
-  constructor(role:string,collapsed:boolean,toggle:()=>void){super();this.role=role;this.collapsed=collapsed;this.toggle=toggle;}
-  eq(other:MessageFoldWidget){return this.role===other.role&&this.collapsed===other.collapsed;}
-  toDOM(){
-    const button=document.createElement('button');button.type='button';button.className='document-message-fold';
-    const arrow=document.createElement('span');arrow.className='cm-image-palette document-message-fold-glyph';arrow.textContent=this.collapsed?'↑':'↓';button.append(arrow);
-    for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
-    button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
-    button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
-    button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle();});
-    return button;
+  readonly role:string;readonly collapsed:boolean;readonly toggle:()=>void;readonly showArrow:boolean;readonly from:number;readonly to:number;
+  constructor(role:string,collapsed:boolean,toggle:()=>void,showArrow:boolean,from:number,to:number){super();this.role=role;this.collapsed=collapsed;this.toggle=toggle;this.showArrow=showArrow;this.from=from;this.to=to;}
+  eq(other:MessageFoldWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.to===other.to;}
+  toDOM(view:EditorView){
+    const header=document.createElement('span');header.className='document-message-header-actions';header.style.cssText='display:inline-flex;align-items:center;vertical-align:middle;gap:.3em;white-space:nowrap';
+    if(this.showArrow){
+      const button=document.createElement('button');button.type='button';button.className='document-message-fold';
+      const arrow=document.createElement('span');arrow.className='cm-image-palette document-message-fold-glyph';arrow.textContent=this.collapsed?'↑':'↓';button.append(arrow);
+      for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
+      button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
+      button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
+      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle();});
+      header.append(button);
+    }
+    if(this.role==='Builder') {
+      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to);
+      if(actions)header.append(actions);
+    }
+    return header;
   }
   ignoreEvent(){return true;}
 }
@@ -607,11 +615,11 @@ export function documentPresentation(read: () => World) {
           const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
           const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
           ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));
-          if(foldable&&hasMultipleRows){
+          if((foldable&&hasMultipleRows)||(match[1]==='Builder'&&bodyRange)){
             const collapsed=collapsedMessages.has(line.from);
             ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,()=>{
               this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
-            }),side:1}).range(line.to));
+            },foldable&&hasMultipleRows,line.from,bodyRange?.to??line.to),side:1}).range(line.to));
           }
         }
         if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));

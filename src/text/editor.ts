@@ -1492,19 +1492,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(let i=0;i<source.length;i++){const code=source.charCodeAt(i);a=Math.imul(a^code,16777619);b=Math.imul(b^code,2246822519);}
     return a.toString(36)+'-'+b.toString(36)+'-'+occurrence.toString(36);
   }
-  function builderResponseFooters(state:EditorState){
-    const occurrences=new Map<string,number>();
-    return Decoration.set(builderResponseRanges(state.doc.toString()).map(response=>{
-      const contentKey=JSON.stringify([response.prompt,response.response]),occurrence=occurrences.get(contentKey)??0;occurrences.set(contentKey,occurrence+1);
-      const identity=builderResponseIdentity(response.prompt,response.response,occurrence);
-      return Decoration.widget({widget:new BuilderResponseFooter(response.from,response.to,identity),side:1,block:true}).range(state.doc.lineAt(response.to).to);
-    }),true);
-  }
-  const builderResponseActions=StateField.define({
-    create:builderResponseFooters,
-    update:(value,tr)=>tr.docChanged?(streaming?value.map(tr.changes):builderResponseFooters(tr.state)):value,
-    provide:field=>EditorView.decorations.from(field)
-  });
+
   async function buildWithWeb(){
     const draft=draftText(),prompt=draft.trim();
     if(!editor||chatting||nativeBusy||loading||creatingBuilderTab||builderNewTabPending||(!prompt&&!attachments.length)||builderButton.hidden)return;
@@ -1750,11 +1738,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);}}),
+    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,to)=>{const source=editor?.state.doc.toString()??'',response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(editor!);}}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, builderResponseActions, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
