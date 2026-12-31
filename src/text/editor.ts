@@ -31,8 +31,8 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
-import { EditorState, Transaction, Prec, Compartment, StateField, type StateCommand } from '@codemirror/state';
-import { EditorView, Decoration, WidgetType, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
+import { EditorView, WidgetType, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -244,7 +244,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     button.title=accessibleLabel;button.setAttribute('aria-label',accessibleLabel);button.classList.add('document-chat-icon');
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-    for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
+    for(const d of icons[label]??[]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
     button.replaceChildren(svg);
   }
   type ResponseActionFeedback={label:string;success:boolean;expiresAt:number};
@@ -1446,15 +1446,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       stopCurrentGeneration();feedback('ChatGPT finished; Omnium stopped waiting and retained received text. Reconnect using Current if the response is incomplete.');
     }
   }
-  function readResponseAloud(response:BuilderResponseRange){
-    if(!builderLinked||chatting||nativeBusy||loading){feedback('Link Builder and wait for generation to finish.');return;}
-    if(!readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response}))feedback('Link Builder to ChatGPT first.');
-  }
-  function branchResponse(response:BuilderResponseRange){
-    if(branchPending||!builderLinked||chatting||nativeBusy||loading||deltaLocked())return;
-    if(!branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response})){feedback('Link Builder to ChatGPT first.');return;}
-    branchPending=true;updateControls();feedback('Requesting a branch from this ChatGPT response…');
-  }
   async function retryBuilder(from?:number):Promise<boolean>{
     if(!editor||chatting||nativeBusy||loading||deltaLocked())return false;
     if(!builderLinked){feedback('Link Builder to ChatGPT first.');return false;}
@@ -1749,7 +1740,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,to,responseView)=>{const source=responseView.state.doc.toString(),response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(responseView);}}),
+    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,_to,responseView)=>{const source=responseView.state.doc.toString(),response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(responseView);}}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),

@@ -65,12 +65,15 @@ test('collapse arrow is enrolled as a document palette glyph for AC/GPU paint',(
  assert.doesNotMatch(presentation,/createElementNS\('http:\/\/www\.w3\.org\/2000\/svg','svg'\).*document-message-fold/);
 });
 
-test('fold arrow has an independent widget so toggling cannot recreate the role icon',()=>{
+test('You folds use an independent widget while Builder controls stay in the role header after the rendering rollback',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(presentation,/class MessageFoldWidget extends WidgetType/);
- assert.match(presentation,/new ChatRoleWidget\(match\[1\]\)/);
- assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
- assert.match(presentation,/eq\(other:ChatRoleWidget\)\{return this\.role===other\.role;\}/);
+ const role= presentation.slice(presentation.indexOf('class ChatRoleWidget'),presentation.indexOf('class MessageFoldWidget'));
+ assert.match(role,/this\.role==='Builder'/);
+ assert.match(role,/this\.showArrow&&this\.toggle/);
+ assert.match(role,/responseActions\?\.\(this\.from,this\.to,view\)/);
+ assert.match(presentation,/new ChatRoleWidget\(match\[1\],collapsed,match\[1\]==='Builder'&&hasMultipleRows/);
+ assert.match(presentation,/if\(match\[1\]==='You'&&hasMultipleRows\)\{\s*ranges\.push\(Decoration\.widget\(\{widget:new MessageFoldWidget\(match\[1\],collapsed/);
+ assert.match(role,/this\.collapsed===other\.collapsed/);
 });
 
 test('table block widgets obey message collapse and return on expand',()=>{
@@ -184,7 +187,8 @@ test('Builder response actions show success and failure glyphs and restore their
 test('Builder response action widgets are mounted inline beside the message fold arrow, not at the response footer',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(editor,/responseActions:\(from,to\)=>/);
+ assert.match(editor,/responseActions:\(from,_to,responseView\)=>/);
+ assert.match(editor,/\.toDOM\(responseView\)/);
  assert.match(editor,/new BuilderResponseFooter\(from,response\.to,builderResponseIdentity/);
  assert.match(presentation,/document-message-header-actions/);
  assert.match(presentation,/header\.append\(actions\)/);
