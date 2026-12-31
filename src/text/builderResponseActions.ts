@@ -27,12 +27,17 @@ export type BuilderResponseRange=ReturnType<typeof builderResponseRanges>[number
 
 // Insert only missing exact prompt/response pairs. Match from the end so
 // repeated identical turns and a previous Current import remain ordered.
-export function builderHistoryInsertions(source:string,turns:readonly {prompt:string;response:string}[]){
- const existing=builderResponseRanges(source),matched=new Map<number,number>();
+type HistoryTurn={prompt:string;response:string};
+function matchHistory(existing:readonly BuilderResponseRange[],turns:readonly HistoryTurn[]){
+ const matched=new Map<number,number>();
  let cursor=existing.length-1;
  for(let i=turns.length-1;i>=0;i--){
   for(let j=cursor;j>=0;j--)if(existing[j].prompt===turns[i].prompt.trim()&&existing[j].response===turns[i].response.trim()){matched.set(i,j);cursor=j-1;break;}
  }
+ return matched;
+}
+export function builderHistoryInsertions(source:string,turns:readonly HistoryTurn[]){
+ const existing=builderResponseRanges(source),matched=matchHistory(existing,turns);
  const pending=new Map<number,string[]>();
  let at=source.length;
  for(let i=turns.length-1;i>=0;i--){
@@ -43,4 +48,59 @@ export function builderHistoryInsertions(source:string,turns:readonly {prompt:st
   pending.set(at,group);
  }
  return [...pending.entries()].sort(([a],[b])=>a-b).map(([from,group])=>({from,insert:(from&&!source.slice(0,from).endsWith('\n\n')?(source[from-1]==='\n'?'\n':'\n\n'):'')+group.join('')}));
+}
+
+// Compact local provenance: never store a second copy of the conversation.
+// The two independent fingerprints include length; matching also requires an
+// unambiguous exact-position or unique turn identity. Ambiguous edited or
+// duplicated ranges are preserved, not guessed at.
+function historyFingerprint(text:string){
+ let a=2166136261,b=0x9e3779b9;
+ for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b^c,2246822519);}
+ return text.length+':'+(a>>>0).toString(16)+':'+(b>>>0).toString(16);
+}
+type HistoryMark={from:number;signature:string};
+export type BuilderHistoryOwnership={source:string;marks:HistoryMark[]};
+export function readBuilderHistoryOwnership(raw:string|null):BuilderHistoryOwnership|undefined{
+ try{
+  const value=raw?JSON.parse(raw):undefined,signature=(v:unknown)=>typeof v==='string'&&/^\d+:[0-9a-f]{1,8}:[0-9a-f]{1,8}$/.test(v);
+  if(!value||!signature(value.source)||!Array.isArray(value.marks)||value.marks.length>10000||!value.marks.every((mark:HistoryMark)=>mark&&Number.isSafeInteger(mark.from)&&mark.from>=0&&signature(mark.signature)))return;
+  return {source:value.source,marks:value.marks};
+ }catch{return;}
+}
+type HistoryChange={from:number;to?:number;insert?:string};
+export function builderHistoryReconciliation(source:string,turns:readonly HistoryTurn[],previous?:BuilderHistoryOwnership,partial=false){
+ const existing=builderResponseRanges(source),matched=matchHistory(existing,turns),selected=new Set(matched.values());
+ const signature=(range:BuilderResponseRange)=>historyFingerprint(source.slice(range.promptFrom,range.to));
+ const marks=existing.map((range,index)=>({index,from:range.promptFrom,signature:signature(range)}));
+ const bySignature=new Map<string,typeof marks>();
+ for(const mark of marks){const group=bySignature.get(mark.signature)||[];group.push(mark);bySignature.set(mark.signature,group);}
+ const owned=new Set<number>(),sameSource=previous?.source===historyFingerprint(source);
+ for(const mark of previous?.marks||[]){
+  const matches=bySignature.get(mark.signature)||[];
+  const match=sameSource?matches.find(candidate=>candidate.from===mark.from):matches.length===1?matches[0]:undefined;
+  if(match)owned.add(match.index);
+ }
+ const changes:HistoryChange[]=builderHistoryInsertions(source,turns);
+ if(!partial)for(const index of owned){
+  if(selected.has(index))continue;
+  const range=existing[index],trailing=/^\s*/.exec(source.slice(range.to))?.[0].length??0;
+  changes.push({from:range.promptFrom,to:range.to+trailing,insert:''});
+ }
+ changes.sort((a,b)=>a.from-b.from);
+ let cursor=0;const parts:string[]=[];
+ for(const change of changes){parts.push(source.slice(cursor,change.from),change.insert||'');cursor=change.to??change.from;}
+ parts.push(source.slice(cursor));const result=parts.join('');
+ const ranges=builderResponseRanges(result),nextSelected=new Set(matchHistory(ranges,turns).values());
+ const nextAll=ranges.map(range=>({from:range.promptFrom,signature:historyFingerprint(result.slice(range.promptFrom,range.to))}));
+ const nextMarks=nextAll.filter((_,index)=>nextSelected.has(index));
+ // Incomplete imports cannot authorize deletion. Carry forward only
+ // unambiguous previous ownership so a later complete import can reconcile it.
+ if(partial)for(const index of owned){
+  if(selected.has(index))continue;
+  const saved=marks[index],mapped=saved.from+changes.reduce((offset,change)=>offset+(change.from<=saved.from?(change.insert||'').length-((change.to??change.from)-change.from):0),0);
+  const candidate=nextAll.find(mark=>mark.from===mapped&&mark.signature===saved.signature);
+  if(candidate&&!nextMarks.some(mark=>mark.from===candidate.from))nextMarks.push(candidate);
+ }
+ return {changes,ownership:{source:historyFingerprint(result),marks:nextMarks},removed:changes.filter(change=>change.to!==undefined&&change.to>change.from).length};
 }

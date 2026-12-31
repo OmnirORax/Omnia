@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v17';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v18';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2516,7 +2516,7 @@
  // Watch only explicit native submit gestures, never drafts or unrelated input.
  // Native ChatGPT handles the actual send; confirmation still requires a new turn.
  function captureManual(event){
-  if(!sync||active||!event.isTrusted||conversation()!==sync.path)return;
+  if(!sync||sync.detached||active||!event.isTrusted||conversation()!==sync.path)return;
   if(event.type==='keydown'&&(event.key!=='Enter'||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.repeat))return;
   const box=composer();if(!box)return;
   if(event.type==='keydown'&&!box.contains(event.target))return;
@@ -2530,6 +2530,14 @@
   void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
   // Defer reading until the native event has been handled.
   void pause(0).then(()=>{if(active===job)return waitForReply(job,prompt,snapshot);});
+ }
+ function resumeSync(){
+  if(!sync)return;sync.detached=false;
+  document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+ }
+ function detachSync(){
+  if(!sync)return;sync.detached=true;
+  document.removeEventListener('click',captureManual,true);document.removeEventListener('keydown',captureManual,true);
  }
  function stopSync(){
   if(!sync)return;
@@ -2547,9 +2555,9 @@
    const starting=message.type==='omnium-sync-start';
    if(typeof message.id!=='string'||conversation()!==message.path||!starting&&sync?.id!==message.id){respond({accepted:false,error:'Open a linked ChatGPT conversation tab before importing.'});return;}
    if(starting){
-    if(sync?.id===message.id){sync.path=message.path;const busy=generating();respond({accepted:true,busy,idle:!busy&&composerIdle()});if(busy&&message.adoptRunning===true)adoptInFlightTurn();return;}
+    if(sync?.id===message.id){sync.path=message.path;resumeSync();const busy=generating();respond({accepted:true,busy,idle:!busy&&composerIdle()});if(busy&&message.adoptRunning===true)adoptInFlightTurn();return;}
     stopSync();sync={id:message.id,path:message.path};
-    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
+    resumeSync();
    }
    const busy=generating(),scope=message.importScope;
    let history=[],historyPartial=false,error='';
@@ -2688,12 +2696,14 @@
    setTimeout(()=>job.publishActivityTree?.(),250);
    return;
   }
+  if(message?.type==='omnium-sync-detach'){if(sync?.id===message.id)detachSync();return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-abandon'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if(message?.type==='omnium-native-state'||message?.type==='omnium-native-stop'){
    const authorized=message.binding?sync?.id===message.binding:active?.id===message.id;
    if(!authorized||conversation()!==message.path){respond({accepted:false,error:'The linked ChatGPT conversation changed.'});return;}
    const busy=generating();
+   if(message.type==='omnium-native-state'&&message.binding&&message.resumeSync===true)resumeSync();
    if(message.type==='omnium-native-state'&&message.binding&&message.adoptRunning===true&&busy)adoptInFlightTurn();
    if(message.type==='omnium-native-stop'&&busy&&active&&(!active.binding||active.binding===message.binding)){
     const job=active;job.stopRequested=true;
