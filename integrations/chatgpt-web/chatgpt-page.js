@@ -1301,7 +1301,7 @@
  }
  function joinResponseBlocks(parts){
   const cardBlock=part=>part.trim().split('\n').every(line=>/\]\(<[^>]+> "omnium-file:[^"]*%22presentation%22%3A%22card%22[^"]*"\)$/.test(line));
-  const imageBlock=part=>{const lines=part.trim().split('\n').filter(Boolean);return lines.length>0&&lines.every(line=>/^!\[(?:\\\\.|[^\]])*\]\(<https:\/\/[^>]+> "omnium-media:image"\)$/.test(line));};
+  const imageBlock=part=>{const lines=part.trim().split('\n').filter(Boolean);return lines.length>0&&lines.every(line=>/^!\[(?:\\.|[^\]])*\]\(<https:\/\/[^>]+> "omnium-media:image"\)$/.test(line));};
   return parts.reduce((out,part,index)=>out+(index?(imageBlock(parts[index-1])&&imageBlock(part)?' ':'cardBlock(parts[index-1])&&cardBlock(part)?'\n':'\n\n'):'')+part,'');
  }
  function markdown(node){

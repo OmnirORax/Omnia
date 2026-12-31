@@ -114,11 +114,11 @@ import {runInNewContext} from 'node:vm';
 const pageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
 test('image-only response blocks stay together as a horizontal gallery paragraph',()=>{
  const context={chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById(){return null;}},location:{pathname:'/'},URL};
- runInNewContext(pageSource.replace(/\\}\\)\\(\\);\\s*$/,'globalThis.mediaTest={joinResponseBlocks};})();'),context);
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.mediaTest={joinResponseBlocks};})();'),context);
  const {joinResponseBlocks}=context.mediaTest;
  const images=['Carina','Crab','Ring'].map(name=>'!['+name+'](<https://example.com/'+name.toLowerCase()+'.jpg> "omnium-media:image")');
  assert.equal(joinResponseBlocks(images),images.join(' '));
- assert.equal(joinResponseBlocks([images[0],'A caption.',images[1]]),images[0]+'\\n\\nA caption.\\n\\n'+images[1]);
+ assert.equal(joinResponseBlocks([images[0],'A caption.',images[1]]),images[0]+'\n\nA caption.\n\n'+images[1]);
 });
 class FixtureNode {
  constructor(tag,attrs={},children=[]){this.tagName=tag.toUpperCase();this.attrs=attrs;this.children=children;this.isConnected=true;this.innerText='';this.id=attrs.id||'';for(const child of children)child.parent=this;}
