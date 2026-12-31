@@ -13,6 +13,10 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
    import * as T from 'three';
+   import {createNodeBatches,registerNodeBody} from './src/world/nodeBatches.ts';
+   import {createWorldSpatialPaint} from './src/world/spatialMaterialPaint.ts';
+   import {SceneGlow} from './src/sceneGlow.ts';
+   import {atomicCarrierGeometry,atomicCarrierMaterial} from './src/atomicCarrier.ts';
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
@@ -33,6 +37,85 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
+    // The visible sphere must resolve its own silhouette even without MSAA
+    // or a glow pass. Compare a 48px node against subpixel ray hits.
+    {
+     const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,100);
+     const sphere=new T.Mesh(atomicCarrierGeometry(),atomicCarrierMaterial('white',1,0,0));
+     scene.add(sphere);
+     const target=new T.WebGLRenderTarget(80,80),pixels=new Uint8Array(80*80*4);
+     const f=40*camera.projectionMatrix.elements[5],z=.5*Math.hypot(1,f/24);
+     renderer.setClearAlpha(0);
+     for(const shift of [0,.37,8.5]){
+      sphere.position.set(shift*z/f,0,-z);
+      renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.setRenderTarget(null);
+      renderer.readRenderTargetPixels(target,0,0,80,80,pixels);
+      let error=0;
+      for(let y=0;y<80;y++)for(let x=0;x<80;x++){
+       let hits=0;
+       for(let j=0;j<8;j++)for(let i=0;i<8;i++){
+        const u=x+(i+.5)/8-40,v=y+(j+.5)/8-40;
+        if(4*z*z*((u-shift)**2+v*v+(v*shift/f)**2)<f*f+u*u+v*v)hits++;
+       }
+       error+=Math.abs(pixels[(80*y+x)*4+3]/255-hits/64);
+      }
+      if(error>8)throw Error('Excess sphere coverage error in pixels: '+error);
+     }
+     renderer.setClearAlpha(1);target.dispose();sphere.material.dispose();sphere.geometry.dispose();
+    }
+    // A translucent non-node splits two runs. Keep depth order, live paint
+    // and AC emission identical as the leading nodes and visibility change.
+    {
+     const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,100);
+     const geometry=atomicCarrierGeometry(),spatial=createWorldSpatialPaint(),batches=createNodeBatches();
+     const base=new T.WebGLRenderTarget(64,64,{type:T.HalfFloatType}),out=new T.WebGLRenderTarget(64,64);
+     const glow=new SceneGlow(scene,camera,0);
+     glow.setSize(64,64);glow.configure(.22,.15);glow.setNodeSpread({...DEFAULT_AC_GLOW,spread:8,stops:2},64,64);
+     scene.add(new T.AmbientLight(0xffffff,2));
+     const nodes=Array.from({length:5},(_,i)=>{
+      const m=atomicCarrierMaterial(new T.Color(.2*i,.8-.1*i,.4),.35+.15*i,.12*i,.3*i,.5+.12*i);
+      const node=new T.Mesh(geometry,m);
+      node.position.set(.19*(i-2),0,-3+.1*i);node.userData.glowIntensity=2;
+      if(i!==2){registerNodeBody(node);spatial.apply(m,true,.35*i);spatial.applyGlow(m,true);}
+      scene.add(node);return node;
+     });
+     const capture=batched=>{
+      let calls;
+      const draw=()=>{
+       renderer.setRenderTarget(base);renderer.render(scene,camera);calls=renderer.info.render.calls;
+       glow.render(renderer,out,base,0);
+      };
+      if(batched)batches.render(renderer,scene,camera,draw);else draw();
+      const surface=new Uint16Array(64*64*4),mix=new Uint8Array(surface.length);
+      renderer.readRenderTargetPixels(base,0,0,64,64,surface);
+      renderer.readRenderTargetPixels(out,0,0,64,64,mix);
+      return {surface,mix,calls};
+     };
+     for(const expected of [3,4,3]){
+      const a=capture(false),b=capture(true);
+      if(a.calls!==5||b.calls!==expected||!a.surface.some(Boolean)||!a.mix.some(Boolean)||
+         a.surface.some((v,i)=>v!==b.surface[i])||a.mix.some((v,i)=>v!==b.mix[i]))throw Error('Node batch mismatch '+a.calls+'/'+b.calls);
+      nodes[0].position.z=-2.87;nodes[1].scale.setScalar(1.2);nodes[3].material.color.set('red');
+      spatial.applyGlow(nodes[4].material,expected===4);
+     }
+     const reference=capture(true),profile={...DEFAULT_AC_GLOW,spread:8,stops:2};
+     glow.setNodeSpread(profile,64,64,false,{...profile,spread:16});
+     const split=capture(true);
+     if(reference.mix.some((v,i)=>v!==split.mix[i]))throw Error('An empty second field changed node pixels');
+     const line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(-1,.8,-3),new T.Vector3(1,.8,-3)]),
+       new T.LineBasicMaterial({transparent:true,depthWrite:false,color:0xff0080}));
+     spatial.applyGlow(line.material,true,'binderGlow');scene.add(line);
+     const wide=capture(true);
+     glow.setNodeSpread(profile,64,64,false,{...profile,spread:2,stops:-4});
+     const narrow=capture(true);
+     if(!wide.mix.some((v,i)=>v!==narrow.mix[i])||wide.surface.some((v,i)=>v!==narrow.surface[i]))throw Error('Independent binder glow lost or base paint changed');
+     scene.remove(line);line.geometry.dispose();line.material.dispose();
+     glow.setNodeSpread(profile,64,64,false,profile);
+     const restored=capture(true);
+     if(reference.mix.some((v,i)=>v!==restored.mix[i]))throw Error('Node pixels changed after field reuse');
+     renderer.setRenderTarget(null);glow.dispose();base.dispose();out.dispose();batches.dispose();
+     geometry.dispose();for(const node of nodes)node.material.dispose();
+    }
     const {uniforms}=createWallpaperSampling();
     const source=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
     source.needsUpdate=true;uniforms.image.value=source;
@@ -183,6 +266,27 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     }
     renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
+    // White premultiplied emitters have identical RGB and coverage.
+    // Compare paired world stages with the ordinary coverage transform,
+    // including odd stage counts and an emitter crossing a tile boundary.
+    if(supportsACGpu(renderer)){
+     const driver=createACGpuPropagation(renderer),w=521,h=37,data=new Uint8Array(w*h*4);
+     for(const x of [37,495,496,497,512])data.fill(173,(w*18+x)*4,(w*18+x+1)*4);
+     const source=new T.DataTexture(data,w,h);source.needsUpdate=true;
+     const sample=kind=>{
+      const result=driver.convolve(source,w,h,kind,1,{...DEFAULT_AC_GLOW,cap:false,spread:7});
+      const values=new Float32Array(data.length);
+      renderer.readRenderTargetPixels(result.target,0,0,w,h,values);
+      result.dispose();return values;
+     };
+     const reference=sample('coverage');
+     if(!reference.some(v=>v>0))throw Error('Missing reference coverage');
+     for(const kind of ['premultiplied','separate-radiance']){
+      const values=sample(kind);
+      if(values.some((v,i)=>!Number.isFinite(v)||Math.abs(v-reference[i])>1e-5))throw Error('Packed node propagation differs from coverage: '+kind);
+     }
+     driver.dispose();source.dispose();
+    }
     if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){
     // Opt-in diagnostic until GPU numerical equivalence is established.
     // Independent emitters can retain their propagated fields while placement changes.

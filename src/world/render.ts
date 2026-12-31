@@ -29,6 +29,7 @@ export function createPipeline(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.P
   renderWallpaperOnly:()=>lastDpr===devicePixelRatio&&native===wallpaper.visible&&appearance.renderWallpaperOnly(),
   refreshTextCenter:appearance.refreshTextCenter,
   setGlowPalette:appearance.setGlowPalette,
+  setLabelACActive:appearance.setLabelACActive,
   resize(w:number,h:number){width=Math.max(1,w);height=Math.max(1,h);size();},
   render(){if(native!==wallpaper.visible||lastDpr!==devicePixelRatio){native=wallpaper.visible;size();}appearance.render();},
   dispose(){resolution.removeEventListener('change',monitorChanged);appearance.dispose();wallpaper.dispose();}

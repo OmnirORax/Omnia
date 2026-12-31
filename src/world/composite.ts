@@ -1,3 +1,5 @@
+import {createNodeBatches} from './nodeBatches.ts';
+import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {bindWorldSpatialViewport} from './spatialMaterialPaint.ts';
 import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
@@ -8,18 +10,35 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SceneGlow} from '../sceneGlow.ts';
-import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from './acGlow.ts';
+import {createWorldACGlow,worldACMode,worldACLabelsEnabled,type WorldACMode} from './acGlow.ts';
+import {activeUiEmission,activeACGlow} from '../properties/uiEmission.ts';
+import {supportsACGpu} from '../text/uiEmissionGpuPropagation.ts';
 import {createWorldKernelComparison,worldKernelMode} from './kernelComparison.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
 export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera){
+ const batches=createNodeBatches();
  const appearance=defaultSettings().appearance;camera.layers.enable(WORLD_TEXT_LAYER);
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
  let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
  let kernel:ReturnType<typeof createWorldKernelComparison>;
- const mode=worldACMode(),kernelMode=worldKernelMode();
+ const search=typeof location==='undefined'?'':location.search,kernelMode=worldKernelMode(search);
+ const explicitACMode=worldACMode(search),activeACMode=worldACMode(search,true),includeACLabels=worldACLabelsEnabled(search);
+ let graphACActive=false,labelACActive=false,pipelineACMode:WorldACMode|undefined,acSupported:boolean|undefined,acFailed=false;
+ const defaultMode=!new URLSearchParams(search).has('worldac');
+ let nodeActive=false,binderActive=false,sameWallpaper=true;
+ const updateNodeSpread=()=>{
+  if(!defaultMode||acFailed||!bloom)return;
+  const supported=(nodeActive||binderActive)&&(acSupported??=supportsACGpu(renderer));
+  bloom.setNodeSpread(supported&&nodeActive?effectiveMotifGlow(palette,'nodeGlow'):undefined,width,height,!!wallpaper?.visible,
+   supported&&binderActive?effectiveMotifGlow(palette,'binderGlow'):undefined,sameWallpaper);
+ };
+ const selectedACMode=()=>{
+  const requested=(graphACActive||includeACLabels&&labelACActive)?activeACMode:explicitACMode;
+  return requested&&!acFailed&&(acSupported??=supportsACGpu(renderer))?requested:undefined;
+ };
  // Quest's mobile depth resolve can leave the label pass with an invalid
  // sampled depth texture. Use the same graph pass with a direct depth
  // attachment rather than adding an extra draw or changing label occlusion.
@@ -41,14 +60,15 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  setWallpaper(value:WallpaperComposite){wallpaper=value;cached=false;},
     renderWallpaperOnly(){
       if(!cached||!composer||!wallpaper?.visible||failed)return false;
-      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth);return true;}
+      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth,!!ac&&includeACLabels);return true;}
       catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
     },
-    setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
+    setGlowPalette(value?:TextPalette,activeGraph=false,activeNode=activeGraph,activeBinder=false,sharedSource=true){palette=value;nodeActive=activeNode;binderActive=activeBinder;sameWallpaper=sharedSource;updateNodeSpread();graphACActive=activeGraph&&!!activeACGlow(activeUiEmission(value));cached=false;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
+    setLabelACActive(active:boolean){labelACActive=active;cached=false;},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
-      height = h;cached=false;cachedDepth=null;
+      height = h;cached=false;updateNodeSpread();cachedDepth=null;
       ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
@@ -56,8 +76,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
     },
     render() {
       cached=false;cachedDepth=null;
-      const nativeWallpaper=Boolean(wallpaper?.visible),glow=appearance.theme==='neon'&&appearance.glow>0;
-      if(composer&&(pipelineWallpaper!==nativeWallpaper||pipelineGlow!==glow))disposeBloom();
+      const nativeWallpaper=Boolean(wallpaper?.visible),glow=appearance.theme==='neon'&&appearance.glow>0,mode=glow?selectedACMode():undefined;
+      if(composer&&(pipelineWallpaper!==nativeWallpaper||pipelineGlow!==glow||pipelineACMode!==mode))disposeBloom();
       if (!failed) {
         try {
           if (!composer) {
@@ -69,31 +89,45 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer = new EffectComposer(renderer, target);
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
-              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
+              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,includeACLabels);ac.configure(palette,width,height);}
               kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
               kernel?.configure?.(palette,width,height);
               bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
-              bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
+              bloom.configure(appearance.glow, appearance.glowSpread);updateNodeSpread();composer.addPass(bloom);
             }
             if(!nativeWallpaper){output = new OutputPass();composer.addPass(output);}
             composer.renderToScreen=!nativeWallpaper;
             composer.setPixelRatio(graphRatio());composer.setSize(width, height);
-            pipelineWallpaper=nativeWallpaper;pipelineGlow=glow;
+            pipelineWallpaper=nativeWallpaper;pipelineGlow=glow;pipelineACMode=mode;
           }
           const {width:graphWidth,height:graphHeight,depthTexture:depth}=composer.readBuffer;
           bindWorldSpatialViewport(graphWidth,graphHeight);
-          if(nativeWallpaper&&wallpaper){
-            const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
-            try{
-              scene.background=null;renderer.setClearColor(0,0);
-              withoutWorldText(camera,()=>wallpaper!.without(()=>composer!.render()));
-            }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
-            // Composite a native-resolution image after graph-only AA/glow. Apply
-            // output colour conversion once, in the wallpaper's final shader.
-            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
-          }else withoutWorldText(camera,()=>composer!.render());
-          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
+          const drawGraph=()=>composer!.render();
+          const renderGraph=()=>defaultMode&&!kernel&&!ac?batches.render(renderer,scene,camera,drawGraph):drawGraph();
+          // Geometry stays fixed while these synchronous passes swap only
+          // layers and materials. Recompute once per frame, even during drag.
+          const auto=scene.matrixWorldAutoUpdate;
+          if(auto&&!renderer.xr?.isPresenting){
+            scene.updateMatrixWorld();
+            scene.matrixWorldAutoUpdate=false;
+          }
+          try{
+            if(nativeWallpaper&&wallpaper){
+              const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+              try{
+                scene.background=null;renderer.setClearColor(0,0);
+                withoutWorldText(camera,()=>wallpaper!.without(renderGraph));
+              }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
+              // Composite a native-resolution image after graph-only AA/glow. Apply
+              // output colour conversion once, in the wallpaper's final shader.
+              wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);
+            }else withoutWorldText(camera,renderGraph);
+            if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
+          }finally{scene.matrixWorldAutoUpdate=auto;}
           cached=nativeWallpaper;cachedDepth=depth;
+          if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
+          else if(renderer.domElement.dataset.worldACFields!==undefined)delete renderer.domElement.dataset.worldACFields;
+          if(!kernelMode){const status=ac?'ac-'+mode:bloom?.nodeSpreadActive?'node-spread':glow?'legacy':'disabled';if(renderer.domElement.dataset.worldGlowMode!==status)renderer.domElement.dataset.worldGlowMode=status;}
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.
@@ -103,8 +137,11 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           }
           return;
         } catch(error) {
-          if(mode||kernelMode)console.warn('Experimental world AC failed',error);
+          if(mode||kernelMode||bloom?.nodeSpreadActive)console.warn('World AC rendering failed',error);
           if(kernelMode)renderer.domElement.dataset.worldGlowMode='render-failed';
+          // If the device rejects the AC shader or target, retry once through
+          // the existing bloom path instead of permanently losing compositing.
+          if(mode||bloom?.nodeSpreadActive){acFailed=true;disposeBloom();renderer.setRenderTarget(null);this.render();return;}
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }
@@ -113,6 +150,6 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
       bindWorldSpatialViewport(outputSize.x,outputSize.y);
       renderer.render(scene, camera);
     },
- dispose(){textCenter.dispose();disposeBloom();}
+ dispose(){batches.dispose();textCenter.dispose();disposeBloom();}
  };
 }

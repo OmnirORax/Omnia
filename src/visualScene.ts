@@ -8,6 +8,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Visual, VisualAsset } from "./graph/assets.ts";
 
+// Register only paintable geometry. Labels and error placeholders keep their
+// native text pass. Late texture/model loads use the latest world binding.
+type GeometryPaint=(material:THREE.Material)=>void;
+const geometryPaint=new WeakMap<THREE.Group,{materials:Set<THREE.Material>;apply?:GeometryPaint}>();
+export function bindVisualGeometry(group:THREE.Group,apply:GeometryPaint){
+  const state=geometryPaint.get(group);
+  if(!state||state.apply===apply)return;
+  state.apply=apply;
+  for(const material of state.materials)apply(material);
+}
+
 /** The owner disposes this group, including late asynchronous asset loads. */
 export function visualObject(
   visual: Visual,
@@ -19,6 +30,13 @@ export function visualObject(
   _rasterFallback=false,
 ) {
   const group = new THREE.Group();
+  const paint:{materials:Set<THREE.Material>;apply?:GeometryPaint}={materials:new Set()};
+  geometryPaint.set(group,paint);
+  const register=(material:THREE.Material)=>{
+    if(paint.materials.has(material))return;
+    paint.materials.add(material);
+    paint.apply?.(material);
+  };
   const restyle: (() => void)[] = [];
   group.userData.setAppearance = (next: typeof appearance) => {
     appearance = next;
@@ -36,7 +54,9 @@ export function visualObject(
   };
   const asset = assets.find((a) => a.id === visual.assetId);
   const plan=asset&&vectorAsset(asset);
-  if(plan&&!visual.character&&!_rasterFallback){const child=vectorGlyph(plan,appearance);group.add(child);restyle.push(()=>child.userData.setAppearance?.(appearance));return group;}
+  if(plan&&!visual.character&&!_rasterFallback){const child=vectorGlyph(plan,appearance);group.add(child);
+    for(const mesh of child.children)if(mesh instanceof THREE.Mesh)register(mesh.material);
+    restyle.push(()=>child.userData.setAppearance?.(appearance));return group;}
   const fallback = () => {
     if (!group.userData.disposed) {
       const label = makeText("?");
@@ -108,7 +128,7 @@ export function visualObject(
         const aspect = dimensions.width / dimensions.height;
         sprite.scale.set(Math.min(1, aspect), Math.min(1, 1 / aspect), 1);
         let hull:ReturnType<typeof imageHull>|undefined;sprite.userData.contentHull=()=>hull??=imageHull(map.image as CanvasImageSource);group.userData.contourVersion=(group.userData.contourVersion??0)+1;
-        group.add(sprite);
+        register(sprite.material);group.add(sprite);
         restyle.push(() => {
           repaint?.(appearance.color);
           sprite.material.color.set(repaint ? "#ffffff" : appearance.color ?? "#ffffff");
@@ -150,6 +170,7 @@ export function visualObject(
         model.traverse(object => {
           if (!(object instanceof THREE.Mesh)) return;
           for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+            register(material);
             const color = "color" in material ? (material.color as THREE.Color).clone() : undefined;
             const opacity = material.opacity;
             const update = () => {

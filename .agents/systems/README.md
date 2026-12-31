@@ -18,3 +18,4 @@ One persistent GitHub parent per system. Open a parent to browse its chronologic
 | windows | [#134](https://github.com/OmnirORax/Omnia/issues/134) |
 | workspace-launcher | [#135](https://github.com/OmnirORax/Omnia/issues/135) |
 | workspace-transfer | [#142](https://github.com/OmnirORax/Omnia/issues/142) |
+| world-input | [#145](https://github.com/OmnirORax/Omnia/issues/145) |

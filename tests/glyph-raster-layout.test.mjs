@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {boundedGlyphMask,glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,intersectGlyphBounds} from '../src/text/glyphRasterLayout.ts';
+import {boundedGlyphMask,glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,intersectGlyphBounds,nativeGlyphPadding} from '../src/text/glyphRasterLayout.ts';
 
 test('ordinary UI panes keep their complete native-resolution mask',()=>{
  const full={x:0,y:0,width:400,height:500},viewport={x:0,y:0,width:400,height:300};
@@ -30,4 +30,28 @@ test('bounded masks still respect device texture limits and native output ratio'
  assert.equal(glyphRasterRatio(mask,2,1024),2);
  const largeViewport={x:0,y:0,width:1800,height:1300};
  assert.ok(glyphRasterRatio(largeViewport,2,4096)<2);
+});
+
+test('F2 expansion trims invisible glow before reducing glyph resolution and restores full padding',()=>{
+ const normal={x:0,y:0,width:850,height:1400},expanded={...normal,width:2560};
+ assert.ok(glyphRasterRatio(glyphMaskWindow(expanded,182,1),1)<1);
+ for(const view of [normal,expanded,normal]){
+  const pad=nativeGlyphPadding(view,182,1);
+  assert.ok(view===normal?pad===182:pad>=0&&pad<182);
+  const mask=glyphMaskWindow(view,pad,1);
+  assert.equal(glyphRasterRatio(mask,1),1);
+  assert.ok(glyphMaskCovers(mask,view,pad));
+ }
+});
+
+test('high DPI and texture-limited windows fall back to DOM ink only while oversized',()=>{
+ const view={x:0,y:0,width:1280,height:720};
+ for(const ratio of [1.25,2]){
+  const pad=nativeGlyphPadding(view,182,ratio);
+  assert.equal(glyphRasterRatio(glyphMaskWindow(view,pad,ratio),ratio),ratio);
+  assert.equal(nativeGlyphPadding({...view,width:3840},182,ratio),undefined);
+  assert.equal(nativeGlyphPadding(view,182,ratio),pad);
+ }
+ assert.equal(nativeGlyphPadding(view,182,1,1024),undefined);
+ assert.equal(nativeGlyphPadding(view,182,3),undefined);
 });

@@ -604,7 +604,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   glowRawHueRow.style.display=usesRawHue?'':'none';glowRawHueRow.style.opacity=available?'':'.42';
   glowRawHueRow.querySelector('input')!.disabled=!numericGlowEditable()||!available||!profiles.some(g=>acTextEmissionEnabled(g)||acTextureGlowEnabled(g));
  });
- const smoothingToggle=checkbox('Smooth glyph colors',()=>glyphSmoothing().enabled,on=>setGlyphSmoothing(on),()=>!!draft);
+ const smoothingToggle=checkbox('Smooth glyph & world colors',()=>glyphSmoothing().enabled,on=>setGlyphSmoothing(on),()=>!!draft);
  const smoothingRow=slider('Smoothing %',0,99,()=>glyphSmoothing().amount,n=>setGlyphSmoothing(glyphSmoothing().enabled,n),{format:n=>Math.round(n)+'%',preview:previewGlyphSmoothing});
  syncs.push(()=>{smoothingRow.querySelector('input')!.disabled=!!draft||!glyphSmoothing().enabled;});
  subscriptions.push(subscribeGlyphSmoothing(sync));

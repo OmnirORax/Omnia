@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {configureACSurface,configureFixedGlyphGlow,glyphGlowActive,configureGlyphMaterials,configureGlyphFields,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
-import {boundedGlyphMask,glyphIntersects,glyphRasterRatio} from '../text/glyphRasterLayout.ts';
+import {boundedGlyphMask,glyphIntersects,nativeGlyphPadding} from '../text/glyphRasterLayout.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
@@ -275,8 +275,10 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const bottom=Math.min(fullMask.y+fullMask.height,pane.clipped?scrollY+owner.clientHeight:Math.ceil(scrollY+innerHeight-y));
     if(right<=left||bottom<=top){show(pane,[]);continue;}
     const viewport={x:left,y:top,width:right-left,height:bottom-top};
-    const bounds=boundedGlyphMask(fullMask,viewport,pane.ratio===undefined?undefined:pane.rasterMask,pad,deviceRatio,edge);
-    const ratio=glyphRasterRatio(bounds,deviceRatio,edge),outputRatio=glyphRasterRatio(viewport,deviceRatio,edge);
+    const maskPad=nativeGlyphPadding(viewport,pad,deviceRatio,edge);
+    if(maskPad===undefined){show(pane,[]);continue;}
+    const bounds=boundedGlyphMask(fullMask,viewport,pane.ratio===undefined?undefined:pane.rasterMask,maskPad,deviceRatio,edge);
+    const ratio=deviceRatio;
     if(pane.rasterMask!==bounds||pane.ratio!==ratio){
      // Preserve complete fragment groups: conceal a DOM element only after all
      // of its runs pass the shared shaping check. No new DOM measurement on scroll.
@@ -305,11 +307,11 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const svgOnly=!fullMask.runs.length&&!!pane.svgRuns?.length;
     const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),patternFill=selectedPatterns.has(leaf),patternContour=!svgOnly&&selectedPatterns.has('textContour'),patternGlow=selectedPatterns.has('glyphGlow');
     const tuning=effectivePaintTuning(palette,leaf,svgOnly?autoIcon:autoText);
-    const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,outputRatio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
+    const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
      autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,effectivePaintTuning(palette,'textContour'),patternFill,patternContour,patternGlow]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
-    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX,screenY,right-left,bottom-top,outputRatio,ratio);
+    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX,screenY,right-left,bottom-top,ratio,ratio);
     output.style.left=`${left+offsetX}px`;output.style.top=`${top+offsetY}px`;
     output.style.width=`${outputWidth}px`;output.style.height=`${outputHeight}px`;
     surface.setSize(pixelWidth,pixelHeight);

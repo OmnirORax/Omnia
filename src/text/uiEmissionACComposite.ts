@@ -49,14 +49,17 @@ export function acEmissionLayer(rgb:readonly number[],coverage=0){
  const color=rgb.map(v=>Math.max(0,Math.min(1,v)));
  return [...color,Math.max(coverage,...color)];
 }
-// AC's display response is the lab's Khronos shoulder without black lift.
-export const acEmissionCompositeGLSL=`
+/** Shared linear source response: apply emission coefficients and optional
+ * radiance cap before the source is accumulated with other emitters. */
+export const acSourceGLSL=`
  vec3 acSource(vec3 rgb,float gain,float uniformIntensity,bool cap){
-  float p=uiPeak(rgb);
+  float p=max(rgb.r,max(rgb.g,rgb.b));
   float q=gain*p+uniformIntensity;
   if(cap)q=min(1.0,q);
   return p>0.0?rgb*(q/p):vec3(q);
- }
+ }`;
+// AC's display response is the lab's Khronos shoulder without black lift.
+export const acEmissionCompositeGLSL=`${acSourceGLSL}
  vec3 acResponse(vec3 rgb,float desaturation){
   float start=.76,p=uiPeak(rgb);
   if(p<=start)return rgb;
@@ -93,4 +96,23 @@ export const acEmissionCompositeGLSL=`
   float a=clamp(max(coverage,max(uiPeak(up),uiPeak(down))),0.0,1.0);
   return vec4(clamp(lit-base*(1.0-a),0.0,a),a);
  }
+`;
+
+// Shared by glyph and sphere emission after propagation.
+export const acEmissionLimitGLSL=`
+  vec3 limitGlowDisplayColor(vec3 rgb,vec3 start){
+   float startPeak=uiPeak(start),peak=uiPeak(rgb);
+   if(peak<=0.0||startPeak<=0.0)return vec3(0.0);
+   float saturation=1.0-min(rgb.r,min(rgb.g,rgb.b))/peak;
+   float startSaturation=1.0-min(start.r,min(start.g,start.b))/startPeak;
+   float value=min(peak,startPeak)*acGlowColorLimit.y;
+   float chromaScale=saturation>0.0?min(saturation,startSaturation)*acGlowColorLimit.x/saturation:0.0;
+   return value*(1.0-(1.0-rgb/peak)*chromaScale);
+  }
+  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
+   if(acGlowColorLimit.x<0.0)return visible;
+   if(mass<=0.0)return vec3(0.0);
+   vec3 start=clamp(displayColour(acResponse(light/mass,acHighlight)),0.0,1.0);
+   return linearColour(limitGlowDisplayColor(clamp(displayColour(visible),0.0,1.0),start));
+  }
 `;

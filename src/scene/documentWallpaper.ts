@@ -173,7 +173,7 @@ type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:numb
 let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
-// Session-wide diagnostic control, with committed state separate from live preview.
+// Shared raw AC color resolution. Geometry, coverage and propagation keep their own resolution.
 type GlyphSmoothing={enabled:boolean;amount:number};
 const GLYPH_SMOOTHING_STORAGE='omnium.glyph-smoothing.1';
 function readGlyphSmoothing():GlyphSmoothing{
@@ -188,12 +188,20 @@ const glyphSmoothingListeners=new Set<()=>void>();
 export const glyphSmoothing=()=>({...smoothing});
 export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
 const smoothingStrength=()=>smoothing.enabled?(smoothingPreview??smoothing.amount):0;
+const colorSourceScale=(rawSource?:boolean)=>rawSource?1-smoothingStrength()/100:1;
+function smoothingChanged(){
+ notifyColorFields();
+ // World materials and packed labels share the asynchronous wallpaper publication.
+ // No source revision bump: the painter only rebuilds when dimensions change.
+ for(const listener of smoothingInvalidations)listener();
+}
+const smoothingInvalidations=new Set<()=>void>();
 // Preserve exact fractional-grid values; only the displayed percentage is rounded.
 const smoothingAmount=(n:number)=>Math.max(0,Math.min(99,n));
 export function previewGlyphSmoothing(amount?:number){
  const before=smoothingStrength();
  smoothingPreview=amount===undefined?undefined:smoothingAmount(amount);
- if(before!==smoothingStrength())notifyColorFields();
+ if(before!==smoothingStrength())smoothingChanged();
 }
 function writeGlyphSmoothing(next:GlyphSmoothing){
  const before=smoothingStrength();
@@ -203,7 +211,7 @@ function writeGlyphSmoothing(next:GlyphSmoothing){
  if(!universalHistory.branches.active&&!universalHistory.branches.transitioning){
   try{localStorage.setItem(GLYPH_SMOOTHING_STORAGE,JSON.stringify(smoothing));}catch{/* Keep the live value for this tab. */}
  }
- if(before!==smoothingStrength())notifyColorFields();
+ if(before!==smoothingStrength())smoothingChanged();
  for(const listener of glyphSmoothingListeners)listener();
 }
 const smoothingOwner='appearance.glyphSmoothing';
@@ -254,7 +262,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const aspect=Number(Math.max(.0001,(bounds.right-bounds.left)*width/(Math.max(1,(bounds.bottom-bounds.top)*height)*uniforms.imageAspect.value)).toPrecision(4));
    const preview=livePreview(),sameSize=previousWidth===width&&previousHeight===height;
    // Coarsen the shared raw color field; glyph coverage stays at native resolution.
-   const scale=Math.min(rawSource ? 1-smoothingStrength()/100 : 1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
+   const scale=Math.min(colorSourceScale(rawSource),Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
@@ -313,6 +321,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
  };
+ const invalidateRaw=()=>{if(available()&&[...frames.values()].some(frame=>frame.rawSource))invalidate();};
+ smoothingInvalidations.add(invalidateRaw);
  listeners.add(demand);
  const previewChanged=()=>{
   if(livePreview())schedule();
@@ -350,7 +360,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   try{
    for(const frame of requested){
     if(!current(frame))return;
-    const frameScale=Math.min(scale,renderer.capabilities.maxTextureSize/Math.max(width,height));
+    const frameScale=Math.min(scale,colorSourceScale(frame.rawSource),renderer.capabilities.maxTextureSize/Math.max(width,height));
     const previousTarget=frame.fieldTarget;
     const w=preview&&previousTarget?previousTarget.width:Math.max(1,Math.floor(width*frameScale));
     const h=preview&&previousTarget?previousTarget.height:Math.max(1,Math.floor(height*frameScale));
@@ -388,6 +398,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   refresh,
   reset(image?:string){sourceImage=fieldSource.image=image;clear(!!uniforms.image.value);refresh();},
   resize(w:number,h:number){if(w!==width||h!==height){width=fieldSource.width=w;height=fieldSource.height=h;clear(true);refresh();}},
-  dispose(){closed=true;if(colorFieldSource===fieldSource){colorFieldSource=undefined;notifyColorFields();}listeners.delete(demand);previewListeners.delete(previewChanged);stopCenter();stopCarrier();quickCapture.dispose();clear();painter.dispose();},
+  dispose(){closed=true;if(colorFieldSource===fieldSource){colorFieldSource=undefined;notifyColorFields();}smoothingInvalidations.delete(invalidateRaw);listeners.delete(demand);previewListeners.delete(previewChanged);stopCenter();stopCarrier();quickCapture.dispose();clear();painter.dispose();},
  };
 }

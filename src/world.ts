@@ -1,10 +1,12 @@
+import {registerNodeBody} from './world/nodeBatches.ts';
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
-import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
-import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
+import {createWorldSpatialPaint,worldPaintConsumerInputs} from './world/spatialMaterialPaint.ts';
+import {worldLabelEmission} from './textureGlow.ts';
+import {effectiveMotifGlow,effectivePaintTuning} from './scene/imageV2Settings.ts';
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
-import {pointCoveredByWindow} from './world/windowOcclusion.ts';
+import {applyWindowCoverage,pointCoveredByWindow,syncWindowConnectors} from './world/windowOcclusion.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
 import {createRenderScheduler} from './world/renderScheduler.ts';
 import {hasOriginDirections} from './core/originDirections.ts';
@@ -68,7 +70,7 @@ import { createWorldNavigator } from './navigation/worldNavigator.ts';
 import { createNavigatorDrive } from './navigation/navigatorDrive.ts';
 import { expansionState, nodeContentVisible } from './graph/nodePresentation.ts';
 import { latticeFrame } from './latticeField.ts';
-import { visualObject, disposeVisual } from './visualScene.ts';
+import {bindVisualGeometry, visualObject, disposeVisual } from './visualScene.ts';
 import { paintSamples } from './omnic/paintStroke.ts';
 import { createPipeline } from './world/render.ts';
 import { label, disposeLabel, labelGeometryKey, updateLabelPaint } from './world/labels.ts';
@@ -101,7 +103,7 @@ type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnl
   transform: (origins:readonly Origin[],rotation:Rotation,pivot: {x:number;y:number;z:number},layout:boolean)=>void;
   navigationSettings:()=>void;
   feedback: (message: string) => void; picking: () => boolean; aiReviewCounts:(origin:Origin,source?:Origin)=>{owner:number;source:number}; subscribeAIReviews?:(listener:()=>void)=>()=>void };
-type Visual = { node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
+type Visual = { layoutVisible:boolean; node: Structure; actual: Structure; anchor: T.Vector3; group: T.Group; host:T.Group; presentation:T.Group; contour:ReturnType<typeof createContentContour>;contourKey:string;contourShapeKey:string;
   body: T.Mesh<T.SphereGeometry, T.MeshPhongMaterial>; slot: T.Mesh; text: ReturnType<typeof label>; caption: string; textKey?:string; object?: T.Group; visualKey?: string; aiBadge?:ReturnType<typeof label>; aiBadgeText?:string; aiBadgeGeometryKey?:string };
 const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
 
@@ -164,12 +166,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.object=visualObject({...visual.actual.visual,assetId:result.asset.id,character:undefined},[result.asset],text=>label(text),request,{},RENDER_BUDGET.omnicTextureEdge);
       if(previousPosition)visual.object.position.copy(previousPosition);
       visual.object.userData.glyphKey=result.key;visual.object.userData.omnic=true;visual.object.userData.motion=result.motion;visual.object.userData.origin=visual.node.origin;visual.object.scale.setScalar(visual.actual.visual?.size??1.4);visual.presentation.add(visual.object);
-      if(!editing&&!result.motion){
-        for(const child of visual.object.children)if(child.userData.vectorGlyph)for(const mesh of child.children)if(mesh instanceof T.Mesh&&!Array.isArray(mesh.material)){
-          visual.object.userData.omnicGlowMaterial=mesh.material;
-          spatialPaint.applyGlow(mesh.material,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow')&&!visual.actual.glowColor);
-        }
-      }
+      bindVisualGeometry(visual.object,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow')?autoGeometry:manualGeometry);
     }
     visual.object.quaternion.identity();return result.motion;
   }
@@ -178,7 +175,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     constrain:(_id,p)=>{const frame=activeAxis();if(!frame)return p;if(!hasOriginDirections(frame))return;const position=axisPoint(world,frame,operationSlot(world,frame,[p.x/scale,p.y/scale,p.z/scale]));return {x:position[0]*scale,y:position[1]*scale,z:position[2]*scale};},
     commit(id, position) { const result = input.park(visuals.get(id)!.node.origin, vector({x:position.x / scale,y:position.y / scale,z:position.z / scale}),drivingOrigins); return geometry(result); },
   });
-  const connectors:{key:string;source:Origin;line:T.Line<T.BufferGeometry,T.LineBasicMaterial>;arrow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}[]=[];
+  const connectors:{key:string;from:T.Group;to:T.Group;source:Origin;line:T.Line<T.BufferGeometry,T.LineBasicMaterial>;arrow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}[]=[];
   const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request(),()=>{if(xrPanel?.active)fullRenderPending=true;else scheduler.request();}),session=createSceneSession(pipeline.wallpaper,input.feedback);
   if(import.meta.env.DEV)Object.assign(window,{omniumRippleAudit:()=>pipeline.wallpaper.rippleMetrics()});
   let fontRevision=0,pushDirty=false,pushSignature='',pushRevision=0,relocationPin:string|undefined;const relocating=new Set<string>();
@@ -186,7 +183,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   const displayed=(v:Visual)=>v.group.getWorldPosition(new T.Vector3());
   function refreshContours(){
     for(const v of visuals.values()){
-      const content=v.group.visible&&(v.text.visible||!!v.object?.visible);
+      const content=v.layoutVisible&&(v.text.visible||!!v.object?.visible);
       if(!content){v.contour.outline.visible=v.contour.hit.visible=false;continue;}
       const signature=JSON.stringify([v.text.visible,v.text.material.map?.uuid,v.text.scale.toArray(),v.text.position.toArray(),v.object?.visible,v.object?.userData.glyphKey,v.object?.userData.contourVersion,v.object?.scale.toArray(),scale]);
       if(signature!==v.contourKey){
@@ -201,22 +198,31 @@ export function createWorld(host: HTMLElement, input: Input) {
     if(!pushDirty||gesture||navigation.active||drive.active||nudging.active||connectorDrag||boundRotation.active)return;
     pushDirty=false;camera.updateMatrixWorld();
     const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
+    // With only spheres there is no contour collision to solve. Avoid
+    // building a 32-point envelope per node. Clear any previous offsets.
+    let content=false;
+    for(const v of visuals.values())if(v.layoutVisible&&v.contour.outline.visible){content=true;break;}
+    if(!content){
+      for(const v of visuals.values())v.host.position.set(0,0,0);
+      pushRevision++;relocationPin=undefined;
+      refreshWindowOcclusion();connections();rebuildPicks();return true;
+    }
     const unit=(v:Visual)=>Math.max(.00001,-v.group.position.clone().applyMatrix4(camera.matrixWorldInverse).z)*2*Math.tan(T.MathUtils.degToRad(camera.fov/2))/height;
     const bodies:ContourBody[]=[],units=new Map<string,number>(),fixed=new Set([...input.committedSelection().map(key),...(world.axes??[]).flatMap(frame=>frame.ends.map(key))]);
-    for(const [id,v]of visuals){if(!v.group.visible)continue;const p=v.group.position.clone().project(camera);if(p.z< -1||p.z>1)continue;
+    for(const [id,v]of visuals){if(!v.layoutVisible)continue;const p=v.group.position.clone().project(camera);if(p.z< -1||p.z>1)continue;
       const u=unit(v),points=v.contour.outline.visible?v.contour.points:contentEnvelope([{x:0,y:0}],scale*.5,32);
       bodies.push({id,fixed:fixed.has(id),passive:!v.contour.outline.visible,x:(p.x+1)*width/2,y:(1-p.y)*height/2,points:points.map(q=>({x:q.x/u,y:-q.y/u}))});units.set(id,u);
     }
     // Expansion is anchored to the selected node's canonical position. A
     // previous display offset or an unrelated hovered node cannot move its root.
-    const activeId=relocationPin??(input.committedSelection().length?key(input.committedSelection().at(-1)!):undefined),active=activeId?visuals.get(activeId):undefined,pinned=active?.group.visible?active.group.position.clone().project(camera):undefined;
+    const activeId=relocationPin??(input.committedSelection().length?key(input.committedSelection().at(-1)!):undefined),active=activeId?visuals.get(activeId):undefined,pinned=active?.layoutVisible?active.group.position.clone().project(camera):undefined;
     const pin=active&&pinned&&units.has(activeId!)?{id:activeId!,x:(pinned.x+1)*width/2,y:(1-pinned.y)*height/2}:undefined;
     const hasContent=bodies.some(b=>visuals.get(b.id)!.contour.outline.visible),positions=hasContent?pushContours(bodies,pin,0):new Map();
     const right=new T.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new T.Vector3(0,1,0).applyQuaternion(camera.quaternion);
     for(const v of visuals.values())v.host.position.set(0,0,0);
     for(const body of bodies){const point=positions.get(body.id);if(!point)continue;const v=visuals.get(body.id)!,u=units.get(body.id)!;v.host.position.copy(right).multiplyScalar((point.x-body.x)*u).addScaledVector(up,(body.y-point.y)*u);}
     pushRevision++;relocationPin=undefined;
-    connections();rebuildPicks();
+    refreshWindowOcclusion();connections();rebuildPicks();return true;
   }
   let contentsFaceCamera=false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -226,7 +232,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(gesture?.mode==='move'||drive.active||relocating.size)refreshWindowOcclusionAndPresent();
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
       for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const marked=selectionMarked(id);if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
-      for (const child of edges.children) if (child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
+      for (const child of edges.children) if (child.visible && child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
         const [a,b] = child.userData.ends as T.Vector3[], p = a.clone().project(camera), q = b.clone().project(camera);
         let angle = Math.atan2((q.x - p.x) * camera.aspect, q.y - p.y); const reversed = angle > Math.PI / 2 || angle < -Math.PI / 2;
         if (reversed) angle += angle > 0 ? -Math.PI : Math.PI; child.quaternion.copy(camera.quaternion).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),angle));
@@ -239,7 +245,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       for(const visual of visuals.values())if(visual.object?.userData.omnic&&visual.object.visible)visual.object.quaternion.identity();
       refreshContours();resolveContentPush();
       const outlinePulse=reduced.matches?.5:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);outline.material.opacity=1;}
+      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);}
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
       const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
@@ -293,35 +299,38 @@ export function createWorld(host: HTMLElement, input: Input) {
   function rebuildPicks() {
     picks = [...axisView.picks];
     for (const [id, visual] of visuals) if (visual.group.visible && !drive.owns(id)) { picks.push(visual.contour.hit.visible?visual.contour.hit:visual.slot); }
-    for (const child of edges.children) if (child.userData.edge) picks.push(child);
+    for (const child of edges.children) if (child.visible&&child.userData.edge) picks.push(child);
   }
   function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=connector.arrow.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);for(const mesh of [connector.line,connector.arrow])spatialPaint.apply(mesh.material,!active&&connector.line.userData.spatialAutomatic,connector.line.userData.spatialBrightness,'binders');}}request();}
   let movementVisible=false;
   let visibleGraph=false;
-  const windowOccludedNodes=new Set<string>();
-  function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
+  function refreshNodeVisibility(){
+    movementVisible=drive.active||relocating.size>0;
+    axisView.setVisible(!isolation.hidesAll||movementVisible);
+    for(const visual of visuals.values())visual.layoutVisible=visibility(visual.node);
+    refreshWindowOcclusion();
+  }
+  const projectedCenter=new T.Vector3();
   function refreshWindowOcclusion(){
-    camera.updateMatrixWorld();
-    const canvasRect=canvas.getBoundingClientRect();
-    const windows=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).flatMap(root=>{
-      const style=getComputedStyle(root),rect=root.getBoundingClientRect();
-      return style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0||!root.getClientRects().length||rect.width<=0||rect.height<=0?[]:[{left:rect.left,top:rect.top,width:rect.width,height:rect.height}];
-    });
-    const next=new Set<string>();
-    if(windows.length){
-      const projected=new T.Vector3(),viewport={left:canvasRect.left,top:canvasRect.top,width:canvasRect.width,height:canvasRect.height};
-      for(const [id,visual] of visuals){
-        visual.body.getWorldPosition(projected).project(camera);
-        if(pointCoveredByWindow(projected,viewport,windows))next.add(id);
-      }
+    const windows:DOMRect[]=[];
+    for(const root of observedWindowRoots.keys()){
+      const style=getComputedStyle(root);
+      if(style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0)continue;
+      const rect=root.getBoundingClientRect();
+      if(rect.width>0&&rect.height>0)windows.push(rect);
     }
-    if(next.size===windowOccludedNodes.size&&[...next].every(id=>windowOccludedNodes.has(id)))return false;
-    windowOccludedNodes.clear();for(const id of next)windowOccludedNodes.add(id);
-    return true;
+    const viewport=windows.length?canvas.getBoundingClientRect():undefined;
+    if(viewport)camera.updateMatrixWorld();
+    const result=applyWindowCoverage(visuals.values(),visual=>!!viewport&&
+      pointCoveredByWindow(visual.body.getWorldPosition(projectedCenter).project(camera),viewport,windows));
+    visibleGraph=result.visible;
+    return result.changed;
   }
   function refreshWindowOcclusionAndPresent(){
     if(!worldReady||!refreshWindowOcclusion())return false;
-    refreshNodeVisibility();connections();presentation();return true;
+    syncWindowConnectors(connectors,edgeCaptions);
+    rebuildPicks();request();
+    return true;
   }
   const observedWindowRoots=new Map<HTMLElement,MutationObserver>();
   const windowBoundsObserver=new ResizeObserver(()=>refreshWindowOcclusionAndPresent());
@@ -335,14 +344,24 @@ export function createWorld(host: HTMLElement, input: Input) {
     }
     refreshWindowOcclusionAndPresent();
   }
-  const windowRegistryObserver=new MutationObserver(syncRegisteredWindows);
+  const windowRegistryObserver=new MutationObserver(records=>{
+    // Text edits and cursor readouts also mutate document.body. Only rescan
+    // when an actual window enters, leaves, or changes registration.
+    for(const record of records){
+      if(record.type==='attributes'){syncRegisteredWindows();return;}
+      for(const list of [record.addedNodes,record.removedNodes])for(const node of list){
+        if(node instanceof Element&&(node.hasAttribute('data-registered-window')||node.querySelector('[data-registered-window]')||observedWindowRoots.has(node as HTMLElement))){
+          syncRegisteredWindows();return;
+        }
+      }
+    }
+  });
   windowRegistryObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-registered-window']});
   syncRegisteredWindows();
   window.addEventListener('resize',refreshWindowOcclusionAndPresent);
   window.addEventListener('scroll',refreshWindowOcclusionAndPresent,true);
   window.visualViewport?.addEventListener('resize',refreshWindowOcclusionAndPresent);
   window.visualViewport?.addEventListener('scroll',refreshWindowOcclusionAndPresent);
-  refreshWindowOcclusion();
   let aiContextStates=new Map<string,ConnectedChatIndicators>();
   let aiBadgeTexts=new Map<string,string>();
   let aiStatusWorld:World|undefined;
@@ -392,15 +411,15 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(text){visual.aiBadge=label(text,textPaint);visual.aiBadge.scale.multiplyScalar(.45);visual.aiBadge.userData.requestRender=request;visual.presentation.add(visual.aiBadge);}
       visual.aiBadgeText=text;visual.aiBadgeGeometryKey=geometryKey;
     }
-    if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);visual.aiBadge.visible=visual.group.visible;}
+    if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);visual.aiBadge.visible=visual.layoutVisible;}
   }
   function presentation() {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
     for (const [id,v] of visuals) {
       const chosen=selectedKeys.has(id),show=nodeContentVisible(retained,id,world.settings?.names,chosen,hover===id,relocating.has(id)||drive.owns(id));
       v.text.visible=!!v.caption.trim()&&show&&v.actual.visual?.showText!==false;
-      if(v.aiBadge)v.aiBadge.visible=!!v.aiBadgeText&&v.group.visible;
-      if(v.group.visible&&show)glyph(v,performance.now());
+      if(v.aiBadge)v.aiBadge.visible=!!v.aiBadgeText&&v.layoutVisible;
+      if(v.layoutVisible&&show)glyph(v,performance.now());
       if(v.object)v.object.visible=show;
       if(!show&&v.object?.userData.omnic){v.presentation.remove(v.object);disposeVisual(v.object);v.object=undefined;}
       const glyphVisible=!!v.object?.visible,textVisible=v.text.visible;
@@ -408,9 +427,11 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(v.object)v.object.position.y=glyphVisible&&textVisible?(v.text.scale.y+.3)/2:0;
       v.body.visible=!(textVisible||glyphVisible);v.contour.outline.material.color.set(v.actual.color);
     }
-    const signature=JSON.stringify([world.activeAxis,(world.axes??[]).map(frame=>frame.ends),input.committedSelection().map(key),[...visuals].map(([id,v])=>[id,v.group.visible,v.group.position.toArray(),v.text.visible,!!v.object?.visible,v.caption,v.textKey,v.visualKey])]);
+    const signature=JSON.stringify([world.activeAxis,(world.axes??[]).map(frame=>frame.ends),input.committedSelection().map(key),[...visuals].map(([id,v])=>[id,v.layoutVisible,v.group.position.toArray(),v.text.visible,!!v.object?.visible,v.caption,v.textKey,v.visualKey])]);
     if(signature!==pushSignature){pushSignature=signature;pushDirty=true;}
-    refreshContours();rebuildPicks();request();
+    refreshContours();
+    rebuildPicks();
+    request();
   }
   const edgeCaptions=new Map<string,{mesh:ReturnType<typeof label>;geometryKey:string}>();
   function clearEdges() {
@@ -421,18 +442,22 @@ export function createWorld(host: HTMLElement, input: Input) {
     }
   }
   const spatialPaint=createWorldSpatialPaint();
+  const autoGeometry=(material:T.Material)=>spatialPaint.applyGlow(material,true);
+  const manualGeometry=(material:T.Material)=>spatialPaint.applyGlow(material,false);
   const manualSurface=(node:Structure)=>!!(node.colorOverride||node.variantOf&&node.overrides?.includes('color')||node.color!==defaults.color);
   const automaticSurface=(candidate:World,node:Structure)=>
     ruleAuto(candidate.appearance?.imageColors?.default,'nodes')&&!manualSurface(node);
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
-    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined);
+    const nodeGlow=ruleAutoGlow(rule,'nodeGlow'),binderGlow=ruleAutoGlow(rule,'binderGlow');
     const selectedPatterns=patternSourceTargets(rule,candidate.appearance?.text?.palette,['nodes','binders','nodeGlow','binderGlow']);
-    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns);
+    pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined,nodeGlow||binderGlow,nodeGlow,binderGlow,
+      selectedPatterns.has('nodeGlow')===selectedPatterns.has('binderGlow'));
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns,{nodeGlow,binderGlow});
   }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
-    if (!aVisual?.group.visible || !bVisual?.group.visible) return;
+    if (!aVisual?.layoutVisible || !bVisual?.layoutVisible) return;
     const active = selectedEdges.some(value => JSON.stringify(value) === JSON.stringify(edge));
     const ac=nodeCenter(aVisual),bc=nodeCenter(bVisual),direction=bc.clone().sub(ac).normalize(),a=nodeEdge(aVisual,bc),b=nodeEdge(bVisual,ac),length=b.clone().sub(a).dot(direction);if(length<1e-6)return;
     const paint=readPaint(source);
@@ -449,7 +474,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const displayText=aiEdgeText(edge)??text;
     if(displayText)updateEdgeCaption(edge,displayText,a,b,textPaint);
     line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;line.userData.spatialAutomatic=automatic;line.userData.spatialBrightness=sourcePaint.brightness;
-    connectors.push({key:JSON.stringify(edge),source:source.origin,line,arrow});
+    connectors.push({key:JSON.stringify(edge),from:aVisual.group,to:bVisual.group,source:source.origin,line,arrow});
   }
   function aiEdgeText(edge:Edge){
     if(edge.kind!=='relationship')return undefined;
@@ -477,16 +502,18 @@ export function createWorld(host: HTMLElement, input: Input) {
       const edge=mesh.userData.edge as Edge,caption=aiEdgeText(edge);if(caption===undefined)continue;
       const [a,b]=mesh.userData.ends as [T.Vector3,T.Vector3];updateEdgeCaption(edge,caption,a,b,textPaint);
     }
+    syncWindowConnectors(connectors,edgeCaptions);
     rebuildPicks();request();
   }
   function connections() {
     clearEdges();
     const readPaint=connectorPaintReader(world),textPaint=worldTextPaint(world);
     for(const edge of worldConnections(world,prepared))connection(edge.source,edge.target,edge.text,edge.edge,readPaint,textPaint);
+    syncWindowConnectors(connectors,edgeCaptions);
     for(const [id,cached]of edgeCaptions)if(cached.mesh.parent!==edges){disposeLabel(cached.mesh);edgeCaptions.delete(id);}
   }
   function visibility(node: Structure) {
-    return !windowOccludedNodes.has(key(node.origin))&&nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
+    return nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
   }
   function styleVisual(visual:Visual,actual:Structure,textPaint:Paint,candidate:World,inheritedNode:Structure){
     visual.actual=actual;updateLabelPaint(visual.text,textPaint);if(visual.aiBadge)updateLabelPaint(visual.aiBadge,textPaint);
@@ -497,16 +524,17 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(visual.contour.outline.material,automatic,actual.brightness);
     const autoGlow=ruleAutoGlow(candidate.appearance?.imageColors?.default,'nodeGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
-    const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
-    if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow&&!actual.glowColor);
-    updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*(1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency),actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
+    if(visual.object)bindVisualGeometry(visual.object,autoGlow?autoGeometry:manualGeometry);
+    const carrierOpacity=1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency;
+    visual.contour.outline.material.opacity=carrierOpacity;
+    updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*carrierOpacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
     visual.group.userData.glowIntensity=actual.glow??defaults.glow;visual.group.userData.glowColor=actual.glowColor;
   }
   let pendingAppearance:World|undefined,renderedAppearanceInputs:readonly unknown[]|undefined;
   function appearanceInputs(candidate:World){
    const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
    const {palette,...text}=appearance?.text??{};
-   return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
+   return [candidate.nodes,appearance?.nodes,text,worldPaintConsumerInputs(palette),
     rule?.enabled,rule?.paintLocks,rule?.acChannels,rule?.imageV2?.motifMapping,rule?.imageV2?.motifChannels,
     ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
     Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;
@@ -530,9 +558,11 @@ export function createWorld(host: HTMLElement, input: Input) {
     renderedAppearanceInputs=inputs;
     updateSpatialField(candidate);
     const inherit=createInheritanceReader(candidate);
-    const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
-    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const inheritedNode=inherit(node),actual=resolveNodeAppearance(candidate,inheritedNode);styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))),candidate,inheritedNode);}
     const text=worldTextPaint(candidate);
+    let labelAC=!text.fixedGlow&&!!effectiveMotifGlow(text.palette??text.fieldPalette,'textGlow');
+    const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
+    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const inheritedNode=inherit(node),actual=resolveNodeAppearance(candidate,inheritedNode);styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))),candidate,inheritedNode);labelAC ||= !!worldLabelEmission(visual.text.material)?.settings;}
+    pipeline.setLabelACActive(labelAC);
     for(const cached of edgeCaptions.values())updateLabelPaint(cached.mesh,text);
     const readPaint=connectorPaintReader(candidate);
     for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);connector.line.userData.baseOpacity=paint.opacity;connector.line.userData.baseColor=paint.color;for(const mesh of [connector.line,connector.arrow]){mesh.material.opacity=connector.line.userData.highlighted?1:paint.opacity;mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;spatialPaint.applyGlow(mesh.material,ruleAutoGlow(candidate.appearance?.imageColors?.default,'binderGlow'),'binderGlow');mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);connector.line.userData.spatialAutomatic=paint.spatialAutomatic;connector.line.userData.spatialBrightness=paint.brightness;spatialPaint.apply(mesh.material,!connector.line.userData.highlighted&&paint.spatialAutomatic,paint.brightness,'binders');} }
@@ -552,14 +582,16 @@ export function createWorld(host: HTMLElement, input: Input) {
     for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if(visual.aiBadge)disposeLabel(visual.aiBadge);if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
     updateSpatialField(next);
     updateAIIndicators(next);
-    const inherit=createInheritanceReader(next);
+    const inherit=createInheritanceReader(next),text=worldTextPaint(next);
+    let labelAC=!text.fixedGlow&&!!effectiveMotifGlow(text.palette??text.fieldPalette,'textGlow');
     for (const node of next.nodes) {
       const inheritedNode=inherit(node),actual = resolveNodeAppearance(next,inheritedNode), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
       let visual=visuals.get(id);
       if (!visual) {
         const host=new T.Group(),group=new T.Group(),presentation=new T.Group(),body=new T.Mesh(sphere,atomicCarrierMaterial(actual.color)),slot=new T.Mesh(sphere,slotMaterial),text=label(caption,textPaint);text.userData.requestRender=request;
+        registerNodeBody(body);
         const contour=createContentContour();contour.hit.userData.origin=node.origin;
-        presentation.add(text,contour.outline,contour.hit);group.add(body,slot,presentation);host.add(group);scene.add(host);visual={node,actual,anchor:group.position,group,host,presentation,body,slot,text,caption,textKey,contour,contourKey:'',contourShapeKey:''};visuals.set(id,visual);
+        presentation.add(text,contour.outline,contour.hit);group.add(body,slot,presentation);host.add(group);scene.add(host);visual={layoutVisible:false,node,actual,anchor:group.position,group,host,presentation,body,slot,text,caption,textKey,contour,contourKey:'',contourShapeKey:''};visuals.set(id,visual);
 
       }
       if (visual.caption!==caption || visual.textKey!==textKey) { visual.presentation.remove(visual.text);disposeLabel(visual.text);visual.text=label(caption,textPaint);visual.text.userData.requestRender=request;visual.presentation.add(visual.text);visual.caption=caption; }
@@ -573,11 +605,12 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       visual.node=node;visual.group.quaternion.set(node.orientation?.x??0,node.orientation?.y??0,node.orientation?.z??0,node.orientation?.w??1);visual.group.position.copy(new T.Vector3(...vector(cellPoint(grid.cells.get(id)!,scale))));
       visual.body.scale.setScalar(scale);visual.slot.scale.setScalar(scale);
-      styleVisual(visual,actual,textPaint,next,inheritedNode);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
+      styleVisual(visual,actual,textPaint,next,inheritedNode);labelAC ||= !!worldLabelEmission(visual.text.material)?.settings;visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
       visual.group.visible=true;
     }
+    pipeline.setLabelACActive(labelAC);
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
-    refreshWindowOcclusion();refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
+    refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
   const navigatorOffset = new T.Vector3();
@@ -709,13 +742,19 @@ export function createWorld(host: HTMLElement, input: Input) {
     if(altPreview&&event.button===0){event.preventDefault();event.stopImmediatePropagation();paintPoint({x:event.clientX,y:event.clientY});altPreview=false;finishPaint();return;}
     if(altPreview){finishPaint(true);altPreview=false;}
     if(axisPicking&&event.button===0){axisPicking.pointer=event.pointerId;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);return;}
-    const initial=pointed({x:event.clientX,y:event.clientY},undefined,event.shiftKey&&!event.ctrlKey&&!event.metaKey);if(alignment&&event.button===2&&!event.altKey&&initial.origin)finishAlignment();if(alignment&&event.button===2){event.preventDefault();event.stopImmediatePropagation();if(event.button===2){alignment.pointer=event.pointerId;controls.enabled=false;canvas.setPointerCapture(event.pointerId);}return;}if(alignment){event.preventDefault();event.stopImmediatePropagation();if(event.button===0)finishAlignment(true);return;}if(event.button!==2&&startsConnector(event,!!initial.origin,input.picking())){beginConnector(event,initial.origin!);return;}
+    const p={x:event.clientX,y:event.clientY};
+    const nodesOnly=event.shiftKey&&!event.ctrlKey&&!event.metaKey;
+    // Only alignment and Shift-connector gestures need a hit before
+    // navigation and nudge cancellation can change the pick list.
+    const initial=alignment||nodesOnly?pointed(p,undefined,nodesOnly):{};
+    if(alignment&&event.button===2&&!event.altKey&&initial.origin)finishAlignment();if(alignment&&event.button===2){event.preventDefault();event.stopImmediatePropagation();if(event.button===2){alignment.pointer=event.pointerId;controls.enabled=false;canvas.setPointerCapture(event.pointerId);}return;}if(alignment){event.preventDefault();event.stopImmediatePropagation();if(event.button===0)finishAlignment(true);return;}if(event.button!==2&&startsConnector(event,!!initial.origin,input.picking())){beginConnector(event,initial.origin!);return;}
     if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}lastPoint={x:event.clientX,y:event.clientY};
     if(event.button===2){ghost.visible=false;axisView.setCoordinatesVisible(false);cancelDrive();navigation.begin(event,{...NAV_DEFAULTS,...world.settings?.navigation,actor:'camera',...(event.shiftKey?{mode:'orbit' as const,pivot:'focus' as const}:{}),...(pointOfView?{mode:'look' as const}:{})});}
     nudging.finish(true);held.clear();secondary.cancel();secondarySurface=undefined;
     if(omnicGesture&&omnicGesture.id===event.pointerId){const point=editPoint(event,omnicGesture.surface);if(point)omnicGesture.surface.down(point,event);event.preventDefault();event.stopImmediatePropagation();return;}
-    if(!creating&&omnic?.origin&&omnic.worldInput!==false&&!drive.active&&!input.picking()){const hit=pointed({x:event.clientX,y:event.clientY}),point=hit.origin&&sameOrigin(hit.origin,omnic.origin)?editPoint(event,omnic,true):undefined;if(point){omnicGesture={surface:omnic,id:event.pointerId,bounds:{...omnic.bounds}};if(event.button===2)secondarySurface={surface:omnic,released:false,context:false};controls.enabled=false;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);omnic.down(point,event);return;}}
-    const p={x:event.clientX,y:event.clientY},hit=pointed(p),range=event.button===0&&(event.ctrlKey||event.metaKey),moving=false;
+    const hit=pointed(p);
+    if(!creating&&omnic?.origin&&omnic.worldInput!==false&&!drive.active&&!input.picking()){const point=hit.origin&&sameOrigin(hit.origin,omnic.origin)?editPoint(event,omnic,true):undefined;if(point){omnicGesture={surface:omnic,id:event.pointerId,bounds:{...omnic.bounds}};if(event.button===2)secondarySurface={surface:omnic,released:false,context:false};controls.enabled=false;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);omnic.down(point,event);return;}}
+    const range=event.button===0&&(event.ctrlKey||event.metaKey),moving=false;
     let mode:Gesture['mode']=range?'range':drive.active&&event.button===0?'drive':event.button===0&&hit.origin&&!creating&&!input.picking()&&!event.altKey&&!event.shiftKey?'pickup':moving?'move':'view';
     if(event.button===0&&creating&&!range&&!input.picking()){
       cancelDrive();mode='paint';const paint=nodePaint(world);
@@ -738,8 +777,14 @@ export function createWorld(host: HTMLElement, input: Input) {
     inputFrame=0;if(boundRotation.active||alignment)return;if(originPick){ghost.visible=true;const pick=originPick,p=lastPoint;if(p){const rect=canvas.getBoundingClientRect();let distance=144;pick.choice=undefined;camera.updateMatrixWorld();for(const slot of pick.slots){const screen=new T.Vector3(...slot).multiplyScalar(scale).project(camera);if(screen.z< -1||screen.z>1)continue;const d=Math.pow(rect.left+(screen.x+1)*rect.width/2-p.x,2)+Math.pow(rect.top+(1-screen.y)*rect.height/2-p.y,2);if(d<distance){distance=d;pick.choice=slot;}}axisView.coordinates(world,activeAxis(),pick.choice,p);}request();return;}if(connectorDrag)return;const p=lastPoint;if(!p)return;const g=gesture;if(!pointerInside&&!g&&!axisPicking){ghost.visible=false;axisView.setCoordinatesVisible(false);return;}
     if(axisPicking){const hit=pointed(p).origin;if(axisPicking.first){const a=locatePosition(axisPicking.first),b=hit&&locatePosition(hit);if(a&&b){try{const first=key(axisPicking.first),second=key(hit!);if(!axisPlanCache||axisPlanCache.world!==world||axisPlanCache.first!==first||axisPlanCache.second!==second)axisPlanCache={world,first,second,plan:planAxis(world,axisPicking.first,hit!,axisPicking.up)};const plan=axisPlanCache.plan;axisView.preview(a,plan.targets.get(key(hit!)),scale);}catch{axisView.preview(a,b,scale,false);}}else axisView.preview(a,xyz(at(p).divideScalar(scale)),scale);}request();return;}
     axisView.setCoordinatesVisible(coordinatesVisible&&(!g||g.mode==='paint'||g.mode==='move'));if(g&&g.mode!=='paint'&&!(g.mode==='move'&&(g.landing||g.groupLanding)))ghost.visible=false;
+    // Once panning owns the drag, the coordinate readout is hidden and
+    // neither hover nor selection consumes a hit. Keep release state current.
+    if(g){
+      g.end=p;g.dragged ||= Math.hypot(p.x-g.start.x,p.y-g.start.y)>=4;
+      if(g.dragged&&g.mode==='view')return;
+    }
     const frame=activeAxis(),hitPoint=pointed(p).origin;axisView.coordinates(world,frame,hitPoint?locatePosition(hitPoint):frame?xyz(axisPlanePoint(p,frame).divideScalar(scale)):undefined,p);
-    if(g){g.end=p;g.dragged ||= Math.hypot(p.x-g.start.x,p.y-g.start.y)>=4;
+    if(g){
       if(g.mode==='paint')return;
       if(g.mode==='pickup'&&g.dragged&&g.origin){if(!drive.active)mount(g.origin,g.start,g.origins);aimNavigator(p);return;}
       if(g.dragged&&g.mode==='move'){
@@ -760,7 +805,6 @@ export function createWorld(host: HTMLElement, input: Input) {
         if(g.landing?.point)axisView.coordinates(world,activeAxis(),g.landing.point,p);edges.visible=false;request();return;
       }
       if(g.dragged&&g.mode==='range'){rectangle.hidden=false;Object.assign(rectangle.style,{left:`${Math.min(g.start.x,p.x)}px`,top:`${Math.min(g.start.y,p.y)}px`,width:`${Math.abs(p.x-g.start.x)}px`,height:`${Math.abs(p.y-g.start.y)}px`});if(g.dimension===1)Object.assign(rectangle.style,{left:`${g.start.x}px`,top:`${g.start.y}px`,width:`${Math.hypot(p.x-g.start.x,p.y-g.start.y)}px`,height:'1px',transformOrigin:'0 0',transform:`rotate(${Math.atan2(p.y-g.start.y,p.x-g.start.x)}rad)`});else rectangle.style.transform='none';previewRange(g);return;}
-      if(g.dragged&&g.mode==='view')return;
     }
     if(connectionSource){
       if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;request();}

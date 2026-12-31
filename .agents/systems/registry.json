@@ -23,6 +23,10 @@
     "description": "Shared appearance, auto-color, glyph enrollment and glow.",
     "issue": 132
   },
+  "world-input": {
+    "description": "World canvas pointer gestures, camera controls, picking and selection dispatch. Owners: src/world.ts, src/cameraPointer.ts and world input handlers in src/main.ts.",
+    "issue": 145
+  },
   "workspace-launcher": {
     "description": "Historical revision launcher and localhost connection policy.",
     "issue": 135

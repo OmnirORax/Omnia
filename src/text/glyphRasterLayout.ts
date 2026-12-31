@@ -9,14 +9,26 @@ export function glyphMaskCovers(mask:GlyphBounds,viewport:GlyphBounds,pad:number
  return viewport.x-pad>=mask.x&&viewport.y-pad>=mask.y&&
   viewport.x+viewport.width+pad<=mask.x+mask.width&&viewport.y+viewport.height+pad<=mask.y+mask.height;
 }
-export function glyphMaskMargin(viewport:GlyphBounds,pad:number,deviceRatio:number,maxTextureSize=MAX_EDGE){
- const ratio=Math.min(deviceRatio,2);
- const width=viewport.width+2*pad,height=viewport.height+2*pad;
- const pixelBudget=MAX_PIXELS/(ratio*ratio);
- // Reduce overscan before reducing the resolution of visible text.
- const areaRoom=(Math.sqrt((width-height)**2+4*pixelBudget)-width-height)/2;
+function glyphExpansionRoom(width:number,height:number,ratio:number,maxTextureSize:number){
+ const areaRoom=(Math.sqrt((width-height)**2+4*MAX_PIXELS/(ratio*ratio))-width-height)/2;
  const edgeRoom=Math.min(MAX_EDGE,maxTextureSize)/ratio-Math.max(width,height);
- return Math.max(1,Math.min(SCROLL_MARGIN,Math.floor(Math.min(areaRoom,edgeRoom)/3)));
+ return Math.floor(Math.min(areaRoom,edgeRoom));
+}
+
+// Only the viewport is visible. Trim offscreen glow before sacrificing glyph
+// resolution, reserving room for scrolling and the mask's alignment margin.
+export function nativeGlyphPadding(view:GlyphBounds,pad:number,ratio:number,maxTextureSize=MAX_EDGE){
+ if(ratio>2)return undefined;
+ const room=glyphExpansionRoom(view.width,view.height,ratio,maxTextureSize);
+ // glyphMaskWindow adds three margins of at least one CSS pixel.
+ if(room<3)return undefined;
+ if(room>=2*pad+3)return pad;
+ const scrollMargin=16;
+ return Math.max(0,Math.floor((room-3*scrollMargin)/2));
+}
+export function glyphMaskMargin(viewport:GlyphBounds,pad:number,deviceRatio:number,maxTextureSize=MAX_EDGE){
+ const room=glyphExpansionRoom(viewport.width+2*pad,viewport.height+2*pad,Math.min(deviceRatio,2),maxTextureSize);
+ return Math.max(1,Math.min(SCROLL_MARGIN,Math.floor(room/3)));
 }
 export function glyphMaskWindow(viewport:GlyphBounds,pad:number,deviceRatio:number,maxTextureSize=MAX_EDGE){
  const margin=glyphMaskMargin(viewport,pad,deviceRatio,maxTextureSize);
