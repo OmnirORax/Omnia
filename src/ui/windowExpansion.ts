@@ -49,10 +49,12 @@ function naturalWindowBounds(root:HTMLElement):{bounds:Rect;maxWidth:string;maxH
  return {bounds:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},maxWidth,maxHeight};
 }
 
-/** Two-state cycle: centered normal-size window <-> maximum unobstructed space. */
+/** Three-state cycle: normal, unobstructed expansion, full viewport cover. */
 export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:(before:string)=>void){
  let expanded=false,normalBounds:Rect|undefined,normalMaxWidth:string|undefined,normalMaxHeight:string|undefined;
  return ()=>{
+  const exitingCover=temporaryExpansion?.cover&&temporaryExpansion.root===root;
+  if(temporaryExpansion)restoreCollateralExpansion();
   const view=viewport(),current=root.getBoundingClientRect();
   const neighbors=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
    .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
@@ -63,6 +65,7 @@ export function createWindowExpansion(root:HTMLElement,viewport:()=>Rect,record:
   // expanded rectangle remains in the DOM. Recover the normal size from CSS
   // when no pre-expansion geometry was captured in this page lifetime.
   const collapsing=expanded||same(current,available);
+  if(collapsing&&!exitingCover){temporarilyExpand(root,view,visibleExpansionSiblings(root),true);return;}
   const natural=collapsing&&!normalBounds?naturalWindowBounds(root):undefined;
   const normal=normalBounds??natural?.bounds??current;
   const target=collapsing?centeredWindowBounds(available,{...normal,width:view.width/3}):available;
@@ -127,7 +130,8 @@ export function collateralWindowBounds(source:Rect,target:Rect,others:readonly R
 }
 let selectedExpansion:HTMLElement|undefined;
 let temporaryExpansion:{root:HTMLElement;geometry:string;hidden:HTMLElement[];cover:boolean}|undefined;
-export function restoreCollateralExpansion():boolean{
+export function restoreCollateralExpansion(includeCover=true):boolean{
+ if(!includeCover&&temporaryExpansion?.cover)return false;
  const state=temporaryExpansion;
  if(!state){if(!selectedExpansion)return false;selectedExpansion=undefined;return true;}
  temporaryExpansion=undefined;selectedExpansion=undefined;
