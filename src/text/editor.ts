@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,listBuilderTabs,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderManual,type BuilderImportScope,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,listBuilderTabs,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,type BuilderImportScope,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {builderResponseRanges,builderHistoryInsertions,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -142,6 +142,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     updateControls();
   }
   const send=document.createElement('button');send.type='button';
+  const nativeStopButton=document.createElement('button');nativeStopButton.type='button';nativeStopButton.hidden=true;
+  let nativeBusy=false,captureSawNative=false,captureSubmitted=false,nativeIdleSince=0;
+  const resetNativeCapture=()=>{captureSawNative=nativeBusy;captureSubmitted=false;nativeIdleSince=0;};
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   const builderTabRoot=document.createElement('span'),builderTabSelect=document.createElement('select');builderTabRoot.append(builderSyncButton,builderTabSelect);
@@ -186,6 +189,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     'Start Voice':['M3 10v4','M7 6v12','M12 3v18','M17 6v12','M21 10v4'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
+    'Cancel capture':['M6 6l12 12M18 6 6 18'],
     Attach:['M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L15 3.5a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8'],
     Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0'],
     'Web search':['M11 3a8 8 0 1 0 0 16a8 8 0 0 0 0-16','M21 21l-4.35-4.35','M3 11h16','M11 3a14 14 0 0 1 0 16','M11 3a14 14 0 0 0 0 16'],
@@ -262,17 +266,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
-    readAloud.hidden=!builderLinked;readAloud.disabled=busy||!builderLinked;
-    editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||!builderLinked||deltaLocked());
-    regenerate.disabled=busy||(isBuilder()?!builderLinked:(!selectedAccount()?.connected||!model.value));
+    readAloud.hidden=!builderLinked;readAloud.disabled=busy||nativeBusy||!builderLinked;
+    editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked());
+    regenerate.disabled=busy||(isBuilder()?nativeBusy||!builderLinked:(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=voicePending||(!chatting&&(isBuilder()?(busy&&!voiceActive||(!builderLinked&&!draftText().trim()&&!attachments.length)):(loading||!model.value)));
-    builderButton.style.display='none';
-    builderButton.disabled=!builderRunning&&(busy||(!draftText().trim()&&!attachments.length));
-    setIcon(builderButton,builderRunning?'Stop':'Builder',builderRunning?'Stop waiting for Builder':'Builder');
+    send.disabled=voicePending||(isBuilder()?chatting||nativeBusy||(!voiceActive&&(loading||(!builderLinked&&!draftText().trim()&&!attachments.length))):!chatting&&(loading||!model.value));
+    builderButton.style.display=isBuilder()&&builderRunning?'':'none';
+    builderButton.disabled=!builderRunning;
+    setIcon(builderButton,'Cancel capture','Cancel Omnium capture (ChatGPT continues)');
+    nativeStopButton.hidden=!isBuilder()||!nativeBusy;
+    nativeStopButton.disabled=!nativeBusy;
+    setIcon(nativeStopButton,'Stop','Stop generation in ChatGPT');
     builderSyncButton.disabled=managedDelta;builderImportSelect.disabled=builderImportCount.disabled=busy||managedDelta;builderImportDropdown.sync();
     setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
@@ -294,7 +301,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     diagnosticRun.disabled=!diagnosticsAbort&&(busy||!selectedAccount()?.connected||!model.value);
     diagnosticScenario.disabled=busy;
-    setIcon(send,isBuilder()&&builderLinked&&voiceActive?'End Voice':chatting?'Stop':isBuilder()&&builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
+    setIcon(send,isBuilder()&&builderLinked&&voiceActive?'End Voice':!isBuilder()&&chatting?'Stop':isBuilder()&&builderLinked&&!draftText().trim()&&!attachments.length?'Start Voice':'Send');
     syncModeControls();
   }
   function selectModel(preferred=''){
@@ -769,7 +776,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     await addAttachmentFiles(files);
   };
 
-  composer.append(attach,picker,draftHost,send,builderButton,builderImportRoot,builderTabRoot);
+  composer.append(attach,picker,draftHost,send,nativeStopButton,builderButton,builderImportRoot,builderTabRoot);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -949,8 +956,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
-  builderButton.onclick=()=>{if(builderRunning){stopCurrentGeneration();return;}void buildWithWeb();};
+  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){if(!isBuilder())stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
+  builderButton.onclick=()=>{if(builderRunning)stopCurrentGeneration();};
+  nativeStopButton.onclick=()=>{if(nativeBusy&&!stopBuilderNative(builderDocumentId))feedback('Native ChatGPT Stop is unavailable. Check the linked tab.');};
   builderSyncButton.onclick=()=>{builderTabDropdown.close();if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
   let tabMenuRequest=0;
   builderSyncButton.oncontextmenu=async event=>{
@@ -1045,7 +1053,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         stop();feedback('Document unavailable or changed. Builder response remains in the paired ChatGPT tab.');return;
       }
       const now=performance.now();credit=Number.isFinite(outputRate())?Math.min(1000,(Number.isFinite(credit)?credit:0)+outputBudget(now-lastRender)):Infinity;lastRender=now;
-      if(!receivedText.startsWith(responseText)){
+      if(completionPending){responseText=receivedText;}
+      else if(!receivedText.startsWith(responseText)){
         let common=0;
         for(const letter of responseText){if(receivedText.slice(common,common+letter.length)!==letter)break;common+=letter.length;}
         preview.replace(responseFrom+common,responseFrom+responseText.length,'');
@@ -1122,19 +1131,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let retainedManualActivityId:string|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function stopCurrentGeneration(){
-    if(manualBuilder){if(!stopBuilderManual(builderDocumentId,manualBuilder.id))feedback('Native ChatGPT Stop is unavailable. Check the linked tab.');return;}
+    if(manualBuilder){abandonBuilderManual(builderDocumentId,manualBuilder.id);finishManual();feedback('Omnium capture stopped. ChatGPT may continue generating.');return;}
     chatAbort?.abort();
   }
   function finishManual(){
     if(!manualBuilder)return;
-    const controller=manualBuilder.controller;if(!manualBuilder.completed){if(builderActivity?.source==='manual')builderActivity=undefined;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();}manualBuilder=undefined;
+    const manual=manualBuilder,controller=manual.controller;manualBuilder=undefined;
+    try{if(!manual.completed){if(builderActivity?.source==='manual')builderActivity=undefined;manual.transcript?.setActivityDisclosure(false);manual.transcript?.cancel();}}catch(error){feedback(error instanceof Error?error.message:String(error));setStreaming(false);}
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
     if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
   }
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(!preserveIntent){builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   let widgetDocCache:EditorState['doc']|undefined,widgetIdsCache:string[]=[];
@@ -1164,6 +1174,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     },linkedWidgetIds,builderDocumentId,announce,targetId,announce?selectedImportScope():undefined);
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
+    if(event.type==='native-state'){onNativeState(event.busy,event.message,event.idle);return;}
     if(event.type==='picker-result'){
       if(event.message)feedback(event.message);
       if(event.current)builderPicker.textContent=event.current;else builderPicker.textContent='Model';
@@ -1192,7 +1203,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!chatting&&!builderRunning){const changes=responseWidgetChanges(editor.state.doc.toString(),event.states);if(changes.length){editor.dispatch({changes,annotations:Transaction.addToHistory.of(false)});recordBuilderDiagnostic('widget-sync updated='+changes.length);}}
         return;
       }
-      if(event.type==='pending'){voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
+      if(event.type==='pending'){nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';updateControls();return;}
       if(event.type==='ready'){builderLinked=true;builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
@@ -1207,8 +1218,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         retainedManualActivityId=undefined;builderActivity=undefined;
         beginBuilderDiagnostic('web');
         if(chatting||managedDelta||failed){markBuilderDiagnosticState('document unavailable');feedback('Document busy or unavailable. Read this ChatGPT turn in its web tab.');return;}
-        resetBuilderActivityTree();lastBuilderTranscript=undefined;const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;
-        controller.signal.addEventListener('abort',()=>stopBuilderManual(builderDocumentId,event.id),{once:true});
+        resetBuilderActivityTree();lastBuilderTranscript=undefined;const controller=new AbortController();manualBuilder={id:event.id,controller};chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();
+        controller.signal.addEventListener('abort',()=>abandonBuilderManual(builderDocumentId,event.id),{once:true});
         updateControls();renderAttachments();feedback('Waiting for the manually submitted ChatGPT turn…');return;
       }
       if((!manualBuilder||manualBuilder.id!==event.id)&&event.id===retainedManualActivityId){
@@ -1219,7 +1230,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       const manual=manualBuilder;if(!manual||manual.id!==event.id)return;
       try{
-        if(event.type==='manual-submitted'&&!manual.transcript){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);lastBuilderTranscript=manual.transcript;manual.transcript.submit();manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
+        if(event.type==='manual-submitted'&&!manual.transcript){captureSubmitted=true;manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);lastBuilderTranscript=manual.transcript;manual.transcript.submit();manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');}
         else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};builderActivity={...manual.activity,type:'activity',source:'manual'};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
         else if(event.type==='manual-activity-tree'){
           presentBuilderActivityTree(event.tree,event.label,'manual');recordBuilderDiagnostic('APP native activity tree received; label='+event.label);
@@ -1243,27 +1254,40 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         else if(event.type==='manual-error'){markBuilderDiagnosticState(event.message==='ChatGPT generation stopped.'?'stopped':'failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
   }
+  function onNativeState(busy:boolean|undefined,message?:string,idle=false){
+    if(typeof busy==='boolean'&&nativeBusy!==busy){nativeBusy=busy;updateControls();}
+    if(message)feedback(message);
+    if(!builderRunning){nativeIdleSince=0;return;}
+    if(busy){captureSawNative=true;nativeIdleSince=0;return;}
+    if(!idle||!captureSawNative&&!captureSubmitted){nativeIdleSince=0;return;}
+    nativeIdleSince||=performance.now();
+    // Independent liveness fallback if a terminal bridge notification is
+    // lost. Only a genuinely idle native composer sustained for 20s qualifies.
+    if(performance.now()-nativeIdleSince>=20000&&!manualBuilder?.draining){
+      stopCurrentGeneration();feedback('ChatGPT finished; Omnium stopped waiting and retained received text. Reconnect using Current if the response is incomplete.');
+    }
+  }
   function readResponseAloud(response:BuilderResponseRange){
-    if(!builderLinked||chatting||loading){feedback('Link Builder and wait for generation to finish.');return;}
+    if(!builderLinked||chatting||nativeBusy||loading){feedback('Link Builder and wait for generation to finish.');return;}
     if(!readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response}))feedback('Link Builder to ChatGPT first.');
   }
   async function retryBuilder(from?:number){
-    if(!editor||chatting||loading||deltaLocked())return;
+    if(!editor||chatting||nativeBusy||loading||deltaLocked())return;
     if(!builderLinked){feedback('Link Builder to ChatGPT first.');return;}
     const target=editor,source=target.state.doc.toString(),responses=builderResponseRanges(source);
     const last=visibleMessages(source).at(-1);
     const answer=from===undefined?responses.find(response=>response.from===last?.from):responses.find(response=>response.from===from);
     if(!answer){feedback('Could not identify the selected Builder response.');return;}
-    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();beginBuilderDiagnostic('omnium');
+    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();updateControls();beginBuilderDiagnostic('omnium');
     try{
-      const reply=await sendBuilder(answer.prompt,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true,builderDocumentId,answer.response);
+      const reply=await sendBuilder(answer.prompt,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{captureSubmitted=true;},()=>{},[],()=>{},true,builderDocumentId,answer.response,onNativeState);
       if(controller.signal.aborted||editor!==target||target.state.doc.toString()!==source)throw Error('Document changed; replacement remains in ChatGPT.');
       const insert='**Builder**\n'+reply;
       isolatedSave=true;
       try{target.dispatch({changes:{from:answer.from,to:answer.to,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;}
       markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
      }catch(error){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}
-    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
+    finally{chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
   }
   class BuilderResponseFooter extends WidgetType{
     readonly from:number;readonly to:number;
@@ -1273,7 +1297,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const row=document.createElement('span');row.className='cm-builder-response-actions';
       const retry=makeButton('Regenerate'),read=makeButton('Read aloud');
       setIcon(retry,'Regenerate');setIcon(read,'Read aloud');
-      retry.disabled=read.disabled=chatting||loading||!builderLinked||deltaLocked();
+      retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();
       const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
       retry.onclick=()=>{const response=selected();if(response)void retryBuilder(response.from);};
       read.onclick=()=>{const response=selected();if(response)readResponseAloud(response);};
@@ -1290,10 +1314,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   });
   async function buildWithWeb(){
     const draft=draftText(),prompt=draft.trim();
-    if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
+    if(!editor||chatting||nativeBusy||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'),setBuilderDisclosure);lastBuilderTranscript=transcript;
-    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
+    const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
     feedback(builderLinked?'Sending to linked ChatGPT…':'Connecting to paired ChatGPT Web using its selected model…');
@@ -1307,18 +1331,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},()=>{transcript.submit();submitted=true;captureSubmitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
          if(!view.root.isConnected)return;
          if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
          else if(event.type==='activity-tree'){presentBuilderActivityTree(event.tree,event.label,'outbound');recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}
          else if(event.type==='activity-clear'){clearBuilderActivity();recordBuilderDiagnostic('APP native activity cleared; source=omnium');}
-       },false,builderDocumentId);
+       },false,builderDocumentId,undefined,onNativeState);
       if(controller.signal.aborted||!view.root.isConnected)return;
       completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
     }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP error: '+message);markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(message);}}
-    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}finishDeferredClose();}
+    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');try{transcript.cancel();}catch(error){setStreaming(false);feedback(error instanceof Error?error.message:String(error));}chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}finishDeferredClose();}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}

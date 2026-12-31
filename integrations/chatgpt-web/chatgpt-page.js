@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='conversation-import-20261231-v13';
+ const PAGE_BRIDGE_REVISION='independent-stop-20261231-v14';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2246,6 +2246,10 @@
      const detail='LIVE DIAG t='+(now-start)+'ms; generating='+(generating()?'yes':'no')+'; userMatched='+(ourUser?'yes':plainUser?'plain':'no')+'; pageMutations='+pageMutations+'; responseMutations='+responseMutations+'; textMutations='+characterMutations+'; childMutations='+childMutations+'; responseNodes='+candidates.length+'; responseChars='+candidateChars+'; extractedChars='+(streamed.length)+'; plainStream='+plainStreamStatus+'; streamNodeChars='+(plainStreamNode?textOf(plainStreamNode).length:0)+'; streamNodeMutations='+plainStreamMutations+'; streamNodeTextMutations='+plainStreamTextMutations+'; streamNodeChildMutations='+plainStreamChildMutations+'; streamNodeLastMutationAgo='+(plainStreamLastMutationAt?now-plainStreamLastMutationAt:'never')+'ms; lastCaptureAgo='+(plainStreamCaptureAt?now-plainStreamCaptureAt:'never')+'ms; lastMutationAgo='+(lastMutationAt?now-lastMutationAt:'never')+'ms';
      void report(job,'progress',{message:detail,phase:'diagnostic'});
     }
+    // Never leave an identified turn permanently busy after the native
+    // composer has returned to its idle controls. Normal completion wins
+    // above; if the final DOM cannot be correlated, retain streamed text.
+    if(idleSince&&now-idleSince>=15000&&!stableAt)throw Error('ChatGPT finished, but Builder could not finalize its response. Received text was retained; use Current to recover the completed turn.');
     await pause(500);
    }
    observer?.disconnect();
@@ -2583,13 +2587,20 @@
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
   if(message?.type==='omnium-abandon'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
+  if(message?.type==='omnium-native-state'||message?.type==='omnium-native-stop'){
+   const authorized=message.binding?sync?.id===message.binding:active?.id===message.id;
+   if(!authorized||conversation()!==message.path){respond({accepted:false,error:'The linked ChatGPT conversation changed.'});return;}
+   const busy=generating();
+   if(message.type==='omnium-native-stop'&&busy&&!nativeStop()){respond({accepted:false,busy,error:'The native Stop control could not be uniquely identified.'});return;}
+   const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle()});return;
+  }
   if(message?.type==='omnium-manual-stop'){
    const job=active;
    if(!job||job.id!==message.id||job.binding!==message.binding||sync?.id!==message.binding||followFirstTurn(job)!==job.path){respond({accepted:false,error:'The linked native turn is no longer active.'});return;}
    if(generating()&&!nativeStop()){respond({accepted:false,error:'The native Stop control could not be uniquely identified.'});return;}
    job.observer?.disconnect();fail(job,'ChatGPT generation stopped.');respond({accepted:true});return;
   }
-  if(message?.type==='omnium-cancel'){if(active?.id===message.id){nativeStop();active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id){active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if((message?.type==='omnium-send-start'||message?.type==='omnium-native-retry-start')){
    const attachments=message.attachments??[];
    if(active||message.path&&message.path!==conversation()||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}

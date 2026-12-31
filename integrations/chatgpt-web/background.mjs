@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='conversation-import-20261231-v13';
+const BRIDGE_REVISION='independent-stop-20261231-v14';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -190,7 +190,7 @@ function failTask(job,message){
 function release(job,cancel=false){
  if(!currentJob(job))return;
  documentJobs.delete(job.key);if(activeJobs.get(job.target)===job)activeJobs.delete(job.target);
- if(cancel&&job.target!==undefined)void chrome.tabs.sendMessage(job.target,{type:'omnium-cancel',id:job.id}).catch(()=>{});
+ if(cancel&&job.target!==undefined)void chrome.tabs.sendMessage(job.target,{type:'omnium-abandon',id:job.id}).catch(()=>{});
 }
 function stopBinding(link,message,updateBadge=true){
  if(!currentBinding(link))return;
@@ -270,6 +270,21 @@ function connectSync(port){
   }
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
+  }
+  if(message?.type==='native-state'||message?.type==='native-stop'){
+   if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
+   try{
+    const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path},{frameId:0});
+    if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
+   }catch(error){if(currentBinding(link)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
+   return;
+  }
+  if(message?.type==='manual-abandon'){
+   const task=link?.job;
+   if(!link||!currentBinding(link)||!task||task.completed||task.id!==message.id)return;
+   link.job=undefined;
+   void chrome.tabs.sendMessage(link.target,{type:'omnium-abandon',id:task.id},{frameId:0}).catch(()=>{});
+   return;
   }
   if(message?.type==='manual-stop'){
    const task=link?.job;
@@ -487,6 +502,14 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(!job||!currentJob(job))return;
   if(message?.type==='attachment-chunk'&&Number.isInteger(message.index)&&typeof message.chunk==='string'&&message.chunk.length>0&&message.chunk.length<=256*1024){job.transfer=job.transfer.then(async()=>{await job.ready;if(!currentJob(job))return;await sendToChatGPT(job.target,{type:'omnium-attachment-chunk',id:job.id,index:message.index,chunk:message.chunk});notify(port,{type:'chunk-ack'});}).catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
   if(message?.type==='attachment-finish'){job.transfer=job.transfer.then(async()=>{await job.ready;if(!currentJob(job))return;const reply=await sendToChatGPT(job.target,{type:'omnium-send-finish',id:job.id});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT rejected the attachments.');job.started=true;}).catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
+  if(message?.type==='native-state'||message?.type==='native-stop'){
+   if(!job||!currentJob(job)||job.target===undefined||!job.path)return;
+   try{
+    const reply=await chrome.tabs.sendMessage(job.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',id:job.id,path:job.path},{frameId:0});
+    if(currentJob(job))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
+   }catch(error){if(currentJob(job)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
+   return;
+  }
   if(message?.type==='activity-toggle'){
    if(!job||!currentJob(job)||typeof message.activityId!=='string'||!job.activityIds?.has(message.activityId)){notify(port,{type:'progress',message:'That ChatGPT activity control is no longer current.'});return;}
    Promise.resolve().then(()=>sendToChatGPT(job.target,{type:'omnium-activity-toggle',jobId:job.id,activityId:message.activityId})).then(reply=>{if(reply?.accepted!==true)notify(port,{type:'progress',message:reply?.error||'ChatGPT did not accept the activity toggle.'});}).catch(error=>notify(port,{type:'progress',message:error?.message||'Could not reach the ChatGPT activity control.'}));
