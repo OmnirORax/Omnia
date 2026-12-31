@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='history-recovery-20261231-v15';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v16';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -15,7 +15,7 @@ const parseAttachment=(file:BuilderAttachment)=>{
 };
 type BridgePort={postMessage(message:unknown):void;disconnect():void;onMessage:{addListener(listener:(message:unknown)=>void):void};onDisconnect:{addListener(listener:()=>void):void}};
 type Runtime={connect(extensionId:string,options:{name:string}):BridgePort;lastError?:{message?:string}};
-export type BuilderTab={id:number;label:string;title:string;current:boolean;busy:boolean};
+export type BuilderTab={id:number;label:string;title:string;current:boolean;busy:boolean;linked?:number};
 export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  if(!runtime?.connect)return Promise.reject(Error('Install the Builder extension and reload Omnium.'));
@@ -179,7 +179,7 @@ export type BuilderSyncEvent=
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'manual-start';id:string}
- | {type:'manual-submitted';id:string;prompt:string}
+ | {type:'manual-submitted';id:string;prompt:string;retryResponse?:string}
  | {type:'manual-activity';id:string;activityId:string;label:string;expanded:boolean;toggleable:boolean}
  | {type:'manual-activity-content';id:string;activityId:string;label:string;text:string}
  | {type:'manual-activity-tree';id:string;activityId:string;label:string;tree:ActivityTreeNode}
@@ -214,7 +214,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
    port.onDisconnect.addListener(()=>{void runtime.lastError;fail('Builder link disconnected. Link the document again.');});
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
-    const event=value as {type?:string;id?:string;prompt?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
+    const event=value as {type?:string;id?:string;prompt?:string;retryResponse?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
     if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
@@ -255,7 +255,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     else if(event.type==='outbound-activity-tree'&&typeof event.activityId==='string'&&typeof event.label==='string'&&event.tree&&typeof event.tree==='object')onEvent({type:'outbound-activity-tree',id,activityId:event.activityId,label:event.label,tree:event.tree});
     else if(event.type==='outbound-progress'&&typeof event.message==='string'&&event.message.startsWith('LIVE DIAG '))onEvent({type:'outbound-progress',id,message:event.message});
     else if(event.type==='manual-activity-clear'||event.type==='outbound-activity-clear')onEvent({type:event.type,id});
-    else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt});
+    else if(event.type==='manual-submitted'&&typeof event.prompt==='string'&&event.prompt.trim()&&event.prompt.length<=200000)onEvent({type:event.type,id,prompt:event.prompt,...(typeof event.retryResponse==='string'&&event.retryResponse.length<=200000?{retryResponse:event.retryResponse}:{})});
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
