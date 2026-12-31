@@ -14,9 +14,3 @@ export function textGlowShadow(glow:number,color:string,spread:number=TEXT_GLOW_
  const layers=hasTextEmission(color)?textGlowLayers(glow,spread):[];
  return layers.length?layers.map(({blur,opacity})=>`0 0 ${blur}px color-mix(in srgb,${color} ${opacity*100}%,transparent)`).join(','):'none';
 }
-
-/** The same emission profile for vector ink, which cannot use text-shadow. */
-export function textGlowFilter(glow:number,color:string,spread:number=TEXT_GLOW_SPREAD.initial){
- const layers=hasTextEmission(color)?textGlowLayers(glow,spread):[];
- return layers.map(({blur,opacity})=>`drop-shadow(0 0 ${blur}px color-mix(in srgb,${color} ${opacity*100}%,transparent))`).join(' ');
-}

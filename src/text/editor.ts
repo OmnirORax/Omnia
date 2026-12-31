@@ -31,8 +31,8 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
-import { EditorState, Transaction, Prec, Compartment,  type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorState, Transaction, Prec, Compartment, StateField, type StateCommand } from '@codemirror/state';
+import { EditorView, Decoration, WidgetType, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -40,7 +40,7 @@ import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEf
 import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
-import {textGlowFilter,textGlowShadow} from '../properties/textGlow.ts';
+import {textGlowShadow} from '../properties/textGlow.ts';
 import { readPaint } from '../core/appearance.ts';
 import { nativeDocumentTextPaint,setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
@@ -244,7 +244,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     button.title=accessibleLabel;button.setAttribute('aria-label',accessibleLabel);button.classList.add('document-chat-icon');
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-    for(const d of icons[label]??[]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
+    for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
     button.replaceChildren(svg);
   }
   type ResponseActionFeedback={label:string;success:boolean;expiresAt:number};
@@ -256,10 +256,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     setIcon(button,state.success?'Action succeeded':'Action failed',state.success?state.label+' succeeded':state.label+' failed');
     button.title=state.success?state.label+' completed':state.label+' failed';
   }
-  function showResponseActionResult(label:string,success:boolean,identity:string,view:EditorView){
+  function showResponseActionResult(button:HTMLButtonElement,label:string,success:boolean,identity:string,view:EditorView){
     const previous=responseActionFeedbackTimers.get(identity);if(previous)clearTimeout(previous);
     const state={label,success,expiresAt:Date.now()+1500};responseActionFeedback.set(identity,state);
     const paintCurrent=()=>{
+      if(button.isConnected)paintResponseActionFeedback(button,state);
       for(const row of view.dom.querySelectorAll<HTMLElement>('.cm-builder-response-actions')){
         if(row.dataset.responseIdentity!==identity)continue;
         for(const current of row.querySelectorAll<HTMLButtonElement>('button[data-response-action="'+label+'"]'))paintResponseActionFeedback(current,state);
@@ -270,6 +271,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(responseActionFeedback.get(identity)!==state)return;
       responseActionFeedback.delete(identity);responseActionFeedbackTimers.delete(identity);
       const reset=(target:HTMLButtonElement)=>{target.classList.remove('action-success','action-failure');setIcon(target,label,label);target.title=label;};
+      if(button.isConnected)reset(button);
       for(const row of view.dom.querySelectorAll<HTMLElement>('.cm-builder-response-actions')){
         if(row.dataset.responseIdentity!==identity)continue;
         for(const current of row.querySelectorAll<HTMLButtonElement>('button[data-response-action="'+label+'"]'))reset(current);
@@ -332,7 +334,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
     if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
     readAloud.hidden=isBuilder();readAloud.disabled=busy||nativeBusy||!builderLinked;
-    editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.dataset.responseAction==='Branch chat'));
+    editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.getAttribute('aria-label')==='Branch chat'));
     regenerate.disabled=busy||(isBuilder()?nativeBusy||!builderLinked:(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -1444,6 +1446,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       stopCurrentGeneration();feedback('ChatGPT finished; Omnium stopped waiting and retained received text. Reconnect using Current if the response is incomplete.');
     }
   }
+  function readResponseAloud(response:BuilderResponseRange){
+    if(!builderLinked||chatting||nativeBusy||loading){feedback('Link Builder and wait for generation to finish.');return;}
+    if(!readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response}))feedback('Link Builder to ChatGPT first.');
+  }
+  function branchResponse(response:BuilderResponseRange){
+    if(branchPending||!builderLinked||chatting||nativeBusy||loading||deltaLocked())return;
+    if(!branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response})){feedback('Link Builder to ChatGPT first.');return;}
+    branchPending=true;updateControls();feedback('Requesting a branch from this ChatGPT response…');
+  }
   async function retryBuilder(from?:number):Promise<boolean>{
     if(!editor||chatting||nativeBusy||loading||deltaLocked())return false;
     if(!builderLinked){feedback('Link Builder to ChatGPT first.');return false;}
@@ -1462,63 +1473,30 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
      }catch(error){if(!controller.signal.aborted||chatAbort===controller){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}return false;}
     finally{if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}}
   }
-  let responseActionDoc:EditorView['state']['doc']|undefined;
-  const responseActionTurns=new Map<number,{response:BuilderResponseRange;identity:string}>();
-  function syncResponseActions(from:number,view:EditorView,current:HTMLElement|null){
-    if(responseActionDoc!==view.state.doc){
-      responseActionDoc=view.state.doc;
-      responseActionTurns.clear();
-      const occurrences=new Map<string,number>();
-      for(const response of builderResponseRanges(responseActionDoc.toString())){
-        const key=builderResponseIdentity(response.prompt,response.response,0);
-        const occurrence=occurrences.get(key)??0;
-        occurrences.set(key,occurrence+1);
-        responseActionTurns.set(response.from,{response,identity:occurrence?builderResponseIdentity(response.prompt,response.response,occurrence):key});
-      }
+  class BuilderResponseFooter extends WidgetType{
+    from:number;to:number;readonly identity:string;
+    constructor(from:number,to:number,identity:string){super();this.from=from;this.to=to;this.identity=identity;}
+    eq(other:BuilderResponseFooter){
+      if(this.identity!==other.identity)return false;
+      this.from=other.from;this.to=other.to;return true;
     }
-    const turn=responseActionTurns.get(from);
-    if(!turn)return;
-    const {response,identity}=turn;
-    const row=current??document.createElement('span');
-    if(!current){
-      row.className='cm-builder-response-actions';
-      // Keep action ink attached to its scrollable CodeMirror header.
-      row.setAttribute('data-spatial-exclude','');
-      for(const label of ['Regenerate','Read aloud','Branch chat']){
-        const button=makeButton(label);
-        button.dataset.responseAction=label;
-        row.append(button);
-      }
-    }
-    const [retry,read,branch]=Array.from(row.querySelectorAll('button'));
-    if(row.dataset.responseIdentity!==identity){
-      row.dataset.responseIdentity=identity;
-      const state=responseActionFeedback.get(identity);
-      for(const button of [retry,read,branch]){
-        const label=button.dataset.responseAction!;
+    toDOM(view:EditorView){
+      const row=document.createElement('span');row.className='cm-builder-response-actions';row.dataset.responseIdentity=this.identity;
+      const retry=makeButton('Regenerate'),read=makeButton('Read aloud'),branch=makeButton('Branch chat');
+      retry.dataset.responseAction='Regenerate';read.dataset.responseAction='Read aloud';branch.dataset.responseAction='Branch chat';
+      setIcon(retry,'Regenerate');setIcon(read,'Read aloud');setIcon(branch,'Branch chat','Branch chat');branch.title='Branch chat from this response';
+      retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();branch.disabled=retry.disabled||branchPending;
+      const applySavedFeedback=(button:HTMLButtonElement,label:string)=>{
+        const state=responseActionFeedback.get(this.identity);
         if(state&&state.expiresAt>Date.now()&&state.label===label)paintResponseActionFeedback(button,state);
-        else{
-          button.classList.remove('action-success','action-failure');
-          setIcon(button,label);
-          button.title=button===branch?'Branch chat from this response':label;
-        }
-      }
+      };
+      applySavedFeedback(retry,'Regenerate');applySavedFeedback(read,'Read aloud');applySavedFeedback(branch,'Branch chat');
+      const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
+      retry.onclick=()=>{const response=selected();if(!response){showResponseActionResult(retry,'Regenerate',false,this.identity,view);return;}void retryBuilder(response.from).then(success=>showResponseActionResult(retry,'Regenerate',success,this.identity,view));};
+      read.onclick=()=>{const response=selected();const success=!!response&&readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response});if(!success)feedback('Could not send read-aloud request to the linked ChatGPT tab.');showResponseActionResult(read,'Read aloud',success,this.identity,view);};
+      branch.onclick=()=>{const response=selected();const success=!!response&&branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response});if(success){branchPending=true;updateControls();feedback('Branch request sent to ChatGPT.');}else feedback('Could not send branch request to the linked ChatGPT tab.');showResponseActionResult(branch,'Branch chat',success,this.identity,view);};
+      row.append(retry,read,branch);return row;
     }
-    retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();
-    branch.disabled=retry.disabled||branchPending;
-    retry.onclick=()=>{void retryBuilder(response.from).then(success=>showResponseActionResult('Regenerate',success,identity,view));};
-    read.onclick=()=>{
-      const success=readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response});
-      if(!success)feedback('Could not send read-aloud request to the linked ChatGPT tab.');
-      showResponseActionResult('Read aloud',success,identity,view);
-    };
-    branch.onclick=()=>{
-      const success=branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response});
-      if(success){branchPending=true;updateControls();feedback('Branch request sent to ChatGPT.');}
-      else feedback('Could not send branch request to the linked ChatGPT tab.');
-      showResponseActionResult('Branch chat',success,identity,view);
-    };
-    return row;
   }
   function builderResponseIdentity(prompt:string,response:string,occurrence:number){
     const source=prompt+String.fromCharCode(0)+response;let a=2166136261,b=0x9e3779b9;
@@ -1771,7 +1749,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:syncResponseActions}),
+    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,to,responseView)=>{const source=responseView.state.doc.toString(),response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(responseView);}}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
@@ -1842,10 +1820,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const size=documentFontPixels(paint,fontSizeOffset);
     const nativeMath=nativeDocumentTextPaint(paint);
     const nativeMathColor=paintColor({color:nativeMath.color,opacity:nativeMath.opacity});
-    const nativeGlowColor=paintColor({color:nativeMath.glowColor});
-    const nativeMathShadow=textGlowShadow(nativeMath.glow,nativeGlowColor,nativeMath.glowSpread);
-    const actionGlow=textGlowFilter(nativeMath.glow,nativeGlowColor,nativeMath.glowSpread);
-    host.style.setProperty('--document-response-action-glow',actionGlow);
+    const nativeMathShadow=textGlowShadow(nativeMath.glow,paintColor({color:nativeMath.glowColor}),nativeMath.glowSpread);
     for(const surface of [host,draftHost]){
       setDOMTextPaint(surface.style,paint);
       surface.style.fontSize=`${size}px`;

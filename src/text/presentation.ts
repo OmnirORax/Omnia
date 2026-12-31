@@ -20,7 +20,7 @@ import type { World,Structure } from '../core/model.ts';
 
 // Bind the actual response editor to its Builder document, independently of
 // the prompt editor and of presentation DOM attributes.
-type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,view:EditorView,current:HTMLElement|null)=>HTMLElement|undefined};
+type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number,view:EditorView)=>HTMLElement};
 export const documentBuilderContext=Facet.define<DocumentBuilderContext,DocumentBuilderContext|undefined>({combine:values=>values[0]});
 function builderDocumentId(view:EditorView):string{
  const context=view.state.facet(documentBuilderContext);
@@ -401,9 +401,9 @@ class DocumentMediaWidget extends WidgetType {
 }
 
 class ChatRoleWidget extends WidgetType {
-  readonly role:string;readonly collapsed:boolean;readonly showArrow:boolean;readonly from:number;readonly toggle?:()=>void;readonly responseSource?:Text;
-  constructor(role:string,collapsed:boolean,showArrow:boolean,from:number,toggle:()=>void,responseSource?:Text){super();this.role=role;this.collapsed=collapsed;this.showArrow=showArrow;this.from=from;this.toggle=toggle;this.responseSource=responseSource;}
-  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.responseSource===other.responseSource;}
+  readonly role:string;readonly collapsed:boolean;readonly showArrow:boolean;readonly from:number;readonly to:number;readonly toggle?:()=>void;
+  constructor(role:string,collapsed=false,showArrow=false,from=0,to=0,toggle?:()=>void){super();this.role=role;this.collapsed=collapsed;this.showArrow=showArrow;this.from=from;this.to=to;this.toggle=toggle;}
+  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.to===other.to;}
   toDOM(view:EditorView){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -413,43 +413,27 @@ class ChatRoleWidget extends WidgetType {
     span.append(svg);
     if(this.role==='Builder'){
       const header=document.createElement('span');header.className='document-message-header-actions';header.style.cssText='display:inline-flex;align-items:center;vertical-align:middle;gap:.3em;white-space:nowrap';
-      span.append(header);
-      this.updateDOM(span,view);
+      if(this.showArrow&&this.toggle){
+        const button=document.createElement('button');button.type='button';button.className='document-message-fold';
+        const arrow=document.createElement('span');arrow.className='cm-image-palette document-message-fold-glyph';arrow.textContent=this.collapsed?'↑':'↓';button.append(arrow);
+        for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
+        button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
+        button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
+        button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
+        header.append(button);
+      }
+      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to,view);
+      if(actions)header.append(actions);
+      if(header.childNodes.length)span.append(header);
     }
     return span;
-  }
-  updateDOM(span:HTMLElement,view:EditorView){
-    if(span.getAttribute('aria-label')!==this.role)return false;
-    if(this.role!=='Builder')return true;
-    const header=span.querySelector<HTMLElement>('.document-message-header-actions')!;
-    let button=header.querySelector<HTMLButtonElement>('.document-message-fold');
-    if(this.showArrow){
-      if(!button){
-        button=document.createElement('button');button.type='button';button.className='document-message-fold';
-        const arrow=document.createElement('span');arrow.className='cm-image-palette document-message-fold-glyph';button.append(arrow);
-        for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
-        button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
-        header.prepend(button);
-      }
-      const arrow=button.firstElementChild!,glyph=this.collapsed?'↑':'↓';
-      if(arrow.textContent!==glyph)arrow.textContent=glyph;
-      button.setAttribute('aria-expanded',String(!this.collapsed));
-      button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');
-      button.title=button.getAttribute('aria-label')!;
-      button.onclick=event=>{event.preventDefault();event.stopPropagation();this.toggle?.();};
-    }else button?.remove();
-    const current=header.querySelector<HTMLElement>('.cm-builder-response-actions');
-    const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,view,current);
-    if(!actions)current?.remove();
-    else if(actions!==current)header.append(actions);
-    return true;
   }
 }
 class MessageFoldWidget extends WidgetType {
   readonly role:string;readonly collapsed:boolean;readonly toggle:()=>void;readonly showArrow:boolean;readonly from:number;readonly to:number;
   constructor(role:string,collapsed:boolean,toggle:()=>void,showArrow:boolean,from:number,to:number){super();this.role=role;this.collapsed=collapsed;this.toggle=toggle;this.showArrow=showArrow;this.from=from;this.to=to;}
   eq(other:MessageFoldWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.to===other.to;}
-  toDOM(){
+  toDOM(view:EditorView){
     const header=document.createElement('span');header.className='document-message-header-actions';header.style.cssText='display:inline-flex;align-items:center;vertical-align:middle;gap:.3em;white-space:nowrap';
     if(this.showArrow){
       const button=document.createElement('button');button.type='button';button.className='document-message-fold';
@@ -459,6 +443,10 @@ class MessageFoldWidget extends WidgetType {
       button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle();});
       header.append(button);
+    }
+    if(this.role==='Builder') {
+      const actions=view.state.facet(documentBuilderContext)?.responseActions?.(this.from,this.to,view);
+      if(actions)header.append(actions);
     }
     return header;
   }
@@ -644,7 +632,7 @@ export function documentPresentation(read: () => World) {
           const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
           const collapsed=collapsedMessages.has(line.from);
           const toggle=()=>this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
-          ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,match[1]==='Builder'&&hasMultipleRows,line.from,toggle,match[1]==='Builder'?doc:undefined)}).range(line.from,line.to));
+          ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,match[1]==='Builder'&&hasMultipleRows,line.from,bodyRange?.to??line.to,toggle)}).range(line.from,line.to));
           if(match[1]==='You'&&hasMultipleRows){
             ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,toggle,true,line.from,bodyRange?.to??line.to),side:1}).range(line.to));
           }
