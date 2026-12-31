@@ -53,3 +53,14 @@ test('role fold arrow uses the same SVG stroke icon system as the role glyph',()
  assert.match(presentation,/arrowPath\.setAttribute\('d',this\.collapsed\?/);
  assert.doesNotMatch(presentation,/button\.textContent=this\.collapsed\?'↑':'↓'/);
 });
+
+test('collapse arrow is enrolled as a document palette glyph for AC/GPU paint',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ const painter=readFileSync(new URL('../src/text/imagePixelPresentation.ts',import.meta.url),'utf8');
+ const palette=readFileSync(new URL('../src/text/palettePresentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/cm-image-palette document-message-fold-glyph/);
+ assert.match(presentation,/arrow\.textContent=this\.collapsed\?'↑':'↓'/);
+ assert.match(painter,/querySelectorAll<HTMLElement>\('\.cm-image-palette'\)/);
+ assert.match(palette,/createDocumentGpuGlow/);
+ assert.doesNotMatch(presentation,/createElementNS\('http:\/\/www\.w3\.org\/2000\/svg','svg'\).*document-message-fold/);
+});
