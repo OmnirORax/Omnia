@@ -1867,7 +1867,7 @@
    const scope=answer.node.closest(actionWrapperSelector)||answer.node;
    const copies=visibleMatches(scope,copySelector).filter(turnCopyCandidate);
    const direct=forRetry?one(visibleMatches(scope,directRetrySelector).filter(node=>!node.closest(contentSelector))):undefined;
-   if(copies.length===1||direct)matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies[0],answer,direct});
+   if(copies.length<=1||direct)matches.push({user,leaf:user.node,old:turnText(answer,'assistant'),copy:copies[0],answer,direct});
   }
   if(matches.length)return one(matches);
   // Plain layouts lack message IDs. Limit correlation to the prompt's own
@@ -2592,18 +2592,18 @@
   }
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
-   let last;
+   let last,scope;
    if(message.response!==undefined||message.prompt!==undefined){
     if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()){respond({accepted:false,error:'The original ChatGPT conversation is not linked.'});return;}
-    last=findResponseTarget(message.prompt,message.response)?.copy;
+    const target=findResponseTarget(message.prompt,message.response);
+    scope=target?.answer?.node?.closest(actionWrapperSelector)||target?.answer?.node;
+    last=target?.copy;
    }else last=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')).at(-1);
-   for(let root=last?.parentElement,depth=0;root&&depth<6;root=root.parentElement,depth++){
-    const controls=[...root.querySelectorAll('button,[role="button"]')].filter(visible);
-    if(controls.filter(node=>node.matches(copySelector)).length!==1)break;
-    const matches=controls.filter(node=>/^(read aloud|stop reading|stop read aloud)$/i.test(node.getAttribute('aria-label')||''));
-    if(matches.length===1){matches[0].click();respond({accepted:true});return;}
-   }
-   respond({accepted:false,error:'Could not uniquely locate Read aloud on the selected ChatGPT response.'});return;
+   if(!scope&&last)scope=last.closest(actionWrapperSelector)||last.parentElement;
+   const readButtons=scope?[...scope.querySelectorAll('button,[role="button"]')].filter(visible).filter(node=>/^(read aloud|stop reading|stop read aloud)$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim())):[];
+   if(readButtons.length===1){readButtons[0].click();respond({accepted:true});return;}
+   if(readButtons.length>1){respond({accepted:false,error:'Multiple Read aloud controls exist inside the selected ChatGPT response.'});return;}
+   respond({accepted:false,error:'Could not find Read aloud inside the selected ChatGPT response.'});return;
   }
   if(message?.type==='omnium-widget-refresh'){
    if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||widgetActionRunning||!Array.isArray(message.ids)||message.ids.length>150){respond({accepted:false});return;}
