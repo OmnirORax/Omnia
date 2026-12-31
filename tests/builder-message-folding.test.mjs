@@ -32,15 +32,14 @@ test('collapsed rendering clamps exactly the first visual row and hides later so
  assert.match(styles,/\.cm-line\.document-message-first-row-collapsed/);
  assert.match(styles,/white-space:nowrap !important/);
  assert.match(styles,/\.cm-line\.document-message-collapsed \{ display:none !important; \}/);
- assert.match(styles,/button\\.document-message-fold[^{]*\\{ all:unset !important/);\n assert.match(styles,/border:0 none transparent !important/);\n assert.match(presentation,/button\\.style\\.setProperty\\(name,value,'important'\\)/);
+ assert.match(styles,/button\\.document-message-fold[^{]*\\{ all:unset !important/);
+ assert.match(styles,/border:0 none transparent !important/);
+ assert.match(presentation,/button\\.style\\.setProperty\\(name,value,'important'\\)/);
 });
-test('Ctrl+Alt+2 is handled on the document host and shares the AI toggle state',()=>{
+test('message collapse remains available through the AI UI toggle without a global keyboard shortcut',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- assert.match(editor,/event\.ctrlKey&&event\.altKey/);
- assert.match(editor,/event\.code==='Digit2'/);
  assert.match(editor,/setAllDocumentMessagesCollapsed\(editor,!areAllDocumentMessagesCollapsed\(editor\)\)/);
- assert.match(editor,/syncMessageCollapseToggle\(editor\)/);
- assert.doesNotMatch(editor,/key:'Ctrl-Alt-2',run:/);
+ assert.doesNotMatch(editor,/Ctrl-Alt-2|event\.altKey&&!event\.metaKey/);
 });
 test('individual fold controls still invoke their native click callback',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
@@ -48,10 +47,11 @@ test('individual fold controls still invoke their native click callback',()=>{
  assert.match(presentation,/setOneMessageCollapsed\.of\(\{from:line\.from,collapsed:!collapsed\}\)/);
 });
 
-test('role fold arrow uses the same SVG stroke icon system as the role glyph',()=>{
+test('role fold arrow uses the document AC text glyph system',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(presentation,/arrowPath\.setAttribute\('d',this\.collapsed\?/);
- assert.doesNotMatch(presentation,/button\.textContent=this\.collapsed\?'↑':'↓'/);
+ assert.match(presentation,/cm-image-palette document-message-fold-glyph/);
+ assert.match(presentation,/arrow\.textContent=this\.collapsed\?'↑':'↓'/);
+ assert.doesNotMatch(presentation,/createElementNS\('http:\/\/www\.w3\.org\/2000\/svg','svg'\).*document-message-fold/);
 });
 
 test('collapse arrow is enrolled as a document palette glyph for AC/GPU paint',()=>{
@@ -71,16 +71,6 @@ test('fold arrow has an independent widget so toggling cannot recreate the role 
  assert.match(presentation,/new ChatRoleWidget\(match\[1\]\)/);
  assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
  assert.match(presentation,/eq\(other:ChatRoleWidget\)\{return this\.role===other\.role;\}/);
-});
-
-test('Ctrl+Alt+2 capture handler does not swallow ordinary editor shortcuts such as Ctrl+A',()=>{
- const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
- const start=editor.indexOf("host.addEventListener('keydown',event => {");
- const end=editor.indexOf("},true);",start);
- const handler=editor.slice(start,end);
- assert.match(handler,/event\.ctrlKey&&event\.altKey/);
- assert.doesNotMatch(handler,/event\.stopPropagation\(\)/);
- assert.match(handler,/event\.stopImmediatePropagation\(\)/);
 });
 
 test('table block widgets obey message collapse and return on expand',()=>{
