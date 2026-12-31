@@ -33,6 +33,11 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  const seedMaterial=material(acGpuSeedGLSL,seed),kernelMaterial=material(acGpuKernelSeedGLSL,kernelSeed),
   butterflyMaterial=material(acGpuButterflyGLSL,butterfly),cropMaterial=material(acGpuCropGLSL,crop);
  const pairMaterial=material('#define PACKED_PAIR\n'+acGpuButterflyGLSL,butterfly);
+ // Write only the valid overlap-save rectangle on the last inverse span.
+ // The packed world field has no second uniform-intensity attachment.
+ const finalUniforms={...butterfly,tileOrigin:crop.tileOrigin,radius:crop.radius,roundoffFloor:crop.roundoffFloor};
+ const finalStage=material('#define FINAL_TILE\n'+acGpuButterflyGLSL,finalUniforms);
+ const finalPair=material('#define FINAL_TILE\n#define PACKED_PAIR\n'+acGpuButterflyGLSL,finalUniforms);
  const quad=new FullScreenQuad(seedMaterial);
  let kernelTexture:THREE.DataTexture|undefined,kernelKey='',spectrumKey='';
  let profile:{radius:number;values:Float32Array}|undefined,kernelMass=0;
@@ -48,23 +53,26 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   }
   quad.material=m;quad.render(renderer);
  }
- function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false,paired=false){
+ function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false,paired=false,output?:THREE.WebGLRenderTarget){
   const read=ping[index],write=ping[1-index];
   butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1]??null;
   butterfly.spectrum.value=firstInverse?spectrum.texture:read.textures[0];
   butterfly.span.value=span;butterfly.axis.value=axis;butterfly.inverse.value=inverse;
   butterfly.withUniform.value=withUniform;butterfly.firstInverse.value=firstInverse;
-  draw(paired?pairMaterial:butterflyMaterial,write);
+  if(output){
+   const {x,y}=crop.tileOrigin.value,r=crop.radius.value;
+   draw(paired?finalPair:finalStage,output,x,y,Math.min(read.width-2*r,output.width-x),Math.min(read.height-2*r,output.height-y));
+  }else draw(paired?pairMaterial:butterflyMaterial,write);
   return 1-index;
  }
- function transform(index:number,W:number,H:number,inverse:boolean,withUniform:boolean,packed=false){
+ function transform(index:number,W:number,H:number,inverse:boolean,withUniform:boolean,packed=false,output?:THREE.WebGLRenderTarget){
   let first=inverse;
   for(let axis=0;axis<2;axis++){
    const size=axis===0?W:H;
    for(let span=inverse?2:size;inverse?span<=size:span>=2;span=inverse?span*2:span/2){
     const paired=packed&&(inverse?span*2<=size:span>=4);
     if(paired)span=inverse?span*2:span/2;
-    index=stage(index,span,axis,inverse,withUniform,first,paired);
+    index=stage(index,span,axis,inverse,withUniform,first,paired,axis===1&&span===H?output:undefined);
     first=false;
    }
   }
@@ -133,9 +141,11 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
      if(intersects&&!intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1))continue;
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
      const forward=r?transform(0,W,H,false,withUniform,packed):0;
-     const index=r?transform(forward,W,H,true,withUniform,packed):0;
-     crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1]??null;
      crop.tileOrigin.value.set(x,y);
+     const direct=packed&&r>0&&H>=2;
+     const index=r?transform(forward,W,H,true,withUniform,packed,direct?output:undefined):0;
+     if(direct)continue;
+     crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1]??null;
      draw(cropMaterial,output,x,y,Math.min(coreW,w-x),Math.min(coreH,h-y));
     }
     output.viewport.set(0,0,w,h);
@@ -149,7 +159,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   },
   dispose(){
    for(const t of [...ping,spectrum])t.dispose();
-   for(const m of [seedMaterial,kernelMaterial,butterflyMaterial,pairMaterial,cropMaterial,spectrumCopy])m.dispose();
+   for(const m of [seedMaterial,kernelMaterial,butterflyMaterial,pairMaterial,finalStage,finalPair,cropMaterial,spectrumCopy])m.dispose();
    kernelTexture?.dispose();quad.dispose();
   }
  };

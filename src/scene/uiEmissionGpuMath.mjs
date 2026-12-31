@@ -55,10 +55,23 @@ void main(){
  mainField=vec4(weight,0.0,0.0,0.0);uniformField=vec4(0.0);
 }
 `;
+const reliableRGB=`vec3 reliableRGB(vec3 rgb){
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ // Preserve channel ratios; leave all reliably resolved signals untouched.
+ if(peak<=roundoffFloor)return vec3(0.0);
+ return rgb;
+}
+`;
 export const acGpuButterflyGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D mainSource,uniformSource,spectrum;
 uniform int span,axis;
+#ifdef FINAL_TILE
+uniform ivec2 tileOrigin;
+uniform int radius;
+uniform float roundoffFloor;
+${reliableRGB}
+#endif
 uniform bool inverse,withUniform,firstInverse;
 layout(location=0) out vec4 mainField;
 layout(location=1) out vec4 uniformField;
@@ -92,6 +105,9 @@ vec4 previousStage(ivec2 p){
 #endif
 void main(){
  ivec2 p=ivec2(gl_FragCoord.xy);
+ #ifdef FINAL_TILE
+ p=p-tileOrigin+radius;
+ #endif
  int n=axis==0?p.x:p.y;
  // Each span is a power of two. Clearing its half-span bit selects
  // the lower member without an integer division per fragment.
@@ -108,6 +124,10 @@ void main(){
  #else
  mainField=stage(mainSource,lo,hi,upper,phase);
  uniformField=withUniform?stage(uniformSource,lo,hi,upper,phase):vec4(0.0);
+ #endif
+ #ifdef FINAL_TILE
+ vec4 field=max(vec4(0.0),mainField);
+ mainField=vec4(reliableRGB(field.rgb),field.a>roundoffFloor?field.a:0.0);
  #endif
 }
 `;
@@ -129,12 +149,7 @@ uniform bool withUniform;
 uniform float roundoffFloor;
 layout(location=0) out vec4 mainField;
 layout(location=1) out vec4 uniformField;
-vec3 reliableRGB(vec3 rgb){
- float peak=max(rgb.r,max(rgb.g,rgb.b));
- // Preserve channel ratios; leave all reliably resolved signals untouched.
- if(peak<=roundoffFloor)return vec3(0.0);
- return rgb;
-}
+${reliableRGB}
 void main(){
  ivec2 p=ivec2(gl_FragCoord.xy)-tileOrigin+radius;
  vec4 field=max(vec4(0.0),texelFetch(mainSource,p,0));

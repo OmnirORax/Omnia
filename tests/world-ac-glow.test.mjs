@@ -630,7 +630,11 @@ test('sparse glow clears prior positions, skips empty tiles and retains the docu
  gpu.draws.length=0;run(field);const full=gpu.draws.length;
  gpu.draws.length=0;
  assert.equal(run(field,x=>x===0),field);
- assert.ok(gpu.draws.length>0&&gpu.draws.length<full);
+ // One 512x256 tile: seed plus nine forward and nine inverse draws.
+ // The final inverse writes the field directly, including partial tiles.
+ assert.equal(gpu.draws.length,19);
+ assert.equal(gpu.draws.at(-1).target,field.target);
+ assert.equal(full,3*19);
  assert.equal(clears,1);
  gpu.draws.length=0;run(field,()=>false);
  assert.equal(gpu.draws.length,0);assert.equal(clears,2);

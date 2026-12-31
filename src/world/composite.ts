@@ -101,17 +101,26 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           bindWorldSpatialViewport(graphWidth,graphHeight);
           const drawGraph=()=>composer!.render();
           const renderGraph=()=>defaultMode&&!kernel&&!ac?batches.render(renderer,scene,camera,drawGraph):drawGraph();
-          if(nativeWallpaper&&wallpaper){
-            const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
-            try{
-              scene.background=null;renderer.setClearColor(0,0);
-              withoutWorldText(camera,()=>wallpaper!.without(renderGraph));
-            }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
-            // Composite a native-resolution image after graph-only AA/glow. Apply
-            // output colour conversion once, in the wallpaper's final shader.
-            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);
-          }else withoutWorldText(camera,renderGraph);
-          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
+          // Geometry stays fixed while these synchronous passes swap only
+          // layers and materials. Recompute once per frame, even during drag.
+          const auto=scene.matrixWorldAutoUpdate;
+          if(auto&&!renderer.xr?.isPresenting){
+            scene.updateMatrixWorld();
+            scene.matrixWorldAutoUpdate=false;
+          }
+          try{
+            if(nativeWallpaper&&wallpaper){
+              const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+              try{
+                scene.background=null;renderer.setClearColor(0,0);
+                withoutWorldText(camera,()=>wallpaper!.without(renderGraph));
+              }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
+              // Composite a native-resolution image after graph-only AA/glow. Apply
+              // output colour conversion once, in the wallpaper's final shader.
+              wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);
+            }else withoutWorldText(camera,renderGraph);
+            if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
+          }finally{scene.matrixWorldAutoUpdate=auto;}
           cached=nativeWallpaper;cachedDepth=depth;
           if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
           else if(renderer.domElement.dataset.worldACFields!==undefined)delete renderer.domElement.dataset.worldACFields;
