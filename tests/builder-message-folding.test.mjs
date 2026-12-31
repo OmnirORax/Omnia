@@ -64,3 +64,11 @@ test('collapse arrow is enrolled as a document palette glyph for AC/GPU paint',(
  assert.match(palette,/createDocumentGpuGlow/);
  assert.doesNotMatch(presentation,/createElementNS\('http:\/\/www\.w3\.org\/2000\/svg','svg'\).*document-message-fold/);
 });
+
+test('fold arrow has an independent widget so toggling cannot recreate the role icon',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/class MessageFoldWidget extends WidgetType/);
+ assert.match(presentation,/new ChatRoleWidget\(match\[1\]\)/);
+ assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
+ assert.match(presentation,/eq\(other:ChatRoleWidget\)\{return this\.role===other\.role;\}/);
+});
