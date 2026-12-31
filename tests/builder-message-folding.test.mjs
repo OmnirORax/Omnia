@@ -99,3 +99,14 @@ test('collapse transitions request a CodeMirror layout remeasurement so expanded
  assert.match(presentation,/if\(collapseChanged\)update\.view\.requestMeasure\(\)/);
  assert.match(presentation,/const collapseChanged=update\.transactions\.some\(tr=>tr\.effects\.some\(effect=>effect\.is\(setOneMessageCollapsed\)\|\|effect\.is\(setAllMessagesCollapsed\)\)\)/);
 });
+
+test('Builder response actions use a branch glyph and borderless native icon buttons',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ assert.match(editor,/'Branch chat':\[/);
+ assert.match(editor,/setIcon\(branch,'Branch chat','Branch chat'\)/);
+ assert.doesNotMatch(editor,/branch\.textContent='Branch'/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:hover/);
+ assert.match(styles,/border:0!important;border-color:transparent!important;outline:0!important/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:disabled/);
+});

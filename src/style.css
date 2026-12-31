@@ -329,6 +329,17 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-toggle svg { width:100%; height:100%; }
 .document-chat-toggle[aria-expanded="true"] { box-shadow:0 0 0 1px currentColor; }
 
+.cm-builder-response-actions button.document-chat-icon,
+.cm-builder-response-actions button.document-chat-icon:hover,
+.cm-builder-response-actions button.document-chat-icon:focus,
+.cm-builder-response-actions button.document-chat-icon:focus-visible,
+.cm-builder-response-actions button.document-chat-icon:active,
+.cm-builder-response-actions button.document-chat-icon:disabled {
+ appearance:none!important;-webkit-appearance:none!important;
+ border:0!important;border-color:transparent!important;outline:0!important;
+ box-shadow:none!important;background:transparent!important;
+}
+.cm-builder-response-actions button.document-chat-icon svg{width:17px;height:17px;}
 .document-tools .document-chat-icon { appearance:none; -webkit-appearance:none; display:inline-grid; place-items:center; padding:4px; min-width:28px; min-height:28px; border:0 !important; outline:0 !important; box-shadow:none !important; background:transparent !important; }
 .document-tools button.document-message-collapse-toggle, .document-tools button.document-message-collapse-toggle:hover, .document-tools button.document-message-collapse-toggle:focus, .document-tools button.document-message-collapse-toggle:focus-visible, .document-tools button.document-message-collapse-toggle[aria-pressed="true"] { appearance:none !important; -webkit-appearance:none !important; border:0 !important; outline:0 !important; box-shadow:none !important; background:transparent !important; --omnium-spatial-hide-border:transparent !important; --visual-text-border-shadow:none !important; }
 .document-tools button.document-message-collapse-toggle svg { width:20px; height:20px; overflow:visible; }
