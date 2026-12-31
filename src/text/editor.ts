@@ -215,7 +215,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
     'Action succeeded':['M5 12l4 4L19 6'],
     'Action failed':['M6 6l12 12','M18 6L6 18'],
-    Regenerate:['M20 11a8 8 0 1 0-2.34 6.66','M20 4v7h-7'],
+    Regenerate:['M21 16A10 10 0 0 0 5 5','M3 8A10 10 0 0 0 19 19','M4 1V7H10Z','M20 23V17H14Z'],
     'Branch chat':['M6 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 18a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M18 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 3v9a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V9'],
     'End Voice':['M6 6l12 12','M18 6L6 18'],
     'Start Voice':['M3 10v4','M7 6v12','M12 3v18','M17 6v12','M21 10v4'],
@@ -244,7 +244,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     button.title=accessibleLabel;button.setAttribute('aria-label',accessibleLabel);button.classList.add('document-chat-icon');
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-    for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
+    for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
     button.replaceChildren(svg);
   }
   const actionFeedbackTimers=new WeakMap<HTMLButtonElement,ReturnType<typeof setTimeout>>();
