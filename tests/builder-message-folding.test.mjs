@@ -82,3 +82,16 @@ test('Ctrl+Alt+2 capture handler does not swallow ordinary editor shortcuts such
  assert.doesNotMatch(handler,/event\.stopPropagation\(\)/);
  assert.match(handler,/event\.stopImmediatePropagation\(\)/);
 });
+
+test('table block widgets obey message collapse and return on expand',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/function documentRangeIsCollapsed\(/);
+ assert.match(presentation,/!documentRangeIsCollapsed\(state,entry\.from,entry\.to\)/);
+ assert.match(presentation,/collapseChanged=tr\.effects\.some\(effect=>effect\.is\(setOneMessageCollapsed\)\|\|effect\.is\(setAllMessagesCollapsed\)\)/);
+ assert.match(presentation,/if\(refresh\|\|collapseChanged\|\|tr\.docChanged/);
+});
+test('all non-table rich block decorations in the main renderer check collapsed source ranges',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/if\(isCollapsed\(node\.from,node\.to\)\)return false/);
+ assert.match(presentation,/renderedTables\.some\(table=>node\.from>=table\.from&&node\.to<=table\.to\)/);
+});

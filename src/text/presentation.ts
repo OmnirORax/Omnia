@@ -54,6 +54,14 @@ const documentMessageCollapseState=StateField.define<ReadonlySet<number>>({
  }
 });
 export function setAllDocumentMessagesCollapsed(view:EditorView,collapsed:boolean){view.dispatch({effects:setAllMessagesCollapsed.of(collapsed)});}
+function documentRangeIsCollapsed(state:import('@codemirror/state').EditorState,from:number,to:number){
+ const source=state.doc.toString(),collapsed=state.field(documentMessageCollapseState,false)??new Set<number>();
+ for(const position of collapsed){
+  const range=builderMessageBodyRange(source,position);
+  if(range&&from>=range.from&&to<=range.to)return true;
+ }
+ return false;
+}
 export function areAllDocumentMessagesCollapsed(view:EditorView){
  const source=view.state.doc.toString(),positions:number[]=[];
  for(let number=1;number<=view.state.doc.lines;number++){
@@ -492,7 +500,7 @@ export function documentTablePresentation(read:()=>World){
   };
   const decorations=(state:import('@codemirror/state').EditorState)=>{
     const ranges:import('@codemirror/state').Range<Decoration>[]=[];
-    for(const entry of cache.values())if(entry.html!==undefined&&!editing(state,entry.from,entry.to))
+    for(const entry of cache.values())if(entry.html!==undefined&&!editing(state,entry.from,entry.to)&&!documentRangeIsCollapsed(state,entry.from,entry.to))
       ranges.push(Decoration.replace({widget:new TableWidget(entry.from,entry.html),block:true}).range(entry.from,entry.to));
     return Decoration.set(ranges,true);
   };
@@ -501,7 +509,7 @@ export function documentTablePresentation(read:()=>World){
       scan(state);renderMissing(state);return decorations(state);
     },
     update(value,tr){
-      const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)),syntaxChanged=syntaxTree(tr.startState)!==syntaxTree(tr.state);
+      const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)),collapseChanged=tr.effects.some(effect=>effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed)),syntaxChanged=syntaxTree(tr.startState)!==syntaxTree(tr.state);
       if(refresh){
         world=undefined;nodes.clear();assets.clear();cache.clear();scan(tr.state);
       }else if(tr.docChanged){
@@ -518,7 +526,7 @@ export function documentTablePresentation(read:()=>World){
           scan(tr.state,scanFrom,Math.min(doc.length,end.to+2));
         });
       }else if(syntaxChanged)scan(tr.state);
-      if(refresh||tr.docChanged||tr.selection!==tr.startState.selection||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
+      if(refresh||collapseChanged||tr.docChanged||tr.selection!==tr.startState.selection||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
       return value;
     }
   });
