@@ -48,10 +48,8 @@ test('individual fold controls still invoke their native click callback',()=>{
  assert.match(presentation,/setOneMessageCollapsed\.of\(\{from:line\.from,collapsed:!collapsed\}\)/);
 });
 
-test('role arrow is omitted for a single short row and retained for multiple rows or long wrapped text',()=>{\n const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');\n assert.match(presentation,/bodyText\\.includes\\('\\\\n'\\)\\|\\|bodyText\\.length>90/);\n});\n
-test('fold button resets border chrome inline so host-wide button rules cannot draw a box',()=>{
+test('role fold arrow uses the same SVG stroke icon system as the role glyph',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(presentation,/button\.style\.setProperty\(name,value,'important'\)/);
- assert.match(presentation,/view\.lineBlockAt\(firstBodyLine\.from\)/);
- assert.doesNotMatch(presentation,/bodyText\.length>90/);
+ assert.match(presentation,/arrowPath\.setAttribute\('d',this\.collapsed\?/);
+ assert.doesNotMatch(presentation,/button\.textContent=this\.collapsed\?'↑':'↓'/);
 });

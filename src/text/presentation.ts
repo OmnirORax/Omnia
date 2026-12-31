@@ -404,7 +404,9 @@ class ChatRoleWidget extends WidgetType {
     paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
     span.append(svg);
     if(this.toggle){
-      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'↑':'↓';
+      const button=document.createElement('button');button.type='button';button.className='document-message-fold';
+      const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg');arrow.setAttribute('viewBox','0 0 24 24');arrow.setAttribute('aria-hidden','true');
+      const arrowPath=document.createElementNS(arrow.namespaceURI,'path');arrowPath.setAttribute('d',this.collapsed?'M12 19V5 M6 11l6-6 6 6':'M12 5v14 M6 13l6 6 6-6');arrow.append(arrowPath);button.append(arrow);
       for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
       button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
       button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
