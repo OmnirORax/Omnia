@@ -178,3 +178,18 @@ test('Builder response actions show success and failure glyphs and restore their
  assert.match(styles,/\.document-chat-icon\.action-failure/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active/);
 });
+
+test('Builder response footer widgets retain DOM identity when unrelated edits shift their document offsets',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.match(editor,/class BuilderResponseFooter extends WidgetType\{\s*from:number;to:number;readonly identity:string;/);
+ assert.match(editor,/if\(this\.identity!==other\.identity\)return false;\s*this\.from=other\.from;this\.to=other\.to;return true;/);
+ assert.match(editor,/builderResponseIdentity\(response\.prompt,response\.response,occurrence\)/);
+});
+test('Builder response action feedback survives widget DOM replacement for its full display interval',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.match(editor,/const responseActionFeedback=new Map<string,ResponseActionFeedback>\(\)/);
+ assert.match(editor,/row\.dataset\.responseIdentity=this\.identity/);
+ assert.match(editor,/responseActionFeedback\.get\(this\.identity\)/);
+ assert.match(editor,/expiresAt>Date\.now\(\)/);
+ assert.match(editor,/for\(const row of view\.dom\.querySelectorAll<HTMLElement>\('\.cm-builder-response-actions'\)\)/);
+});

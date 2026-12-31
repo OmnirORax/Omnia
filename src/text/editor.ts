@@ -247,20 +247,37 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
     button.replaceChildren(svg);
   }
-  const actionFeedbackTimers=new WeakMap<HTMLButtonElement,ReturnType<typeof setTimeout>>();
-  function showResponseActionResult(button:HTMLButtonElement,label:string,success:boolean){
-    const previous=actionFeedbackTimers.get(button);if(previous)clearTimeout(previous);
+  type ResponseActionFeedback={label:string;success:boolean;expiresAt:number};
+  const responseActionFeedback=new Map<string,ResponseActionFeedback>();
+  const responseActionFeedbackTimers=new Map<string,ReturnType<typeof setTimeout>>();
+  function paintResponseActionFeedback(button:HTMLButtonElement,state:ResponseActionFeedback){
     button.classList.remove('action-success','action-failure');
-    button.classList.add(success?'action-success':'action-failure');
-    setIcon(button,success?'Action succeeded':'Action failed',success?label+' succeeded':label+' failed');
-    button.title=success?label+' completed':label+' failed';
+    button.classList.add(state.success?'action-success':'action-failure');
+    setIcon(button,state.success?'Action succeeded':'Action failed',state.success?state.label+' succeeded':state.label+' failed');
+    button.title=state.success?state.label+' completed':state.label+' failed';
+  }
+  function showResponseActionResult(button:HTMLButtonElement,label:string,success:boolean,identity:string,view:EditorView){
+    const previous=responseActionFeedbackTimers.get(identity);if(previous)clearTimeout(previous);
+    const state={label,success,expiresAt:Date.now()+1500};responseActionFeedback.set(identity,state);
+    const paintCurrent=()=>{
+      if(button.isConnected)paintResponseActionFeedback(button,state);
+      for(const row of view.dom.querySelectorAll<HTMLElement>('.cm-builder-response-actions')){
+        if(row.dataset.responseIdentity!==identity)continue;
+        for(const current of row.querySelectorAll<HTMLButtonElement>('button[data-response-action="'+label+'"]'))paintResponseActionFeedback(current,state);
+      }
+    };
+    paintCurrent();
     const timer=setTimeout(()=>{
-      if(!button.isConnected)return;
-      button.classList.remove('action-success','action-failure');
-      setIcon(button,label,label);
-      actionFeedbackTimers.delete(button);
+      if(responseActionFeedback.get(identity)!==state)return;
+      responseActionFeedback.delete(identity);responseActionFeedbackTimers.delete(identity);
+      const reset=(target:HTMLButtonElement)=>{target.classList.remove('action-success','action-failure');setIcon(target,label,label);target.title=label;};
+      if(button.isConnected)reset(button);
+      for(const row of view.dom.querySelectorAll<HTMLElement>('.cm-builder-response-actions')){
+        if(row.dataset.responseIdentity!==identity)continue;
+        for(const current of row.querySelectorAll<HTMLButtonElement>('button[data-response-action="'+label+'"]'))reset(current);
+      }
     },1500);
-    actionFeedbackTimers.set(button,timer);
+    responseActionFeedbackTimers.set(identity,timer);
   }
   const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove');
   const accountToggle=makeButton('Account'),accountPanel=document.createElement('div');
@@ -1446,23 +1463,42 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     finally{if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}}
   }
   class BuilderResponseFooter extends WidgetType{
-    readonly from:number;readonly to:number;
-    constructor(from:number,to:number){super();this.from=from;this.to=to;}
-    eq(other:BuilderResponseFooter){return this.from===other.from&&this.to===other.to;}
+    from:number;to:number;readonly identity:string;
+    constructor(from:number,to:number,identity:string){super();this.from=from;this.to=to;this.identity=identity;}
+    eq(other:BuilderResponseFooter){
+      if(this.identity!==other.identity)return false;
+      this.from=other.from;this.to=other.to;return true;
+    }
     toDOM(view:EditorView){
-      const row=document.createElement('span');row.className='cm-builder-response-actions';
+      const row=document.createElement('span');row.className='cm-builder-response-actions';row.dataset.responseIdentity=this.identity;
       const retry=makeButton('Regenerate'),read=makeButton('Read aloud'),branch=makeButton('Branch chat');
+      retry.dataset.responseAction='Regenerate';read.dataset.responseAction='Read aloud';branch.dataset.responseAction='Branch chat';
       setIcon(retry,'Regenerate');setIcon(read,'Read aloud');setIcon(branch,'Branch chat','Branch chat');branch.title='Branch chat from this response';
       retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();branch.disabled=retry.disabled||branchPending;
+      const applySavedFeedback=(button:HTMLButtonElement,label:string)=>{
+        const state=responseActionFeedback.get(this.identity);
+        if(state&&state.expiresAt>Date.now()&&state.label===label)paintResponseActionFeedback(button,state);
+      };
+      applySavedFeedback(retry,'Regenerate');applySavedFeedback(read,'Read aloud');applySavedFeedback(branch,'Branch chat');
       const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
-      retry.onclick=()=>{const response=selected();if(!response){showResponseActionResult(retry,'Regenerate',false);return;}void retryBuilder(response.from).then(success=>showResponseActionResult(retry,'Regenerate',success));};
-      read.onclick=()=>{const response=selected();const success=!!response&&readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response});if(!success)feedback('Could not send read-aloud request to the linked ChatGPT tab.');showResponseActionResult(read,'Read aloud',success);};
-      branch.onclick=()=>{const response=selected();const success=!!response&&branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response});if(success){branchPending=true;updateControls();feedback('Branch request sent to ChatGPT.');}else feedback('Could not send branch request to the linked ChatGPT tab.');showResponseActionResult(branch,'Branch chat',success);};
+      retry.onclick=()=>{const response=selected();if(!response){showResponseActionResult(retry,'Regenerate',false,this.identity,view);return;}void retryBuilder(response.from).then(success=>showResponseActionResult(retry,'Regenerate',success,this.identity,view));};
+      read.onclick=()=>{const response=selected();const success=!!response&&readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response});if(!success)feedback('Could not send read-aloud request to the linked ChatGPT tab.');showResponseActionResult(read,'Read aloud',success,this.identity,view);};
+      branch.onclick=()=>{const response=selected();const success=!!response&&branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response});if(success){branchPending=true;updateControls();feedback('Branch request sent to ChatGPT.');}else feedback('Could not send branch request to the linked ChatGPT tab.');showResponseActionResult(branch,'Branch chat',success,this.identity,view);};
       row.append(retry,read,branch);return row;
     }
   }
+  function builderResponseIdentity(prompt:string,response:string,occurrence:number){
+    const source=prompt+String.fromCharCode(0)+response;let a=2166136261,b=0x9e3779b9;
+    for(let i=0;i<source.length;i++){const code=source.charCodeAt(i);a=Math.imul(a^code,16777619);b=Math.imul(b^code,2246822519);}
+    return a.toString(36)+'-'+b.toString(36)+'-'+occurrence.toString(36);
+  }
   function builderResponseFooters(state:EditorState){
-    return Decoration.set(builderResponseRanges(state.doc.toString()).map(response=>Decoration.widget({widget:new BuilderResponseFooter(response.from,response.to),side:1,block:true}).range(state.doc.lineAt(response.to).to)),true);
+    const occurrences=new Map<string,number>();
+    return Decoration.set(builderResponseRanges(state.doc.toString()).map(response=>{
+      const contentKey=JSON.stringify([response.prompt,response.response]),occurrence=occurrences.get(contentKey)??0;occurrences.set(contentKey,occurrence+1);
+      const identity=builderResponseIdentity(response.prompt,response.response,occurrence);
+      return Decoration.widget({widget:new BuilderResponseFooter(response.from,response.to,identity),side:1,block:true}).range(state.doc.lineAt(response.to).to);
+    }),true);
   }
   const builderResponseActions=StateField.define({
     create:builderResponseFooters,
