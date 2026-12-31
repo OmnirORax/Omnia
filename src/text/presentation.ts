@@ -473,6 +473,7 @@ export function documentPresentation(read: () => World) {
               try{
                 const parsed=new URL(doc.sliceString(url.from,url.to).replace(/^<|>$/g,''));
                 if(parsed.protocol==='https:'&&!parsed.username&&!parsed.password){
+                  if(kind==='embed'&&!['youtube.com','www.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com','player.vimeo.com','www.dailymotion.com','player.twitch.tv'].includes(parsed.hostname.toLowerCase()))return false;
                   let metadata:ResponseMediaMetadata|undefined;
                   if(mediaMatch?.[2])try{
                     const value=JSON.parse(decodeURIComponent(mediaMatch[2]));
