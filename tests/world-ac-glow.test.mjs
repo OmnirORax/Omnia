@@ -1,3 +1,5 @@
+import {createNodeGlowBounds} from '../src/world/nodeGlowBounds.ts';
+import {createACGpuPropagation} from '../src/text/uiEmissionGpuPropagation.ts';
 import {atomicCarrierMaterial} from '../src/atomicCarrier.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import test from 'node:test';
@@ -592,4 +594,48 @@ test('node spread preserves uniform and proportional light through filtering bef
   assert.equal((gain*.5+uniform)*.01*restore,(2**stops*.5+32)*.01);
  }
  assert.equal(nodeSpreadRadiance({...max,cap:true})[3],1);
+});
+
+test('node bounds follow motion, include halo reach and conservatively handle camera crossings',()=>{
+ const camera=new T.PerspectiveCamera(90,2,.1,100),bounds=createNodeGlowBounds();
+ const mesh=new T.Mesh(new T.SphereGeometry(.5));
+ mesh.geometry.computeBoundingSphere();
+ function move(x,z=-10){
+  mesh.position.set(x,0,z);mesh.updateMatrixWorld();
+  bounds.begin(camera,1000,500);bounds.include(mesh);
+ }
+ const left=()=>bounds.intersects(0,0,500,500,21),right=(pad=21)=>bounds.intersects(500,0,500,500,pad);
+ move(-10);assert.ok(left()&&!right());
+ move(10);assert.ok(!left()&&right());
+ move(-2.4);assert.ok(!right(0)&&right(50));
+ move(0,5);assert.ok(!left()&&!right());
+ move(0,-.1);assert.ok(left()&&right());
+ move(30);assert.ok(!left()&&!right());
+ bounds.include(new T.Group());assert.ok(left()&&right());
+ mesh.geometry.dispose();mesh.material.dispose();
+});
+
+test('sparse glow clears prior positions, skips empty tiles and retains the document uniform output',()=>{
+ let clears=0;
+ const gpu=Object.assign(renderer(),{
+  capabilities:{maxTextureSize:4096},extensions:{has:()=>true},
+  getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,getRenderTarget(){return this.target;},
+  getContext:()=>({checkFramebufferStatus:()=>1,FRAMEBUFFER_COMPLETE:1}),
+  getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clear(){clears++;}
+ });
+ const driver=createACGpuPropagation(gpu),raw=new T.Texture(),s={...DEFAULT_AC_GLOW,spread:20,cap:false};
+ const run=(reuse,hit)=>driver.convolve(raw,1024,180,'separate-radiance',1,s,reuse,hit);
+ const field=run();
+ assert.ok(gpu.draws.every(d=>d.target.textures.length===1));
+ gpu.draws.length=0;run(field);const full=gpu.draws.length;
+ gpu.draws.length=0;
+ assert.equal(run(field,x=>x===0),field);
+ assert.ok(gpu.draws.length>0&&gpu.draws.length<full);
+ assert.equal(clears,1);
+ gpu.draws.length=0;run(field,()=>false);
+ assert.equal(gpu.draws.length,0);assert.equal(clears,2);
+ const doc=driver.convolve(raw,1024,180,'joint',1,s);
+ assert.ok(doc.uniform);assert.equal(doc.target.textures.length,2);
+ assert.equal(gpu.target,null);
+ field.dispose();doc.dispose();driver.dispose();raw.dispose();
 });

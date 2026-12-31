@@ -16,7 +16,10 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  const target=(count:number)=>new THREE.WebGLRenderTarget(1,1,{count,type:THREE.FloatType,depthBuffer:false,
   minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
  // Shared scratch, independent of the number of open documents/panes.
- const ping=[target(2),target(2)],spectrum=target(1);
+ // Packed node fields never need the second RGBA32F output. Only promote
+ // a driver when a separate uniform-intensity transform is actually used.
+ let ping=[target(1),target(1)];
+ const spectrum=target(1),clear=new THREE.Color();
  const tex=()=>({value:null as THREE.Texture|null}),vec=()=>({value:new THREE.Vector2()});
  const seed={rawSource:tex(),sourceSize:vec(),tileOrigin:vec(),radius:{value:0},kind:{value:0},
   capped:{value:false},withUniform:{value:false},gain:{value:1},uniformIntensity:{value:0}};
@@ -46,7 +49,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  }
  function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false){
   const read=ping[index],write=ping[1-index];
-  butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1];
+  butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1]??null;
   butterfly.spectrum.value=firstInverse?spectrum.texture:read.textures[0];
   butterfly.span.value=span;butterfly.axis.value=axis;butterfly.inverse.value=inverse;
   butterfly.withUniform.value=withUniform;butterfly.firstInverse.value=firstInverse;
@@ -86,7 +89,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  }
  return {
   get kernelMass(){return kernelMass;},
-  convolve(raw:THREE.Texture,w:number,h:number,kind:ACFieldKind,ratio:number,s:ACGlowSettings,reuse?:ACGpuField):ACGpuField{
+  convolve(raw:THREE.Texture,w:number,h:number,kind:ACFieldKind,ratio:number,s:ACGlowSettings,reuse?:ACGpuField,intersects?:(x:number,y:number,w:number,h:number,padding:number)=>boolean):ACGpuField{
    const normalized=kind==='color'||kind==='radiance';
    const key=JSON.stringify([s.spread,s.distribution,ratio,normalized]);
    if(kernelKey!==key||!profile){
@@ -106,15 +109,27 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
    const autoClear=renderer.autoClear;
    try{
     renderer.autoClear=false;
+    if(withUniform&&ping[0].textures.length===1){
+     for(const t of ping)t.dispose();
+     ping=[target(2),target(2)];
+    }
     for(const t of ping)t.setSize(W,H);
     if(r)prepareKernel(W,H,key);
     seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=seedKind[kind];
     seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
     crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=acGpuRoundoffFloor(W,H,r,kernelMass);
+    // Keep the original overlap-save grid and padding. Clear reused output
+    // before omitting tiles so camera motion cannot leave old light behind.
+    if(intersects&&reused){
+     const alpha=renderer.getClearAlpha();renderer.getClearColor(clear);
+     try{renderer.setRenderTarget(output);renderer.setClearColor(0,0);renderer.clear(true,false,false);}
+     finally{renderer.setClearColor(clear,alpha);}
+    }
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
+     if(intersects&&!intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1))continue;
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
      const index=r?inverse(forward(0,W,H,withUniform),W,H,withUniform):0;
-     crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1];
+     crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1]??null;
      crop.tileOrigin.value.set(x,y);
      draw(cropMaterial,output,x,y,Math.min(coreW,w-x),Math.min(coreH,h-y));
     }

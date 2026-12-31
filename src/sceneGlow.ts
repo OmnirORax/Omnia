@@ -191,7 +191,7 @@ export class SceneGlow extends Pass {
     const color=(material as Colored).color,tint=label||ac?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
     const local=(ac?(acTextEmissionEnabled(ac)?1:0):intensity)*fade;
     const node=!!this.spread?.active&&!!original.userData.edgeGlow&&worldSpatialGlowChannel(original)==='nodeGlow';
-    if(node&&fade>0)this.spread!.include(original);
+    const coverageOnly=node&&fade>0&&this.spread!.include(original,owner);
     if(material.userData.nodeSpreadWeight)material.userData.nodeSpreadWeight.value=node?fade:-1;
     const maskGain=node?1:direct?(local>0?1:0):local;
     if(color){if(tint&&!node)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
@@ -202,7 +202,7 @@ export class SceneGlow extends Pass {
       material.uniforms.sceneGlowPass.value=maskGain>0?maskGain:-1;
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
-    paintWorldSpatialEmission(original,material,maskGain,!direct||!tint,direct);
+    paintWorldSpatialEmission(original,material,coverageOnly?-1:maskGain,!direct||!tint,direct);
     if(this.kernel?.sourceControls){
       // Preserve the accepted legacy source and its local intensity. Apply
       // uniform direction per fragment before the emitters overlap.
@@ -221,7 +221,7 @@ export class SceneGlow extends Pass {
     if(this.spread){
       const size=this.spread.active?read:bloomSize(read.width,read.height);
       this.target.setSize(size.width,size.height);
-      this.spread.begin(this.target.height);
+      this.spread.begin(this.camera,this.target.width,this.target.height);
     }
     this.experiment?.beginSources?.();
     const sourceChannels:WorldSourceChannel[]=[];

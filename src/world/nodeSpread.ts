@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createNodeGlowBounds} from './nodeGlowBounds.ts';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {worldSpatialGlowSource} from './spatialMaterialPaint.ts';
 import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
@@ -18,6 +19,7 @@ export function nodeSpreadRadiance(g:ACGlowSettings){
 
 export function createNodeSpread(){
  const tuning={value:new T.Vector4()},hue={value:new T.Vector2()},cap={value:false};
+ const bounds=createNodeGlowBounds(),coverageOnly={value:false};
  const maskHeight={value:1},frame=frameUniforms(),internal={value:false};
  frame.worldACNode.value=true;frame.worldACPreview.value=false;
  let gpu:ReturnType<typeof createACGpuPropagation>|undefined,field:ACGpuField|undefined;
@@ -52,13 +54,18 @@ export function createNodeSpread(){
    frame.worldACAccumulation.value.set(acTextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit),g.textAccumulationLimit??-1);
    frame.worldACColorLimit.value.set(g.colorLimit?.enabled?g.colorLimit.saturation:-1,g.colorLimit?.brightness??1);
   },
-  include(material:T.Material){source??=worldSpatialGlowSource(material);},
-  begin(height:number){source=undefined;maskHeight.value=height;ready=false;internal.value=false;},
+  include(material:T.Material,object:T.Object3D){
+   source??=worldSpatialGlowSource(material);
+   coverageOnly.value=profile?.propagation==='separate'&&!!source?.ready.value;
+   bounds.include(object);
+   return coverageOnly.value;
+  },
+  begin(camera:T.Camera,width:number,height:number){bounds.begin(camera,width,height);source=undefined;maskHeight.value=height;ready=false;internal.value=false;},
   propagate(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget,ratio:number){
-   if(!profile||!source)return;
+   if(!profile||!source||!bounds.intersects(0,0,target.width,target.height,0))return;
    gpu??=createACGpuPropagation(renderer);
    const mask=target.textures[1];
-   const separate=profile.propagation==='separate'&&!!source.ready.value;
+   const separate=coverageOnly.value;
    if(separate){
     const u=pack.uniforms,m=source.source;
     u.wallpaper.value=source.field.value;u.coverage.value=mask;
@@ -66,7 +73,7 @@ export function createNodeSpread(){
     u.fixedInk.value=m.worldSourceHasColor.value;u.colorInk.value=m.worldSourceColor.value;
     packed.setSize(target.width,target.height);renderer.setRenderTarget(packed);quad.render(renderer);
    }
-   const next=gpu.convolve(separate?packed.texture:mask,target.width,target.height,separate?'separate-radiance':'premultiplied',ratio,profile,field);
+   const next=gpu.convolve(separate?packed.texture:mask,target.width,target.height,separate?'separate-radiance':'premultiplied',ratio,profile,field,bounds.intersects);
    frame.worldACSeparate.value=separate;
    frame.worldACRadianceScale.value=tuning.value.w/(separate&&gpu.kernelMass>0?gpu.kernelMass:1);
    if(next!==field)field?.dispose();
@@ -95,20 +102,22 @@ export function createNodeSpread(){
       ${shader.fragmentShader.slice(end)}`;
      return;
     }
-    Object.assign(shader.uniforms,{nodeMaskHeight:maskHeight,nodeWeight:weight,nodeTuning:tuning,nodeHue:hue,nodeCap:cap});
+    Object.assign(shader.uniforms,{nodeCoverageOnly:coverageOnly,nodeMaskHeight:maskHeight,nodeWeight:weight,nodeTuning:tuning,nodeHue:hue,nodeCap:cap});
     // Namespace the shared AC functions because a spatial mask also binds
     // wallpaper color conversion. A negative weight selects the original mask.
     const math=(SCENE_COLOR_SPACE_GLSL+acHueSourceGLSL+acSourceGLSL)
      .replaceAll('displayColour','nodeDisplay').replaceAll('linearColour','nodeLinear');
     shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
-     uniform float nodeWeight;uniform vec4 nodeTuning;uniform vec2 nodeHue;uniform bool nodeCap;
+     uniform float nodeWeight;uniform vec4 nodeTuning;uniform vec2 nodeHue;uniform bool nodeCap,nodeCoverageOnly;
      ${math}
      ${shader.fragmentShader.slice(0,end)}
      nodeEmission=vec4(0.0);
      if(nodeWeight>=0.0){
-      vec3 ink=nodeLinear(acHueSource(nodeDisplay(max(gl_FragColor.rgb,vec3(0.0))),nodeHue.x,nodeHue.y));
-      vec3 emitted=acSource(ink,nodeTuning.x,nodeTuning.y,nodeCap);
-      nodeEmission=vec4(emitted,gl_FragColor.a*nodeWeight);
+      nodeEmission.a=gl_FragColor.a*nodeWeight;
+      if(!nodeCoverageOnly){
+       vec3 ink=nodeLinear(acHueSource(nodeDisplay(max(gl_FragColor.rgb,vec3(0.0))),nodeHue.x,nodeHue.y));
+       nodeEmission.rgb=acSource(ink,nodeTuning.x,nodeTuning.y,nodeCap);
+      }
       gl_FragColor.rgb=vec3(0.0);
      }
      ${shader.fragmentShader.slice(end)}`;
