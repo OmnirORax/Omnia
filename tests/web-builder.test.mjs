@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {builderResponseRanges} from '../src/text/builderResponseActions.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
@@ -159,7 +160,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false,responseAction}){
  const fileClicks=[];let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -387,10 +388,20 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
-   HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
+   PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
    Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=104_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
  });
+ if(responseAction){
+  const {type,prompt,response}=responseAction;
+  if(type==='read'){
+   listener({type:'omnium-sync-start',id:'binding',path:location.pathname},{id:'bridge'},result=>assert.equal(result.accepted,true));
+   return new Promise(resolve=>listener({type:'omnium-read-aloud',binding:'binding',path:location.pathname,prompt,response},{id:'bridge'},resolve));
+  }
+  listener({type:'omnium-native-retry-start',id:'job',prompt,response,attachments:[],path:location.pathname},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
+  return await done;
+ }
  if(manualMode){
   if(manualMode!=='unlinked')listener({type:'omnium-sync-start',id:'binding',path:location.pathname},{id:'bridge'},result=>assert.equal(result.accepted,true));
   if(manualMode==='unlinked'||manualMode==='untrusted'||wrongPath||manualMode==='draft'||manualMode==='shift'){
@@ -1038,7 +1049,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'response-boundary-20261231-v7',binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'response-actions-20261231-v8',binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1250,7 +1261,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'response-boundary-20261231-v7');assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'response-actions-20261231-v8');assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -1526,7 +1537,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'response-boundary-20261231-v7',accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'response-actions-20261231-v8',accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -1632,7 +1643,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v7',extensionVersion:'0.1.64'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-actions-20261231-v8',extensionVersion:'0.1.64'}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -1668,7 +1679,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
  const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
  const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
- await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v7',extensionVersion:'0.1.64'});
+ await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'response-actions-20261231-v8',extensionVersion:'0.1.64'});
  assert.equal(activateBuilderFile('file-id','other-doc'),false);
  assert.equal(activateBuilderFile('file-id','file-doc'),true);
  assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
@@ -1691,7 +1702,7 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v7',extensionVersion:'0.1.64'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-actions-20261231-v8',extensionVersion:'0.1.64'}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
@@ -1715,7 +1726,7 @@ test('document task waits for the current extension version before sending',asyn
  try{
   const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'response-boundary-20261231-v7',extensionVersion:'0.1.64'});
+  fake.receive({type:'bridge-info',bridgeRevision:'response-actions-20261231-v8',extensionVersion:'0.1.64'});
   assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
   assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);
@@ -1726,4 +1737,56 @@ test('response sliders and dropdowns use the shared Omnium control bindings',()=
  const source=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
  assert.match(source,/bindOperationValueControl\(button,\{label:w.label,min:w.min,max:w.max/);
  assert.match(source,/bindDropdown\(span,select,undefined,\{embedded:true,onClose:release,requestOpen\}/);
+});
+
+test('Builder response ranges preserve subsequent messages during replacement',()=>{
+ const source='**You**\nsame\n\n**Builder**\nfirst\n\n**You**\nsame\n\n**Builder**\nsecond\n\n**You**\nactor\n\n**ChatGPT**\nthird';
+ const ranges=builderResponseRanges(source);
+ assert.deepEqual(ranges.map(({prompt,response})=>({prompt,response})),[{prompt:'same',response:'first'},{prompt:'same',response:'second'}]);
+ const first=ranges[0],next=source.slice(0,first.from)+'**Builder**\nreplacement'+source.slice(first.to);
+ assert.equal(builderResponseRanges(next)[1].response,'second');assert.ok(next.endsWith('**ChatGPT**\nthird'));
+});
+function historicalFixture(plain=false){
+ const clicks=[];
+ function pair(response,id){
+  const prompt=new FixtureNode('div',plain?{}:{'data-testid':'message-content'});prompt.innerText='same prompt';
+  const user=new FixtureNode(plain?'div':'article',plain?{}:{'data-turn':'user','data-turn-id':'u'+id},plain?[prompt,new FixtureNode('button',{'aria-label':'Copy'})]:[prompt]);
+  const body=new FixtureNode('div',plain?{}:{class:'markdown'});body.innerText=response;
+  const copy=new FixtureNode('button',{'aria-label':plain?'Copy':'Copy response'});
+  const read=new FixtureNode('button',{'aria-label':'Read aloud'});read.click=()=>clicks.push('read-'+id);
+  const more=new FixtureNode('button',{'aria-label':'More actions'});more.click=()=>{more.attrs['data-state']='open';const item=new FixtureNode('button',{role:'menuitem'});item.innerText='Retry';item.click=()=>{clicks.push('retry-'+id);body.innerText='replacement '+id;item.hidden=true;};const root=more.parentElement.parentElement.parentElement;root.children.push(item);item.parent=root;};more.onDispatch=()=>more.click();
+  const toolbar=new FixtureNode('div',{},[copy,read,more]);
+  const answer=new FixtureNode(plain?'div':'article',plain?{}:{'data-turn':'assistant','data-turn-id':'a'+id},[body,toolbar]);
+  return [user,answer];
+ }
+ return {clicks,prior:[...pair('first answer',1),...pair('second answer',2)]};
+}
+for(const plain of [false,true]){
+ test('targeted Read aloud chooses the older '+(plain?'plain':'marked')+' response, not the latest',async()=>{
+  const {clicks,prior}=historicalFixture(plain);
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'first answer'}});
+  assert.equal(result.accepted,true);assert.deepEqual(clicks,['read-1']);
+ });
+ test('targeted Retry chooses the older '+(plain?'plain':'marked')+' response, not the latest',async()=>{
+  const {clicks,prior}=historicalFixture(plain);
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'retry',prompt:'same prompt',response:'first answer'}});
+  assert.equal(result.type,'complete',result.message);assert.equal(result.text,'replacement 1');assert.deepEqual(clicks,['retry-1']);
+ });
+}
+test('stale historical target must not fall through to latest Read aloud',async()=>{
+ const {clicks,prior}=historicalFixture();
+ const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'missing answer'}});
+ assert.equal(result.accepted,false);assert.deepEqual(clicks,[]);
+});
+test('role labels in fenced response code do not create message actions',()=>{
+ const fence=String.fromCharCode(96).repeat(3);
+ const source='**You**\ncode\n\n**Builder**\n'+fence+'md\n**You**\n**Builder**\n'+fence+'\n\n**You**\nnext\n\n**Builder**\nreal answer';
+ const ranges=builderResponseRanges(source);
+ assert.equal(ranges.length,2);assert.equal(ranges[1].response,'real answer');assert.ok(ranges[0].response.includes('**Builder**'));
+});
+test('ambiguous identical historical response is rejected without clicking either toolbar',async()=>{
+ const {clicks,prior}=historicalFixture();
+ prior[3].children[0].innerText='first answer';
+ const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'first answer'}});
+ assert.equal(result.accepted,false);assert.deepEqual(clicks,[]);
 });

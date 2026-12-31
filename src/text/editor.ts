@@ -3,6 +3,7 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,listBuilderTabs,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {builderResponseRanges,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
@@ -30,8 +31,8 @@ import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
 import { builderDisclosurePosition, documentDisclosure } from './documentDisclosure.ts';
-import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
-import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorState, Transaction, Prec, Compartment, StateField, type StateCommand } from '@codemirror/state';
+import { EditorView, Decoration, WidgetType, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Autolink, Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -248,6 +249,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
     readAloud.hidden=!builderLinked;readAloud.disabled=busy||!builderLinked;
+    editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||!builderLinked||deltaLocked());
     regenerate.disabled=busy||(isBuilder()?!builderLinked:(!selectedAccount()?.connected||!model.value));
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
@@ -1212,22 +1214,51 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         else if(event.type==='manual-error'){markBuilderDiagnosticState('failed · '+event.message);feedback(event.message);finishManual();}
       }catch(error){feedback(error instanceof Error?error.message:String(error));finishManual();}
   }
-  async function retryBuilder(){
-    if(!editor||chatting||loading)return;
-    const target=editor,source=target.state.doc.toString(),messages=visibleMessages(source);
-    const answer=messages.at(-1),prompt=messages.at(-2);
-    if(!answer||!prompt||prompt.role!=='user'||answer.role!=='assistant'||!source.slice(answer.from).startsWith('**Builder**')){feedback('The latest document turn must be a Builder response.');return;}
+  function readResponseAloud(response:BuilderResponseRange){
+    if(!builderLinked||chatting||loading){feedback('Link Builder and wait for generation to finish.');return;}
+    if(!readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response}))feedback('Link Builder to ChatGPT first.');
+  }
+  async function retryBuilder(from?:number){
+    if(!editor||chatting||loading||deltaLocked())return;
+    if(!builderLinked){feedback('Link Builder to ChatGPT first.');return;}
+    const target=editor,source=target.state.doc.toString(),responses=builderResponseRanges(source);
+    const last=visibleMessages(source).at(-1);
+    const answer=from===undefined?responses.find(response=>response.from===last?.from):responses.find(response=>response.from===from);
+    if(!answer){feedback('Could not identify the selected Builder response.');return;}
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;updateControls();beginBuilderDiagnostic('omnium');
     try{
-      const reply=await sendBuilder(prompt.content,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true,builderDocumentId);
+      const reply=await sendBuilder(answer.prompt,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{},()=>{},[],()=>{},true,builderDocumentId,answer.response);
       if(controller.signal.aborted||editor!==target||target.state.doc.toString()!==source)throw Error('Document changed; replacement remains in ChatGPT.');
-      const insert='**Builder**\n'+reply+'\n\n';
-      isolatedSave=true;generatedSave={from:answer.from,insert};
-      try{target.dispatch({changes:{from:answer.from,to:source.length,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;generatedSave=undefined;}
+      const insert='**Builder**\n'+reply;
+      isolatedSave=true;
+      try{target.dispatch({changes:{from:answer.from,to:answer.to,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;}
       markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
      }catch(error){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}
     finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
   }
+  class BuilderResponseFooter extends WidgetType{
+    readonly from:number;readonly to:number;
+    constructor(from:number,to:number){super();this.from=from;this.to=to;}
+    eq(other:BuilderResponseFooter){return this.from===other.from&&this.to===other.to;}
+    toDOM(view:EditorView){
+      const row=document.createElement('span');row.className='cm-builder-response-actions';
+      const retry=makeButton('Regenerate'),read=makeButton('Read aloud');
+      setIcon(retry,'Regenerate');setIcon(read,'Read aloud');
+      retry.disabled=read.disabled=chatting||loading||!builderLinked||deltaLocked();
+      const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
+      retry.onclick=()=>{const response=selected();if(response)void retryBuilder(response.from);};
+      read.onclick=()=>{const response=selected();if(response)readResponseAloud(response);};
+      row.append(retry,read);return row;
+    }
+  }
+  function builderResponseFooters(state:EditorState){
+    return Decoration.set(builderResponseRanges(state.doc.toString()).map(response=>Decoration.widget({widget:new BuilderResponseFooter(response.from,response.to),side:1,block:true}).range(state.doc.lineAt(response.to).to)),true);
+  }
+  const builderResponseActions=StateField.define({
+    create:builderResponseFooters,
+    update:(value,tr)=>tr.docChanged?(streaming?value.map(tr.changes):builderResponseFooters(tr.state)):value,
+    provide:field=>EditorView.decorations.from(field)
+  });
   async function buildWithWeb(){
     const draft=draftText(),prompt=draft.trim();
     if(!editor||chatting||loading||(!prompt&&!attachments.length)||builderButton.hidden)return;
@@ -1427,7 +1458,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       { tag:tags.heading3,fontSize:'calc(1.3em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'calc(1.15em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading5,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading6,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.processingInstruction,color:'var(--document-text-color)',textShadow:'var(--document-text-shadow)' },
     ])),
-    EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
+    EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0'},'.cm-builder-response-actions':{display:'flex',gap:'2px',alignItems:'center'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
   ];
   const draftShortcuts=new Compartment();
   const draftBindings=()=>Prec.highest(keymap.of([
@@ -1477,7 +1508,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, builderResponseActions, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),

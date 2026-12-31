@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='response-boundary-20261231-v7';
+export const BUILDER_BRIDGE_REVISION='response-actions-20261231-v8';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -40,7 +40,7 @@ export function listBuilderTabs(documentId:string):Promise<BuilderTab[]>{
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 const taskPorts=new Map<string,BridgePort>(),syncPorts=new Map<string,BridgePort>();
 export function toggleBuilderTaskActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId),builderTaskPort=taskPorts.get(documentId);if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}
-export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false,documentId=''):Promise<string>{
+export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:()=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false,documentId='',response?:string):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
  const parsed=attachments.map(parseAttachment);
  if(parsed.some(file=>!file))return Promise.reject(Error('One or more attachments are invalid or exceed ChatGPT’s per-file limit (20 MB images, approximately 50 MB CSVs, 512 MB other files).'));
@@ -83,7 +83,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
     else if(message?.type==='error')finish(Error(message.message||'Builder failed.'));
    });
    const startTransfer=()=>{try{
-   port!.postMessage({type:retry?'native-retry':'send',prompt,retry,...(documentId?{documentId}:{}),attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
+   port!.postMessage({type:retry?'native-retry':'send',prompt,retry,...(retry&&response!==undefined?{response}:{}),...(documentId?{documentId}:{}),attachments:validParsed.map(({name,type,size})=>({name,type,size}))});
     void (async()=>{
      for(let index=0;index<validParsed.length;index++){
       const encoded=validParsed[index].encoded;
@@ -147,7 +147,7 @@ function receiveWidgetResult(value:unknown,port:BridgePort,onEvent:(event:Builde
 }
 export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
 export function startBuilderVoice(end=false,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'start-voice',end});return true;}catch{return false;}}
-export function readBuilderAloud(documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud'});return true;}catch{return false;}}
+export function readBuilderAloud(documentId='',target?:{prompt:string;response:string}):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud',...target});return true;}catch{return false;}}
 export function toggleBuilderActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);if(!builderSyncPort||!activityId)return false;try{builderSyncPort.postMessage({type:'activity-toggle',source:'manual',activityId});return true;}catch{return false;}}
 export function activateBuilderFile(fileId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);if(!builderSyncPort||!fileId||fileId.length>100)return false;try{builderSyncPort.postMessage({type:'file-action',fileId});return true;}catch{return false;}}
 

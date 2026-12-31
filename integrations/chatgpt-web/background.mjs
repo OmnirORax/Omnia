@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='response-boundary-20261231-v7';
+const BRIDGE_REVISION='response-actions-20261231-v8';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -223,7 +223,7 @@ function connectSync(port){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
   }
   if(message?.type==='read-aloud'){
-   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud'});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
+   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud',prompt:message.prompt,response:message.response,path:link.path,binding:link.id});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
   }
   if(message?.type==='widget-refresh'){
    const ids=message.ids;
@@ -396,7 +396,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
  port.onMessage.addListener(async message=>{
   if(!used&&message?.type==='bridge-info'){notify(port,{type:'bridge-info',...bridgeInfo()});return;}
   if(!used){used=true;
-   if(!['send','native-retry'].includes(message?.type)||!validRequest(message.prompt,message.attachments)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
+   if(!['send','native-retry'].includes(message?.type)||!validRequest(message.prompt,message.attachments)||message.response!==undefined&&(message.type!=='native-retry'||typeof message.response!=='string'||!message.response.trim()||message.response.length>200000)){notify(port,{type:'error',message:'Invalid Builder prompt or attachment metadata.'});return;}
    const source=port.sender.tab?.id,documentId=documentIdOf(message),key=docKey(source,documentId);
    if(documentJobs.has(key)){notify(port,{type:'error',message:'A Builder task is already active in this document.'});return;}
    job={id:crypto.randomUUID(),source,documentId,key,port,transfer:Promise.resolve(),prompt:message.prompt,activityIds:new Set()};documentJobs.set(key,job);
@@ -413,7 +413,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
     if(!currentJob(job))throw Error('Builder task cancelled.');
     if(link)link.outboundActivityJob=undefined;
     notify(port,{type:'progress',message:'Connecting to the paired ChatGPT tab…'});
-    const reply=await sendToChatGPT(job.target,{type:message.type==='native-retry'?'omnium-native-retry-start':'omnium-send-start',id:job.id,prompt:job.prompt,retry:message.type==='native-retry',attachments:message.attachments||[],path:job.path});
+    const reply=await sendToChatGPT(job.target,{type:message.type==='native-retry'?'omnium-native-retry-start':'omnium-send-start',id:job.id,prompt:job.prompt,retry:message.type==='native-retry',...(message.type==='native-retry'&&typeof message.response==='string'&&message.response.length<=200000?{response:message.response}:{}),attachments:message.attachments||[],path:job.path});
     if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT tab is unavailable. Reload the paired ChatGPT tab.');
    })().catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
   }
