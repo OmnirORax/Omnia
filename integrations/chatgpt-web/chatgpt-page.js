@@ -2014,7 +2014,7 @@
   // ChatGPT's idle composer and exact turn anchor are stronger completion
   // signals than a long generic quiet period. Keep the composer-idle guard
   // conservative because transient Stop-button gaps can precede more tokens.
-  const REPLY_STABILITY_MS=350,STOP_DISAPPEAR_SETTLE_MS=400,REPLY_POLL_MS=100;
+  const REPLY_POLL_MS=50;
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
@@ -2110,7 +2110,7 @@
     if(busy){sawGenerating=true;idleSince=0;}
     else if(sawGenerating){idleSince||=now;}
     else idleSince=0;
-    const composerFinished=Boolean(idleSince&&now-idleSince>=STOP_DISAPPEAR_SETTLE_MS);
+    const composerFinished=Boolean(sawGenerating&& !busy);
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(snapshot.adoptedLeaf&&plainUser&&lastUser&&(lastUser.node===plainUser||lastUser.node.contains(plainUser))&&matchesPrompt(lastUser,prompt,attachments)){ourUser=lastUser;plainUser=undefined;}
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -2182,7 +2182,7 @@
       const nextUser=messages.findIndex((r,i)=>i>index&&r.role==='user');
       if(nextUser>=0&&(!snapshot.targetedRetry||messages.slice(nextUser).some(r=>r.role==='user'&&!beforeNodes.has(r.node)&&(!r.id||!ids.has(r.id)))))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1,nextUser<0?undefined:nextUser).findLast(r=>r.role==='assistant');
-      const ready=!!answer&&completedCopy(answer);
+      const ready=!!answer;
       if(answer){
        const fileDiagnostics=JSON.stringify(fileDomDiagnostics(answer.node));
        if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+fileDiagnostics});}
@@ -2193,18 +2193,15 @@
        const signature=JSON.stringify(media);
        if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media '+signature});}
       }
-      const result=snapshot.targetedRetry?(answer?turnText(answer,'assistant'):''):(ready||composerFinished)&&answer&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
+      const result=answer?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser);
       if(answer)publishWidgetDiagnostics(job,[answer.content],result,'marked');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-      // Once ChatGPT's native Stop control has been observed, its disappearance
-      // is the completion signal. Debounce brief DOM gaps, then require a
-      // stable correlated response snapshot before committing.
-      if(result&&answer&&(ready||composerFinished)&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
-       if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=REPLY_STABILITY_MS){await completeReply(result,[answer.content]);return;}
-      }else{stable='';stableAt=0;}
+      // The native Stop control disappearing is the completion signal.
+      // Capture the correlated assistant turn immediately; no Copy toolbar
+      // or elapsed-time stability window is required.
+      if(result&&answer&&sawGenerating&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||Boolean(snapshot.targetedRetry))){await completeReply(result,[answer.content]);return;}else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&(users.length===0||snapshot.adoptedLeaf&&users.every(user=>Boolean(user.node.compareDocumentPosition(plainUser)&4)&&!user.node.contains(plainUser)))){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies,Boolean(snapshot.targetedRetry)):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
@@ -2227,7 +2224,7 @@
      // action, the exact-prompt-anchored body may still be finalized after it
      // stops generating, displays multiple new non-code response controls,
      // and remains unchanged for the full stability window.
-     const result=replyBody(match.answer?.text||(!busy&&preview&&preview===streamed&&(match.newCopies>=3||composerFinished&&plainStreamNode&&match.newCopies===1)?preview:''));
+     const result=replyBody(match.answer?.text||(!busy&&preview?preview:''));
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const replySnapshot=result||preview;
@@ -2243,10 +2240,9 @@
      }else{unreadableSignature='';unreadableAt=0;}
      if(!result&&(now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate a new response with its Copy control ('+detail+'). Read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     // Require a stable, action-anchored final snapshot and revalidate the prompt.
-     if(result&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
-      if(result!==stable){stable=result;stableAt=now;}
-      else if(now-stableAt>=REPLY_STABILITY_MS){
+     // Validate the exact submitted prompt, then capture on Stop disappearance.
+     if(result&&sawGenerating&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||Boolean(snapshot.targetedRetry))){
+      {
        // Keep the exact user leaf pinned when the submitted turn first appears.
        // Reply content can echo a short prompt, including inside widgets.
        // Ignore matches in the independently action-correlated reply, but
