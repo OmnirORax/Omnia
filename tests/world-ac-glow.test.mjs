@@ -6,7 +6,8 @@ import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,wor
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
 import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,worldSourcePlan} from '../src/world/kernelComparison.ts';
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
-import {createWorldACGlow} from '../src/world/acGlow.ts';
+import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from '../src/world/acGlow.ts';
+import {createSceneComposite} from '../src/world/composite.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -432,4 +433,37 @@ test('world appearance invalidation includes text edges but excludes unrelated U
  assert.notDeepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:textContour':{brightness:.4,transparency:.1}}}),inputs);
  assert.notDeepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:nodes':{brightness:1,transparency:.5}}}),inputs);
  assert.deepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:button':{brightness:.4,transparency:.1}},glowProfiles:{'ordinary:buttonBorderGlow':{...DEFAULT_AC_GLOW,spread:50}}}),inputs);
+});
+
+
+test('active graph AC selects the preview renderer without an experimental URL',()=>{
+ assert.equal(worldACMode('',true),'preview');assert.equal(worldACMode('',false),undefined);
+ for(const query of ['?worldac=legacy','?worldac=kernel','?worldac=response','?worldac=controls','?worldac=sources'])assert.equal(worldACMode(query,true),undefined);
+ assert.equal(worldACMode('?worldac=exact',true),'exact');assert.equal(worldACMode('?worldac=preview',false),'preview');
+ assert.equal(worldACLabelsEnabled(''),false);assert.equal(worldACLabelsEnabled('?worldac=preview&worldaclabels=1'),true);
+});
+
+test('normal compositor receives live node spread, retains its source target on slider edits, and returns to legacy when deactivated',()=>{
+ const oldWindow=globalThis.window,oldLocation=globalThis.location;globalThis.window={devicePixelRatio:1};globalThis.location={search:''};
+ const gpu=renderer();Object.assign(gpu,{capabilities:{maxSamples:0},extensions:{has:()=>true},domElement:{dataset:{}},autoClear:true,
+  getContext:()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6}),getPixelRatio:()=>1,getRenderTarget:()=>gpu.target,
+  getDrawingBufferSize:s=>s.set(256,192),getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clearDepth(){}});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),node=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial());
+ const spatial=createWorldSpatialPaint();spatial.applyGlow(node.material,true,'nodeGlow');node.userData.glowIntensity=1;node.position.z=-2;scene.add(node);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ let received,source,mask;const render=gpu.render.bind(gpu);gpu.render=s=>{if(s===scene&&gpu.target?.textures.length===2){source=gpu.target;mask=node.material;}render(s);};
+ const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
+ const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
+ try{
+  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);
+  const firstSource=source,firstMask=mask,firstFrame=received,levels=received.worldACLevels.value.map(v=>v.toArray());
+  pipeline.setGlowPalette(config(80),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.equal(source,firstSource);assert.equal(mask,firstMask);assert.equal(received,firstFrame);assert.notDeepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels);
+  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.deepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels,'cancel restores the prior spread without rebuilding');
+  spatial.applyGlow(node.material,false);pipeline.setGlowPalette(config(12),false);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);assert.equal(gpu.domElement.dataset.worldACFields,undefined);
+  // A GPU rejection should not disable the entire graph compositing pipeline.
+  spatial.applyGlow(node.material,true,'nodeGlow');pipeline.setGlowPalette(config(12),true);
+  const draw=gpu.render,warning=console.warn;let failures=0;
+  gpu.render=s=>{if(s===scene&&gpu.target?.textures.length===2){failures++;throw Error('AC attachment rejected');}draw(s);};console.warn=()=>{};
+  try{pipeline.render();assert.equal(failures,1);assert.equal(gpu.domElement.dataset.worldGlowMode,'legacy');assert.equal(received,undefined);pipeline.render();assert.equal(failures,1);}
+  finally{console.warn=warning;gpu.render=draw;}
+ }finally{pipeline.dispose();node.geometry.dispose();node.material.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });

@@ -11,11 +11,13 @@ import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {GraphGlowExperiment} from '../sceneGlow.ts';
 export type WorldACMode='preview'|'exact';
-export function worldACMode():WorldACMode|undefined{
- const mode=typeof location==='undefined'?null:new URLSearchParams(location.search).get('worldac');
- return mode==='preview'||mode==='exact'?mode:undefined;
+/** Normal graph AC uses the bounded preview renderer. The URL modes remain
+ * comparison overrides; they no longer select whether active graph AC works. */
+export function worldACMode(search=typeof location==='undefined'?'':location.search,activeGraph=false):WorldACMode|undefined{
+ const mode=new URLSearchParams(search).get('worldac');
+ return mode==='preview'||mode==='exact'?mode:mode===null&&activeGraph?'preview':undefined;
 }
-export function worldACLabelsEnabled(){return !!worldACMode()&&new URLSearchParams(location.search).get('worldaclabels')==='1';}
+export function worldACLabelsEnabled(search=typeof location==='undefined'?'':location.search){return !!worldACMode(search)&&new URLSearchParams(search).get('worldaclabels')==='1';}
 const tex=()=>({value:null as T.Texture|null});
 function frameUniforms(){return {
  worldACHalo:tex(),worldACCoverage:tex(),worldACLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new T.Vector2())},
