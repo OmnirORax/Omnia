@@ -175,7 +175,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function syncMessageCollapseToggle(target=editor){
     if(!target)return;
     const collapsed=areAllDocumentMessagesCollapsed(target);
-    setIcon(messageCollapseToggle,collapsed?'Messages collapsed':'Messages expanded',collapsed?'Expand all messages':'Collapse all messages');
+    setIcon(messageCollapseToggle,collapsed?'Messages expanded':'Messages collapsed',collapsed?'Expand all messages':'Collapse all messages');
     messageCollapseToggle.setAttribute('aria-pressed',String(collapsed));
   }
   messageCollapseToggle.onclick=()=>{
