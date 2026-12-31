@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v21';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v22';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -94,7 +94,7 @@
  const turnCopyCandidate=node=>node.matches(copySelector)&&!node.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&(node.matches(explicitCopySelector)||!node.closest(contentSelector+',form,[role="tabpanel"]'));
  // An editable field in a reply (e.g. a textarea in a native form) is not the chat composer.
  // Retain the actual submitted editor; recognize explicit replacements and chat send/stop regions.
- function composerBoundaryEditors(root){
+ function composerBoundaryEditors(root,strict=true){
   const fields=[...(root.matches?.(editable)&&visible(root)?[root]:[]),...visibleMatches(root,editable)];
   if(!fields.length)return fields;
   const known=active?.promptEditor?.isConnected?active.promptEditor:composer();
@@ -103,7 +103,7 @@
    const region=field.closest(composerRegion);
    if(region&&visibleMatches(region,sendSelector+','+stopSelector).length)return true;
    // Without a known composer, retain the conservative boundary rather than reading unrelated drafts.
-   return !known;
+   return strict&&!known;
   });
  }
  const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
@@ -450,11 +450,12 @@
   if(node.querySelector('button[aria-label="Edit message"],button[data-testid="edit-message-button"]'))return 'user';
   if(node.querySelector('button[aria-label="Copy response"],button[data-testid="copy-turn-action-button"],button[aria-label="Good response"],button[aria-label="Bad response"]'))return 'assistant';
  }
- function turnContent(node,role){
+ function turnContent(node,role,history=false){
   const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
   const scope=inner||node;
   const body=scope.querySelector(contentSelector);
-  if(role==='assistant'&&body){
+  if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video,iframe')].some(media=>!body.contains(media)&&visible(media)))return scope;
+  if(history&&role==='assistant'&&body){
    // A rich author-owned turn can interleave markdown and native widgets.
    const outside=part=>!body.contains(part)&&!part.contains(body)&&layoutVisible(part);
    if([...scope.querySelectorAll(contentSelector+',img,audio,video,iframe,'+responseWidgetSelector)].some(part=>outside(part)&&(!part.matches(responseWidgetSelector)||!nativeReplyChrome(part))))return scope;
@@ -466,7 +467,7 @@
   return value.replace(role==='user'?/^(you said|your message):\s*/i:/^(chatgpt said|assistant response):\s*/i,'').trim();
  }
  function readTurns(prompt,history=false){
-  const nodes=[...document.querySelectorAll(turnSelector)].filter(visible);
+  const nodes=[...document.querySelectorAll(turnSelector)].filter(history?layoutVisible:visible);
   const records=[],selected=new Set();
   for(const node of nodes){
    let parent=node.parentElement;let nested=false;
@@ -478,7 +479,7 @@
    if(!role&&prompt&&node.matches(actionWrapperSelector)&&normalized(textOf(node.querySelector(contentSelector)||node))===normalized(prompt))role='user';
    if(!role)continue;
    // Nested role markers belong to their outer turn, if recognized.
-   const content=turnContent(node,role);
+   const content=turnContent(node,role,history);
    const id=content.getAttribute('data-message-id')||node.getAttribute('data-message-id')||node.getAttribute('data-turn-id')||node.getAttribute('data-testid')?.match(/^conversation-turn-.+/)?.[0];
    // In real DOM nested nodes are represented by their established outer turn.
    selected.add(node);records.push({node,content,role,id});
@@ -499,7 +500,7 @@
       if(visibleMatches(scope,editActionSelector).length||visibleMatches(scope,roleSelector).some(node=>explicitRole(node)==='user'))break;
       if(!bodies.length)continue;
       if(bodies.some(body=>!(body.compareDocumentPosition(action)&4)))break;
-      const content=turnContent(scope,role);
+      const content=turnContent(scope,role,true);
       records.push({node:scope,content,role,id:content.getAttribute('data-message-id')||scope.getAttribute('data-turn-id'),action});
       break;
      }
@@ -570,6 +571,7 @@
  // Generic actions in a native response toolbar are not reply widgets.
  function nativeReplyChrome(node){
   if(node.matches(assistantActionSelector+','+explicitCopySelector+','+editActionSelector))return true;
+  if(node.matches(directRetrySelector+',button[aria-label="Share"]')&&!node.closest(contentSelector+',form,[role="group"],[role="tabpanel"]'))return true;
   if(node.closest('[role="toolbar"],[data-testid="turn-actions"],[data-testid="response-actions"]'))return true;
   const parent=node.parentElement;
   return Boolean(parent&&node.matches('button[aria-label="Copy"],button[aria-label="More actions"],button[aria-label="More"]')&&!node.closest(contentSelector+',form,[role="group"],[role="tabpanel"]')&&!parent.querySelector(contentSelector)&&parent.querySelector(assistantActionSelector));
@@ -1654,7 +1656,7 @@
  // Some layouts put the rendered response in a shared presentation branch
  // with the prompt, then render the response's toolbar separately. Use the
  // two newly observed empty action rows as boundaries, not a whole-page read.
- function contentBetween(from,to,mediaRoots,innerCopies){
+ function contentBetween(from,to,mediaRoots,innerCopies,trustedHistory=false,plain=false){
   if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
   const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
   const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
@@ -1671,16 +1673,16 @@
   for(let i=ri-2;i>=0;i--)branches.push(...before(right[i]));
   // Only a narrow, unambiguous text interval with no competing message
   // actions or editable input is eligible. Never read an entire transcript.
-  if(branches.length>128)return;
+  if(branches.length>(trustedHistory?512:128))return;
   const parts=[];
   for(const branch of branches){
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
-    if(composerBoundaryEditors(branch).length||turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))||branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length||branch.matches(roleSelector)&&explicitRole(branch)==='user'||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)==='user'))return;
+    if(composerBoundaryEditors(branch,!trustedHistory).length||turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))||branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length||branch.matches(roleSelector)&&explicitRole(branch)==='user'||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)==='user'))return;
     if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
-   const text=(mediaRoots?replyContentText(branch):contentText(branch)).trim();
+   const text=(mediaRoots?replyContentText(branch):contentText(branch,!plain)).trim();
    if(text)parts.push(text);
   }
   return parts;
@@ -2481,23 +2483,82 @@
    if(preview||action.matches(editActionSelector)||copies.at(-1)===action&&copies.length%2===1)return {prompt,snapshot,anchor:leaf};
   }
  }
+ // Historical layouts without author attributes still expose the public
+ // "You said:" heading. Each heading starts a new user turn, independently
+ // of how many Copy widgets happen to be mounted inside the answer.
+ const historyBefore=(a,b)=>a!==b&&Boolean(a.compareDocumentPosition(b)&4);
+ function historyHeadings(){
+  const nodes=unique([...plainPromptLeaves('You said:'),...visibleMatches(document,'h1,h2,h3,h4,h5,h6,[role="heading"]').filter(node=>/^you said:$/i.test(normalized(textOf(node))))]);
+  return nodes.filter(node=>!node.closest(nonMessage)&&(!node.closest(contentSelector)||node.closest('[data-message-author-role="user"],[data-turn="user"]'))&&!nodes.some(other=>other!==node&&node.contains(other))).sort((a,b)=>historyBefore(a,b)?-1:1);
+ }
+ function historyStrongCopy(copy){
+  if(copy.matches(explicitCopySelector))return true;
+  // Buttons may be wrapped individually; find the toolbar without climbing
+  // past another Copy's ownership boundary.
+  for(let parent=copy.parentElement,depth=0;parent&&depth<5;parent=parent.parentElement,depth++){
+   if(parent.matches('main,body,html,[role="main"]')||visibleMatches(parent,copySelector).filter(turnCopyCandidate).some(other=>other!==copy))break;
+   if(visibleMatches(parent,assistantOnlyActions).length)return true;
+  }
+  return false;
+ }
+ function headingHistoryPairs(headings,copies,pairs,records,busy,stats){
+  for(let i=0;i<headings.length;i++){
+   const heading=headings[i],next=headings[i+1];
+   if(pairs.some(pair=>pair.anchor.contains(heading))||busy&&!next)continue;
+   const interval=copies.filter(copy=>historyBefore(heading,copy)&&(!next||historyBefore(copy,next)));
+   const first=interval[0];
+   if(!first){stats.headingMiss++;continue;}
+   const owner=promptAtCopy(first);
+   if(!owner&&historyStrongCopy(first)){stats.headingMiss++;continue;}
+   const promptParts=contentBetween(heading,first,undefined,undefined,false,true);
+   const prompt=String(owner?.prompt||promptParts?.join('\n\n')||'').replace(/^you said:\s*/i,'').trim();
+   if(promptParts?.length&&normalized(promptParts.join(' '))!==normalized(prompt)&&!promptParts.every(part=>normalized(part)===normalized(prompt))){stats.headingMiss++;continue;}
+   if(!prompt){stats.headingMiss++;continue;}
+   const anchor=owner?.leaf||heading;
+   if(pairs.some(pair=>pair.anchor.contains(anchor)||anchor.contains(pair.anchor))||records.some(record=>record.role==='assistant'&&record.node.contains(anchor)))continue;
+   // The final response toolbar, not any internal widget's Copy, ends this
+   // turn. A following user heading is a second independent boundary.
+   const rest=interval.slice(1),strong=rest.filter(historyStrongCopy);
+   const target=strong.at(-1)||rest.at(-1)||next;
+   if(!target){stats.headingMiss++;continue;}
+   const roots=[],inner=new Set(rest.filter(copy=>copy!==target));
+   let parts=contentBetween(first,target,roots,inner,true);
+   if(!strong.length&&next&&target!==next){
+    // If the last generic Copy was itself a widget, retain the text after it
+    // through the next user heading rather than truncating the reply there.
+    const extraRoots=[],extra=contentBetween(target,next,extraRoots,new Set(),true);
+    if(extra?.some(part=>part.trim())){
+     const allRoots=[],all=contentBetween(first,next,allRoots,new Set(rest),true);
+     if(all?.length){parts=all;roots.splice(0,roots.length,...allRoots);}
+    }
+   }
+   if(!parts?.length){stats.headingMiss++;continue;}
+   pairs.push({anchor,prompt,text:replyBody(joinResponseBlocks(parts)),roots});
+   stats.headingPairs++;
+  }
+ }
  // Collect only completed, author/action-correlated turns. The live turn is
  // reserved separately, so a partially generated message never imports twice.
  function importConversation(scope,busy){
   if(scope==='live'||scope===undefined)return [];
   const limit=scope==='all'?Infinity:Math.max(0,Number(scope)-(busy?1:0));
   if(!limit)return [];
-  const records=readTurns(undefined,true),pairs=[];
+  const records=readTurns(undefined,true),pairs=[],stats={users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,headings:0,headingPairs:0,headingMiss:0,empty:0,oversize:0,serializationError:0};
   for(let index=0;index<records.length;index++){
-   const user=records[index],answer=records[index+1];
-   if(user.role!=='user'||answer?.role!=='assistant'||busy&&!records.slice(index+2).some(turn=>turn.role==='user')&&!completedCopy(answer))continue;
-   pairs.push({anchor:user.node,key:user.id&&answer.id?user.id+':'+answer.id:undefined,prompt:turnText(user,'user'),answer,roots:[answer.content]});
+   const user=records[index];
+   if(user.role!=='user')continue;
+   let end=index+1;while(records[end]?.role==='assistant')end++;
+   const answers=records.slice(index+1,end);
+   if(!answers.length||busy&&end===records.length&&!completedCopy(answers.at(-1)))continue;
+   pairs.push({anchor:user.node,key:user.id&&answers.at(-1).id?user.id+':'+answers.at(-1).id:undefined,prompt:turnText(user,'user'),answers,roots:answers.map(answer=>answer.content)});
   }
   // A real Edit anchor and a unique assistant-specific toolbar bound the
   // reply even when the response contains its own generic Copy widgets.
   // Never apply this exception across another Edit or explicit user turn.
   const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
-  const strongCopy=copy=>copy.matches(explicitCopySelector)||Boolean(copy.parentElement?.querySelector(assistantOnlyActions));
+  const headings=historyHeadings();stats.headings=headings.length;
+  headingHistoryPairs(headings,copies,pairs,records,busy,stats);
+  const strongCopy=historyStrongCopy;
   for(let i=0;i<edits.length;i++){
    const edit=edits[i],candidate=promptAtCopy(edit);if(!candidate)continue;
    if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
@@ -2523,7 +2584,11 @@
   // to shift the pairing by one and import assistant text as a user message.
   {
    for(let index=0;index+1<copies.length;index+=2){
-    const first=copies[index],second=copies[index+1],candidate=promptAtCopy(first);
+    const first=copies[index],second=copies[index+1];
+    // A heading-owned interval has already been resolved (or explicitly
+    // reported incomplete). Do not reinterpret its widget controls as turns.
+    if(headings.some(heading=>historyBefore(heading,first)))continue;
+    const candidate=promptAtCopy(first);
     if(!candidate)continue;
     if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
     if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
@@ -2534,14 +2599,16 @@
    }
   }
   pairs.sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
-  const selected=pairs.slice(-limit),out=[];
+  const selected=pairs.slice(-limit),out=[];out.stats=stats;
   for(const pair of selected){
    const prompt=pair.prompt?.trim();let response;
-   try{response=prepareFileOutput(pair.answer?turnText(pair.answer,'assistant'):pair.text||'');}catch{out.incomplete=true;continue;}
-   if(!prompt||prompt.length>200000||!response.trim()||response.length>200000){out.incomplete=true;continue;}
+   try{response=prepareFileOutput(pair.answers?joinResponseBlocks(pair.answers.map(answer=>turnText(answer,'assistant')).filter(Boolean)):pair.text||'');}catch{stats.serializationError++;out.incomplete=true;continue;}
+   if(!prompt||!response.trim()){stats.empty++;out.incomplete=true;continue;}
+   if(prompt.length>200000||response.length>200000){stats.oversize++;out.incomplete=true;continue;}
    try{rememberReplyWidgets({id:'import-'+crypto.randomUUID()},response,pair.roots);}catch{}
    out.push({prompt,response,...(pair.key?{key:pair.key}:{})});
   }
+  if(stats.headingMiss)out.incomplete=true;
   return out;
  }
  // ChatGPT often keeps the entire conversation mounted, but very long
@@ -2691,8 +2758,8 @@
    const busy=generating(),scope=starting&&message.resumeJobId&&active?.id===message.resumeJobId?'live':message.importScope;
    let history=[],historyPartial=false,error='';
    try{history=importConversation(scope,busy);historyPartial=Boolean(history.incomplete);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
-   const diagnostic=()=>{try{const records=readTurns();return {scope,busy,users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
-   const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:diagnostic()});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
+   const diagnostic=()=>{try{const records=readTurns();return {scope,busy,bridgeRevision:PAGE_BRIDGE_REVISION,...(history.stats||{users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length}),copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
+   const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:{...diagnostic(),selected:result.map(turn=>[turn.prompt.length,turn.response.length,(turn.response.match(/<omnium-widget:/g)||[]).length]).slice(-20)}});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
    const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
    const scroller=candidateScroller&&(scope==='all'||history.length<scope||candidateScroller.scrollTop<candidateScroller.scrollHeight-candidateScroller.clientHeight-2)?candidateScroller:undefined;
    if(scroller){
