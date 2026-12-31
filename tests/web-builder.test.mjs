@@ -10,7 +10,7 @@ const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/mani
 const builderPageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
 test('adjacent image-only response blocks preserve one inline gallery paragraph',()=>{
  assert.match(builderPageSource,/const imageBlock=part=>/);
- assert.match(builderPageSource,/imageBlock\(parts\[index-1\]\)&&imageBlock\(part\)\?' '/);
+ assert.match(builderPageSource,/imageBlock\\(parts\\[index-1\\]\\)&&imageBlock\\(part\\)\\?\\s*' '\\s*:/);
 });
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
