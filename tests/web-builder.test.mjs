@@ -2181,12 +2181,12 @@ test('two document links and outbound tasks remain isolated across selected Chat
  ]);
  const channel=()=>{let listener;return {addListener(cb){listener=cb;},fire(...args){return listener?.(...args);}};};
  const event=name=>handlers[name]=channel();
- let sequence=0,nativeBusy=false,completedSnapshot,createdTab=4,temporaryConfirmed=true;
+ let sequence=0,nativeBusy=false,completedSnapshot,createdTab=4,temporaryConfirmed=true,freshProbeAttempts=0;
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
- runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
+ runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,setTimeout,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),create:async options=>{assert.equal(options.url,'https://chatgpt.com/');assert.equal(options.active,false);const tab={id:++createdTab,url:options.url,status:'complete',windowId:1};tabs.set(tab.id,tab);return tab;},get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});if(message.type==='omnium-create-temporary-chat')return {accepted:temporaryConfirmed,mode:message.mode};if(message.type==='omnium-native-state'&&nativeBusy)return {accepted:true,busy:true,idle:false};if(message.type==='omnium-resume-turn'&&completedSnapshot?.id===message.jobId)return {...completedSnapshot,accepted:true,completed:true};if(message.type==='omnium-sync-start'&&message.resumeJobId&&completedSnapshot)return {accepted:true,history:[{prompt:completedSnapshot.prompt,response:completedSnapshot.text}]};return {bridge:true,bridgeRevision:BUILDER_BRIDGE_REVISION,accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),create:async options=>{assert.equal(options.url,'https://chatgpt.com/');assert.equal(options.active,false);const tab={id:++createdTab,url:options.url,status:'complete',windowId:1};tabs.set(tab.id,tab);return tab;},get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});if(id===5&&message.type==='omnium-page-ready'&&++freshProbeAttempts===1)throw Error('Could not establish connection. Receiving end does not exist.');if(message.type==='omnium-create-temporary-chat')return {accepted:temporaryConfirmed,mode:message.mode};if(message.type==='omnium-native-state'&&nativeBusy)return {accepted:true,busy:true,idle:false};if(message.type==='omnium-resume-turn'&&completedSnapshot?.id===message.jobId)return {...completedSnapshot,accepted:true,completed:true};if(message.type==='omnium-sync-start'&&message.resumeJobId&&completedSnapshot)return {accepted:true,history:[{prompt:completedSnapshot.prompt,response:completedSnapshot.text}]};return {bridge:true,bridgeRevision:BUILDER_BRIDGE_REVISION,accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1,windowId:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -2289,7 +2289,8 @@ test('two document links and outbound tasks remain isolated across selected Chat
  tabs.get(3).url='https://example.com/';await handlers.updated.fire(3,{url:tabs.get(3).url},tabs.get(3));
  assert.equal(badges.get(4),'1');
  const create=port(SYNC_PORT_NAME);await create.onMessage.fire({type:'create-tab',documentId:'new-node'});
- assert.equal(create.messages.at(-1).type,'create-tab-result');assert.equal(create.messages.at(-1).targetId,5);
+ assert.equal(create.messages.at(-1).type,'create-tab-result');assert.equal(create.messages.at(-1).targetId,5);assert.equal(freshProbeAttempts,2,'creation must wait for the page bridge before returning the new tab');
+ tabs.get(5).status='loading';setTimeout(()=>{tabs.get(5).status='complete';},20);
  const newLink=port(SYNC_PORT_NAME);await newLink.onMessage.fire({type:'bind',documentId:'new-node',targetId:5});
  assert.equal(newLink.messages.at(-1).type,'ready');
  await newLink.onMessage.fire({type:'branch-response',prompt:'old prompt',response:'old answer'});

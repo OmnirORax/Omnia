@@ -67,7 +67,7 @@ async function resolveDestination(sender,documentId,chooseCurrent=false,selected
  const existing=linkedDocument(source,documentId);
  if(Number.isInteger(selectedTarget)){
   const pair=await pairing();if(!pair.wantSource||!isPairedSource(sender,pair))throw Error('Enable the Builder extension on this Omnium tab first.');
-  const tab=await chrome.tabs.get(selectedTarget);const path=conversationPath(tab.url);if(!path||tab.status!=='complete')throw Error('The selected ChatGPT tab is no longer available.');
+  const tab=await chrome.tabs.get(selectedTarget);const path=conversationPath(tab.url);if(!path)throw Error('The selected ChatGPT tab is no longer available.');
   return {source,target:selectedTarget,path,explicit:true};
  }
  if(existing)return {source,target:existing.target,path:existing.path};
@@ -425,19 +425,23 @@ function connectSync(port){
     if(!Number.isInteger(tab.id))throw Error('New ChatGPT tab is unavailable.');
     const {path}=await readyChatGPTTab(tab.id,15000,true);
     if(path!=='/')throw Error('The new tab did not open an empty ChatGPT conversation. Select the intended tab manually.');
+    // A completed tab load does not imply the content script is listening.
+    // Confirm the exact new page before handing its ID to the document.
+    for(let attempt=0;;attempt++){
+     try{await probePage(tab.id);break;}catch(error){
+      if(attempt>=9||!/receiving end does not exist|could not establish connection/i.test(error?.message||''))throw error;
+      await delay(250);
+     }
+    }
     if(mode!=='regular'){
      // Configure only the newly created main frame, before exposing its ID
      // for linking. Never fall back to a normal chat or change account settings.
-     for(let attempt=0;;attempt++){
-      try{await probePage(tab.id);break;}catch(error){
-       if(attempt>=9||!/receiving end does not exist|could not establish connection/i.test(error?.message||''))throw error;
-       await delay(250);
-      }
-     }
      const confirmed=await chrome.tabs.sendMessage(tab.id,{type:'omnium-create-temporary-chat',mode},{frameId:0});
      diagnostic=confirmed?.diagnostic;
      if(confirmed?.accepted!==true||confirmed.mode!==mode)throw Error(confirmed?.error||'Temporary chat mode was not confirmed. Check the new tab; it was not linked.');
     }
+    const ready=await readyChatGPTTab(tab.id,15000,true);
+    if(ready.path!=='/')throw Error('The new chat changed before linking. Select the intended tab manually.');
     await numberOpenChatGPTTabs();
     if(!closed)notify(port,{type:'create-tab-result',targetId:tab.id});
    }catch(error){if(!closed)notify(port,{type:'create-tab-result',message:error?.message||'Cannot create ChatGPT tab.',...(diagnostic?{diagnostic:JSON.stringify(diagnostic).slice(0,3500)}:{})});}
