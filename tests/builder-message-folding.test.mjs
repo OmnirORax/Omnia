@@ -195,3 +195,11 @@ test('Builder response action feedback survives widget DOM replacement for its f
  assert.match(editor,/expiresAt>Date\.now\(\)/);
  assert.match(editor,/for\(const row of view\.dom\.querySelectorAll<HTMLElement>\('\.cm-builder-response-actions'\)\)/);
 });
+
+test('Builder response actions are excluded from both global button background and contour renderers',()=>{
+ const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
+ const background=registry.match(/part\("ui\.buttons\.background",[\s\S]*?\n\}\);/)?.[0]??'';
+ const contour=registry.match(/part\("ui\.buttons\.contour",[\s\S]*?\n\}\);/)?.[0]??'';
+ assert.match(background,/not\(\.cm-builder-response-actions button\)/);
+ assert.match(contour,/not\(\.cm-builder-response-actions button\)/);
+});

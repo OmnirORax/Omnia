@@ -247,7 +247,7 @@ part("ui.swatches", "ui.fields", "Color swatch contours", {
 });
 branch("ui.buttons", "ui.contents", "Buttons / action controls");
 part("ui.buttons.background", "ui.buttons", "Background", {
-  selector: "button:not(.appearance-target):not(.appearance-lock):not([data-ui-paint-owner]):not(.radial-menu button)",
+  selector: "button:not(.appearance-target):not(.appearance-lock):not([data-ui-paint-owner]):not(.radial-menu button):not(.cm-builder-response-actions button)",
   css: "background-color",
   legacy: "controlBackground",
 });
