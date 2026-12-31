@@ -252,7 +252,7 @@ part("ui.buttons.background", "ui.buttons", "Background", {
   legacy: "controlBackground",
 });
 part("ui.buttons.contour", "ui.buttons", "Contour", {
-  selector: "button:not([data-ui-paint-owner]):not(.radial-menu button)",
+  selector: "button:not([data-ui-paint-owner]):not(.radial-menu button):not(.cm-builder-response-actions button)",
   css: "border-color",
   legacy: "accent",
 });
