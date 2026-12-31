@@ -14,7 +14,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   append(child){this.children.push(child);child.isConnected=true;}remove(){this.isConnected=false;}
  }
  const backdrop=new Element(),heading=new Element(),root=new Element(),records=[];
- Object.assign(doc,{hidden:false,body:new Element(),documentElement:{classList:{add(){},remove(){}}},elementFromPoint:()=>backdrop,createElement:()=>new Element()});
+ Object.assign(doc,{hidden:false,body:new Element(),documentElement:{classList:{add(){},remove(){}},setAttribute(){},removeAttribute(){}},elementFromPoint:()=>backdrop,createElement:()=>new Element()});
  Object.assign(globalThis,{document:doc,Element,Node:Element,HTMLInputElement:class extends Element{},innerWidth:800,innerHeight:600,window:{addEventListener(type,fn){const list=handlers.get(type)??[];list.push(fn);handlers.set(type,list);},removeEventListener(type,fn){handlers.set(type,(handlers.get(type)??[]).filter(f=>f!==fn));}}});
  const send=(type,extra={})=>{const e={type,target:backdrop,pointerId:1,pointerType:'mouse',button:0,buttons:1,clientX:150,clientY:100,preventDefault(){},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(e);if(e.stopped)break;}if(!e.stopped&&type==='pointerdown'&&e.target===heading)heading.onpointerdown?.(e);return e;};
  try{
