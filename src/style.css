@@ -395,6 +395,17 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   --visual-text-border-shadow:none !important;
   display:inline-grid; place-items:center; padding:2px; min-width:0; min-height:0;
 }
+:root[data-visual-text] .omnium-dropdown-menu button.document-chat-icon:not(.panel-edge),
+.omnium-dropdown-menu button.document-chat-icon {
+  all:unset !important; appearance:none !important; -webkit-appearance:none !important;
+  display:inline-grid !important; place-items:center !important; padding:0 !important; margin:0 !important;
+  min-width:0 !important; min-height:0 !important; border:0 none transparent !important; border-image:none !important;
+  outline:0 !important; box-shadow:none !important; background:transparent !important; color:inherit !important; cursor:pointer !important;
+  --visual-button-border-base-color:transparent !important; --visual-button-border-color:transparent !important;
+  --visual-button-border-shadow:none !important; --omnium-contour-ink:transparent !important; --omnium-contour-halo:none !important;
+  --omnium-spatial-hide-border:transparent !important; --omnium-spatial-hide-shadow:none !important;
+  --visual-text-border-shadow:none !important; --omnium-spatial-background:transparent !important;
+}
 .document-chat-icon svg { width:17px; height:17px; }
 .document-chat-icon svg path { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .document-tools .document-chat-icon[aria-pressed="true"], .document-tools .document-chat-icon:focus, .document-tools .document-chat-icon:focus-visible { border:0 !important; outline:0 !important; box-shadow:none !important; background:transparent !important; }
