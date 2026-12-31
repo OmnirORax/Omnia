@@ -213,6 +213,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
 
   const icons:Record<string,string[]>={
     'Read aloud':['M3 9h4l5-4v14l-5-4H3z','M16 9a4 4 0 0 1 0 6','M19 6a8 8 0 0 1 0 12'],
+    'Action succeeded':['M5 12l4 4L19 6'],
+    'Action failed':['M6 6l12 12','M18 6L6 18'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
     'Branch chat':['M6 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 18a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M18 6a3 3 0 1 0 0-6a3 3 0 0 0 0 6','M6 3v9a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V9'],
     'End Voice':['M6 6l12 12','M18 6L6 18'],
@@ -244,6 +246,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
     for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
     button.replaceChildren(svg);
+  }
+  const actionFeedbackTimers=new WeakMap<HTMLButtonElement,ReturnType<typeof setTimeout>>();
+  function showResponseActionResult(button:HTMLButtonElement,label:string,success:boolean){
+    const previous=actionFeedbackTimers.get(button);if(previous)clearTimeout(previous);
+    button.classList.remove('action-success','action-failure');
+    button.classList.add(success?'action-success':'action-failure');
+    setIcon(button,success?'Action succeeded':'Action failed',success?label+' succeeded':label+' failed');
+    button.title=success?label+' completed':label+' failed';
+    const timer=setTimeout(()=>{
+      if(!button.isConnected)return;
+      button.classList.remove('action-success','action-failure');
+      setIcon(button,label,label);
+      actionFeedbackTimers.delete(button);
+    },1500);
+    actionFeedbackTimers.set(button,timer);
   }
   const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove');
   const accountToggle=makeButton('Account'),accountPanel=document.createElement('div');
@@ -1399,13 +1416,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response})){feedback('Link Builder to ChatGPT first.');return;}
     branchPending=true;updateControls();feedback('Requesting a branch from this ChatGPT response…');
   }
-  async function retryBuilder(from?:number){
-    if(!editor||chatting||nativeBusy||loading||deltaLocked())return;
-    if(!builderLinked){feedback('Link Builder to ChatGPT first.');return;}
+  async function retryBuilder(from?:number):Promise<boolean>{
+    if(!editor||chatting||nativeBusy||loading||deltaLocked())return false;
+    if(!builderLinked){feedback('Link Builder to ChatGPT first.');return false;}
     const target=editor,source=target.state.doc.toString(),responses=builderResponseRanges(source);
     const last=visibleMessages(source).at(-1);
     const answer=from===undefined?responses.find(response=>response.from===last?.from):responses.find(response=>response.from===from);
-    if(!answer){feedback('Could not identify the selected Builder response.');return;}
+    if(!answer){feedback('Could not identify the selected Builder response.');return false;}
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();updateControls();beginBuilderDiagnostic('omnium');
     try{
       const reply=await sendBuilder(answer.prompt,controller.signal,message=>{if(!showBuilderDiagnostic(message))feedback(message);},()=>{captureSubmitted=true;},()=>{},[],()=>{},true,builderDocumentId,answer.response,onNativeState);
@@ -1413,8 +1430,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       nativeBusy=false;const insert='**Builder**\n'+reply;
       isolatedSave=true;
       try{target.dispatch({changes:{from:answer.from,to:answer.to,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;}
-      markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
-     }catch(error){if(!controller.signal.aborted||chatAbort===controller){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}}
+      markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');return true;
+     }catch(error){if(!controller.signal.aborted||chatAbort===controller){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}return false;}
     finally{if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}}
   }
   class BuilderResponseFooter extends WidgetType{
@@ -1427,9 +1444,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       setIcon(retry,'Regenerate');setIcon(read,'Read aloud');setIcon(branch,'Branch chat','Branch chat');branch.title='Branch chat from this response';
       retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();branch.disabled=retry.disabled||branchPending;
       const selected=()=>builderResponseRanges(view.state.doc.toString()).find(response=>response.from===this.from&&response.to===this.to);
-      retry.onclick=()=>{const response=selected();if(response)void retryBuilder(response.from);};
-      read.onclick=()=>{const response=selected();if(response)readResponseAloud(response);};
-      branch.onclick=()=>{const response=selected();if(response)branchResponse(response);};
+      retry.onclick=()=>{const response=selected();if(!response){showResponseActionResult(retry,'Regenerate',false);return;}void retryBuilder(response.from).then(success=>showResponseActionResult(retry,'Regenerate',success));};
+      read.onclick=()=>{const response=selected();const success=!!response&&readBuilderAloud(builderDocumentId,{prompt:response.prompt,response:response.response});if(!success)feedback('Could not send read-aloud request to the linked ChatGPT tab.');showResponseActionResult(read,'Read aloud',success);};
+      branch.onclick=()=>{const response=selected();const success=!!response&&branchBuilderResponse(builderDocumentId,{prompt:response.prompt,response:response.response});if(success){branchPending=true;updateControls();feedback('Branch request sent to ChatGPT.');}else feedback('Could not send branch request to the linked ChatGPT tab.');showResponseActionResult(branch,'Branch chat',success);};
       row.append(retry,read,branch);return row;
     }
   }

@@ -164,3 +164,17 @@ test('Builder response actions opt out of the global button contour renderer and
  assert.match(styles.slice(reset,feedback),/\.cm-builder-response-actions button\.document-chat-icon,\s*\.cm-builder-response-actions button\.document-chat-icon:hover,/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon\s*\{[^}]*pointer-events:auto!important/s);
 });
+
+test('Builder response actions show success and failure glyphs and restore their original icons',()=>{
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ assert.match(editor,/'Action succeeded':\[/);
+ assert.match(editor,/'Action failed':\[/);
+ assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean\)/);
+ assert.match(editor,/retryBuilder\(response\.from\)\.then\(success=>showResponseActionResult/);
+ assert.match(editor,/readBuilderAloud\(builderDocumentId/);
+ assert.match(editor,/branchBuilderResponse\(builderDocumentId/);
+ assert.match(styles,/\.document-chat-icon\.action-success/);
+ assert.match(styles,/\.document-chat-icon\.action-failure/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active/);
+});
