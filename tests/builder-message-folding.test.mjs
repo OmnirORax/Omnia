@@ -121,3 +121,11 @@ test('response action buttons suppress spatial borders using the same reset as m
  }
  assert.match(actions,/display:inline-grid!important/);
 });
+
+test('response action controls use the complete borderless fold-control reset and suppress pseudo-element frames',()=>{
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ const start=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
+ const end=styles.indexOf('.document-tools .document-chat-icon {',start);
+ const block=styles.slice(start,end);
+ for(const token of ['all:unset!important','border:0 none transparent!important','border-image:none!important','outline:0 none transparent!important','outline-offset:0!important','--omnium-spatial-hide-border:transparent!important','--visual-text-border-shadow:none!important','button.document-chat-icon::before','button.document-chat-icon::after','content:none!important']) assert.ok(block.includes(token),token);
+});
