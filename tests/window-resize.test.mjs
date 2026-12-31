@@ -75,3 +75,14 @@ test('viewport-aligned axes resize from the grabbed edge while free axes remain 
  const full={left:0,top:0,width:800,height:600};assert.deepEqual(resizeSymmetry(full,view),{x:false,y:false});
  assert.deepEqual(resizeSymmetry(box,view),{x:true,y:true});
 });
+
+test('flush neighboring windows anchor only the contacting axis',()=>{
+ const view={left:0,top:0,width:1000,height:800};
+ const right={left:440,top:100,width:200,height:100};
+ const below={left:150,top:280,width:200,height:100};
+ const mode=resizeSymmetry(box,view,[right]);assert.deepEqual(mode,{x:false,y:true});
+ assert.deepEqual(resizeFromCorner(box,'w',30,0,limits,mode),{left:130,top:80,width:310,height:200});
+ assert.deepEqual(resizeSymmetry(box,view,[below]),{x:true,y:false});
+ assert.deepEqual(resizeSymmetry(box,view,[right,below]),{x:false,y:false});
+ assert.deepEqual(resizeSymmetry(box,view,[{...right,top:280},{...below,top:282}]),{x:true,y:true});
+});

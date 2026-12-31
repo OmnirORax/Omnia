@@ -57,8 +57,23 @@ function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:num
 function applyResize(root:HTMLElement,box:Rect){
  Object.assign(root.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`});
 }
-export function resizeSymmetry(box:Rect,view:Rect){
- return {x:box.left>view.left+1&&box.left+box.width<view.left+view.width-1,y:box.top>view.top+1&&box.top+box.height<view.top+view.height-1};
+export function resizeSymmetry(box:Rect,view:Rect,neighbors:Iterable<Rect>=[]){
+ const right=box.left+box.width,bottom=box.top+box.height;
+ const mode={x:box.left>view.left+1&&right<view.left+view.width-1,y:box.top>view.top+1&&bottom<view.top+view.height-1};
+ for(const other of neighbors){
+  if(other.width<=0||other.height<=0)continue;
+  const r=other.left+other.width,b=other.top+other.height;
+  if(mode.x&&Math.min(bottom,b)>Math.max(box.top,other.top)&&(Math.abs(right-other.left)<=1||Math.abs(box.left-r)<=1))mode.x=false;
+  if(mode.y&&Math.min(right,r)>Math.max(box.left,other.left)&&(Math.abs(bottom-other.top)<=1||Math.abs(box.top-b)<=1))mode.y=false;
+  if(!mode.x&&!mode.y)break;
+ }
+ return mode;
+}
+function* visibleResizeNeighbors(root:HTMLElement){
+ for(const other of resizable.keys()){
+  if(other===root||!other.isConnected||getComputedStyle(other).visibility==='hidden')continue;
+  yield other.getBoundingClientRect();
+ }
 }
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
@@ -92,7 +107,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    primary.box=fitted;
    applyResize(root,fitted);
   }
-  const symmetric=neighbor?{x:false,y:false}:resizeSymmetry(primary.box,view);
+  const symmetric=neighbor?{x:false,y:false}:resizeSymmetry(primary.box,view,visibleResizeNeighbors(root));
   if(!neighbor){
    const box=primary.box, x=box.left+box.width/2, y=box.top+box.height/2;
    primary.limits.maxWidth=Math.min(primary.limits.maxWidth,symmetric.x?2*Math.min(x-view.left,view.left+view.width-x):corner.includes('w')?box.left+box.width-view.left:view.left+view.width-box.left);
