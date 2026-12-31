@@ -49,3 +49,9 @@ test('individual fold controls still invoke their native click callback',()=>{
 });
 
 test('role arrow is omitted for a single short row and retained for multiple rows or long wrapped text',()=>{\n const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');\n assert.match(presentation,/bodyText\\.includes\\('\\\\n'\\)\\|\\|bodyText\\.length>90/);\n});\n
+test('fold button resets border chrome inline so host-wide button rules cannot draw a box',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ assert.match(presentation,/button\.style\.setProperty\(name,value,'important'\)/);
+ assert.match(presentation,/view\.lineBlockAt\(firstBodyLine\.from\)/);
+ assert.doesNotMatch(presentation,/bodyText\.length>90/);
+});

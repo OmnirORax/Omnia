@@ -405,6 +405,7 @@ class ChatRoleWidget extends WidgetType {
     span.append(svg);
     if(this.toggle){
       const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'↑':'↓';
+      for(const [name,value] of Object.entries({all:'unset',appearance:'none',display:'inline-grid','place-items':'center',width:'1.25em',height:'1.25em','min-width':'1.25em',padding:'0',margin:'0',border:'0',outline:'0','box-shadow':'none',background:'transparent',color:'inherit',font:'inherit','font-size':'.95em','font-weight':'600','line-height':'1',cursor:'pointer'}))button.style.setProperty(name,value,'important');
       button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
       button.addEventListener('mousedown',event=>{event.preventDefault();event.stopPropagation();});
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
@@ -586,7 +587,7 @@ export function documentPresentation(read: () => World) {
             roleLines.push(line);
             const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
             const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
-            const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||bodyText.length>90));
+            const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
             const collapsed=foldable&&collapsedMessages.has(line.from);
             ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,hasMultipleRows?()=>{
               this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
