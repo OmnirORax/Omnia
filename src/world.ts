@@ -716,13 +716,19 @@ export function createWorld(host: HTMLElement, input: Input) {
     if(altPreview&&event.button===0){event.preventDefault();event.stopImmediatePropagation();paintPoint({x:event.clientX,y:event.clientY});altPreview=false;finishPaint();return;}
     if(altPreview){finishPaint(true);altPreview=false;}
     if(axisPicking&&event.button===0){axisPicking.pointer=event.pointerId;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);return;}
-    const initial=pointed({x:event.clientX,y:event.clientY},undefined,event.shiftKey&&!event.ctrlKey&&!event.metaKey);if(alignment&&event.button===2&&!event.altKey&&initial.origin)finishAlignment();if(alignment&&event.button===2){event.preventDefault();event.stopImmediatePropagation();if(event.button===2){alignment.pointer=event.pointerId;controls.enabled=false;canvas.setPointerCapture(event.pointerId);}return;}if(alignment){event.preventDefault();event.stopImmediatePropagation();if(event.button===0)finishAlignment(true);return;}if(event.button!==2&&startsConnector(event,!!initial.origin,input.picking())){beginConnector(event,initial.origin!);return;}
+    const p={x:event.clientX,y:event.clientY};
+    const nodesOnly=event.shiftKey&&!event.ctrlKey&&!event.metaKey;
+    // Only alignment and Shift-connector gestures need a hit before
+    // navigation and nudge cancellation can change the pick list.
+    const initial=alignment||nodesOnly?pointed(p,undefined,nodesOnly):{};
+    if(alignment&&event.button===2&&!event.altKey&&initial.origin)finishAlignment();if(alignment&&event.button===2){event.preventDefault();event.stopImmediatePropagation();if(event.button===2){alignment.pointer=event.pointerId;controls.enabled=false;canvas.setPointerCapture(event.pointerId);}return;}if(alignment){event.preventDefault();event.stopImmediatePropagation();if(event.button===0)finishAlignment(true);return;}if(event.button!==2&&startsConnector(event,!!initial.origin,input.picking())){beginConnector(event,initial.origin!);return;}
     if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}lastPoint={x:event.clientX,y:event.clientY};
     if(event.button===2){ghost.visible=false;axisView.setCoordinatesVisible(false);cancelDrive();navigation.begin(event,{...NAV_DEFAULTS,...world.settings?.navigation,actor:'camera',...(event.shiftKey?{mode:'orbit' as const,pivot:'focus' as const}:{}),...(pointOfView?{mode:'look' as const}:{})});}
     nudging.finish(true);held.clear();secondary.cancel();secondarySurface=undefined;
     if(omnicGesture&&omnicGesture.id===event.pointerId){const point=editPoint(event,omnicGesture.surface);if(point)omnicGesture.surface.down(point,event);event.preventDefault();event.stopImmediatePropagation();return;}
-    if(!creating&&omnic?.origin&&omnic.worldInput!==false&&!drive.active&&!input.picking()){const hit=pointed({x:event.clientX,y:event.clientY}),point=hit.origin&&sameOrigin(hit.origin,omnic.origin)?editPoint(event,omnic,true):undefined;if(point){omnicGesture={surface:omnic,id:event.pointerId,bounds:{...omnic.bounds}};if(event.button===2)secondarySurface={surface:omnic,released:false,context:false};controls.enabled=false;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);omnic.down(point,event);return;}}
-    const p={x:event.clientX,y:event.clientY},hit=pointed(p),range=event.button===0&&(event.ctrlKey||event.metaKey),moving=false;
+    const hit=pointed(p);
+    if(!creating&&omnic?.origin&&omnic.worldInput!==false&&!drive.active&&!input.picking()){const point=hit.origin&&sameOrigin(hit.origin,omnic.origin)?editPoint(event,omnic,true):undefined;if(point){omnicGesture={surface:omnic,id:event.pointerId,bounds:{...omnic.bounds}};if(event.button===2)secondarySurface={surface:omnic,released:false,context:false};controls.enabled=false;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);omnic.down(point,event);return;}}
+    const range=event.button===0&&(event.ctrlKey||event.metaKey),moving=false;
     let mode:Gesture['mode']=range?'range':drive.active&&event.button===0?'drive':event.button===0&&hit.origin&&!creating&&!input.picking()&&!event.altKey&&!event.shiftKey?'pickup':moving?'move':'view';
     if(event.button===0&&creating&&!range&&!input.picking()){
       cancelDrive();mode='paint';const paint=nodePaint(world);

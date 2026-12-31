@@ -48,3 +48,17 @@ test('line selection follows a finite diagonal segment rather than its bounding 
 });
 
 test('action targets retain the committed group while hover remains independently available',()=>{const s=createSelection((a,b)=>a===b);s.set(['a','b']);s.hover('c');assert.deepEqual(s.values,['c']);assert.deepEqual(s.targets,['a','b']);s.clear();s.hover('c');assert.deepEqual(s.targets,['c']);});
+
+test('empty canvas clicks only invalidate selection once and include hover-only targets',()=>{
+ const s=createSelection((a,b)=>a===b);
+ assert.equal(s.clear(),false);
+ s.hover('edge');
+ assert.equal(s.clear(),true);
+ assert.deepEqual(s.targets,[]);
+ assert.equal(s.clear(),false);
+ s.set(['a','b']);s.hover('c');
+ assert.equal(s.clear(),true);
+ assert.deepEqual(s.committed,[]);
+ assert.deepEqual(s.values,[]);
+ assert.equal(s.clear(),false);
+});
