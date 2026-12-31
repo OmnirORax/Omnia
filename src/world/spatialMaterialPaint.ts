@@ -21,10 +21,6 @@ type CoreUniforms={worldInkMaterial:{value:Vector4};worldACBrightness:{value:num
 type WorldGlowSource={field:TextureUniform;ready:NumberUniform;source:SourceUniforms;channel:'nodeGlow'|'binderGlow'};
 const emission=new WeakMap<Material,WorldGlowSource>();
 export const worldSpatialGlowChannel=(material:Material)=>emission.get(material)?.channel;
-let acGraphRender=false;
-/** Only the successfully selected graph AC pass replaces native rim emission. */
-export function bindWorldSpatialAC(active:boolean){acGraphRender=active;}
-export function worldSpatialACOwnsGlow(material:Material){return acGraphRender&&emission.has(material);}
 const emissionMasks=new WeakMap<Material,{gain:{value:number};state:{source?:WorldGlowSource}}>();
 const bloomViewport={value:new Vector2(1,1)};
 export function bindWorldSpatialBloomViewport(width:number,height:number){bloomViewport.value.set(width,height);}

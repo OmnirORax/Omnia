@@ -5,7 +5,7 @@ import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
 import {activeUiEmission,activeACGlow,acTextEmissionEnabled,DEFAULT_AC_GLOW,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
-import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
+import {acKernel,acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -68,6 +68,17 @@ function worldPreviewCapacity(renderer:T.WebGLRenderer){
  return gl&&'MAX_DRAW_BUFFERS' in gl&&'MAX_COLOR_ATTACHMENTS' in gl?Math.max(1,Math.min(MAX_WORLD_PREVIEW_FIELDS,Math.floor(Math.min(gl.getParameter(gl.MAX_DRAW_BUFFERS),gl.getParameter(gl.MAX_COLOR_ATTACHMENTS))/2))):1;
 }
 const sameField=(a:ACGlowSettings,b:ACGlowSettings)=>a===b||a.spread===b.spread&&a.distribution===b.distribution&&a.propagation===b.propagation&&a.sharp===b.sharp&&a.highlight===b.highlight&&(a.textAccumulationLimit??null)===(b.textAccumulationLimit??null);
+/** A projected geometric surface has area, unlike a glyph's per-pixel
+ * emission budget. Make its halo an area average, not a sum that multiplies
+ * intensity as the disk grows. Zero spread leaves only the native silhouette.
+ * Apply before accumulation so equal-profile glyphs retain their original
+ * kernel and can still share this field without extra attachments. */
+export function worldGeometryHaloWeight(spread:number,distribution:number,ratio:number,exact=false){
+ if(spread<=0)return 0;
+ const mass=exact?acKernel(spread,distribution,ratio,'joint').values.reduce((sum:number,w:number)=>sum+w,0):
+  acPreviewProfile(spread,distribution,ratio).reduce((sum:number,p:{weight:number})=>sum+p.weight,0);
+ return Math.min(1,spread)/Math.max(1,mass);
+}
 /** One shared graph field. Preview consumes the existing linear emission
  * texture directly; exact comparison alone encodes straight RGB/coverage. */
 export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,externalComposite=false,includeWorldLabels=false){
@@ -94,6 +105,7 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
  // response agree. Color, local gain and hue are resolved before accumulation.
  const profiles:ACGlowSettings[]=[],scales:number[]=[];
  const routes=new Map<ACGlowSettings|undefined,number>();
+ const geometryWeights=Array.from({length:capacity},()=>({spread:-1,distribution:0,ratio:0,weight:0}));
  let mixed=false,overflow=false,globalScale=1,activeCount=1;
  let resolved:T.WebGLRenderTarget|undefined;
  const groupSlots=Array.from({length:capacity},()=>({frame:frameUniforms(),key:''}));
@@ -178,17 +190,26 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
    }
    scales[index]=Math.max(scales[index],strength);mixed=profiles.length>1;
   },
-  endSources:()=>{
+  endSources:(targetWidth,targetHeight)=>{
    activeCount=overflow?1:Math.max(1,profiles.length);
    for(let i=activeCount>1?activeCount:0;i<groupSlots.length;i++){
     groupSlots[i].frame.worldACHalo.value=null;groupSlots[i].frame.worldACCoverage.value=null;
    }
    frame.worldACRadianceScale.value=globalScale;
    selectField(overflow?ordinary??DEFAULT_AC_GLOW:profiles[0]??ordinary??DEFAULT_AC_GLOW);
+   const ratio=Math.min(targetWidth/width,targetHeight/height);
+   for(let i=0;i<activeCount;i++){
+    const p=activeCount>1?profiles[i]:settings,cached=geometryWeights[i];
+    if(cached.spread!==p.spread||cached.distribution!==p.distribution||cached.ratio!==ratio){
+     cached.spread=p.spread;cached.distribution=p.distribution;cached.ratio=ratio;
+     cached.weight=worldGeometryHaloWeight(p.spread,p.distribution,ratio,exactMode);
+    }
+   }
   },
   sourceGroupCount:()=>activeCount,
   sourceGroup:source=>activeCount>1?(routes.get(source)??0):0,
   sourceNormalization:source=>activeCount>1?scales[routes.get(source)??0]:frame.worldACRadianceScale.value,
+  geometryHaloWeight:source=>geometryWeights[activeCount>1?(routes.get(source)??0):0].weight,
   sourceSettings:channel=>channel==='nodeGlow'?node:channel==='binderGlow'?binder:undefined,
   render(r,target,base,output){
    const ratio=Math.min(target.width/width,target.height/height);

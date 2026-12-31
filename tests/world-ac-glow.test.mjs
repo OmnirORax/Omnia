@@ -7,10 +7,10 @@ import {packedTextureGlow,bindWorldLabelAC,updateTextureTextPalette,worldLabelEm
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
 import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,worldSourcePlan} from '../src/world/kernelComparison.ts';
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
-import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from '../src/world/acGlow.ts';
+import {createWorldACGlow,worldACMode,worldACLabelsEnabled,worldGeometryHaloWeight} from '../src/world/acGlow.ts';
 import {createSceneComposite} from '../src/world/composite.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
-import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs,bindWorldSpatialAC} from '../src/world/spatialMaterialPaint.ts';
+import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
@@ -60,9 +60,9 @@ test('world preview applies independent source coefficients before mixing and re
  try{
   pass.render(gpu,base,base,0);assert.equal(mesh.material,material);assert.equal(pass.bloom,null);
   assert.equal(gpu.draws.length,1);assert.equal(pass.needsSwap,false);
-  assert.equal(captured.tuning[0],32);assert.equal(captured.tuning[1],3);assert.ok(Math.abs(captured.tuning[2]-1/35)<1e-12);assert.equal(captured.coverage,1);assert.equal(captured.color,1);
+  assert.equal(captured.tuning[0],32);assert.equal(captured.tuning[1],3);assert.ok(Math.abs(captured.tuning[2]-worldGeometryHaloWeight(80,-1,1)/35)<1e-12);assert.equal(captured.coverage,1);assert.equal(captured.color,1);
   mesh.userData.glowColor='#00ff00';mesh.userData.glowIntensity=0;pass.render(gpu,base,base,0);
-  assert.deepEqual(captured.tuning,[32,3,1/35,0]);assert.equal(captured.color,1);assert.equal(captured.coverage,1);
+  assert.deepEqual(captured.tuning,[32,3,worldGeometryHaloWeight(80,-1,1)/35,0]);assert.equal(captured.color,1);assert.equal(captured.coverage,1);
   driver.configure(palette({motifMapping:true,motifChannels:['nodeGlow'],motifGlow:{stops:5,uniform:3,spread:80,textEmissionEnabled:false}}),128,128);
   mesh.userData.glowIntensity=2;pass.render(gpu,base,base,0);assert.equal(captured.coverage,0);assert.equal(captured.tuning[2],0);
   spatial.applyGlow(material,false);mesh.userData.glowIntensity=.5;pass.render(gpu,base,base,0);
@@ -70,6 +70,33 @@ test('world preview applies independent source coefficients before mixing and re
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
 
+test('geometry halo has a bounded total budget, while equal-profile text retains its glyph emission',()=>{
+ for(const ratio of [1,.5,.25])for(const distribution of [-1,0,1])for(const spread of [0,.5,1,20,30,93.333,100]){
+  const mass=acPreviewProfile(spread,distribution,ratio).reduce((a,p)=>a+p.weight,0);
+  const weight=worldGeometryHaloWeight(spread,distribution,ratio);
+  assert.ok(weight>=0&&mass*weight<=Math.min(1,spread)+1e-12);
+  if(spread===0)assert.equal(weight,0);
+  if(spread>=20)assert.ok(Math.abs(mass*weight-1)<1e-12);
+  const exactMass=acKernel(spread,distribution,ratio,'joint').values.reduce((a,b)=>a+b,0);
+  assert.ok(exactMass*worldGeometryHaloWeight(spread,distribution,ratio,true)<=Math.min(1,spread)+1e-12);
+ }
+ const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(1024,512);
+ const spatial=createWorldSpatialPaint(),geometry=new T.PlaneGeometry(),body=new T.Mesh(geometry,new T.MeshBasicMaterial()),label=new T.Mesh(geometry,new T.MeshBasicMaterial());
+ spatial.applyGlow(body.material,true,'nodeGlow');body.userData.glowIntensity=2;
+ packedTextureGlow(label.material,true);label.layers.set(WORLD_TEXT_LAYER);
+ for(const m of [body,label]){m.position.z=-2;scene.add(m);}scene.updateMatrixWorld(true);camera.updateMatrixWorld();pass.setSize(1024,512);
+ const original=label.material;let weights;gpu.render=s=>{assert.equal(s,scene);weights=[body,label].map(m=>m.material.userData.acSourceTuning.value.z);gpu.draws.push(s);};
+ try{
+  for(const spread of [20,93.333,0,20]){
+   const profile={...DEFAULT_AC_GLOW,spread,stops:2},config=palette({glowProfiles:{'ordinary:nodeGlow':profile,'ordinary:glyphGlow':profile}});
+   driver.configure(config,1024,512);updateTextureTextPalette(original,config);pass.render(gpu,base,base,0);
+   assert.equal(driver.activeProfiles,1);assert.equal(pass.target.textures.length,2);
+   assert.deepEqual(weights,[worldGeometryHaloWeight(spread,-1,.5)/4,1/4]);
+   assert.equal(pass.bloom,null);
+  }
+  assert.equal(gpu.draws.length,4);
+ }finally{pass.dispose();base.dispose();geometry.dispose();body.material.dispose();original.dispose();}
+});
 test('world labels reuse the graph emission draw, independent of node glow',()=>{
  const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(128,128);
  const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material),owner=new T.Group();
@@ -161,7 +188,7 @@ test('mixed world profiles use one MRT scene draw and one budgeted resolve, then
   assert.equal(driver.activeProfiles,3);assert.equal(driver.profileOverflow,false);assert.equal(pass.target.textures.length,6);assert.equal(gpu.draws.length,2);
   assert.deepEqual([body.material,binder.material,label.material],originals);
   assert.deepEqual(captured.map(m=>m.userData.acSourceGroup.value),[0,1,2]);
-  assert.deepEqual(captured.map(m=>m.userData.acSourceTuning.value.z),[1/16,1/2**20,1/32]);
+  assert.deepEqual(captured.map(m=>m.userData.acSourceTuning.value.z),[worldGeometryHaloWeight(30,-1,.5)/16,worldGeometryHaloWeight(80,-1,.5)/2**20,1/32]);
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};captured[0].onBeforeCompile(shader,{});assert.match(shader.fragmentShader,/layout\(location=5\) out vec4 acCoverage2/);assert.match(shader.fragmentShader,/acRadiance2=vec4\(worldACSourceGroup==2\?gl_FragColor.rgb:vec3\(0.0\),gl_FragColor.a\)/);
   assert.equal(resolve.uniforms.halo1.value,pass.target.textures[2]);assert.equal(resolve.uniforms.coverage2.value,pass.target.textures[5]);assert.deepEqual([resolve.uniforms.highlight0.value,resolve.uniforms.highlight1.value,resolve.uniforms.sharp2.value],[.2,.8,false]);
   const resolved=gpu.draws[1].target;assert.equal(resolved.width,512);assert.equal(resolved.height,256);assert.equal(driver.frame.worldACResolvedHalo.value,resolved.texture);assert.equal(driver.frame.worldACResolved.value,true);
@@ -175,9 +202,9 @@ test('world profile capacity is device-bounded and reports the exact single-fiel
  const gpu=renderer();gpu.getContext=()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:p=>p===1?8:4});
  const driver=createWorldACGlow(gpu,'preview',true),a={...DEFAULT_AC_GLOW,spread:10},b={...a,spread:20},c={...a,spread:30};
  try{
-  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.endSources();assert.equal(driver.activeProfiles,2);assert.equal(driver.profileOverflow,false);
-  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.includeSourceSettings(c);driver.endSources();assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,true);
-  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings({...b,textEmissionEnabled:false});driver.endSources();assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,false);
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.endSources(1,1);assert.equal(driver.activeProfiles,2);assert.equal(driver.profileOverflow,false);
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.includeSourceSettings(c);driver.endSources(1,1);assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,true);
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings({...b,textEmissionEnabled:false});driver.endSources(1,1);assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,false);
  }finally{driver.dispose();}
 });
 
@@ -463,7 +490,7 @@ test('normal compositor receives live node spread, retains its source target on 
  const pipeline=createSceneComposite(gpu,scene,camera);pipeline.setWallpaper({visible:true,without:fn=>fn(),renderComposite:(base,frame)=>{received=frame;}});pipeline.resize(256,192);
  const config=spread=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,spread}}});
  try{
-  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);assert.equal(baseRim,0);assert.equal(rim.uniforms.carrierGlow.value,2);
+  pipeline.setGlowPalette(config(12),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.ok(received);assert.ok(source);assert.equal(baseRim,2);assert.equal(rim.uniforms.carrierGlow.value,2);
   const firstSource=source,firstMask=mask,firstFrame=received,levels=received.worldACLevels.value.map(v=>v.toArray());
   pipeline.setGlowPalette(config(80),true);pipeline.render();assert.equal(gpu.domElement.dataset.worldGlowMode,'ac-preview');assert.equal(source,firstSource);assert.equal(mask,firstMask);assert.equal(received,firstFrame);assert.notDeepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels);
   pipeline.setGlowPalette(config(12),true);pipeline.render();assert.deepEqual(received.worldACLevels.value.map(v=>v.toArray()),levels,'cancel restores the prior spread without rebuilding');
@@ -500,7 +527,7 @@ test('normal compositor enables label-only AC and preserves manual native ink on
  }finally{pipeline.dispose();geometry.dispose();original.dispose();manualOriginal.dispose();if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });
 
-test('enrolled atomic spheres suppress the legacy rim only while AC owns the graph draw',async()=>{
+test('enrolled atomic spheres retain authored native rim shape and matching source coverage',async()=>{
  const material=atomicCarrierMaterial('#ff7000',1,.82,2),mask=new T.MeshBasicMaterial(),spatial=createWorldSpatialPaint();
  const {inheritMaterialCoverage}=await import('../src/materialCoverage.ts');
  const shader=()=>({uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader});
@@ -509,9 +536,10 @@ test('enrolled atomic spheres suppress the legacy rim only while AC owns the gra
   const native=shader();material.onBeforeCompile(native,{});inheritMaterialCoverage(material,mask);
   const emission=shader();mask.onBeforeCompile(emission,{});
   assert.equal(native.uniforms.carrierGlow.value,2);
-  bindWorldSpatialAC(true);assert.equal(native.uniforms.carrierGlow.value,0);assert.equal(emission.uniforms.carrierGlow.value,0);
-  assert.equal(material.userData.edgeGlow.value,2,'authored setting is unchanged');
-  spatial.applyGlow(material,false);assert.equal(native.uniforms.carrierGlow.value,2);
-  spatial.applyGlow(material,true);bindWorldSpatialAC(false);assert.equal(native.uniforms.carrierGlow.value,2);
- }finally{bindWorldSpatialAC(false);material.dispose();mask.dispose();}
+  assert.equal(emission.uniforms.carrierGlow.value,2);
+  material.userData.edgeGlow.value=.7;assert.equal(native.uniforms.carrierGlow.value,.7);assert.equal(emission.uniforms.carrierGlow.value,.7);
+  assert.equal(material.userData.edgeGlow.value,.7,'authored setting is unchanged');
+  spatial.applyGlow(material,false);assert.equal(native.uniforms.carrierGlow.value,.7);
+  spatial.applyGlow(material,true);assert.equal(native.uniforms.carrierGlow.value,.7);
+ }finally{material.dispose();mask.dispose();}
 });

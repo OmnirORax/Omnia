@@ -22,9 +22,10 @@ export type GraphGlowExperiment={
  readonly includeWorldLabels?:boolean;
  beginSources?:()=>void;
  includeSourceSettings?:(settings:ACGlowSettings|undefined)=>void;
- endSources?:()=>void;
+ endSources?:(targetWidth:number,targetHeight:number)=>void;
  sourceGroupCount?:()=>number;
  sourceGroup?:(settings:ACGlowSettings|undefined)=>number;
+ geometryHaloWeight?:(settings?:ACGlowSettings)=>number;
  sourceNormalization?:(settings?:ACGlowSettings)=>number;
  sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
  render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
@@ -181,7 +182,7 @@ export class SceneGlow extends Pass {
       material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
     }
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
-      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.(ac)??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;material.userData.acSourceCap.value=ac?.cap??false;if(this.acAttachments>2)material.userData.acSourceGroup.value=this.experiment.sourceGroup?.(ac)??0;}
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local*(ac&&!label?this.experiment.geometryHaloWeight?.(ac)??1:1)/(this.experiment.sourceNormalization?.(ac)??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;material.userData.acSourceCap.value=ac?.cap??false;if(this.acAttachments>2)material.userData.acSourceGroup.value=this.experiment.sourceGroup?.(ac)??0;}
     }
     return material;
   }
@@ -234,7 +235,7 @@ export class SceneGlow extends Pass {
         if(Array.isArray(material))for(const m of material)visit(m,intensity);else visit(material,intensity);
        }
       }
-      this.experiment?.endSources?.();
+      this.experiment?.endSources?.(this.target.width,this.target.height);
       if(this.experiment?.sourceGroupCount){
        const count=2*this.experiment.sourceGroupCount();
        if(count!==this.acAttachments){

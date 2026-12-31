@@ -1,4 +1,3 @@
-import {worldSpatialACOwnsGlow} from './world/spatialMaterialPaint.ts';
 import {glowScaleGLSL} from './glowScale.ts';
 import {SPHERE_VISUAL_DEFAULTS} from './properties/sphereVisualDefaults.ts';
 import {attachMaterialCoverage,declareGlowDetail} from './materialCoverage.ts';
@@ -18,7 +17,7 @@ export function atomicCarrierMaterial(color:THREE.ColorRepresentation,opacity=1,
  material.userData.translucencyRadius={value:translucencyRadius};
  attachMaterialCoverage(material,target=>{
   target.onBeforeCompile=shader=>{
-   shader.uniforms.carrierTranslucency=material.userData.translucency;shader.uniforms.carrierGlow={get value(){return worldSpatialACOwnsGlow(material)?0:material.userData.edgeGlow.value;}};
+   shader.uniforms.carrierTranslucency=material.userData.translucency;shader.uniforms.carrierGlow=material.userData.edgeGlow;
    shader.uniforms.carrierAuthoredOpacity=material.userData.authoredOpacity;shader.uniforms.carrierTranslucencyRadius=material.userData.translucencyRadius;
    shader.vertexShader='varying vec3 carrierViewNormal; varying vec3 carrierViewPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
 vec3 carrierNormal = normal;
@@ -38,6 +37,7 @@ float carrierLocalTranslucency = carrierTranslucency*(1.0-carrierShell);
 float carrierProfile = mix(pow(1.0-carrierLocalTranslucency,2.15),1.0,carrierEdge);
 float carrierPixelSpan=max(abs(dFdx(carrierRadius)),abs(dFdy(carrierRadius)));
 float carrierVisibleGlow=carrierGlow*zoomGlowScale(2.0/max(carrierPixelSpan,.00001));
+// Native silhouette shaping, not a propagated halo.
 float carrierGain = 1.0 + 2.0 * carrierVisibleGlow * carrierEdge;
 diffuseColor.a = carrierAuthoredOpacity * min((1.0-carrierLocalTranslucency)*carrierProfile * carrierGain,1.0);
 ${target===material?'outgoingLight *= 1.0 + carrierVisibleGlow * carrierEdge;':''}
