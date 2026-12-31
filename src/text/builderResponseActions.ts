@@ -134,3 +134,15 @@ export function locateInterruptedBuilderTurn(source:string,mark:InterruptedBuild
  }
  return {from,to:from+mark.length,prefix:source.slice(from,from+mark.prefixLength),response:source.slice(from+mark.prefixLength,from+mark.prefixLength+mark.responseLength)};
 }
+
+/** Locate one imported You/Builder message body without including its next role heading. */
+export function builderMessageBodyRange(source:string,headingFrom:number){
+ if(!Number.isSafeInteger(headingFrom)||headingFrom<0||headingFrom>source.length)return;
+ const lineEnd=source.indexOf('\n',headingFrom),end=lineEnd<0?source.length:lineEnd;
+ const heading=source.slice(headingFrom,end);
+ if(!/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(heading))return;
+ const from=end<source.length?end+1:end;
+ const next=/^\*\*(?:You|ChatGPT|Builder)\*\*[ \t]*$/gm;next.lastIndex=from;
+ const match=next.exec(source),to=match?.index??source.length;
+ return to>from?{from,to}:undefined;
+}

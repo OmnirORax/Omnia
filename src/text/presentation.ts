@@ -6,6 +6,7 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import {builderIconPath} from './builderIcon.ts';
+import {builderMessageBodyRange} from './builderResponseActions.ts';
 import {Facet,StateEffect,StateField,Transaction} from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
@@ -362,17 +363,26 @@ class DocumentMediaWidget extends WidgetType {
 }
 
 class ChatRoleWidget extends WidgetType {
-  readonly role:string;
-  constructor(role:string){super();this.role=role;}
-  eq(other:ChatRoleWidget){return this.role===other.role;}
+  readonly role:string;readonly collapsed:boolean;readonly toggle?:()=>void;
+  constructor(role:string,collapsed=false,toggle?:()=>void){super();this.role=role;this.collapsed=collapsed;this.toggle=toggle;}
+  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed;}
   toDOM(){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox',this.role==='ChatGPT'?'0 0 32 32':'0 0 24 24');svg.setAttribute('aria-hidden','true');
     const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
     paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
-    span.append(svg);return span;
+    span.append(svg);
+    if(this.toggle){
+      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'▸':'▾';
+      button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
+      button.addEventListener('mousedown',event=>event.preventDefault());
+      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
+      span.append(button);
+    }
+    return span;
   }
+  ignoreEvent(){return Boolean(this.toggle);}
 }
 class GlyphWidget extends WidgetType {
   readonly part:Exclude<TextPart,string>;readonly node:Structure|undefined;readonly asset:import('../graph/assets.ts').VisualAsset|undefined;readonly glyphs:ReturnType<typeof createGlyphPresentation>;
@@ -482,6 +492,7 @@ export function documentTablePresentation(read:()=>World){
 export function documentPresentation(read: () => World) {
   return [documentLinkEvents,documentLinkTheme,ViewPlugin.fromClass(class {
     decorations: DecorationSet;
+    collapsedMessages=new Set<number>();
     world:World|undefined;nodes=new Map<string,Structure>();assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
     openFocusedLink=(event:KeyboardEvent)=>{
       if(event.key!=='Enter')return;
@@ -511,21 +522,39 @@ export function documentPresentation(read: () => World) {
     }
     destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
+      if(update.docChanged)this.collapsedMessages=new Set([...this.collapsedMessages].map(pos=>update.changes.mapPos(pos,1)));
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
       const world=read();if(world!==this.world){this.world=undefined;this.nodes.clear();this.assets.clear();}
       let glyphs:ReturnType<typeof createGlyphPresentation>|undefined;
-      const allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:view.state.doc.lineAt(r.from).from,to:view.state.doc.lineAt(r.to).to}));
+      const doc=view.state.doc,allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:doc.lineAt(r.from).from,to:doc.lineAt(r.to).to}));
+      const collapsedRanges:{from:number;to:number}[]=[];
+      const source=doc.toString();
+      for(const position of this.collapsedMessages){
+        const range=builderMessageBodyRange(source,position);
+        if(range)collapsedRanges.push(range);
+      }
+      const isCollapsed=(from:number,to:number)=>collapsedRanges.some(range=>from>=range.from&&to<=range.to);
       const ranges: import('@codemirror/state').Range<Decoration>[] = [];
       const linksSeen=new Set<number>();
       for (const visible of view.visibleRanges) {
         const roleLines:{from:number;to:number}[]=[];
-        const doc=view.state.doc;
         for(let n=doc.lineAt(visible.from).number;n<=doc.lineAt(visible.to).number;n++){
           const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
-          if(match){roleLines.push(line);ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1])}).range(line.from,line.to));}
-          if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+          if(match){
+            roleLines.push(line);
+            const foldable=match[1]==='You'||match[1]==='Builder',collapsed=foldable&&this.collapsedMessages.has(line.from);
+            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,foldable?()=>{
+              if(this.collapsedMessages.has(line.from))this.collapsedMessages.delete(line.from);else this.collapsedMessages.add(line.from);
+              this.view.dispatch({effects:refreshDocumentGlyphs.of()});
+            }:undefined)}).range(line.from,line.to));
+            if(collapsed){
+              const range=collapsedRanges.find(value=>value.from===line.to+1);
+              if(range)ranges.push(Decoration.replace({}).range(range.from,range.to));
+            }
+          }
+          if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
         }
         const renderedTables:{from:number;to:number}[]=[];
         tree.iterate({from:visible.from,to:visible.to,enter:node=>{
@@ -535,6 +564,7 @@ export function documentPresentation(read: () => World) {
           return false;
         }});
         tree.iterate({ from: visible.from, to: visible.to, enter: node => {
+          if(isCollapsed(node.from,node.to))return false;
           if(renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return false;
           if(node.name==='Image'){
             const url=node.node.getChild('URL'),title=node.node.getChild('LinkTitle');
@@ -639,6 +669,7 @@ export function documentPresentation(read: () => World) {
         } });
         for(let i=glyphIndexAt(allGlyphs,visible.from);i<allGlyphs.length&&allGlyphs[i].at<visible.to;i++){
           const glyph=allGlyphs[i];
+          if(isCollapsed(glyph.at,glyph.at+1))continue;
           if(renderedTables.some(table=>glyph.at>=table.from&&glyph.at<table.to))continue;
           if(this.world!==world){this.world=world;this.nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));this.assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
           glyphs??=createGlyphPresentation(world);
