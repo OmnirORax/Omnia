@@ -32,7 +32,7 @@ test('collapsed rendering clamps exactly the first visual row and hides later so
  assert.match(styles,/\.cm-line\.document-message-first-row-collapsed/);
  assert.match(styles,/white-space:nowrap !important/);
  assert.match(styles,/\.cm-line\.document-message-collapsed \{ display:none !important; \}/);
- assert.match(styles,/border:0 !important; border-width:0 !important; border-style:none !important/);
+ assert.match(styles,/button\\.document-message-fold[^{]*\\{ all:unset !important/);\n assert.match(styles,/border:0 none transparent !important/);\n assert.match(presentation,/button\\.style\\.setProperty\\(name,value,'important'\\)/);
 });
 test('Ctrl+Alt+2 is handled on the document host and shares the AI toggle state',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
