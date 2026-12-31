@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='media-playback-20261231-v9';
+ const PAGE_BRIDGE_REVISION='linked-turn-20261231-v10';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1677,6 +1677,16 @@
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
+ const conversationIdPath=path=>typeof path==='string'&&/\/c\/[^/]+\/?$/.test(path);
+ function followFirstTurn(job){
+  const path=conversation();
+  if(job.path==='/'&&conversationIdPath(path)){
+   job.path=path;
+   // Outbound jobs use a separate task port but share the same page binding.
+   if(sync?.path==='/')sync.path=path;
+  }
+  return path;
+ }
  // The correlated response itself is the authority for pairing the inline
  // download label with its native card. Never search another reply by filename.
  function prepareFileOutput(text){
@@ -1710,11 +1720,12 @@
  }
  const report=(job,type,data={})=>{
   if(typeof data.text==='string'&&(type==='complete'||data.phase==='delta'))data={...data,text:prepareFileOutput(data.text)};
+  const path=followFirstTurn(job);
   const binding=job.binding;
   if(binding&&data.phase==='identified'&&!job.confirmed){job.confirmed=true;data={...data,prompt:job.prompt};}
   // Extension reloads invalidate existing content-script contexts. The
   // sendMessage call may then throw synchronously before returning a Promise.
-  try{return chrome.runtime.sendMessage({id:job.id,type,...(binding?{binding}:{}),...data}).catch(()=>{});}
+  try{return chrome.runtime.sendMessage({id:job.id,type,path,...(binding?{binding}:{}),...data}).catch(()=>{});}
   catch{return Promise.resolve();}
  };
  const fail=(job,message)=>{if(active===job){active=undefined;void report(job,'error',{message});}};
@@ -1913,6 +1924,8 @@
  }
  async function run(job,prompt,attachments=[]){
   try{
+   job.path??=conversation();
+   if(job.path!==conversation())throw Error('The paired ChatGPT conversation changed before submission.');
    let box;
    void report(job,'progress',{message:'Locating the ChatGPT message input…'});
    for(let i=0;i<30&&active===job;i++){box=composer();if(box)break;await pause(250);}
@@ -2056,12 +2069,9 @@
     observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-expanded','aria-hidden','data-state','hidden','open','class','style']});job.observer=observer;
    }
    while(active===job&&Date.now()-start<20*60_000){
-    if(job.binding){
-     // The first native prompt creates a conversation URL asynchronously;
-     // the page can observe it before the worker's tab update arrives.
-     if(sync?.id===job.binding&&sync.path==='/'&&/\/c\/[^/]+\/?$/.test(conversation()))sync.path=conversation();
-     if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
-    }
+    const path=followFirstTurn(job);
+    if(job.path&&path!==job.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
+    if(job.binding&&(!sync||sync.id!==job.binding||path!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     const now=Date.now(),busy=generating();
     if(busy){sawGenerating=true;idleSince=0;}
     else if(sawGenerating&&composerIdle()){idleSince||=now;}
@@ -2242,7 +2252,7 @@
   if(event.type==='click'&&!button.contains(event.target))return;
   const prompt=(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim();
   if(!prompt||prompt.length>200_000)return;
-  activityJob?.observer?.disconnect();const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt,promptEditor:box};
+  activityJob?.observer?.disconnect();const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,path:conversation(),prompt,promptEditor:box};
   active=job;activityJob=job;
   void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
   // Defer reading until the native event has been handled.
@@ -2259,14 +2269,15 @@
  function voiceExit(){return one(visibleMatches(document,'button[aria-label="End voice" i],button[aria-label="End voice mode" i],button[aria-label="Exit voice mode" i],button[aria-label="End conversation" i],button[aria-label="End call" i],button[title="End voice" i],button[title="Exit voice mode" i]'));}
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
-  if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),voiceActive:Boolean(voiceExit())});return;}
+  if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),activeJobId:active?.id,completedJobId:activityJob?.completed?activityJob.id:undefined,voiceActive:Boolean(voiceExit())});return;}
   if(message?.type==='omnium-sync-start'){
    if(typeof message.id!=='string'||conversation()!==message.path){respond({accepted:false,error:'Open a ChatGPT conversation tab before linking.'});return;}
+   if(sync?.id===message.id){sync.path=message.path;respond({accepted:true});return;}
    stopSync();sync={id:message.id,path:message.path};
    document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
    respond({accepted:true});return;
   }
-  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&typeof message.path==='string'&&/\/c\/[^/]+\/?$/.test(message.path))sync.path=message.path;return;}
+  if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
    void (async()=>{
     const label=node=>normalized(node.innerText||node.getAttribute('aria-label')||node.textContent||'');
@@ -2387,10 +2398,11 @@
    return;
   }
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
+  if(message?.type==='omnium-abandon'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if(message?.type==='omnium-cancel'){if(active?.id===message.id){const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');const stops=visibleMatches(region||document,stopSelector).filter(node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true');if(stops.length===1)stops[0].click();active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if((message?.type==='omnium-send-start'||message?.type==='omnium-native-retry-start')){
    const attachments=message.attachments??[];
-   if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
+   if(active||message.path&&message.path!==conversation()||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
    activityJob?.observer?.disconnect();activityJob=undefined;
    const job={id:message.id,prompt:message.prompt,retry:message.type==='omnium-native-retry-start',response:message.response,path:message.path,attachments:attachments.map(file=>({...file,parts:[]}))};active=job;activityJob=job;respond({accepted:true});return;
   }
@@ -2405,7 +2417,7 @@
   if(message?.type==='omnium-send'){
    const attachments=message.attachments??[];if(active||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000)return;
    activityJob?.observer?.disconnect();activityJob=undefined;
-   const job={id:message.id};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
+   const job={id:message.id,path:conversation()};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
  };
  chrome.runtime.onMessage.addListener(receive);

@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='media-playback-20261231-v9';
+export const BUILDER_BRIDGE_REVISION='linked-turn-20261231-v10';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};

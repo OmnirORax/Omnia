@@ -1066,7 +1066,7 @@ function openDocument(requested?:Origin,restore?:ViewSpec,query?:string,linkedFo
   // Exit Caps window hiding immediately, including while the editor module loads.
   if(locate(store.world,origin))document.documentElement.removeAttribute('data-window-pointer-bypass');
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();restoreCollateralExpansion();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
+  if (existing?.root.isConnected) { close();restoreCollateralExpansion();existing.show();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;if(linkedFocus)pending.linkedFocus=linkedFocus;return;}
   const opening={query,linkedFocus};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;

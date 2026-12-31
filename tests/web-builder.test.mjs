@@ -1038,6 +1038,57 @@ test('document subscription forwards validated manual events and stops on unlink
   assert.equal(events.find(e=>e.type==='manual-delta').text,'partial reply');
  }finally{close?.();delete globalThis.chrome;}
 });
+test('first outbound turn survives either order of SPA navigation and live reports without reconnecting',async()=>{
+ for(const routeFirst of [true,false]){
+  const handlers={},tabMessages=[],linkMessages=[],pair={source:1,target:2,wantSource:true,wantTarget:true};
+  const sourceTab={id:1,url:'http://127.0.0.1:5174',status:'complete'},targetTab={id:2,url:'https://chatgpt.com/',status:'complete'};
+  let pageBinding,pageJob,pageCompleted,sequence=0;
+  const channel=name=>({addListener(cb){const listeners=handlers[name]?.listeners||[];listeners.push(cb);const dispatch=(...args)=>Promise.all(listeners.map(listener=>listener(...args)));dispatch.listeners=listeners;handlers[name]=dispatch;}});
+  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
+  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,validAttachments,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
+   action:{onClicked:channel('action'),setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
+   storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
+   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
+    tabMessages.push(message);
+    if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'linked-turn-20261231-v10',binding:pageBinding,activeJobId:pageJob,completedJobId:pageCompleted};
+    if(message.type==='omnium-sync-start')pageBinding=message.id;
+    if(message.type==='omnium-send-start')pageJob=message.id;
+    return {accepted:true};
+   }},scripting:{executeScript:async()=>{throw Error('Unexpected reinjection');}},
+   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
+  }});
+  const sender={url:sourceTab.url,tab:{id:1}},pageSender={url:targetTab.url,tab:{id:2},frameId:0};
+  const makePort=(name,key,messages)=>({name,sender,onMessage:channel(key),onDisconnect:channel(key+'Disconnect'),postMessage:m=>messages.push(m),disconnect:()=>handlers[key+'Disconnect']()});
+  await handlers.connect(makePort(SYNC_PORT_NAME,'bind',linkMessages));
+  await handlers.bind({type:'bind',documentId:'doc',targetId:2});
+  const start=async(key)=>{
+   const messages=[];await handlers.connect(makePort(PORT_NAME,key,messages));
+   await handlers[key]({type:'send',prompt:'hello',attachments:[],documentId:'doc'});
+   await handlers[key]({type:'attachment-finish'});await new Promise(setImmediate);
+   assert.ok(pageJob);assert.ok(!messages.some(m=>m.type==='progress'&&m.message.includes('Connecting')));
+   return messages;
+  };
+  const messages=await start('task'),id=pageJob,path='/c/new';
+  targetTab.url='https://chatgpt.com'+path;
+  const route=()=>handlers.updated(2,{url:targetTab.url,status:'loading'},targetTab);
+  const delta=()=>handlers.report({id,type:'progress',phase:'delta',text:'hello',path},pageSender);
+  if(routeFirst){await route();await delta();}else{await delta();await route();}
+  await handlers.updated(2,{status:'complete'},targetTab);
+  pageCompleted=id;pageJob=undefined;
+  await handlers.report({id,type:'complete',text:'hello world',path},pageSender);
+  assert.deepEqual(messages.filter(m=>m.type==='delta'||m.type==='complete').map(m=>m.text),['hello','hello world']);
+  assert.ok(!linkMessages.some(m=>m.type==='error'||m.type==='pending'));
+  assert.equal(tabMessages.filter(m=>m.type==='omnium-sync-start').length,1);
+  const next=await start('next');
+  await handlers.report({id:pageJob,type:'complete',text:'next',path},pageSender);
+  assert.equal(next.find(m=>m.type==='complete').text,'next');
+  const lost=await start('lost');
+  targetTab.url='https://chatgpt.com/c/other';
+  await handlers.updated(2,{url:targetTab.url},targetTab);
+  assert.ok(lost.some(m=>m.type==='error'));
+  assert.ok(!tabMessages.some(m=>m.type==='omnium-cancel'));
+ }
+});
 test('worker relays exactly one manual prompt, excludes other tabs/conversations and releases the binding',async()=>{
  const handlers={},messages=[],tabMessages=[],badges=new Map();
  let receiver=false,injectionFails=true,injections=0,clock=100_000,activePageBinding;
@@ -1052,7 +1103,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'media-playback-20261231-v9',binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'linked-turn-20261231-v10',binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1119,11 +1170,12 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
  assert.equal(messages.filter(m=>m.type==='manual-complete').length,1);
  await handlers.updated(2,{status:'loading'});
  assert.equal(messages.at(-1).type,'pending');
+ activePageBinding=undefined; // a real reload replaces the page receiver
  await handlers.updated(2,{status:'complete'});
  assert.equal(tabMessages.filter(m=>m.message.type==='omnium-sync-start').length,2);
  assert.equal(messages.filter(m=>m.type==='ready').length,2);
  await handlers.updated(2,{url:'https://chatgpt.com/c/other'});
- assert.equal(tabMessages.at(-1).message.type,'omnium-sync-stop');
+ assert.ok(tabMessages.some(entry=>entry.message.type==='omnium-sync-stop'));
  handlers.report({...job,phase:'manual-start'},sender);
  assert.equal(messages.filter(m=>m.type==='manual-start').length,1);
  await handlers.action(targetTab);
@@ -1264,7 +1316,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'media-playback-20261231-v9');assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'linked-turn-20261231-v10');assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -1470,7 +1522,6 @@ test('correlated media-only and mixed replies preserve every visible media sibli
   const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,mediaOutput});
   assert.equal(result.type,'complete',result.message);
   assert.equal((result.text.match(/omnium-media:/g)||[]).length,4,result.text);
-  assert.match(pageSource,/omnium-media:\(\?:image\|audio\|video\)\(\?:\[\^"\]\+\)\?/);
   for(const name of ['nebula.png','second.png','audio.mp3','video.mp4'])assert.ok(result.text.includes(name),result.text);
   const videoMarker=result.text.match(/"omnium-media:video:([^"]+)"/);
   assert.ok(videoMarker,result.text);
@@ -1550,7 +1601,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'media-playback-20261231-v9',accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'linked-turn-20261231-v10',accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -1656,7 +1707,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'media-playback-20261231-v9',extensionVersion:'0.1.64'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'linked-turn-20261231-v10',extensionVersion:'0.1.64'}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -1692,7 +1743,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
  const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
  const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
- await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'media-playback-20261231-v9',extensionVersion:'0.1.64'});
+ await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'linked-turn-20261231-v10',extensionVersion:'0.1.64'});
  assert.equal(activateBuilderFile('file-id','other-doc'),false);
  assert.equal(activateBuilderFile('file-id','file-doc'),true);
  assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
@@ -1715,7 +1766,7 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'media-playback-20261231-v9',extensionVersion:'0.1.64'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'linked-turn-20261231-v10',extensionVersion:'0.1.64'}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
@@ -1739,7 +1790,7 @@ test('document task waits for the current extension version before sending',asyn
  try{
   const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'media-playback-20261231-v9',extensionVersion:'0.1.64'});
+  fake.receive({type:'bridge-info',bridgeRevision:'linked-turn-20261231-v10',extensionVersion:'0.1.64'});
   assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
   assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);

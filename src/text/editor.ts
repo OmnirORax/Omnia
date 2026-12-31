@@ -67,10 +67,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const deltaLocked=()=>managedDelta&&!deltaUnlocked;
   const deltaAccess=new Compartment();
   let generatedSave:{from:number;insert:string}|undefined;
+  let closePending=false;
   let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
   function setStreaming(active:boolean){streaming=active;}
+  function finishDeferredClose(){if(closePending&&!chatting){closePending=false;view.close();}}
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
+    if(chatting){closePending=true;view.suspend();return false;}
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
     setStreaming(false);speedControl();builderPowerControl();builderDropdown.dispose();builderTabDropdown.dispose();releaseDraftDrop?.();releaseDraftDrop=undefined;clearTimeout(builderLinkRetry);stopBuilderSync?.();chatAbort?.abort();imageGenerationAbort?.abort();githubConnectAbort?.abort();connectionAbort?.abort();diagnosticsAbort?.abort();releaseActions?.();releaseReviews?.();releaseShortcuts?.();releasePalette?.();draftPalettePaint?.dispose();editor?.destroy(); draftEditor?.destroy(); draftEditor=undefined; closed?.();
   },'default','edge');
@@ -1001,7 +1004,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       generatedImage=undefined;imagePreview.replaceChildren();imagePreview.hidden=true;feedback('Generated image inserted as a new visual node.');
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   }
-  view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
+  view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting){event.preventDefault();event.stopPropagation();view.close();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
   composer.addEventListener('keydown',event=>event.stopPropagation());
   function builderTranscript(target:EditorView,prompt:string,disclosure:(position:number|null)=>void=()=>{}){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false,hasActivity=false,committed=false;
@@ -1111,7 +1114,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!manualBuilder)return;
     const controller=manualBuilder.controller;if(!manualBuilder.completed){if(builderActivity?.source==='manual')builderActivity=undefined;manualBuilder.transcript?.setActivityDisclosure(false);manualBuilder.transcript?.cancel();}manualBuilder=undefined;
     if(builderDiagnostics&&!builderDiagnostics.hidden&&!builderDiagnosticsSummary.textContent.includes('completed')&&!builderDiagnosticsSummary.textContent.includes('failed'))markBuilderDiagnosticState('stopped');
-    if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
+    if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
   }
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
@@ -1234,7 +1237,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       try{target.dispatch({changes:{from:answer.from,to:answer.to,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;}
       markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
      }catch(error){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}
-    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();}
+    finally{chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
   }
   class BuilderResponseFooter extends WidgetType{
     readonly from:number;readonly to:number;
@@ -1267,7 +1270,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
-    feedback('Connecting to paired ChatGPT Web using its selected model…');
+    feedback(builderLinked?'Sending to linked ChatGPT…':'Connecting to paired ChatGPT Web using its selected model…');
     let completed=false,receivedChars=0,submitted=false;
     const startedAt=performance.now();
     const heartbeat=setInterval(()=>recordBuilderDiagnostic('APP waiting; submitted='+(submitted?'yes':'no')+'; responseChars='+receivedChars+'; elapsed='+Math.round(performance.now()-startedAt)+'ms'),2000);
@@ -1289,7 +1292,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
     }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP error: '+message);markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(message);}}
-    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}}
+    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');transcript.cancel();chatAbort=undefined;chatting=false;builderRunning=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}finishDeferredClose();}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}
@@ -1425,7 +1428,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{setStreaming(false);if(!draftText()&&draftEditor?.hasFocus&&view.root.isConnected)editor?.focus();if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();}
+    finally{setStreaming(false);if(!draftText()&&draftEditor?.hasFocus&&view.root.isConnected)editor?.focus();if(!preview&&!usageReceived)usageDetail.textContent='Request usage unavailable'+(usageRoute==='api'?' (charges may still apply)':'');chatAbort=undefined;chatting=false;updateControls();renderAttachments();if(!chatPanel.hidden)renderLinked();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
   }
   const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
@@ -1651,7 +1654,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Restore an explicitly linked document after an Omnium page reload.
   // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
   try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
-  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
+  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,show(){const wasPending=closePending;closePending=false;view.show();if(wasPending){editor?.requestMeasure();refreshAppearance();}},refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
