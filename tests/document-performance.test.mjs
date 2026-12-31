@@ -16,11 +16,11 @@ test('document glyph widgets refresh changed labels, characters and assets witho
 
 test('text-only document viewport builds do not index or render the world glyph library',()=>{const world=new Proxy(emptyWorld(),{get(target,key){if(key==='nodes'||key==='assets')throw Error('Unneeded world scan');return Reflect.get(target,key);}}),state=EditorState.create({doc:'plain document',extensions:[glyphField]}),plugin=decorationPlugin(()=>world);assert.doesNotThrow(()=>plugin.create({state,dom:new EventTarget(),visibleRanges:[{from:0,to:state.doc.length}]}));});
 
-test('document presentation registers and removes its focused-link keyboard listener',()=>{
+test('document presentation registers and removes its keyboard and file-link listeners',()=>{
   const state=EditorState.create({doc:'plain document',extensions:[glyphField]}),calls=[];
   const dom={addEventListener(...args){calls.push(['add',...args]);},removeEventListener(...args){calls.push(['remove',...args]);}};
   const instance=decorationPlugin(()=>emptyWorld()).create({state,dom,visibleRanges:[{from:0,to:state.doc.length}]});
-  assert.deepEqual(calls,[['add','keydown',instance.openFocusedLink,true]]);
+  assert.deepEqual(calls,[['add','keydown',instance.openFocusedLink,true],['add','click',instance.openFileLink,true]]);
   instance.destroy();
-  assert.deepEqual(calls,[['add','keydown',instance.openFocusedLink,true],['remove','keydown',instance.openFocusedLink,true]]);
+  assert.deepEqual(calls,[['add','keydown',instance.openFocusedLink,true],['add','click',instance.openFileLink,true],['remove','keydown',instance.openFocusedLink,true],['remove','click',instance.openFileLink,true]]);
 });
