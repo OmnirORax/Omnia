@@ -210,6 +210,27 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     }
     renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
+    // White premultiplied emitters have identical RGB and coverage.
+    // Compare paired world stages with the ordinary coverage transform,
+    // including odd stage counts and an emitter crossing a tile boundary.
+    if(supportsACGpu(renderer)){
+     const driver=createACGpuPropagation(renderer),w=521,h=37,data=new Uint8Array(w*h*4);
+     for(const x of [37,495,496,497,512])data.fill(173,(w*18+x)*4,(w*18+x+1)*4);
+     const source=new T.DataTexture(data,w,h);source.needsUpdate=true;
+     const sample=kind=>{
+      const result=driver.convolve(source,w,h,kind,1,{...DEFAULT_AC_GLOW,cap:false,spread:7});
+      const values=new Float32Array(data.length);
+      renderer.readRenderTargetPixels(result.target,0,0,w,h,values);
+      result.dispose();return values;
+     };
+     const reference=sample('coverage');
+     if(!reference.some(v=>v>0))throw Error('Missing reference coverage');
+     for(const kind of ['premultiplied','separate-radiance']){
+      const values=sample(kind);
+      if(values.some((v,i)=>!Number.isFinite(v)||Math.abs(v-reference[i])>1e-5))throw Error('Packed node propagation differs from coverage: '+kind);
+     }
+     driver.dispose();source.dispose();
+    }
     if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){
     // Opt-in diagnostic until GPU numerical equivalence is established.
     // Independent emitters can retain their propagated fields while placement changes.

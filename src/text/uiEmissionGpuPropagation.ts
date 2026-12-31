@@ -32,6 +32,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   blending:THREE.NoBlending,toneMapped:false});
  const seedMaterial=material(acGpuSeedGLSL,seed),kernelMaterial=material(acGpuKernelSeedGLSL,kernelSeed),
   butterflyMaterial=material(acGpuButterflyGLSL,butterfly),cropMaterial=material(acGpuCropGLSL,crop);
+ const pairMaterial=material('#define PACKED_PAIR\n'+acGpuButterflyGLSL,butterfly);
  const quad=new FullScreenQuad(seedMaterial);
  let kernelTexture:THREE.DataTexture|undefined,kernelKey='',spectrumKey='';
  let profile:{radius:number;values:Float32Array}|undefined,kernelMass=0;
@@ -47,24 +48,26 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   }
   quad.material=m;quad.render(renderer);
  }
- function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false){
+ function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false,paired=false){
   const read=ping[index],write=ping[1-index];
   butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1]??null;
   butterfly.spectrum.value=firstInverse?spectrum.texture:read.textures[0];
   butterfly.span.value=span;butterfly.axis.value=axis;butterfly.inverse.value=inverse;
   butterfly.withUniform.value=withUniform;butterfly.firstInverse.value=firstInverse;
-  draw(butterflyMaterial,write);
+  draw(paired?pairMaterial:butterflyMaterial,write);
   return 1-index;
  }
- function forward(index:number,W:number,H:number,withUniform:boolean){
-  for(let span=W;span>=2;span/=2)index=stage(index,span,0,false,withUniform);
-  for(let span=H;span>=2;span/=2)index=stage(index,span,1,false,withUniform);
-  return index;
- }
- function inverse(index:number,W:number,H:number,withUniform:boolean){
-  let first=true;
-  for(let span=2;span<=W;span*=2){index=stage(index,span,0,true,withUniform,first);first=false;}
-  for(let span=2;span<=H;span*=2){index=stage(index,span,1,true,withUniform,first);first=false;}
+ function transform(index:number,W:number,H:number,inverse:boolean,withUniform:boolean,packed=false){
+  let first=inverse;
+  for(let axis=0;axis<2;axis++){
+   const size=axis===0?W:H;
+   for(let span=inverse?2:size;inverse?span<=size:span>=2;span=inverse?span*2:span/2){
+    const paired=packed&&(inverse?span*2<=size:span>=4);
+    if(paired)span=inverse?span*2:span/2;
+    index=stage(index,span,axis,inverse,withUniform,first,paired);
+    first=false;
+   }
+  }
   return index;
  }
  const spectrumCopy=material(`
@@ -83,13 +86,14 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   spectrum.setSize(W,H);
   kernelSeed.kernel.value=kernelTexture;kernelSeed.fftSize.value.set(W,H);kernelSeed.radius.value=r;
   draw(kernelMaterial,ping[0]);
-  const index=forward(0,W,H,false);
+  const index=transform(0,W,H,false,false);
   spectrumCopy.uniforms.source.value=ping[index].textures[0];
   draw(spectrumCopy,spectrum);spectrumKey=next;
  }
  return {
   get kernelMass(){return kernelMass;},
   convolve(raw:THREE.Texture,w:number,h:number,kind:ACFieldKind,ratio:number,s:ACGlowSettings,reuse?:ACGpuField,intersects?:(x:number,y:number,w:number,h:number,padding:number)=>boolean):ACGpuField{
+   const packed=kind==='premultiplied'||kind==='separate-radiance';
    const normalized=kind==='color'||kind==='radiance';
    const key=JSON.stringify([s.spread,s.distribution,ratio,normalized]);
    if(kernelKey!==key||!profile){
@@ -128,7 +132,8 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
      if(intersects&&!intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1))continue;
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
-     const index=r?inverse(forward(0,W,H,withUniform),W,H,withUniform):0;
+     const forward=r?transform(0,W,H,false,withUniform,packed):0;
+     const index=r?transform(forward,W,H,true,withUniform,packed):0;
      crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1]??null;
      crop.tileOrigin.value.set(x,y);
      draw(cropMaterial,output,x,y,Math.min(coreW,w-x),Math.min(coreH,h-y));
@@ -144,7 +149,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   },
   dispose(){
    for(const t of [...ping,spectrum])t.dispose();
-   for(const m of [seedMaterial,kernelMaterial,butterflyMaterial,cropMaterial,spectrumCopy])m.dispose();
+   for(const m of [seedMaterial,kernelMaterial,butterflyMaterial,pairMaterial,cropMaterial,spectrumCopy])m.dispose();
    kernelTexture?.dispose();quad.dispose();
   }
  };

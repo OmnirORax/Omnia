@@ -64,27 +64,51 @@ layout(location=0) out vec4 mainField;
 layout(location=1) out vec4 uniformField;
 vec2 complexMul(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
 vec4 twiddle(vec4 a,vec2 phase){return vec4(complexMul(a.xy,phase),complexMul(a.zw,phase));}
-vec4 stage(sampler2D source,ivec2 lo,ivec2 hi,bool upper,vec2 phase){
- vec4 a=texelFetch(source,lo,0),b=texelFetch(source,hi,0);
- if(firstInverse){a*=texelFetch(spectrum,lo,0).r;b*=texelFetch(spectrum,hi,0).r;}
+vec4 combine(vec4 a,vec4 b,bool upper,vec2 phase){
  if(inverse){
   b=twiddle(b,phase);
   return (upper?a-b:a+b)*0.5;
  }
  return upper?twiddle(a-b,phase):a+b;
 }
+vec4 stage(sampler2D source,ivec2 lo,ivec2 hi,bool upper,vec2 phase){
+ vec4 a=texelFetch(source,lo,0),b=texelFetch(source,hi,0);
+ if(firstInverse){a*=texelFetch(spectrum,lo,0).r;b*=texelFetch(spectrum,hi,0).r;}
+ return combine(a,b,upper,phase);
+}
+#ifdef PACKED_PAIR
+// The second butterfly consumes two outputs of the preceding span.
+// Evaluate those directly, retaining the original order of operations.
+vec4 previousStage(ivec2 p){
+ int size=inverse?span/2:span*2;
+ int n=axis==0?p.x:p.y;
+ int halfSize=size/2,j=n&(halfSize-1);
+ bool upper=(n&halfSize)!=0;
+ ivec2 delta=axis==0?ivec2(halfSize,0):ivec2(0,halfSize);
+ ivec2 lo=upper?p-delta:p;
+ float angle=(inverse?1.0:-1.0)*6.283185307179586*float(j)/float(size);
+ return stage(mainSource,lo,lo+delta,upper,vec2(cos(angle),sin(angle)));
+}
+#endif
 void main(){
  ivec2 p=ivec2(gl_FragCoord.xy);
  int n=axis==0?p.x:p.y;
- int halfSpan=span/2,j=n%halfSpan;
- bool upper=(n%span)>=halfSpan;
- int low=n-n%span+j;
+ // Each span is a power of two. Clearing its half-span bit selects
+ // the lower member without an integer division per fragment.
+ int halfSpan=span/2,j=n&(halfSpan-1);
+ bool upper=(n&halfSpan)!=0;
+ int low=n&~halfSpan;
  ivec2 lo=axis==0?ivec2(low,p.y):ivec2(p.x,low);
  ivec2 hi=lo+(axis==0?ivec2(halfSpan,0):ivec2(0,halfSpan));
  float angle=(inverse?1.0:-1.0)*6.283185307179586*float(j)/float(span);
  vec2 phase=vec2(cos(angle),sin(angle));
+ #ifdef PACKED_PAIR
+ mainField=combine(previousStage(lo),previousStage(hi),upper,phase);
+ uniformField=vec4(0.0);
+ #else
  mainField=stage(mainSource,lo,hi,upper,phase);
  uniformField=withUniform?stage(uniformSource,lo,hi,upper,phase):vec4(0.0);
+ #endif
 }
 `;
 // Source samples are bounded by one, so kernel mass bounds a real
