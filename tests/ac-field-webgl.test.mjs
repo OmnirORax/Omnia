@@ -13,6 +13,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
    import * as T from 'three';
+   import {atomicCarrierGeometry,atomicCarrierMaterial} from './src/atomicCarrier.ts';
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
@@ -33,6 +34,32 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
+    // The visible sphere must resolve its own silhouette even without MSAA
+    // or a glow pass. Compare a 48px node against subpixel ray hits.
+    {
+     const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,100);
+     const sphere=new T.Mesh(atomicCarrierGeometry(),atomicCarrierMaterial('white',1,0,0));
+     scene.add(sphere);
+     const target=new T.WebGLRenderTarget(80,80),pixels=new Uint8Array(80*80*4);
+     const f=40*camera.projectionMatrix.elements[5],z=.5*Math.hypot(1,f/24);
+     renderer.setClearAlpha(0);
+     for(const shift of [0,.37,8.5]){
+      sphere.position.set(shift*z/f,0,-z);
+      renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.setRenderTarget(null);
+      renderer.readRenderTargetPixels(target,0,0,80,80,pixels);
+      let error=0;
+      for(let y=0;y<80;y++)for(let x=0;x<80;x++){
+       let hits=0;
+       for(let j=0;j<8;j++)for(let i=0;i<8;i++){
+        const u=x+(i+.5)/8-40,v=y+(j+.5)/8-40;
+        if(4*z*z*((u-shift)**2+v*v+(v*shift/f)**2)<f*f+u*u+v*v)hits++;
+       }
+       error+=Math.abs(pixels[(80*y+x)*4+3]/255-hits/64);
+      }
+      if(error>8)throw Error('Excess sphere coverage error in pixels: '+error);
+     }
+     renderer.setClearAlpha(1);target.dispose();sphere.material.dispose();sphere.geometry.dispose();
+    }
     const {uniforms}=createWallpaperSampling();
     const source=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
     source.needsUpdate=true;uniforms.image.value=source;
