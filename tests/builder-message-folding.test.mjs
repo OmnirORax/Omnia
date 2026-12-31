@@ -148,9 +148,9 @@ test('Builder response actions opt out of the global button contour renderer and
  const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(registry,/selector: "button:not\(\[data-ui-paint-owner\]\):not\(\.radial-menu button\):not\(\.cm-builder-response-actions button\)"/);
- assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:enabled:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
  const reset=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
- const feedback=styles.indexOf('.cm-builder-response-actions button.document-chat-icon:active {',reset);
+ const feedback=styles.indexOf('.cm-builder-response-actions button.document-chat-icon:enabled:active {',reset);
  assert.ok(feedback>styles.indexOf('--visual-button-border-color:transparent!important',reset),'active feedback follows the reset');
  assert.match(styles.slice(reset,feedback),/\.cm-builder-response-actions button\.document-chat-icon,\s*\.cm-builder-response-actions button\.document-chat-icon:hover,/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon\s*\{[^}]*pointer-events:auto!important/s);
@@ -169,7 +169,7 @@ test('Builder response actions show success and failure glyphs and restore their
  assert.match(editor,/branchBuilderResponse\(builderDocumentId/);
  assert.match(styles,/\.document-chat-icon\.action-success/);
  assert.match(styles,/\.document-chat-icon\.action-failure/);
- assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:enabled:active/);
 });
 
 test('Builder response action widgets are mounted inline beside the message fold arrow, not at the response footer',()=>{
