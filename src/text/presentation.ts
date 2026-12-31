@@ -33,6 +33,36 @@ function reportWidgetError(view:EditorView,id:string,action:string,error:unknown
  return message;
 }
 export const refreshDocumentGlyphs=StateEffect.define<void>();
+const setOneMessageCollapsed=StateEffect.define<{from:number;collapsed:boolean}>();
+const setAllMessagesCollapsed=StateEffect.define<boolean>();
+const documentMessageCollapseState=StateField.define<ReadonlySet<number>>({
+ create:()=>new Set<number>(),
+ update(value,tr){
+  const next=new Set<number>(tr.docChanged?[...value].map(position=>tr.changes.mapPos(position,1)):value);
+  for(const effect of tr.effects){
+   if(effect.is(setOneMessageCollapsed)){
+    if(effect.value.collapsed)next.add(effect.value.from);else next.delete(effect.value.from);
+   }else if(effect.is(setAllMessagesCollapsed)){
+    next.clear();
+    if(effect.value)for(let number=1;number<=tr.state.doc.lines;number++){
+     const line=tr.state.doc.line(number);
+     if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(tr.state.doc.toString(),line.from))next.add(line.from);
+    }
+   }
+  }
+  return next;
+ }
+});
+export function setAllDocumentMessagesCollapsed(view:EditorView,collapsed:boolean){view.dispatch({effects:setAllMessagesCollapsed.of(collapsed)});}
+export function areAllDocumentMessagesCollapsed(view:EditorView){
+ const source=view.state.doc.toString(),positions:number[]=[];
+ for(let number=1;number<=view.state.doc.lines;number++){
+  const line=view.state.doc.line(number);
+  if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(source,line.from))positions.push(line.from);
+ }
+ const collapsed=view.state.field(documentMessageCollapseState,false)??new Set<number>();
+ return positions.length>0&&positions.every(position=>collapsed.has(position));
+}
 const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 
@@ -492,7 +522,6 @@ export function documentTablePresentation(read:()=>World){
 export function documentPresentation(read: () => World) {
   return [documentLinkEvents,documentLinkTheme,ViewPlugin.fromClass(class {
     decorations: DecorationSet;
-    collapsedMessages=new Set<number>();
     world:World|undefined;nodes=new Map<string,Structure>();assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
     openFocusedLink=(event:KeyboardEvent)=>{
       if(event.key!=='Enter')return;
@@ -522,8 +551,7 @@ export function documentPresentation(read: () => World) {
     }
     destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
-      if(update.docChanged)this.collapsedMessages=new Set([...this.collapsedMessages].map(pos=>update.changes.mapPos(pos,1)));
-      if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
+      if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)||effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
       const world=read();if(world!==this.world){this.world=undefined;this.nodes.clear();this.assets.clear();}
@@ -531,7 +559,8 @@ export function documentPresentation(read: () => World) {
       const doc=view.state.doc,allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:doc.lineAt(r.from).from,to:doc.lineAt(r.to).to}));
       const collapsedRanges:{from:number;to:number}[]=[];
       const source=doc.toString();
-      for(const position of this.collapsedMessages){
+      const collapsedMessages=view.state.field(documentMessageCollapseState,false)??new Set<number>();
+      for(const position of collapsedMessages){
         const range=builderMessageBodyRange(source,position);
         if(range)collapsedRanges.push(range);
       }
@@ -553,10 +582,9 @@ export function documentPresentation(read: () => World) {
           const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
           if(match){
             roleLines.push(line);
-            const foldable=match[1]==='You'||match[1]==='Builder',collapsed=foldable&&this.collapsedMessages.has(line.from);
+            const foldable=match[1]==='You'||match[1]==='Builder',collapsed=foldable&&collapsedMessages.has(line.from);
             ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,foldable?()=>{
-              if(this.collapsedMessages.has(line.from))this.collapsedMessages.delete(line.from);else this.collapsedMessages.add(line.from);
-              this.view.dispatch({effects:refreshDocumentGlyphs.of()});
+              this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});
             }:undefined)}).range(line.from,line.to));
           }
           if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
@@ -684,5 +712,5 @@ export function documentPresentation(read: () => World) {
       }
       return Decoration.set(ranges, true);
     }
-  }, { decorations: value => value.decorations })];
+  }, { decorations: value => value.decorations }),documentMessageCollapseState];
 }
