@@ -1139,7 +1139,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(event.type==='ready')connectedOnce=true;
       handleBuilderEvent(event,announce);
       if(event.type==='error'&&builderLinkWanted){
-        if(/Outdated Builder extension|Stale ChatGPT page bridge/i.test(event.message)){unlinkBuilder(false);return;}
+        // An unavailable saved conversation requires a deliberate tab selection, not another automatic retry.
+        if(/Outdated Builder extension|Stale ChatGPT page bridge|The saved ChatGPT conversation is unavailable\. Unlink and explicitly link the intended tab again\./i.test(event.message)){unlinkBuilder(false);return;}
         if(targetId!==undefined&&!connectedOnce){unlinkBuilder(false);return;}
         builderLinked=false;updateControls();
         stopBuilderSync=undefined;
