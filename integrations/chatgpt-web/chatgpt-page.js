@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='media-capture-20261231-v5';
+ const PAGE_BRIDGE_REVISION='response-boundary-20261231-v6';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -79,8 +79,25 @@
  const actionWrapperSelector='[data-testid^="conversation-turn-"],[data-testid^="chat-turn-"],[data-turn-id],article,[role="article"]';
  const wrapperSelector=actionWrapperSelector+', [data-testid="user-message"],[data-testid="assistant-message"],[data-testid="chat-message-user"],[data-testid="chat-message-assistant"],[data-testid="message-user"],[data-testid="message-assistant"],[data-testid="conversation-user-message"],[data-testid="conversation-assistant-message"],[data-message-id]';
  const turnSelector=roleSelector+','+wrapperSelector;
- const copySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"],button[aria-label="Copy"]';
+ const explicitCopySelector='button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Copy response"],button[aria-label="Copy message"],button[title="Copy response"]';
+ const copySelector=explicitCopySelector+',button[aria-label="Copy"]';
  const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
+ // A generic Copy inside a known message body is a content action, not a turn boundary.
+ const turnCopyCandidate=node=>node.matches(copySelector)&&!node.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&(node.matches(explicitCopySelector)||!node.closest(contentSelector));
+ // An editable field in a reply (e.g. a textarea in a native form) is not the chat composer.
+ // Retain the actual submitted editor; recognize explicit replacements and chat send/stop regions.
+ function composerBoundaryEditors(root){
+  const fields=[...(root.matches?.(editable)&&visible(root)?[root]:[]),...visibleMatches(root,editable)];
+  if(!fields.length)return fields;
+  const known=active?.promptEditor?.isConnected?active.promptEditor:composer();
+  return fields.filter(field=>{
+   if(field===known||field.closest(explicitComposer+',[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"]'))return true;
+   const region=field.closest(composerRegion);
+   if(region&&visibleMatches(region,sendSelector+','+stopSelector).length)return true;
+   // Without a known composer, retain the conservative boundary rather than reading unrelated drafts.
+   return !known;
+  });
+ }
  const editActionSelector='button[aria-label="Edit message"],button[aria-label="Edit prompt"],button[title="Edit message"],button[data-testid="edit-message-button"]';
  const replyActionSelector='button[aria-label="Copy response"],button[title="Copy response"],button[data-testid="copy-turn-action-button"],button[data-testid="copy-response-button"],button[aria-label="Good response"],button[aria-label="Bad response"]';
  const normalized=value=>String(value??'').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim();
@@ -1523,7 +1540,7 @@
   for(const branch of branches){
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
-    if(branch.matches(editable)||branch.matches(copySelector)&&!branch.closest('pre,code')||visibleMatches(branch,editable).length||visibleMatches(branch,copySelector).some(node=>!node.closest('pre,code')))return;
+    if(composerBoundaryEditors(branch).length||turnCopyCandidate(branch)||visibleMatches(branch,copySelector).some(turnCopyCandidate))return;
     if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
@@ -1546,8 +1563,8 @@
  function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies){
   const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
-  for(const copy of visibleMatches(document,copySelector).slice(-24)){
-   if(beforeCopies.has(copy)||copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
+  for(const copy of visibleMatches(document,copySelector).filter(turnCopyCandidate).slice(-24)){
+   if(beforeCopies.has(copy)||!(promptLeaf.compareDocumentPosition(copy)&4))continue;
    newCopies++;
    let row=promptLeaf,foundScope=false;
    // Chat rendering can nest the exact prompt in many presentation wrappers.
@@ -1562,19 +1579,19 @@
     if(!reply||!layoutVisible(reply)){layoutBlocked++;break;}
     // Hidden input templates are not a competing composer. A visible composer
     // following the Copy action is also outside the response text boundary.
-    if(visibleMatches(reply,editable).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
+    if(composerBoundaryEditors(reply).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
     const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&(contentText(node,false).trim()||hasReplyMedia(node)));
-    const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!visibleMatches(node,editable).length&&contentText(node,false).trim());
+    const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!composerBoundaryEditors(node).length&&contentText(node,false).trim());
     // An intervening visible body is normally ambiguous. The sole exception
     // is a single copy-free content sibling directly preceding an explicitly
     // assistant-specific toolbar (e.g. response feedback or read-aloud).
-    const copies=(reply.matches(copySelector)?[reply]:visibleMatches(reply,copySelector)).filter(node=>!node.closest('pre,code'));
+    const copies=(reply.matches(copySelector)?[reply]:visibleMatches(reply,copySelector)).filter(turnCopyCandidate);
     if(copies.length!==1||copies[0]!==copy){multipleBlocked++;break;}
     if(tail.length){tailBlocked++;break;}
     let result=precedingText(reply,copy);
     if(gap.length){
      const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
-     if(!specific||gap.some(node=>visibleMatches(node,editable).length||visibleMatches(node,copySelector).some(copy=>!copy.closest('pre,code')))){gapBlocked++;break;}
+     if(!specific||gap.some(node=>composerBoundaryEditors(node).length||visibleMatches(node,copySelector).some(turnCopyCandidate))){gapBlocked++;break;}
      const parts=gap.map(node=>replyContentText(node).trim()).filter(Boolean);
      const combined=[...parts,...(result?[result]:[])];
      if(!singleReplyParts(combined)||result&&!fileOnlyPart(result)&&!mediaOnlyPart(result)&&!parts.every(mediaOnlyPart)){gapBlocked++;break;}
@@ -1606,7 +1623,7 @@
  function plainStreamingText(promptLeaf,beforeCopies){
   plainStreamNode=null;plainStreamStatus='no-unique-body';
   const copies=visibleMatches(document,copySelector).filter(copy=>
-   !beforeCopies.has(copy)&&!copy.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&
+   !beforeCopies.has(copy)&&turnCopyCandidate(copy)&&
    Boolean(promptLeaf.compareDocumentPosition(copy)&4));
   // Some ChatGPT layouts expose several new generic Copy controls while the
   // assistant is still streaming. In that case, fall back to the first
@@ -1625,10 +1642,11 @@
    for(const branch of siblings.slice(siblings.indexOf(node)+1)){
     if(++examined>128)return '';
     if(branch.nodeType===1){
-     if(!layoutVisible(branch)||branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector)&&!mediaButton(branch))continue;
-     // Never capture the composer or anything beyond it.
-     if(visibleMatches(branch,editable).length)return singleReplyParts(parts)?parts.join('\n\n'):'';
-     if(visibleMatches(branch,copySelector).some(copy=>!copy.closest('pre,code')))return '';
+     if(!layoutVisible(branch))continue;
+     // Stop at the actual composer, not at an editable widget within the response.
+     if(composerBoundaryEditors(branch).length)return singleReplyParts(parts)?parts.join('\n\n'):'';
+     if(branch.matches(chromeOnly)&&!branch.matches(responseWidgetSelector)&&!mediaButton(branch))continue;
+     if(visibleMatches(branch,copySelector).some(turnCopyCandidate))return '';
     }
     const value=replyContentText(branch).trim();
     if(value){if(!singleReplyParts([...parts,value]))return '';if(!parts.length)plainStreamNode=branch.nodeType===1?branch:branch.parentElement;parts.push(value);}
@@ -1798,6 +1816,7 @@
    if(!leaf||user&&!matchesPrompt(user,prompt,[]))throw Error('Latest paired prompt does not match the document.');
    const copies=visibleMatches(document,copySelector).filter(node=>!node.closest('pre,code')&&(leaf.compareDocumentPosition(node)&4));
    const snapshot=beforeTurn(prompt);
+   job.promptEditor=composer();
    for(const copy of copies)snapshot.beforeCopies.delete(copy);
    const old= user?turnText(turns.filter(t=>t.role==='assistant').at(-1),'assistant'):adjacentReply(leaf,snapshot.beforeCopies).answer?.text;
    if(!old)throw Error('Could not identify the existing response to retry.');
@@ -1878,6 +1897,7 @@
    const {button}=finished;
    box=finished.box;
    if(composer()!==box||generating()||normalized(draftText(box))!==normalized(prompt)||sendButton(box)!==button||button.disabled||button.getAttribute('aria-disabled')==='true'||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
+   job.promptEditor=box;
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
    await waitForReply(job,prompt,snapshot,attachments);
@@ -2154,7 +2174,7 @@
   if(event.type==='click'&&!button.contains(event.target))return;
   const prompt=(box instanceof HTMLTextAreaElement?box.value:textOf(box)).trim();
   if(!prompt||prompt.length>200_000)return;
-  activityJob?.observer?.disconnect();const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt};
+  activityJob?.observer?.disconnect();const snapshot=beforeTurn(prompt),job={id:crypto.randomUUID(),binding:sync.id,prompt,promptEditor:box};
   active=job;activityJob=job;
   void report(job,'progress',{phase:'manual-start',message:'Waiting for the manually submitted ChatGPT turn…'});
   // Defer reading until the native event has been handled.

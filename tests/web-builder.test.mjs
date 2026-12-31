@@ -154,7 +154,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false}){
  const fileClicks=[];let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -325,6 +325,18 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const toolbar=el('div','',{role:'toolbar'},[el('button','',{'role':'switch','aria-label':'Chrome','aria-checked':'true'})]);
    answer.children=[el('p','Before'),checkbox,slider,select,hidden,toolbar,el('p','After')];
    for(const child of answer.children)child.parent=answer;
+  }
+  if(formWidgets){
+   const answer=['plainBoundary','plainBoundaryStreaming'].includes(turnLayout)?user.children[1]:turn.children[0];
+   const addForm=()=>{
+    const field=new FixtureTextarea(formWidgets==='composer'?{id:'prompt-textarea'}:{'aria-label':'Additional information'});
+    field.value='not reply prose';
+    const copy=new FixtureNode('button',{'aria-label':'Copy'});copy.innerText='Copy';
+    const controls=new FixtureNode('form',{},[field,...(formWidgets==='copy'?[new FixtureNode('div',{class:'markdown'},[copy])]:[])]);
+    const after=new FixtureNode('p');after.innerText='After the form';
+    answer.children.push(controls,after);controls.parent=answer;after.parent=answer;
+   };
+   if(transientFinalize){const previous=transientFinalize;transientFinalize=()=>{previous();addForm();};}else addForm();
   }
   if(codeOnly){turn.children=turn.children.filter(n=>n.tagName!=='BUTTON'&&!n.querySelector('button'));const copy=new FixtureNode('button',{'aria-label':'Copy'});const pre=new FixtureNode('pre',{},[copy]);turn.children.push(pre);pre.parent=turn;}
   if(attachments.length)for(const file of attachments){const image=new FixtureNode('img',{alt:file.name,src:'blob:test'});user.children.push(image);image.parent=user;}
@@ -664,6 +676,23 @@ test('two empty action rows recover a single visible body between prompt Copy an
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
 });
+test('unmarked response completes when a native form mounts during streaming',async()=>{
+ for(const formWidgets of ['textarea','copy']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryStreaming',formWidgets});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  assert.ok(result.text.includes('Partial answer, now complete.')&&result.text.endsWith('After the form'),result.text);
+  assert.ok(!result.text.includes('not reply prose'));
+  assert.ok(reports.some(report=>report.phase==='delta'&&report.text?.includes('Partial answer')));
+ }
+});
+test('native reply form fields do not invalidate a response with its own action row',async()=>{
+ const {result}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain',formWidgets:'textarea'});
+ assert.equal(result.type,'complete',result.message);assert.ok(result.text.endsWith('After the form'));
+});
+test('a real replacement composer before the final Copy is still rejected',async()=>{
+ const {result,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',formWidgets:'composer'});
+ assert.equal(sent,1);assert.equal(result.type,'error');assert.match(result.message,/could not associate/);
+});
 test('prompt-anchored plain text without response completion evidence is not finalized',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryNoResponseCopy'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
@@ -997,7 +1026,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'media-capture-20261231-v5',binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'response-boundary-20261231-v6',binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1209,7 +1238,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'media-capture-20261231-v5');assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'response-boundary-20261231-v6');assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -1485,7 +1514,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'media-capture-20261231-v5',accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'response-boundary-20261231-v6',accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -1581,7 +1610,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'media-capture-20261231-v5',extensionVersion:'0.1.64'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v6',extensionVersion:'0.1.64'}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -1617,7 +1646,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
  const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
  const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
- await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'media-capture-20261231-v5',extensionVersion:'0.1.64'});
+ await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v6',extensionVersion:'0.1.64'});
  assert.equal(activateBuilderFile('file-id','other-doc'),false);
  assert.equal(activateBuilderFile('file-id','file-doc'),true);
  assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
@@ -1640,7 +1669,7 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'media-capture-20261231-v5',extensionVersion:'0.1.64'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'response-boundary-20261231-v6',extensionVersion:'0.1.64'}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
@@ -1664,7 +1693,7 @@ test('document task waits for the current extension version before sending',asyn
  try{
   const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'media-capture-20261231-v5',extensionVersion:'0.1.64'});
+  fake.receive({type:'bridge-info',bridgeRevision:'response-boundary-20261231-v6',extensionVersion:'0.1.64'});
   assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
   assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);
