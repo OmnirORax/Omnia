@@ -196,7 +196,7 @@ class DocumentResponseWidget extends WidgetType {
     field.addEventListener('mousedown',event=>event.stopPropagation());
     field.addEventListener('change',()=>{void commit();});
     field.addEventListener('blur',()=>{if(!pending)void commit();});
-    field.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Enter'&&w.variant!=='textarea'){event.preventDefault();field.blur();void commit();}});
+    field.addEventListener('keydown',event=>{event.stopPropagation();if((event as KeyboardEvent).key==='Enter'&&w.variant!=='textarea'){event.preventDefault();field.blur();void commit();}});
     span.append(field,status);
    }
    this.dropdowns.set(span,release);
