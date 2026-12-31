@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v20';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v21';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -91,7 +91,7 @@
  const copySelector=explicitCopySelector+',button[aria-label="Copy"]';
  const contentSelector='[data-message-content],[data-testid="message-content"],[data-testid="user-message-content"],[data-testid="assistant-message-content"],[data-testid="message-body"],.markdown,.prose,[class*="markdown"]';
  // A generic Copy inside a known message body is a content action, not a turn boundary.
- const turnCopyCandidate=node=>node.matches(copySelector)&&!node.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&(node.matches(explicitCopySelector)||!node.closest(contentSelector));
+ const turnCopyCandidate=node=>node.matches(copySelector)&&!node.closest('pre,code,nav,aside,header,[role="dialog"],[role="menu"]')&&(node.matches(explicitCopySelector)||!node.closest(contentSelector+',form,[role="tabpanel"]'));
  // An editable field in a reply (e.g. a textarea in a native form) is not the chat composer.
  // Retain the actual submitted editor; recognize explicit replacements and chat send/stop regions.
  function composerBoundaryEditors(root){
@@ -454,7 +454,11 @@
   const inner=[...node.querySelectorAll(turnSelector)].find(n=>explicitRole(n)===role);
   const scope=inner||node;
   const body=scope.querySelector(contentSelector);
-  if(role==='assistant'&&body&&[...scope.querySelectorAll('img,audio,video,iframe')].some(media=>!body.contains(media)&&visible(media)))return scope;
+  if(role==='assistant'&&body){
+   // A rich author-owned turn can interleave markdown and native widgets.
+   const outside=part=>!body.contains(part)&&!part.contains(body)&&layoutVisible(part);
+   if([...scope.querySelectorAll(contentSelector+',img,audio,video,iframe,'+responseWidgetSelector)].some(part=>outside(part)&&(!part.matches(responseWidgetSelector)||!nativeReplyChrome(part))))return scope;
+  }
   return body||scope;
  }
  function turnText(record,role){
@@ -486,9 +490,19 @@
    for(const action of (history?visibleMatches(document,selector):visibleMatches(document,selector).slice(-12))){
     let scope=action.parentElement;
     for(let depth=0;scope&&depth<8;depth++,scope=scope.parentElement){
-     if(scope.matches('main,body,html,[role="main"],nav,aside')||scope.querySelector(editable))break;
+     if(scope.matches('main,body,html,[role="main"],nav,aside')||(history&&role==='assistant'?composerBoundaryEditors(scope).length:scope.querySelector(editable)))break;
      if(records.some(r=>r.node.contains?.(scope)||scope.contains?.(r.node)))break;
      const bodies=visibleMatches(scope,contentSelector).filter(body=>!body.contains?.(action));
+     if(history&&role==='assistant'){
+      // A response toolbar can own multiple visible content regions, including
+      // native forms. Never climb across a distinct user boundary.
+      if(visibleMatches(scope,editActionSelector).length||visibleMatches(scope,roleSelector).some(node=>explicitRole(node)==='user'))break;
+      if(!bodies.length)continue;
+      if(bodies.some(body=>!(body.compareDocumentPosition(action)&4)))break;
+      const content=turnContent(scope,role);
+      records.push({node:scope,content,role,id:content.getAttribute('data-message-id')||scope.getAttribute('data-turn-id'),action});
+      break;
+     }
      if(bodies.length>1)break;
      if(bodies.length!==1)continue;
      const content=bodies[0];
@@ -553,6 +567,13 @@
  // Preserve direct DOM text nodes, which can occur alongside an action toolbar.
  const chromeOnly='nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],[role="tooltip"],[role="status"],button,[role="button"],'+editable;
  const assistantActionSelector=replyActionSelector+',button[aria-label="Like"],button[aria-label="Dislike"],button[aria-label="Thumbs up"],button[aria-label="Thumbs down"],button[aria-label="Read aloud"],button[aria-label="Regenerate response"],button[aria-label="Try again"],button[aria-label="Good answer"],button[aria-label="Bad answer"]';
+ // Generic actions in a native response toolbar are not reply widgets.
+ function nativeReplyChrome(node){
+  if(node.matches(assistantActionSelector+','+explicitCopySelector+','+editActionSelector))return true;
+  if(node.closest('[role="toolbar"],[data-testid="turn-actions"],[data-testid="response-actions"]'))return true;
+  const parent=node.parentElement;
+  return Boolean(parent&&node.matches('button[aria-label="Copy"],button[aria-label="More actions"],button[aria-label="More"]')&&!node.closest(contentSelector+',form,[role="group"],[role="tabpanel"]')&&!parent.querySelector(contentSelector)&&parent.querySelector(assistantActionSelector));
+ }
  const layoutVisible=node=>visible(node)||Boolean(node?.isConnected&&!node.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display==='contents');
  // Serialize the selected response's semantic DOM, not the entire page.
  // Block boundaries and inline whitespace are handled independently; code
@@ -1115,6 +1136,7 @@
   const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
   if(!adapter)return;
   if((adapter.kind==='action'||adapter.kind==='input')&&(
+   adapter.kind==='action'&&nativeReplyChrome(node)||
    node.matches(assistantActionSelector+','+explicitCopySelector+',button[aria-label="Copy code"],button[title="Copy code"],button[data-testid="copy-code-button"],button[aria-label="Download file"],'+editActionSelector)||
    node.closest('[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"],[data-testid*="file" i],[data-testid*="artifact" i],'+resourceRowSelector)||
    adapter.kind==='input'&&node.matches('#prompt-textarea,[data-testid="prompt-textarea"]')||
@@ -1632,7 +1654,7 @@
  // Some layouts put the rendered response in a shared presentation branch
  // with the prompt, then render the response's toolbar separately. Use the
  // two newly observed empty action rows as boundaries, not a whole-page read.
- function contentBetween(from,to,mediaRoots){
+ function contentBetween(from,to,mediaRoots,innerCopies){
   if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
   const chain=node=>{const out=[];for(let i=0;node&&i<64;i++,node=node.parentElement)out.push(node);return out;};
   const left=chain(from),right=chain(to),common=left.find(node=>right.includes(node));
@@ -1654,7 +1676,7 @@
   for(const branch of branches){
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
-    if(composerBoundaryEditors(branch).length||turnCopyCandidate(branch)||visibleMatches(branch,copySelector).some(turnCopyCandidate))return;
+    if(composerBoundaryEditors(branch).length||turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))||branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length||branch.matches(roleSelector)&&explicitRole(branch)==='user'||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)==='user'))return;
     if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
@@ -1674,6 +1696,9 @@
   const nonMedia=parts.filter(part=>!mediaOnlyPart(part));
   return nonMedia.length<=1||nonMedia.slice(1).every(fileOnlyPart);
  };
+ // Rich fragments are continuations only inside a historical action-bounded
+ // interval. Keep the existing rejection of arbitrary competing prose.
+ const richReplyParts=parts=>Boolean(parts?.length)&&parts.some(part=>part.includes('<omnium-widget:'));
  function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies,historical=false){
   const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
@@ -1699,7 +1724,7 @@
     // Hidden input templates are not a competing composer. A visible composer
     // following the Copy action is also outside the response text boundary.
     if(composerBoundaryEditors(reply).some(node=>node.contains(copy)||!(copy.compareDocumentPosition(node)&4))){editableBlocked++;break;}
-    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&(contentText(node,false).trim()||hasReplyMedia(node)));
+    const gap=after.slice(0,after.indexOf(reply)).filter(node=>layoutVisible(node)&&(contentText(node,false).trim()||hasReplyMedia(node)||historical&&(node.matches(responseWidgetSelector)||node.querySelector(responseWidgetSelector))));
     const tail=after.slice(after.indexOf(reply)+1).filter(node=>layoutVisible(node)&&!node.matches('footer,nav,aside,button')&&!composerBoundaryEditors(node).length&&contentText(node,false).trim());
     // An intervening visible body is normally ambiguous. The sole exception
     // is a single copy-free content sibling directly preceding an explicitly
@@ -1712,10 +1737,10 @@
     let result=precedingText(reply,copy);
     if(gap.length){
      const specific=copy.matches(assistantActionSelector)||visibleMatches(reply,assistantActionSelector).length>0;
-     if(!specific||gap.some(node=>composerBoundaryEditors(node).length||visibleMatches(node,copySelector).some(turnCopyCandidate))){gapBlocked++;break;}
+     if(!specific||gap.some(node=>composerBoundaryEditors(node).length||visibleMatches(node,copySelector).some(turnCopyCandidate)||visibleMatches(node,editActionSelector).length||node.matches(roleSelector)&&explicitRole(node)==='user'||visibleMatches(node,roleSelector).some(leaf=>explicitRole(leaf)==='user'))){gapBlocked++;break;}
      const parts=gap.map(node=>replyContentText(node).trim()).filter(Boolean);
      const combined=[...parts,...(result?[result]:[])];
-     if(!singleReplyParts(combined)||result&&!fileOnlyPart(result)&&!mediaOnlyPart(result)&&!parts.every(mediaOnlyPart)){gapBlocked++;break;}
+     if(!(historical&&richReplyParts(combined))&&(!singleReplyParts(combined)||result&&!fileOnlyPart(result)&&!mediaOnlyPart(result)&&!parts.every(mediaOnlyPart))){gapBlocked++;break;}
      result=[...parts,...(result?[result]:[])].join('\n\n');
     }
     adjacentRows++;
@@ -1739,7 +1764,7 @@
    const promptText=normalized(textOf(promptLeaf));
    const userText=part=>normalized(part).replace(/^(you said|your message):\s*/i,'');
    const promptOnlyGap=before===undefined?(promptLeaf.contains(first)||first.contains(promptLeaf)||(()=>{const owner=promptAtCopy(first);return owner&&(owner.leaf===promptLeaf||owner.row.contains(promptLeaf))&&normalized(owner.prompt)===promptText;})()):Array.isArray(before)&&before.every(part=>!userText(part)||userText(part)===promptText);
-   if(promptOnlyGap&&singleReplyParts(body))candidates.push({node:second.parentElement,copy:second,promptBoundary:first,text:body.join('\n\n'),mediaRoots});
+   if(promptOnlyGap&&(singleReplyParts(body)||historical&&richReplyParts(body)))candidates.push({node:second.parentElement,copy:second,promptBoundary:first,text:body.join('\n\n'),mediaRoots});
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
@@ -2468,11 +2493,35 @@
    if(user.role!=='user'||answer?.role!=='assistant'||busy&&!records.slice(index+2).some(turn=>turn.role==='user')&&!completedCopy(answer))continue;
    pairs.push({anchor:user.node,key:user.id&&answer.id?user.id+':'+answer.id:undefined,prompt:turnText(user,'user'),answer,roots:[answer.content]});
   }
+  // A real Edit anchor and a unique assistant-specific toolbar bound the
+  // reply even when the response contains its own generic Copy widgets.
+  // Never apply this exception across another Edit or explicit user turn.
+  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
+  const strongCopy=copy=>copy.matches(explicitCopySelector)||Boolean(copy.parentElement?.querySelector(assistantOnlyActions));
+  for(let i=0;i<edits.length;i++){
+   const edit=edits[i],candidate=promptAtCopy(edit);if(!candidate)continue;
+   if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
+   if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
+   const next=edits[i+1],eligible=copies.filter(copy=>Boolean(edit.compareDocumentPosition(copy)&4)&&(!next||Boolean(copy.compareDocumentPosition(next)&4))&&!candidate.row.contains(copy));
+   const own=copies.filter(copy=>candidate.row.contains(copy));
+   const strong=eligible.filter(strongCopy);
+   if(strong.length===1){
+    const target=strong[0],start=[edit,...own].sort((a,b)=>a===b?0:a.compareDocumentPosition(b)&4?-1:1).at(-1);
+    const roots=[],inner=new Set(eligible.filter(copy=>copy!==target&&!strongCopy(copy)));
+    const parts=contentBetween(start,target,roots,inner);
+    if(richReplyParts(parts)){
+     pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:joinResponseBlocks(parts),roots});continue;
+    }
+   }
+   if(eligible.length!==1)continue;
+   const match=adjacentReply(candidate.leaf,new Set(copies.filter(copy=>!own.includes(copy)&&copy!==eligible[0])),true).answer;
+   if(match?.copy!==eligible[0])continue;
+   pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
+  }
   // In a completely unmarked layout use consecutive Copy boundaries, with
   // a structurally correlated reply for each pair. A gap is not a license
   // to shift the pairing by one and import assistant text as a user message.
   {
-   const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate);
    for(let index=0;index+1<copies.length;index+=2){
     const first=copies[index],second=copies[index+1],candidate=promptAtCopy(first);
     if(!candidate)continue;
@@ -2484,25 +2533,12 @@
     pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
    }
   }
-  // Explicit Edit anchors are independent of Copy parity. Associate only the
-  // next response action before another Edit, never a later conversation turn.
-  const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
-  for(let i=0;i<edits.length;i++){
-   const edit=edits[i],candidate=promptAtCopy(edit);if(!candidate)continue;
-   if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
-   if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
-   const next=edits[i+1],eligible=copies.filter(copy=>Boolean(edit.compareDocumentPosition(copy)&4)&&(!next||Boolean(copy.compareDocumentPosition(next)&4))&&!candidate.row.contains(copy));
-   if(eligible.length!==1)continue;
-   const own=copies.filter(copy=>candidate.row.contains(copy));
-   const match=adjacentReply(candidate.leaf,new Set(copies.filter(copy=>!own.includes(copy)&&copy!==eligible[0])),true).answer;
-   if(match?.copy!==eligible[0])continue;
-   pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
-  }
   pairs.sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
   const selected=pairs.slice(-limit),out=[];
   for(const pair of selected){
-   const prompt=pair.prompt?.trim(),response=prepareFileOutput(pair.answer?turnText(pair.answer,'assistant'):pair.text||'');
-   if(!prompt||prompt.length>200000||!response.trim()||response.length>200000)continue;
+   const prompt=pair.prompt?.trim();let response;
+   try{response=prepareFileOutput(pair.answer?turnText(pair.answer,'assistant'):pair.text||'');}catch{out.incomplete=true;continue;}
+   if(!prompt||prompt.length>200000||!response.trim()||response.length>200000){out.incomplete=true;continue;}
    try{rememberReplyWidgets({id:'import-'+crypto.randomUUID()},response,pair.roots);}catch{}
    out.push({prompt,response,...(pair.key?{key:pair.key}:{})});
   }
@@ -2541,7 +2577,7 @@
    scroller.scrollTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
    await pause(180);
    if(!valid())return {history:initial,partial:true};
-   accumulated=importConversation('all',false);
+   accumulated=importConversation('all',false);partial=Boolean(initial.incomplete||accumulated.incomplete);
    if(!accumulated.length)accumulated=initial;
    while(!enough(accumulated)){
     if(!valid()||timedOut()){partial=true;break;}
@@ -2550,7 +2586,7 @@
     scroller.scrollTop=Math.max(0,before-Math.max(100,scroller.clientHeight*.85));
     await pause(atTop?250:100);
     if(!valid()){partial=true;break;}
-    const window=importConversation('all',false);
+    const window=importConversation('all',false);partial=partial||Boolean(window.incomplete);
     accumulated=mergeHistoryWindows(window,accumulated);
     // The top can lazily prepend older messages and shift scrollTop.
     // Require repeated stable samples rather than trusting one unchanged DOM.
@@ -2654,7 +2690,7 @@
    }
    const busy=generating(),scope=starting&&message.resumeJobId&&active?.id===message.resumeJobId?'live':message.importScope;
    let history=[],historyPartial=false,error='';
-   try{history=importConversation(scope,busy);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
+   try{history=importConversation(scope,busy);historyPartial=Boolean(history.incomplete);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
    const diagnostic=()=>{try{const records=readTurns();return {scope,busy,users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
    const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:diagnostic()});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
    const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
