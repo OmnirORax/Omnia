@@ -64,3 +64,32 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   dispose();
  }finally{getSpatialValueDrag()?.finish(true);Object.assign(globalThis,previous);}
 });
+
+test('window motion coalesces bursts, commits the final point and cancels stale frames',()=>{
+ const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ class Element{closest(){return null;}}
+ const frames=new Map(),listeners=new Map(),records=[];
+ let id=0,writes=0;
+ Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,window:{
+  addEventListener(type,fn){listeners.set(type,fn);},removeEventListener(type){listeners.delete(type);},
+  requestAnimationFrame(fn){frames.set(id,fn);return id++;},cancelAnimationFrame(n){frames.delete(n);}
+ }});
+ const heading={style:{}},style={left:'100px',top:'80px',right:'auto',get cssText(){return this.left+' '+this.top;},set cssText(value){[this.left,this.top]=value.split(' ');}};
+ const root={style:new Proxy(style,{set(target,key,value){if(key==='left')writes++;target[key]=value;return true;}}),isConnected:true,getBoundingClientRect:()=>({left:100,top:80,width:40,height:30})};
+ const dispose=windowDrag(root,heading,before=>records.push([before,style.cssText]));
+ const event={button:0,target:new Element(),clientX:100,clientY:80,preventDefault(){},stopImmediatePropagation(){}};
+ const move=x=>listeners.get('pointermove')({...event,clientX:x});
+ try{
+  heading.onpointerdown(event);
+  for(let i=1;i<=100;i++)move(100+i);
+  assert.equal(writes,0);assert.equal(frames.size,1);assert.equal(getSpatialValueDrag().adapter.actual(),200);
+  const draw=frames.get(0);frames.clear();draw();
+  assert.equal(writes,1);assert.equal(style.left,'200px');
+  move(225);listeners.get('keydown')({...event,key:'Enter'});
+  assert.deepEqual(records,[['100px 80px','225px 80px']]);assert.equal(frames.size,0);
+  heading.onpointerdown(event);move(400);listeners.get('pointercancel')();
+  assert.equal(frames.size,0);assert.equal(style.left,'225px');assert.equal(records.length,1);
+  heading.onpointerdown(event);move(350);getSpatialValueDrag().beginAdjustment();
+  assert.equal(frames.size,0);assert.equal(style.left,'350px');
+ }finally{dispose();Object.assign(globalThis,previous);}
+});

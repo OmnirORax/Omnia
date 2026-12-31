@@ -199,10 +199,19 @@ export function createWorld(host: HTMLElement, input: Input) {
 
     }
   }
-  function resolveContentPush(){
+  function resolveContentPush(windowMove=false){
     if(!pushDirty||gesture||navigation.active||drive.active||nudging.active||connectorDrag||boundRotation.active)return;
     pushDirty=false;camera.updateMatrixWorld();
     const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
+    // With only spheres there is no contour collision to solve. Avoid
+    // building a 32-point envelope per node. Clear any previous offsets.
+    let content=!windowMove;
+    if(windowMove)for(const v of visuals.values())if(v.group.visible&&v.contour.outline.visible){content=true;break;}
+    if(!content){
+      for(const v of visuals.values())v.host.position.set(0,0,0);
+      pushRevision++;relocationPin=undefined;
+      connections();rebuildPicks();return true;
+    }
     const unit=(v:Visual)=>Math.max(.00001,-v.group.position.clone().applyMatrix4(camera.matrixWorldInverse).z)*2*Math.tan(T.MathUtils.degToRad(camera.fov/2))/height;
     const bodies:ContourBody[]=[],units=new Map<string,number>(),fixed=new Set([...input.committedSelection().map(key),...(world.axes??[]).flatMap(frame=>frame.ends.map(key))]);
     for(const [id,v]of visuals){if(!v.group.visible)continue;const p=v.group.position.clone().project(camera);if(p.z< -1||p.z>1)continue;
@@ -218,7 +227,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     for(const v of visuals.values())v.host.position.set(0,0,0);
     for(const body of bodies){const point=positions.get(body.id);if(!point)continue;const v=visuals.get(body.id)!,u=units.get(body.id)!;v.host.position.copy(right).multiplyScalar((point.x-body.x)*u).addScaledVector(up,(body.y-point.y)*u);}
     pushRevision++;relocationPin=undefined;
-    connections();rebuildPicks();
+    connections();rebuildPicks();return true;
   }
   let contentsFaceCamera=false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -323,7 +332,10 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   function refreshWindowOcclusionAndPresent(){
     if(!worldReady||!refreshWindowOcclusion())return false;
-    refreshNodeVisibility();connections();presentation();return true;
+    refreshNodeVisibility();
+    if(document.documentElement.hasAttribute('data-window-repositioning'))presentation(true);
+    else{connections();presentation();}
+    return true;
   }
   const observedWindowRoots=new Map<HTMLElement,MutationObserver>();
   const windowBoundsObserver=new ResizeObserver(()=>refreshWindowOcclusionAndPresent());
@@ -396,7 +408,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     }
     if(visual.aiBadge){updateLabelPaint(visual.aiBadge,textPaint);visual.aiBadge.position.set(0,scale*1.35,0);visual.aiBadge.visible=visual.group.visible;}
   }
-  function presentation() {
+  function presentation(occlusionChanged=false) {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
     for (const [id,v] of visuals) {
       const chosen=selectedKeys.has(id),show=nodeContentVisible(retained,id,world.settings?.names,chosen,hover===id,relocating.has(id)||drive.owns(id));
@@ -412,7 +424,14 @@ export function createWorld(host: HTMLElement, input: Input) {
     }
     const signature=JSON.stringify([world.activeAxis,(world.axes??[]).map(frame=>frame.ends),input.committedSelection().map(key),[...visuals].map(([id,v])=>[id,v.group.visible,v.group.position.toArray(),v.text.visible,!!v.object?.visible,v.caption,v.textKey,v.visualKey])]);
     if(signature!==pushSignature){pushSignature=signature;pushDirty=true;}
-    refreshContours();rebuildPicks();request();
+    refreshContours();
+    // Occlusion can move content. Build connectors once at their final
+    // endpoints, or use the current endpoints while a gesture defers layout.
+    if(!occlusionChanged||!resolveContentPush(true)){
+      if(occlusionChanged)connections();
+      rebuildPicks();
+    }
+    request();
   }
   const edgeCaptions=new Map<string,{mesh:ReturnType<typeof label>;geometryKey:string}>();
   function clearEdges() {

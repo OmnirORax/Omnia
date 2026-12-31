@@ -275,6 +275,9 @@ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||ele
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
    const attribute=record.attributeName;
+   // Window pickup only changes the cursor. The moving panel's own style
+   // mutations still dispatch placement to its screen-aligned paint.
+   if(target===root&&attribute==='data-window-repositioning')continue;
    // Excluded artwork is a stable paint boundary. Its internal DOM and pointer
    // activity cannot change the containing UI window's AC geometry.
    const excluded=target.closest('[data-spatial-exclude]');

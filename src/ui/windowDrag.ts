@@ -7,21 +7,39 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  let active:Active|undefined;
  const cursorState=()=>globalThis.document?.documentElement;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
+ // One DOM placement per frame. Keep the latest pointer coordinates available
+ // synchronously to the position editor and flush before recording history.
+ let frame:number|undefined;
+ function stopFrame(){
+  if(frame!==undefined){window.cancelAnimationFrame(frame);frame=undefined;}
+ }
  function finish(cancel:boolean){
+  if(frame!==undefined&&active&&!cancel&&root.isConnected)paint(active);
+  stopFrame();
   const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
- function limits(axis:'x'|'y',current=active){
-  const v=windowViewport(),min=axis==='x'?v.left:v.top;
+ function limits(axis:'x'|'y',current=active,v=windowViewport()){
+  const min=axis==='x'?v.left:v.top;
   return {min,max:Math.max(min,min+(axis==='x'?v.width-(current?.adjusting?current.box.width:40):v.height-(current?.adjusting?current.box.height:30)))};
  }
- function position(current:Active,x:number,y:number){
-  const horizontal=limits('x'),vertical=limits('y');
+ function position(current:Active,x:number,y:number,queue=false){
+  const view=windowViewport(),horizontal=limits('x',current,view),vertical=limits('y',current,view);
   current.x=Math.max(horizontal.min,Math.min(horizontal.max,x));
   current.y=Math.max(vertical.min,Math.min(vertical.max,y));
+  if(queue&&window.requestAnimationFrame){
+   frame??=window.requestAnimationFrame(()=>{
+    frame=undefined;
+    if(active!==current)return;
+    if(!root.isConnected){finish(true);return;}
+    paint(current);
+   });
+  }else{stopFrame();paint(current);}
+ }
+ function paint(current:Active){
   if(options)root.style.translate=`${(current.initial[0]||0)+(current.x-current.box.left)/current.scale}px ${(current.initial[1]||0)+(current.y-current.box.top)/current.scale}px`;
-  else{root.style.left=`${current.x}px`;root.style.top=`${current.y}px`;root.style.right='auto';}
+  else{root.style.left=`${current.x}px`;root.style.top=`${current.y}px`;if(root.style.right!=='auto')root.style.right='auto';}
  }
  heading.onpointerdown=event=>{
   if(active||event.button!==0||event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role="button"]')&&!(options&&event.target===heading))return;
@@ -57,7 +75,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(root.isConnected===false){finish(true);return;}
   if(active.adjusting)return;
   const {box,start}=active;
-  consume(event);position(active,box.left+event.clientX-start.x,box.top+event.clientY-start.y);
+  consume(event);position(active,box.left+event.clientX-start.x,box.top+event.clientY-start.y,!options);
  };
  const up=(event:PointerEvent)=>{if(active&&!active.adjusting&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}};
  const down=(event:PointerEvent)=>{if(active?.released&&!active.adjusting&&event.button===0){consume(event);finish(false);}};
