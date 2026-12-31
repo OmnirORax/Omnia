@@ -126,6 +126,42 @@ test('world source radiance caps use canonical AC before accumulation, without a
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
 
+test('mixed world profiles use one MRT scene draw and one budgeted resolve, then return to the single-field path',()=>{
+ const gpu=renderer();gpu.getContext=()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:()=>6});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(1024,512);
+ const spatial=createWorldSpatialPaint(),geometry=new T.PlaneGeometry(),body=new T.Mesh(geometry,new T.MeshBasicMaterial()),binder=new T.Mesh(geometry,new T.MeshBasicMaterial()),label=new T.Mesh(geometry,new T.MeshBasicMaterial());
+ spatial.applyGlow(body.material,true,'nodeGlow');spatial.applyGlow(binder.material,true,'binderGlow');body.userData.glowIntensity=1;binder.userData.glowIntensity=1;
+ packedTextureGlow(label.material,true);label.layers.set(WORLD_TEXT_LAYER);
+ const node={...DEFAULT_AC_GLOW,spread:30,stops:4,highlight:.2},edge={...DEFAULT_AC_GLOW,spread:80,stops:20,highlight:.8},glyph={...DEFAULT_AC_GLOW,spread:12,stops:5,sharp:false};
+ const settings=palette({glowProfiles:{'ordinary:nodeGlow':node,'ordinary:binderGlow':edge,'ordinary:glyphGlow':glyph}});
+ updateTextureTextPalette(label.material,settings);for(const source of [body,binder,label]){source.position.z=-2;scene.add(source);}scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ driver.configure(settings,1024,512);pass.setSize(1024,512);
+ let captured,resolve;gpu.render=s=>{if(s===scene)captured=[body,binder,label].map(m=>m.material);else resolve=s.material;gpu.draws.push({scene:s,target:gpu.target});};
+ try{
+  const originals=[body.material,binder.material,label.material];pass.render(gpu,base,base,0);
+  assert.equal(driver.activeProfiles,3);assert.equal(driver.profileOverflow,false);assert.equal(pass.target.textures.length,6);assert.equal(gpu.draws.length,2);
+  assert.deepEqual([body.material,binder.material,label.material],originals);
+  assert.deepEqual(captured.map(m=>m.userData.acSourceGroup.value),[0,1,2]);
+  assert.deepEqual(captured.map(m=>m.userData.acSourceTuning.value.z),[1/16,1/2**20,1/32]);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};captured[0].onBeforeCompile(shader,{});assert.match(shader.fragmentShader,/layout\(location=5\) out vec4 acCoverage2/);assert.match(shader.fragmentShader,/acRadiance2=vec4\(worldACSourceGroup==2\?gl_FragColor.rgb:vec3\(0.0\),gl_FragColor.a\)/);
+  assert.equal(resolve.uniforms.halo1.value,pass.target.textures[2]);assert.equal(resolve.uniforms.coverage2.value,pass.target.textures[5]);assert.deepEqual([resolve.uniforms.highlight0.value,resolve.uniforms.highlight1.value,resolve.uniforms.sharp2.value],[.2,.8,false]);
+  const resolved=gpu.draws[1].target;assert.equal(resolved.width,512);assert.equal(resolved.height,256);assert.equal(driver.frame.worldACResolvedHalo.value,resolved.texture);assert.equal(driver.frame.worldACResolved.value,true);
+  pass.render(gpu,base,base,0);assert.equal(gpu.draws[3].target,resolved);assert.equal(gpu.draws.length,4);
+  binder.visible=false;label.visible=false;pass.render(gpu,base,base,0);
+  assert.equal(driver.activeProfiles,1);assert.equal(pass.target.textures.length,2);assert.equal(driver.frame.worldACResolved.value,false);assert.equal(gpu.draws.length,5);
+  assert.equal(resolve.uniforms.halo1.value,null);assert.equal(resolve.uniforms.coverage2.value,null);
+ }finally{pass.dispose();base.dispose();geometry.dispose();body.material.dispose();binder.material.dispose();label.material.dispose();}
+});
+test('world profile capacity is device-bounded and reports the exact single-field fallback',()=>{
+ const gpu=renderer();gpu.getContext=()=>({MAX_DRAW_BUFFERS:1,MAX_COLOR_ATTACHMENTS:2,getParameter:p=>p===1?8:4});
+ const driver=createWorldACGlow(gpu,'preview',true),a={...DEFAULT_AC_GLOW,spread:10},b={...a,spread:20},c={...a,spread:30};
+ try{
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.endSources();assert.equal(driver.activeProfiles,2);assert.equal(driver.profileOverflow,false);
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings(b);driver.includeSourceSettings(c);driver.endSources();assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,true);
+  driver.beginSources();driver.includeSourceSettings(a);driver.includeSourceSettings({...b,textEmissionEnabled:false});driver.endSources();assert.equal(driver.activeProfiles,1);assert.equal(driver.profileOverflow,false);
+ }finally{driver.dispose();}
+});
+
 test('propagation-only comparison keeps the original mask and additive composition',()=>{
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(),gpu=renderer(),base=new T.WebGLRenderTarget(1024,512),halo=new T.Texture();
  const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material);

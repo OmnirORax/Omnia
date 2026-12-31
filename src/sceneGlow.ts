@@ -23,7 +23,9 @@ export type GraphGlowExperiment={
  beginSources?:()=>void;
  includeSourceSettings?:(settings:ACGlowSettings|undefined)=>void;
  endSources?:()=>void;
- sourceNormalization?:()=>number;
+ sourceGroupCount?:()=>number;
+ sourceGroup?:(settings:ACGlowSettings|undefined)=>number;
+ sourceNormalization?:(settings?:ACGlowSettings)=>number;
  sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
  render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
  dispose:()=>void;
@@ -48,6 +50,7 @@ export class SceneGlow extends Pass {
   private experiment?:GraphGlowExperiment;
   private kernel?:WorldKernelComparison;
   private kernelAttachments=1;
+  private acAttachments=2;
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
     super();
@@ -115,20 +118,22 @@ export class SceneGlow extends Pass {
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
       if(this.experiment){
-       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false};
-       material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;
+       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false},group={value:0},groups=this.acAttachments/2;
+       material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;material.userData.acSourceGroup=group;
        material.onBeforeCompile=(shader,renderer)=>{
         before.call(material!,shader,renderer);
         shader.uniforms.acEmissionEnabled=enabled;
         shader.uniforms.worldACSourceTuning=tuning;shader.uniforms.worldACSourceHue=hueOnly;shader.uniforms.worldACSourceCap=cap;
+        if(groups>1)shader.uniforms.worldACSourceGroup=group;
         const sourceMath=SCENE_COLOR_SPACE_GLSL.replaceAll('displayColour','worldACDisplay').replaceAll('linearColour','worldACLinear')+acHueSourceGLSL.replaceAll('acHueSource','worldACSourceHueRGB')+acSourceGLSL.replaceAll('acSource','worldACApplySource');
-        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform float worldACSourceHue;uniform bool worldACSourceCap;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
+        const declarations=groups>1?'uniform int worldACSourceGroup;\n'+Array.from({length:groups-1},(_,i)=>`layout(location=${2*(i+1)}) out vec4 acRadiance${i+1};layout(location=${2*(i+1)+1}) out vec4 acCoverage${i+1};`).join(''):'';
+        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform float worldACSourceHue;uniform bool worldACSourceCap;\n'+declarations+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
         const end=shader.fragmentShader.lastIndexOf('}');
         shader.fragmentShader=shader.fragmentShader.slice(0,end)+(this.experiment?.directSource?`\n          vec3 worldACRGB=worldACLinear(worldACSourceHueRGB(worldACDisplay(max(gl_FragColor.rgb,vec3(0.0))),worldACSourceHue,worldACSourceTuning.w));
           vec3 worldACRadiance=worldACApplySource(worldACRGB,worldACSourceTuning.x,worldACSourceTuning.y,worldACSourceCap);
-          gl_FragColor.rgb=worldACRadiance*worldACSourceTuning.z;\n`:'')+'acCoverage=vec4(vec3(acEmissionEnabled),gl_FragColor.a);\n'+shader.fragmentShader.slice(end);
+          gl_FragColor.rgb=worldACRadiance*worldACSourceTuning.z;\n`:'')+(groups===1?'acCoverage=vec4(vec3(acEmissionEnabled),gl_FragColor.a);\n':Array.from({length:groups-1},(_,i)=>`acRadiance${i+1}=vec4(worldACSourceGroup==${i+1}?gl_FragColor.rgb:vec3(0.0),gl_FragColor.a);acCoverage${i+1}=vec4(vec3(worldACSourceGroup==${i+1}?acEmissionEnabled:0.0),gl_FragColor.a);\n`).join('')+'acCoverage=vec4(vec3(worldACSourceGroup==0?acEmissionEnabled:0.0),gl_FragColor.a);if(worldACSourceGroup!=0)gl_FragColor.rgb=vec3(0.0);\n')+shader.fragmentShader.slice(end);
        };
-       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource);
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource)+'-'+groups;
       }
       if(this.kernel?.sourceControls){
        const tuning={value:new THREE.Vector3(1,0,0)},before=material.onBeforeCompile,split=this.kernelAttachments>1,triple=this.kernelAttachments>2;
@@ -174,7 +179,7 @@ export class SceneGlow extends Pass {
       material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
     }
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
-      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;material.userData.acSourceCap.value=ac?.cap??false;}
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.(ac)??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;material.userData.acSourceCap.value=ac?.cap??false;if(this.acAttachments>2)material.userData.acSourceGroup.value=this.experiment.sourceGroup?.(ac)??0;}
     }
     return material;
   }
@@ -222,6 +227,14 @@ export class SceneGlow extends Pass {
        }
       }
       this.experiment?.endSources?.();
+      if(this.experiment?.sourceGroupCount){
+       const count=2*this.experiment.sourceGroupCount();
+       if(count!==this.acAttachments){
+        const {width,height}=this.target;this.target.dispose();this.target=new THREE.WebGLRenderTarget(width,height,{count,type:THREE.HalfFloatType});this.acAttachments=count;
+        if(this.experiment.sourceMipmaps)for(const texture of this.target.textures){texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.magFilter=THREE.LinearFilter;}
+        for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();this.cache.clear();
+       }
+      }
       for(const {object,material,owner,intensity}of saved){
         const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);

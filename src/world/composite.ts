@@ -94,6 +94,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           }else withoutWorldText(camera,()=>composer!.render());
           if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
           cached=nativeWallpaper;cachedDepth=depth;
+          if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.

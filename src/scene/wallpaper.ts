@@ -153,7 +153,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       const enabled=!!ac;
       if(enabled!==Boolean(material.defines?.WORLD_AC)){material.defines=enabled?{WORLD_AC:1}:{};material.needsUpdate=true;}
       if(ac)Object.assign(material.uniforms,ac);
-      else if(material.uniforms.worldACHalo){delete material.uniforms.worldACHalo;delete material.uniforms.worldACCoverage;}
+      else if(material.uniforms.worldACHalo){delete material.uniforms.worldACHalo;delete material.uniforms.worldACCoverage;delete material.uniforms.worldACResolvedHalo;}
       material.uniforms.worldLayer.value=world;material.uniforms.compositeWorld.value=1;
       try{renderer.setRenderTarget(null);compositeQuad.render(renderer);ripples.render();}
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}
