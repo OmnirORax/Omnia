@@ -1,6 +1,6 @@
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
-import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
-import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
+import {createWorldSpatialPaint,worldPaintConsumerInputs} from './world/spatialMaterialPaint.ts';
+import {effectivePaintTuning} from './scene/imageV2Settings.ts';
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
@@ -239,7 +239,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       for(const visual of visuals.values())if(visual.object?.userData.omnic&&visual.object.visible)visual.object.quaternion.identity();
       refreshContours();resolveContentPush();
       const outlinePulse=reduced.matches?.5:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);outline.material.opacity=1;}
+      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);}
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
       const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
@@ -428,7 +428,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const rule=candidate.appearance?.imageColors?.default;
     pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined);
     const selectedPatterns=patternSourceTargets(rule,candidate.appearance?.text?.palette,['nodes','binders','nodeGlow','binderGlow']);
-    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns);
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns,{nodeGlow:ruleAutoGlow(rule,'nodeGlow'),binderGlow:ruleAutoGlow(rule,'binderGlow')});
   }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
@@ -499,14 +499,16 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
     const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
     if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow&&!actual.glowColor);
-    updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*(1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency),actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
+    const carrierOpacity=1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency;
+    visual.contour.outline.material.opacity=carrierOpacity;
+    updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*carrierOpacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
     visual.group.userData.glowIntensity=actual.glow??defaults.glow;visual.group.userData.glowColor=actual.glowColor;
   }
   let pendingAppearance:World|undefined,renderedAppearanceInputs:readonly unknown[]|undefined;
   function appearanceInputs(candidate:World){
    const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
    const {palette,...text}=appearance?.text??{};
-   return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
+   return [candidate.nodes,appearance?.nodes,text,worldPaintConsumerInputs(palette),
     rule?.enabled,rule?.paintLocks,rule?.acChannels,rule?.imageV2?.motifMapping,rule?.imageV2?.motifChannels,
     ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
     Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;

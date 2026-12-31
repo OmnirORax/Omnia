@@ -8,7 +8,17 @@ import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,wo
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
-import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
+import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
+import {emptyWorld} from '../src/core/model.ts';
+import {checkedWorld} from '../src/core/transfer.ts';
+import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
+import {paintHierarchyKeys,setPaintCarrierActive,togglePaintCarrierEditing,unlockedPaintCarrierKeys,ruleAutoGlow} from '../src/scene/autoColors.ts';
+import {acEditableGlowCarrierKeys,acEditGlowWorld,acEditedPaintVisible,acApplyAppearance,bindACIntensity,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
+import {imageV2Palette,glowLeafProfile} from '../src/scene/imageV2Settings.ts';
+import {captureAutoColorPreset,applyAutoColorPreset,recoverAutoColorPresets} from '../src/scene/autoColorPresets.ts';
+import {createLibraryInkPreset,resolvedInkSettings} from '../src/scene/presetInkLibrary.ts';
+import {supportedInkDofs} from '../src/scene/inkFilterProfiles.ts';
+import {selectedValueState} from '../src/scene/uiEmissionControls.ts';
 import {createInkFilter,coupleInkFilter,editLocalInkFilter} from '../src/scene/inkFilterProfiles.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {acPreviewProfile} from '../src/scene/uiEmissionPreview.mjs';
@@ -351,5 +361,75 @@ test('world core uniforms consume shared node and binder configurations and isol
   spatial.update({...p,inkFilters:editLocalInkFilter(linked,['nodeGlow'],{core:{mode:'protected'}})});
   assert.equal(n.worldACLocked.value,true);assert.equal(b.worldACLocked.value,false);
   assert.deepEqual(b.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+  spatial.update(p,new Set(),{nodeGlow:false,binderGlow:true});
+  assert.equal(n.worldACLocked.value,true,'inactive node glow no longer couples its saved core response');
+  assert.equal(b.worldACLocked.value,false);
+  spatial.update(p,new Set(),{nodeGlow:true,binderGlow:true});
+  assert.equal(n.worldACLocked.value,false,'reactivation restores the saved shared core response');
  }finally{spatial.update();node.dispose();binder.dispose();}
+});
+
+
+test('world carriers use the Systems underlining, shared DOFs, mixed state, and preset roundtrip',()=>{
+ let world=emptyWorld();
+ const group=id=>PAINT_CARRIERS.find(c=>c.id===id).leaves;
+ const keys=id=>paintHierarchyKeys('ordinary',group(id)),node=keys('nodes'),binder=keys('binder'),text=keys('text');
+ const rule=w=>w.appearance.imageColors.default;
+ const read=(w,leaf)=>glowLeafProfile(resolvedInkSettings(w,rule(w).imageV2),'ordinary',leaf);
+ setPaintCarrierActive(world,undefined,[...node,...binder,...text],true);
+ world.appearance.text={...world.appearance.text,palette:palette(imageV2Palette(rule(world).imageV2))};
+ const gpu=renderer(),driver=createWorldACGlow(gpu,'preview',true),label=new T.MeshBasicMaterial();packedTextureGlow(label,true);
+ const sync=w=>{driver.configure(w.appearance.text.palette,128,128);updateTextureTextPalette(label,w.appearance.text.palette);};
+ try{
+  togglePaintCarrierEditing(world,undefined,node);
+  assert.deepEqual(unlockedPaintCarrierKeys(rule(world)),node);
+  const oldBinder=read(world,'binderGlow').spread,oldLabel=read(world,'glyphGlow').spread;
+  const selected=acEditableGlowCarrierKeys(world);assert.deepEqual(selected,['ordinary:nodeGlow']);
+  const preview=acEditGlowWorld(world,undefined,selected,{spread:42});
+  assert.equal(acEditedPaintVisible(world,preview,undefined,selected),true);
+  assert.notEqual(read(world,'nodeGlow').spread,42);
+  sync(preview);assert.equal(driver.sourceSettings('nodeGlow').spread,42);assert.equal(driver.sourceSettings('binderGlow').spread,oldBinder);assert.equal(worldLabelEmission(label).settings.spread,oldLabel);
+  acApplyAppearance(world,preview);
+  togglePaintCarrierEditing(world,undefined,binder,true);
+  assert.deepEqual(new Set(unlockedPaintCarrierKeys(rule(world))),new Set([...node,...binder]));
+  const supported=supportedInkDofs([...group('nodes'),...group('binder')]);assert.ok(supported.includes('spread'));assert.ok(!supported.includes('textureSpread'));
+  const values=()=>acEditableGlowCarrierKeys(world).map(k=>read(world,k.split(':')[1]).spread);
+  assert.equal(selectedValueState(values()).mixed,true);
+  const intensity=bindACIntensity(world,undefined,'proportional');assert.deepEqual(new Set(intensity.keys),new Set(['ordinary:nodeGlow','ordinary:binderGlow']));
+  intensity.commit(world,5);sync(world);assert.equal(driver.sourceSettings('nodeGlow').stops,5);assert.equal(driver.sourceSettings('binderGlow').stops,5);assert.notEqual(worldLabelEmission(label).settings.stops,5);
+  world=acEditGlowWorld(world,undefined,acEditableGlowCarrierKeys(world),{spread:60});assert.equal(selectedValueState(values()).mixed,false);
+  const saved=captureAutoColorPreset(world,undefined,'image','World spread',{nodeGlow:['spread'],binderGlow:['spread']});
+  recoverAutoColorPresets(world,{image:[saved]});
+  world=checkedWorld(JSON.parse(JSON.stringify(world)));
+  world=acEditGlowWorld(world,undefined,acEditableGlowCarrierKeys(world),{spread:80});
+  applyAutoColorPreset(world,undefined,'image',world.scene.autoColorPresets.image.find(p=>p.name==='World spread'));
+  sync(world);assert.equal(driver.sourceSettings('nodeGlow').spread,60);assert.equal(driver.sourceSettings('binderGlow').spread,60);assert.equal(worldLabelEmission(label).settings.spread,oldLabel);
+  const shared=createLibraryInkPreset(world,{spread:33});world=acAssignInkFilterWorld(shared.world,undefined,acEditableGlowCarrierKeys(world),shared.id);
+  world=acEditSharedInkFilterWorld(world,undefined,shared.id,{spread:25});sync(world);
+  assert.equal(driver.sourceSettings('nodeGlow').spread,25);assert.equal(driver.sourceSettings('binderGlow').spread,25);
+  assert.equal(worldLabelEmission(label).settings.spread,oldLabel);
+  setPaintCarrierActive(world,undefined,node,false);
+  assert.equal(ruleAutoGlow(rule(world),'nodeGlow'),false);assert.equal(ruleAutoGlow(rule(world),'binderGlow'),true);
+  const dormant=acEditGlowWorld(world,undefined,['ordinary:nodeGlow'],{spread:75});
+  assert.equal(acEditedPaintVisible(world,dormant,undefined,['ordinary:nodeGlow']),false);
+ }finally{driver.dispose();label.dispose();}
+});
+
+test('non-pattern world glow uses raw backdrop RGB, not its metadata alpha',()=>{
+ const spatial=createWorldSpatialPaint(),original=new T.MeshBasicMaterial(),mask=new T.MeshBasicMaterial();
+ try{
+  spatial.update(palette({centerImagePixels:true}),new Set(['binderGlow']));
+  spatial.applyGlow(original,true,'nodeGlow');paintWorldSpatialEmission(original,mask,1);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};mask.onBeforeCompile(shader,{});
+  assert.match(shader.fragmentShader,/diffuseColor\.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
+  assert.doesNotMatch(shader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);
+ }finally{spatial.update();original.dispose();mask.dispose();}
+});
+
+
+test('world appearance invalidation includes text edges but excludes unrelated UI carriers',()=>{
+ const p=palette(),inputs=worldPaintConsumerInputs(p);
+ assert.notDeepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:textContour':{brightness:.4,transparency:.1}}}),inputs);
+ assert.notDeepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:nodes':{brightness:1,transparency:.5}}}),inputs);
+ assert.deepEqual(worldPaintConsumerInputs({...p,paintTuning:{'ordinary:button':{brightness:.4,transparency:.1}},glowProfiles:{'ordinary:buttonBorderGlow':{...DEFAULT_AC_GLOW,spread:50}}}),inputs);
 });
