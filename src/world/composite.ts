@@ -1,3 +1,4 @@
+import {createNodeBatches} from './nodeBatches.ts';
 import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {bindWorldSpatialViewport} from './spatialMaterialPaint.ts';
 import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
@@ -17,6 +18,7 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
 export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera){
+ const batches=createNodeBatches();
  const appearance=defaultSettings().appearance;camera.layers.enable(WORLD_TEXT_LAYER);
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
@@ -97,16 +99,18 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           }
           const {width:graphWidth,height:graphHeight,depthTexture:depth}=composer.readBuffer;
           bindWorldSpatialViewport(graphWidth,graphHeight);
+          const drawGraph=()=>composer!.render();
+          const renderGraph=()=>defaultMode&&!kernel&&!ac?batches.render(renderer,scene,camera,drawGraph):drawGraph();
           if(nativeWallpaper&&wallpaper){
             const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
             try{
               scene.background=null;renderer.setClearColor(0,0);
-              withoutWorldText(camera,()=>wallpaper!.without(()=>composer!.render()));
+              withoutWorldText(camera,()=>wallpaper!.without(renderGraph));
             }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
             // Composite a native-resolution image after graph-only AA/glow. Apply
             // output colour conversion once, in the wallpaper's final shader.
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame??bloom?.nodeFrame);
-          }else withoutWorldText(camera,()=>composer!.render());
+          }else withoutWorldText(camera,renderGraph);
           if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth,!!ac&&includeACLabels);
           cached=nativeWallpaper;cachedDepth=depth;
           if(ac){const status=ac.profileOverflow?'capacity-fallback':String(ac.activeProfiles);if(renderer.domElement.dataset.worldACFields!==status)renderer.domElement.dataset.worldACFields=status;}
@@ -134,6 +138,6 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
       bindWorldSpatialViewport(outputSize.x,outputSize.y);
       renderer.render(scene, camera);
     },
- dispose(){textCenter.dispose();disposeBloom();}
+ dispose(){batches.dispose();textCenter.dispose();disposeBloom();}
  };
 }

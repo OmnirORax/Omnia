@@ -1,3 +1,4 @@
+import {registerNodeBody} from './world/nodeBatches.ts';
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
 import {createWorldSpatialPaint,worldPaintConsumerInputs} from './world/spatialMaterialPaint.ts';
 import {worldLabelEmission} from './textureGlow.ts';
@@ -564,6 +565,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       let visual=visuals.get(id);
       if (!visual) {
         const host=new T.Group(),group=new T.Group(),presentation=new T.Group(),body=new T.Mesh(sphere,atomicCarrierMaterial(actual.color)),slot=new T.Mesh(sphere,slotMaterial),text=label(caption,textPaint);text.userData.requestRender=request;
+        registerNodeBody(body);
         const contour=createContentContour();contour.hit.userData.origin=node.origin;
         presentation.add(text,contour.outline,contour.hit);group.add(body,slot,presentation);host.add(group);scene.add(host);visual={node,actual,anchor:group.position,group,host,presentation,body,slot,text,caption,textKey,contour,contourKey:'',contourShapeKey:''};visuals.set(id,visual);
 

@@ -13,6 +13,9 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
    import * as T from 'three';
+   import {createNodeBatches,registerNodeBody} from './src/world/nodeBatches.ts';
+   import {createWorldSpatialPaint} from './src/world/spatialMaterialPaint.ts';
+   import {SceneGlow} from './src/sceneGlow.ts';
    import {atomicCarrierGeometry,atomicCarrierMaterial} from './src/atomicCarrier.ts';
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
@@ -59,6 +62,44 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
       if(error>8)throw Error('Excess sphere coverage error in pixels: '+error);
      }
      renderer.setClearAlpha(1);target.dispose();sphere.material.dispose();sphere.geometry.dispose();
+    }
+    // A translucent non-node splits two runs. Keep depth order, live paint
+    // and AC emission identical as the leading nodes and visibility change.
+    {
+     const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,100);
+     const geometry=atomicCarrierGeometry(),spatial=createWorldSpatialPaint(),batches=createNodeBatches();
+     const base=new T.WebGLRenderTarget(64,64,{type:T.HalfFloatType}),out=new T.WebGLRenderTarget(64,64);
+     const glow=new SceneGlow(scene,camera,0);
+     glow.setSize(64,64);glow.configure(.22,.15);glow.setNodeSpread({...DEFAULT_AC_GLOW,spread:8,stops:2},64,64);
+     scene.add(new T.AmbientLight(0xffffff,2));
+     const nodes=Array.from({length:5},(_,i)=>{
+      const m=atomicCarrierMaterial(new T.Color(.2*i,.8-.1*i,.4),.35+.15*i,.12*i,.3*i,.5+.12*i);
+      const node=new T.Mesh(geometry,m);
+      node.position.set(.19*(i-2),0,-3+.1*i);node.userData.glowIntensity=2;
+      if(i!==2){registerNodeBody(node);spatial.apply(m,true,.35*i);spatial.applyGlow(m,true);}
+      scene.add(node);return node;
+     });
+     const capture=batched=>{
+      let calls;
+      const draw=()=>{
+       renderer.setRenderTarget(base);renderer.render(scene,camera);calls=renderer.info.render.calls;
+       glow.render(renderer,out,base,0);
+      };
+      if(batched)batches.render(renderer,scene,camera,draw);else draw();
+      const surface=new Uint16Array(64*64*4),mix=new Uint8Array(surface.length);
+      renderer.readRenderTargetPixels(base,0,0,64,64,surface);
+      renderer.readRenderTargetPixels(out,0,0,64,64,mix);
+      return {surface,mix,calls};
+     };
+     for(const expected of [3,4,3]){
+      const a=capture(false),b=capture(true);
+      if(a.calls!==5||b.calls!==expected||!a.surface.some(Boolean)||!a.mix.some(Boolean)||
+         a.surface.some((v,i)=>v!==b.surface[i])||a.mix.some((v,i)=>v!==b.mix[i]))throw Error('Node batch mismatch '+a.calls+'/'+b.calls);
+      nodes[0].position.z=-2.87;nodes[1].scale.setScalar(1.2);nodes[3].material.color.set('red');
+      spatial.applyGlow(nodes[4].material,expected===4);
+     }
+     renderer.setRenderTarget(null);glow.dispose();base.dispose();out.dispose();batches.dispose();
+     geometry.dispose();for(const node of nodes)node.material.dispose();
     }
     const {uniforms}=createWallpaperSampling();
     const source=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);

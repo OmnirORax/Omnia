@@ -19,6 +19,8 @@ type NumberUniform={readonly value:number};
 type SourceUniforms={worldSourceMaterial:{value:Vector4};worldSourceBlackOnly:{value:boolean};worldSourceColor:{value:Vector3};worldSourceHasColor:{value:boolean}};
 type CoreUniforms={worldInkMaterial:{value:Vector4};worldACBrightness:{value:number};worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
 type WorldGlowSource={field:TextureUniform;ready:NumberUniform;source:SourceUniforms;channel:'nodeGlow'|'binderGlow'};
+const weights=new WeakMap<Material,NumberUniform>();
+export const worldSpatialWeight=(material:Material)=>weights.get(material)?.value;
 const emission=new WeakMap<Material,WorldGlowSource>();
 export const worldSpatialGlowSource=(material:Material)=>emission.get(material);
 export const worldSpatialGlowChannel=(material:Material)=>emission.get(material)?.channel;
@@ -46,6 +48,7 @@ export function paintWorldSpatialEmission(original:Material,mask:Material,intens
 const identitySource=new Vector4(1,0,1,0),identityColor=new Vector3();
 const makeSource=():SourceUniforms=>({worldSourceMaterial:{value:identitySource.clone()},worldSourceBlackOnly:{value:false},worldSourceColor:{value:identityColor.clone()},worldSourceHasColor:{value:false}});
 function bindField(material:Material,field:TextureUniform,ready:NumberUniform,weight:NumberUniform,dimensions:typeof viewport,source:SourceUniforms,isEmission=false,core?:CoreUniforms,directEmission=false){
+ weights.set(material,weight);
  const before=material.onBeforeCompile,programKey=material.customProgramCacheKey();
  material.onBeforeCompile=(shader,renderer)=>{
   before.call(material,shader,renderer);
