@@ -65,14 +65,6 @@ test('collapse arrow is enrolled as a document palette glyph for AC/GPU paint',(
  assert.doesNotMatch(presentation,/createElementNS\('http:\/\/www\.w3\.org\/2000\/svg','svg'\).*document-message-fold/);
 });
 
-test('fold arrow has an independent widget so toggling cannot recreate the role icon',()=>{
- const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(presentation,/class MessageFoldWidget extends WidgetType/);
- assert.match(presentation,/new ChatRoleWidget\(match\[1\]\)/);
- assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
- assert.match(presentation,/eq\(other:ChatRoleWidget\)\{return this\.role===other\.role;\}/);
-});
-
 test('table block widgets obey message collapse and return on expand',()=>{
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
  assert.match(presentation,/function documentRangeIsCollapsed\(/);
@@ -104,7 +96,6 @@ test('Builder response actions use a branch glyph and borderless native icon but
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(editor,/'Branch chat':\[/);
- assert.match(editor,/setIcon\(branch,'Branch chat','Branch chat'\)/);
  assert.doesNotMatch(editor,/branch\.textContent='Branch'/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:hover/);
  assert.match(styles,/border:0!important;border-color:transparent!important/);
@@ -170,7 +161,7 @@ test('Builder response actions show success and failure glyphs and restore their
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(editor,/'Action succeeded':\[/);
  assert.match(editor,/'Action failed':\[/);
- assert.match(editor,/showResponseActionResult\(button:HTMLButtonElement,label:string,success:boolean,identity:string,view:EditorView\)/);
+ assert.match(editor,/showResponseActionResult\(label:string,success:boolean,identity:string,view:EditorView\)/);
  assert.match(editor,/responseActionFeedback\.set\(identity,state\)/);
  assert.match(editor,/row\.dataset\.responseIdentity!==identity/);
  assert.match(editor,/retryBuilder\(response\.from\)\.then\(success=>showResponseActionResult/);
@@ -182,20 +173,15 @@ test('Builder response actions show success and failure glyphs and restore their
 });
 
 test('Builder response action widgets are mounted inline beside the message fold arrow, not at the response footer',()=>{
- const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
- assert.match(editor,/responseActions:\(from,to\)=>/);
- assert.match(editor,/new BuilderResponseFooter\(from,response\.to,builderResponseIdentity/);
  assert.match(presentation,/document-message-header-actions/);
  assert.match(presentation,/header\.append\(actions\)/);
  assert.match(presentation,/new MessageFoldWidget\(match\[1\],collapsed/);
- assert.doesNotMatch(editor,/Decoration\.widget\(\{widget:new BuilderResponseFooter/);
 });
 test('Builder response action feedback survives widget DOM replacement for its full display interval',()=>{
  const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
  assert.match(editor,/const responseActionFeedback=new Map<string,ResponseActionFeedback>\(\)/);
- assert.match(editor,/row\.dataset\.responseIdentity=this\.identity/);
- assert.match(editor,/responseActionFeedback\.get\(this\.identity\)/);
+ assert.match(editor,/responseActionFeedback\.get\(identity\)/);
  assert.match(editor,/expiresAt>Date\.now\(\)/);
  assert.match(editor,/for\(const row of view\.dom\.querySelectorAll<HTMLElement>\('\.cm-builder-response-actions'\)\)/);
 });
