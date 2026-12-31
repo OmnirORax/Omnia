@@ -33,7 +33,7 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void}) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
   const id = `omnium-dropdown-${++nextMenu}`;
   const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
@@ -114,6 +114,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     const previous = active?.option;
     const contents = document.createDocumentFragment();
     const groups = new Map<HTMLOptGroupElement, HTMLElement>();
+    const customGroups = new Set<HTMLOptGroupElement>();
     rows = [];
     selected = undefined;
     for (const option of select.options) {
@@ -121,6 +122,11 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
       if (option.hidden || group instanceof HTMLOptGroupElement && group.hidden) continue;
       let parent: Node = contents;
       if (group instanceof HTMLOptGroupElement) {
+        if(customGroups.has(group))continue;
+        if(!groups.has(group)){
+          const custom=options?.renderGroup?.(group);
+          if(custom){customGroups.add(group);contents.append(custom);continue;}
+        }
         let section = groups.get(group);
         if (!section) {
           section = document.createElement('span');
