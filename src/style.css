@@ -354,6 +354,13 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  cursor:pointer!important;pointer-events:auto!important;
  transition:transform 90ms ease,background-color 90ms ease,filter 90ms ease!important;
 }
+.cm-builder-response-actions button.document-chat-icon svg {
+ color:var(--document-math-color,currentColor);
+ filter:drop-shadow(0 0 1px rgb(0 0 0 / .8));
+}
+.cm-builder-response-actions button.document-chat-icon:is(.action-success,.action-failure) svg {
+ color:inherit;
+}
 .cm-builder-response-actions button.document-chat-icon:active {
  transform:scale(.88)!important;
  background:rgb(255 255 255 / .2)!important;

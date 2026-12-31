@@ -1482,6 +1482,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const row=current??document.createElement('span');
     if(!current){
       row.className='cm-builder-response-actions';
+      // Keep action ink attached to its scrollable CodeMirror header.
+      row.setAttribute('data-spatial-exclude','');
       for(const label of ['Regenerate','Read aloud','Branch chat']){
         const button=makeButton(label);
         button.dataset.responseAction=label;
