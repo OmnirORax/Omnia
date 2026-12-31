@@ -171,7 +171,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change'){uploadAt=clock;uploadDraft=committedPrompt;if(loseTextOnUpload){fields[0].innerText='';committedPrompt='';}for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}}};
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
- if(virtualHistory){
+ if(virtualHistory==='long'){
+  const count=prior.length/2,maximum=(count-1)*900;
+  root.clientHeight=400;root.scrollHeight=maximum+400;root.fixtureStyle={overflowY:'auto'};
+  let top=maximum;
+  Object.defineProperty(root,'scrollTop',{get(){return top;},set(value){top=Math.max(0,Math.min(maximum,value));const index=Math.floor(top/900);root.children=[...prior.slice(Math.max(0,index-1)*2,Math.min(count,index+2)*2),wrapper];for(const child of root.children)child.parent=root;}});
+  root.scrollTop=maximum;
+ }else if(virtualHistory){
   root.clientHeight=400;root.scrollHeight=1200;root.fixtureStyle={overflowY:'auto'};
   let top=800;
   Object.defineProperty(root,'scrollTop',{get(){return top;},set(value){top=Math.max(0,Math.min(800,value));root.children=[...(top<250?prior.slice(0,2):top<500?prior:prior.slice(2)),wrapper];for(const child of root.children)child.parent=root;}});
@@ -420,9 +426,9 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   listener({type:'omnium-send-finish',id:'job'},{id:'bridge'},result=>assert.equal(result.accepted,true));
   return await done;
  }
- if(manualMode==='import'||manualMode==='import-active'||manualMode==='import-stop'||manualMode==='import-stop-unknown'||manualMode==='import-stop-separated'||manualMode==='import-on-link'||manualMode==='import-stop-native'){
+ if(manualMode==='import-reconnect'||manualMode==='import'||manualMode==='import-active'||manualMode==='import-stop'||manualMode==='import-stop-unknown'||manualMode==='import-stop-separated'||manualMode==='import-on-link'||manualMode==='import-stop-native'){
   let stopped=0;
-  if(manualMode==='import-active'||manualMode==='import-stop'||manualMode==='import-stop-native'){
+  if(manualMode==='import-reconnect'||manualMode==='import-active'||manualMode==='import-stop'||manualMode==='import-stop-native'){
    fields[0].value=prompt;fields[0].focus();send.click();
   }
   if(manualMode==='import-stop-unknown'||manualMode==='import-stop-separated'){
@@ -431,6 +437,17 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(transientStop)transientStop.click=()=>{stopped++;transientStop.hidden=true;};
   const reply=await new Promise(resolve=>listener({type:'omnium-sync-start',id:'binding',path:location.pathname,adoptRunning:true,importScope},{id:'bridge'},resolve));
   assert.equal(reply.accepted,true);const history=reply.history;
+  if(manualMode==='import-reconnect'){
+   assert.equal(reply.busy,true);
+   const call=message=>{let response;listener(message,{id:'bridge'},value=>response=value);return response;};
+   let binding='binding';
+   for(let i=0;i<3;i++){
+    call({type:'omnium-sync-stop',id:binding});binding='reconnected-'+i;
+    const state=call({type:'omnium-sync-start',id:binding,path:location.pathname,adoptRunning:true,importScope:'live'});
+    assert.equal(state.busy,true);assert.equal(call({type:'omnium-native-state',binding,path:location.pathname}).busy,true);
+   }
+   return {result:await done,reports,sent,binding};
+  }
   if(manualMode==='import'||manualMode==='import-on-link'){
    if(manualMode==='import-on-link'){
     const again=await new Promise(resolve=>listener({type:'omnium-history-import',id:'binding',path:location.pathname,importScope:'all'},{id:'bridge'},resolve));
@@ -857,6 +874,26 @@ test('All walks virtualized public history in order and restores its previous sc
  assert.equal(result.partial,false);
  assert.equal(result.sent,0);
 });
+test('long virtualized history reaches all 30 turns and Last 25 starts from the newest edge',async()=>{
+ const prior=[];
+ for(let i=1;i<=30;i++){
+  const prompt=new FixtureNode('div',{'data-testid':'message-content'});prompt.innerText='question '+i;
+  const body=new FixtureNode('div',{class:'markdown'});body.innerText='answer '+i;
+  prior.push(new FixtureNode('article',{'data-turn':'user','data-turn-id':'u'+i},[prompt]),new FixtureNode('article',{'data-turn':'assistant','data-turn-id':'a'+i},[body,new FixtureNode('button',{'aria-label':'Copy response'})]));
+ }
+ for(const scope of [5,25,'all']){
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,manualMode:'import',importScope:scope,virtualHistory:'long'});
+  const start=scope==='all'?1:31-scope;
+  assert.deepEqual(Array.from(result.history,turn=>turn.response),Array.from({length:31-start},(_,i)=>'answer '+(start+i)));
+  assert.equal(result.scrollTop,29*900);assert.equal(result.partial,false);assert.equal(result.sent,0);
+ }
+});
+test('repeated reconnects adopt the same native generation without a new submission',async()=>{
+ const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'transient',manualMode:'import-reconnect',importScope:'live'});
+ assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);
+ assert.equal(result.result.binding,result.binding);assert.equal(result.result.text,'Partial answer, now complete.');
+ assert.equal(result.reports.filter(r=>r.phase==='manual-start').length,4);
+});
 test('Current reserves the active turn; All imports earlier turns before capturing its reply',async()=>{
  for(const scope of [1,'all']){
   const {prior}=historicalFixture();
@@ -1210,7 +1247,7 @@ test('document import scope and native Stop use the existing document link port'
  try{
   close=subscribeBuilder(e=>events.push(e),undefined,'doc',true,2,'all');await Promise.resolve();
   assert.equal(fake.sent[0].importScope,'all');
-  fake.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v16',connectionLabel:'2'});
+  fake.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v17',connectionLabel:'2'});
   assert.equal(importBuilderHistory('doc',5),true);assert.deepEqual(fake.sent.at(-1),{type:'history-import',importScope:5});
   fake.receive({type:'history-import',turns:[{prompt:'old',response:'old answer'},{prompt:'invalid'}],partial:false,diagnostic:'count=1'});
   fake.receive({type:'manual-start',id:'native'});
@@ -1239,7 +1276,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
    storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
    tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
     tabMessages.push(message);
-    if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v16',binding:pageBinding,activeJobId:pageJob,completedJobId:pageCompleted};
+    if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v17',binding:pageBinding,activeJobId:pageJob,completedJobId:pageCompleted};
     if(message.type==='omnium-sync-start'){
      pageBinding=message.id;
      await handlers.report({id:'adopted',binding:pageBinding,type:'progress',phase:'manual-start',path:'/'},{url:targetTab.url,tab:{id:2}});
@@ -1313,7 +1350,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v16',binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v17',binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1538,7 +1575,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'shared-turn-session-20261231-v16');assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'shared-turn-session-20261231-v17');assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -1823,12 +1860,12 @@ test('two document links and outbound tasks remain isolated across selected Chat
  ]);
  const channel=()=>{let listener;return {addListener(cb){listener=cb;},fire(...args){return listener?.(...args);}};};
  const event=name=>handlers[name]=channel();
- let sequence=0;
+ let sequence=0,nativeBusy=false;
  const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8').replace(/^import[^\n]*\n/,'');
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v16',accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});if(message.type==='omnium-native-state'&&nativeBusy)return {accepted:true,busy:true,idle:false};return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v17',accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -1879,6 +1916,10 @@ test('two document links and outbound tasks remain isolated across selected Chat
  await a.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,2);
  await b.onMessage.fire({type:'model-picker',action:'open'});assert.equal(sent.at(-1).id,3);
  a.disconnect();
+ const saved=port(SYNC_PORT_NAME);await saved.onMessage.fire({type:'bind',documentId:'saved-node',targetId:3});saved.disconnect();
+ nativeBusy=true;const savedAgain=port(SYNC_PORT_NAME);await savedAgain.onMessage.fire({type:'bind',documentId:'saved-node',chooseCurrent:true});
+ assert.equal(savedAgain.messages.find(m=>m.type==='native-state')?.busy,true);assert.equal(sent.at(-1).message.adoptRunning,true);nativeBusy=false;
+ assert.equal(savedAgain.messages.find(m=>m.type==='ready')?.connectionLabel,bLabel);assert.equal(sent.at(-1).id,3);savedAgain.disconnect();
  const reopened=port(SYNC_PORT_NAME);await reopened.onMessage.fire({type:'bind',documentId:'node-a'});
  assert.equal(reopened.messages.at(-1).type,'ready');assert.equal(reopened.messages.at(-1).connectionLabel,aLabel);assert.equal(sent.at(-1).id,2);
  await handlers.updated.fire(2,{url:'https://chatgpt.com/c/other'});
@@ -1947,7 +1988,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v16',extensionVersion:'0.1.64'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v17',extensionVersion:'0.1.64'}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -1983,7 +2024,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
  const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
  const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
- await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v16',extensionVersion:'0.1.64'});
+ await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v17',extensionVersion:'0.1.64'});
  assert.equal(activateBuilderFile('file-id','other-doc'),false);
  assert.equal(activateBuilderFile('file-id','file-doc'),true);
  assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
@@ -2006,7 +2047,7 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v16',extensionVersion:'0.1.64'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v17',extensionVersion:'0.1.64'}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
@@ -2030,7 +2071,7 @@ test('document task waits for the current extension version before sending',asyn
  try{
   const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'shared-turn-session-20261231-v16',extensionVersion:'0.1.64'});
+  fake.receive({type:'bridge-info',bridgeRevision:'shared-turn-session-20261231-v17',extensionVersion:'0.1.64'});
   assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
   assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);

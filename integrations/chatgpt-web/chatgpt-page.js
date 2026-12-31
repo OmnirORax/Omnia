@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v16';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v17';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2387,11 +2387,11 @@
    for(let index=0;index+1<copies.length;index+=2){
     const first=copies[index],second=copies[index+1],candidate=promptAtCopy(first);
     if(!candidate)continue;
+    if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
+    if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
     const excludedCopies=new Set(copies.filter(copy=>copy!==first&&copy!==second));
     const match=adjacentReply(candidate.leaf,excludedCopies,true).answer;
     if(!match||match.copy!==second)continue;
-    if(pairs.some(pair=>pair.anchor.contains(candidate.leaf)||candidate.leaf.contains(pair.anchor)))continue;
-    if(records.some(record=>record.role==='assistant'&&record.node.contains(candidate.leaf)))continue;
     pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
    }
   }
@@ -2441,27 +2441,35 @@
   return node&&node.scrollHeight>node.clientHeight+8?node:undefined;
  }
  async function loadHistory(scope,initial,scroller,binding){
-  const original=scroller.scrollTop,previousHeight=scroller.scrollHeight,started=Date.now(),path=conversation();
-  let accumulated=[],partial=false;
+  const original=scroller.scrollTop,started=Date.now(),path=conversation();
+  const valid=()=>sync?.id===binding&&conversation()===path&&!active&&!generating();
+  const timedOut=()=>Date.now()-started>20000;
+  const enough=history=>scope!=='all'&&history.length>=scope;
+  let accumulated=[],partial=false,stableTop=0;
   try{
-   scroller.scrollTop=0;await pause(150);
-   if(sync?.id!==binding||conversation()!==path||active||generating())return {history:initial,partial:true};
-   let top=importConversation('all',false);
-   // Normal nonvirtualized ChatGPT DOM already yielded every turn.
-   if(original>2&&previousHeight===scroller.scrollHeight&&top.length===initial.length&&top.every((turn,i)=>historyKey(turn)===historyKey(initial[i])))return {history:scope==='all'?top:top.slice(-scope),partial:false};
-   accumulated=top;
-   let steps=0;
-   while(scroller.scrollTop<scroller.scrollHeight-scroller.clientHeight-2){
-    if(sync?.id!==binding||conversation()!==path||active||generating()||Date.now()-started>8000||steps++>=65){partial=true;break;}
-    const before=scroller.scrollTop;
-    scroller.scrollTop=Math.min(scroller.scrollHeight-scroller.clientHeight,before+Math.max(100,scroller.clientHeight*.65));
-    await pause(120);
-    if(sync?.id!==binding||conversation()!==path||active||generating()){partial=true;break;}
+   // Begin at the newest edge, not the oldest: Last N must preferentially
+   // collect the newest N even when the conversation is heavily virtualized.
+   scroller.scrollTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+   await pause(180);
+   if(!valid())return {history:initial,partial:true};
+   accumulated=importConversation('all',false);
+   if(!accumulated.length)accumulated=initial;
+   while(!enough(accumulated)){
+    if(!valid()||timedOut()){partial=true;break;}
+    const before=scroller.scrollTop,height=scroller.scrollHeight,atTop=before<=2;
+    const previous=accumulated.length;
+    scroller.scrollTop=Math.max(0,before-Math.max(100,scroller.clientHeight*.85));
+    await pause(atTop?250:100);
+    if(!valid()){partial=true;break;}
     const window=importConversation('all',false);
-    accumulated=mergeHistoryWindows(accumulated,window);
-    if(scroller.scrollTop<=before){partial=true;break;}
+    accumulated=mergeHistoryWindows(window,accumulated);
+    // The top can lazily prepend older messages and shift scrollTop.
+    // Require repeated stable samples rather than trusting one unchanged DOM.
+    if(scroller.scrollTop<=2&&atTop&&height===scroller.scrollHeight&&previous===accumulated.length){
+     if(++stableTop>=3)break;
+    }else stableTop=0;
+    if(!atTop&&scroller.scrollTop>=before&&height===scroller.scrollHeight){partial=true;break;}
    }
-   if(partial)accumulated=mergeHistoryWindows(accumulated,initial);
    return {history:scope==='all'?accumulated:accumulated.slice(-scope),partial};
   }finally{if(scroller.isConnected!==false&&sync?.id===binding&&conversation()===path&&!active&&!generating())scroller.scrollTop=original;}
  }
@@ -2539,7 +2547,7 @@
    const starting=message.type==='omnium-sync-start';
    if(typeof message.id!=='string'||conversation()!==message.path||!starting&&sync?.id!==message.id){respond({accepted:false,error:'Open a linked ChatGPT conversation tab before importing.'});return;}
    if(starting){
-    if(sync?.id===message.id){sync.path=message.path;respond({accepted:true});return;}
+    if(sync?.id===message.id){sync.path=message.path;const busy=generating();respond({accepted:true,busy,idle:!busy&&composerIdle()});if(busy&&message.adoptRunning===true)adoptInFlightTurn();return;}
     stopSync();sync={id:message.id,path:message.path};
     document.addEventListener('click',captureManual,true);document.addEventListener('keydown',captureManual,true);
    }
@@ -2547,8 +2555,9 @@
    let history=[],historyPartial=false,error='';
    try{history=importConversation(scope,busy);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
    const diagnostic=()=>{try{const records=readTurns();return {scope,busy,users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
-   const deliver=(result,partial)=>{respond({accepted:true,history:result,historyPartial:partial,historyDiagnostic:diagnostic()});if((!starting||message.adoptRunning===true)&&generating())adoptInFlightTurn();};
-   const scroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<scope)?conversationScroller():undefined;
+   const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:diagnostic()});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
+   const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
+   const scroller=candidateScroller&&(scope==='all'||history.length<scope||candidateScroller.scrollTop<candidateScroller.scrollHeight-candidateScroller.clientHeight-2)?candidateScroller:undefined;
    if(scroller){
     let original=history;try{if(scope!=='all')original=importConversation('all',false);}catch{historyPartial=true;}
     void loadHistory(scope,original,scroller,message.id).then(result=>{
@@ -2557,7 +2566,7 @@
     }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
     return true;
    }
-   deliver(history,historyPartial||busy&&scope==='all');return;
+   deliver(history,historyPartial||busy&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<Math.max(0,scope-1)));return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
@@ -2685,6 +2694,7 @@
    const authorized=message.binding?sync?.id===message.binding:active?.id===message.id;
    if(!authorized||conversation()!==message.path){respond({accepted:false,error:'The linked ChatGPT conversation changed.'});return;}
    const busy=generating();
+   if(message.type==='omnium-native-state'&&message.binding&&message.adoptRunning===true&&busy)adoptInFlightTurn();
    if(message.type==='omnium-native-stop'&&busy&&active&&(!active.binding||active.binding===message.binding)){
     const job=active;job.stopRequested=true;
     try{const turn=job.binding?inFlightTurn():undefined;

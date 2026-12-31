@@ -1147,7 +1147,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderLinkKey='omnium.builder-link.1:'+JSON.stringify(origin);
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(!preserveIntent){builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();finishManual();updateControls();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;stop?.();
+    // The subscribed native stream and the outbound task port are separate.
+    // Explicit unlink detaches both immediately, retaining only received text.
+    if(!preserveIntent&&builderRunning&&!manualBuilder){const controller=chatAbort;chatAbort=undefined;chatting=false;builderRunning=false;controller?.abort();}
+    finishManual();updateControls();renderAttachments();
     if(announce)feedback('ChatGPT conversation unlinked from this document.');
   }
   let widgetDocCache:EditorState['doc']|undefined,widgetIdsCache:string[]=[];
@@ -1312,8 +1316,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       isolatedSave=true;
       try{target.dispatch({changes:{from:answer.from,to:answer.to,insert},annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}finally{isolatedSave=false;}
       markBuilderDiagnosticState('completed');feedback('Builder response regenerated.');
-     }catch(error){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}
-    finally{chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}
+     }catch(error){if(!controller.signal.aborted||chatAbort===controller){const detail=error instanceof Error?error.message:String(error);showBuilderDiagnostic('LIVE DIAG retry failure: '+detail);markBuilderDiagnosticState('failed');feedback(detail);}}
+    finally{if(chatAbort===controller){chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected)refreshAppearance();finishDeferredClose();}}
   }
   class BuilderResponseFooter extends WidgetType{
     readonly from:number;readonly to:number;
@@ -1349,7 +1353,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     feedback(builderLinked?'Sending to linked ChatGPT…':'Connecting to paired ChatGPT Web using its selected model…');
     let completed=false,receivedChars=0,submitted=false;
     const startedAt=performance.now();
-    const heartbeat=setInterval(()=>recordBuilderDiagnostic('APP waiting; submitted='+(submitted?'yes':'no')+'; responseChars='+receivedChars+'; elapsed='+Math.round(performance.now()-startedAt)+'ms'),2000);
+    const heartbeat=setInterval(()=>{if(controller.signal.aborted)return;recordBuilderDiagnostic('APP waiting; submitted='+(submitted?'yes':'no')+'; responseChars='+receivedChars+'; elapsed='+Math.round(performance.now()-startedAt)+'ms');},2000);
     try{
       const builderFiles=await Promise.all(attachments.map(async file=>{
         let data=file.image??file.data;
@@ -1367,8 +1371,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       nativeBusy=false;completed=await transcript.complete(reply);
       recordBuilderDiagnostic('APP completion received; responseChars='+reply.length+'; transcriptUpdate='+(completed?'ok':'failed'));
       markBuilderDiagnosticState(completed?'completed':'failed · document changed');
-    }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP error: '+message);markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(message);}}
-    finally{clearInterval(heartbeat);if(controller.signal.aborted)markBuilderDiagnosticState('stopped');try{transcript.cancel();}catch(error){setStreaming(false);feedback(error instanceof Error?error.message:String(error));}chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}finishDeferredClose();}
+    }catch(error){if(view.root.isConnected&&(!controller.signal.aborted||chatAbort===controller)){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP error: '+message);markBuilderDiagnosticState(controller.signal.aborted?'stopped':'failed');feedback(message);}}
+    finally{clearInterval(heartbeat);try{transcript.cancel();}catch(error){if(chatAbort===controller){setStreaming(false);feedback(error instanceof Error?error.message:String(error));}}if(chatAbort===controller){if(controller.signal.aborted)markBuilderDiagnosticState('stopped');chatAbort=undefined;chatting=false;builderRunning=false;if(!builderLinked)nativeBusy=false;updateControls();renderAttachments();if(view.root.isConnected){refreshAppearance();if(completed&&!controller.signal.aborted)linkBuilder(false);if(!draftText()&&draftEditor?.hasFocus)editor?.focus();}finishDeferredClose();}}
   }
   function dispatchStreamPreview(spec:import('@codemirror/state').TransactionSpec){
     syncing=true;try{editor?.dispatch(spec);}finally{syncing=false;}

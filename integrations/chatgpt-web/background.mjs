@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v16';
+const BRIDGE_REVISION='shared-turn-session-20261231-v17';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -60,7 +60,7 @@ async function resolveDestination(sender,documentId,chooseCurrent=false,selected
   return {source,target:selectedTarget,path,explicit:true};
  }
  if(existing)return {source,target:existing.target,path:existing.path};
- if(documentId&&!chooseCurrent){
+ if(documentId){
   const key=assignmentKey(source,documentId),saved=(await chrome.storage.local.get(key))[key];
   if(saved&&Number.isInteger(saved.target)){
    const tab=await chrome.tabs.get(saved.target).catch(()=>undefined);
@@ -306,7 +306,7 @@ function connectSync(port){
   if(message?.type==='native-state'||message?.type==='native-stop'){
    if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
    try{
-    const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path},{frameId:0});
+    const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path,...(message.type==='native-state'&&Date.now()<link.adoptUntil&&!link.job&&!link.session.live&&!activeJobs.has(link.target)?{adoptRunning:true}:{})},{frameId:0});
     if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
    }catch(error){if(currentBinding(link)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
    return;
@@ -394,14 +394,18 @@ function connectSync(port){
    if(previous&&!destination.explicit)throw Error('This document already has a Builder link. Unlink it first.');
    await numberOpenChatGPTTabs();if(closed)return;
    const latest=linkedDocument(destination.source,documentId);
-   if(latest&&(!destination.explicit||latest.job&&!latest.job.completed)||documentJobs.has(docKey(destination.source,documentId))&&destination.explicit)throw Error('This document is already in use.');
-   if(latest)stopBinding(latest,undefined);
+   const documentJob=documentJobs.get(docKey(destination.source,documentId));
+    if(latest&&(!destination.explicit||latest.job&&!latest.job.completed&&latest.target!==destination.target)||documentJob&&(documentJob.target!==destination.target||documentJob.path!==path))throw Error('This document is already in use.');
+    // Replace a same-tab subscriber atomically, so a delayed disconnect from
+    // its old port cannot stop the native capture underneath the new one.
+    if(latest&&latest.target!==destination.target)stopBinding(latest,undefined);
    const existing=bindings.get(destination.target),running=activeJobs.get(destination.target);
    if(existing&&existing.path!==path)throw Error('The linked conversation changed.');
    const session=existing?.session||{id:crypto.randomUUID(),links:new Set()};
    link={id:session.id,session,...destination,documentId,path,port,initialPath:path,initialReports:[],connectionLabel:connectionLabel(destination.target),conversationTitle:conversationTitle(tab)};
    session.links.add(link);if(!existing)bindings.set(link.target,link);
-   replayLive(link);
+    if(latest&&latest.target===link.target)stopBinding(latest,undefined,false);
+    replayLive(link);
    if(destination.explicit)await chrome.storage.local.set({['builder-disabled:'+link.target]:false});
    await saveAssignment(link);
    if(!currentBinding(link))return;
@@ -409,15 +413,24 @@ function connectSync(port){
    const scope=message.importScope;
    const importScope=!running&&explicit&&(scope==='all'||scope==='live'||Number.isSafeInteger(scope)&&scope>=1&&scope<=1000)?scope:'live';
    // Every subscriber shares one page bridge and native capture.
-    if(!session.ready)session.ready=sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,importScope,adoptRunning:!running&&!!explicit});
+    if(!session.ready)session.ready=sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,importScope,adoptRunning:!running});
     const established=await session.ready;
    if(established?.accepted!==true)throw Error(established?.error||'Reload the paired ChatGPT tab and link it again.');
    const reply=existing?(importScope==='live'?{accepted:true}:await sendToChatGPT(link.target,{type:'omnium-history-import',id:link.id,path,importScope})):established;
    if(!currentBinding(link))return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
-   link.ready=true;await paintLink(link,'connected','Document connection live.');
-   notify(port,readyEvent(link));
-   if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
+   let native=reply;
+    if(existing){
+     // A shared session's original ready response is not a current state.
+     // Recover an unobserved native run even when the link is restored automatically.
+     try{native=await chrome.tabs.sendMessage(link.target,{type:'omnium-native-state',binding:link.id,path:link.path,adoptRunning:!activeJobs.has(link.target)&&!session.live},{frameId:0});}catch{native=undefined;}
+    }
+    if(!currentBinding(link))return;
+    link.adoptUntil=Date.now()+5000;link.ready=true;await paintLink(link,'connected','Document connection live.');
+    if(!currentBinding(link))return;
+    notify(port,readyEvent(link));
+    if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
+    if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle});
    const queued=link.initialReports;link.initialReports=undefined;
    link.replayingInitial=true;try{for(const {message,sender,mirror} of queued||[])handleBoundReport(message,sender,link,mirror);}finally{link.replayingInitial=false;}
   }catch(error){
@@ -629,12 +642,12 @@ function handleBoundReport(message,sender,link,mirror=false){
  }
  function replayLive(link){
   const live=link.session.live;if(!live)return;
-  const job=activeJobs.get(link.target);if(job&&ownsJob(link,job))return;
+  const job=activeJobs.get(link.target);if(job&&ownsJob(link,job)&&!job.detached)return;
   for(const entry of [live.start,live.identified,live.delta,live.activity])if(entry)handleBoundReport(entry.message,entry.sender,link,entry.mirror);
  }
  function relayShared(session,message,sender,mirror=false,origin){
   rememberLive(session,message,sender,mirror);
-  for(const link of session.links)if(!origin||!ownsJob(link,origin))handleBoundReport(message,sender,link,mirror);
+  for(const link of session.links)if(!origin||!ownsJob(link,origin)||origin.detached)handleBoundReport(message,sender,link,mirror);
  }
  function handlePageReport(message,sender){
  const links=linksFor(sender?.tab?.id),active=activeJobs.get(sender?.tab?.id);
@@ -678,12 +691,12 @@ function handleBoundReport(message,sender,link,mirror=false){
  }
  if(session){
   const base={binding:session.id,id:job.id,path:resultPath};
-  if(!job.sharedStarted&&(message.type==='progress'&&['submitted','identified','delta'].includes(message.phase)||message.type==='complete')){
-   job.sharedStarted=true;
+  if(job.sharedSession!==session.id&&(message.type==='progress'&&['submitted','identified','delta'].includes(message.phase)||message.type==='complete')){
+    job.sharedStarted=true;job.sharedSession=session.id;
    relayShared(session,{...base,type:'progress',phase:'manual-start'},sender,true,job);
    relayShared(session,{...base,type:'progress',phase:'identified',prompt:job.prompt||'[Attachment submitted]',retryResponse:job.retryResponse},sender,true,job);
   }
-  if(job.sharedStarted)relayShared(session,{...message,...base},sender,true,job);
+  if(job.sharedSession===session.id)relayShared(session,{...message,...base},sender,true,job);
  }
  if(message.type==='progress'&&message.phase==='delta'&&validPrompt(message.text)){notify(job.port,{type:'delta',text:message.text});return;}
  if(message.type==='progress'){
