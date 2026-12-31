@@ -2,12 +2,12 @@ import * as T from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from '../text/uiEmissionGpuPropagation.ts';
 import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
-import {activeUiEmission,activeACGlow,DEFAULT_AC_GLOW,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acTextEmissionEnabled,DEFAULT_AC_GLOW,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
-import {effectiveMotifGlow,motifMapped} from '../scene/imageV2Settings.ts';
+import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {GraphGlowExperiment} from '../sceneGlow.ts';
 export type WorldACMode='preview'|'exact';
@@ -65,26 +65,41 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
  let palette:TextPalette|undefined,width=1,height=1,field:ACGpuField|undefined,key='';
  let settings:ACGlowSettings=DEFAULT_AC_GLOW;
  let ordinary:ACGlowSettings|undefined,node:ACGlowSettings|undefined,binder:ACGlowSettings|undefined,normalization=1;
- const peak=(glow?:ACGlowSettings)=>glow?2**glow.stops+glow.uniform:1;
+ const peak=(glow?:ACGlowSettings)=>glow?glow.cap?1:2**glow.stops+glow.uniform:1;
+ // A common field is sufficient only when the propagation and downstream
+ // response agree. Color, local gain and hue are resolved before accumulation.
+ const sameField=(a:ACGlowSettings,b:ACGlowSettings)=>a===b||a.spread===b.spread&&a.distribution===b.distribution&&a.propagation===b.propagation&&a.sharp===b.sharp&&a.highlight===b.highlight&&(a.textAccumulationLimit??null)===(b.textAccumulationLimit??null);
+ let selected:ACGlowSettings|undefined,mixed=false;
+ const accumulation=new WeakMap<ACGlowSettings,number>();
+ function selectField(next:ACGlowSettings){
+  if(settings===next&&frame.worldACAccumulation.value.y===(next.textAccumulationLimit??-1))return;
+  settings=next;frame.worldACSharp.value=next.sharp;frame.worldACHighlight.value=next.highlight;
+  let scale=accumulation.get(next);
+  if(scale===undefined){scale=acTextAccumulationScale(next.spread,next.distribution,next.textAccumulationLimit);accumulation.set(next,scale);}
+  frame.worldACAccumulation.value.set(scale,next.textAccumulationLimit??-1);
+ }
  function configure(value:TextPalette|undefined,w:number,h:number){
   palette=value;width=Math.max(1,w);height=Math.max(1,h);
   ordinary=activeACGlow(activeUiEmission(palette));
   node=effectiveMotifGlow(palette,'nodeGlow');binder=effectiveMotifGlow(palette,'binderGlow');
-  // One kernel cannot represent two distinct radii. Use motif spread when both
-  // automatic graph routes map it; otherwise retain the ordinary AC radius.
-  settings=ordinary??DEFAULT_AC_GLOW;
-  if(motifMapped(palette,'nodeGlow')&&motifMapped(palette,'binderGlow')&&node)settings=node;
-  frame.worldACSharp.value=settings.sharp;
-  frame.worldACHighlight.value=settings.highlight;
+  // The actual active sources select the field at render time. The ordinary
+  // profile is the explicit single-field fallback for heterogeneous scenes.
+  selectField(ordinary??DEFAULT_AC_GLOW);
   // Linear convolution commutes with a common scalar. Normalize before the
   // half-float target to avoid overflow at the upper AC intensity range.
   normalization=Math.max(1,peak(node),peak(binder));frame.worldACRadianceScale.value=normalization;
-  frame.worldACAccumulation.value.set(acTextAccumulationScale(settings.spread,settings.distribution,settings.textAccumulationLimit),settings.textAccumulationLimit??-1);
  }
  const driver:GraphGlowExperiment={
   frame,externalComposite,directSource:true,sourceMipmaps:!exactMode,includeWorldLabels,
-  beginSources:()=>{frame.worldACRadianceScale.value=normalization;},
-  includeSourceSettings:settings=>{frame.worldACRadianceScale.value=Math.max(frame.worldACRadianceScale.value,peak(settings));},
+  beginSources:()=>{frame.worldACRadianceScale.value=1;selected=undefined;mixed=false;},
+  includeSourceSettings:source=>{
+   if(source&&!acTextEmissionEnabled(source))return;
+   frame.worldACRadianceScale.value=Math.max(frame.worldACRadianceScale.value,peak(source));
+   const profile=source??ordinary??DEFAULT_AC_GLOW;
+   if(!selected)selected=profile;
+   else if(!mixed&&!sameField(selected,profile))mixed=true;
+  },
+  endSources:()=>selectField(mixed?ordinary??DEFAULT_AC_GLOW:selected??ordinary??DEFAULT_AC_GLOW),
   sourceNormalization:()=>frame.worldACRadianceScale.value,
   sourceSettings:channel=>channel==='nodeGlow'?node:channel==='binderGlow'?binder:undefined,
   render(r,target,base,output){
@@ -109,5 +124,5 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
   },
   dispose(){field?.dispose();exact?.dispose();encoded?.dispose();encode?.dispose();mix.dispose();quad.dispose();},
  };
- return {...driver,frame,configure};
+ return {...driver,frame,configure,get mixedProfiles(){return mixed;}};
 }

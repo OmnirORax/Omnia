@@ -77,6 +77,55 @@ test('opt-in world labels reuse the graph emission draw, independent of node glo
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
 
+test('world emission selects the active field profile, not globally configured but unused routes',()=>{
+ const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(128,128);
+ const spatial=createWorldSpatialPaint(),geometry=new T.PlaneGeometry(),body=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial()),binder=new T.Mesh(geometry,new T.MeshBasicMaterial()),label=new T.Mesh(geometry,new T.MeshBasicMaterial());
+ spatial.applyGlow(body.material,true,'nodeGlow');spatial.applyGlow(binder.material,true,'binderGlow');
+ body.userData.glowIntensity=1;binder.userData.glowIntensity=1;
+ packedTextureGlow(label.material,true);label.layers.set(WORLD_TEXT_LAYER);
+ const node={...DEFAULT_AC_GLOW,spread:35,stops:4,highlight:.3,sharp:false};
+ const edge={...DEFAULT_AC_GLOW,spread:80,stops:20,highlight:.8};
+ const glyph={...node,stops:6,uniform:2};
+ const settings=palette({glowProfiles:{'ordinary:nodeGlow':node,'ordinary:binderGlow':edge,'ordinary:glyphGlow':glyph}});
+ updateTextureTextPalette(label.material,settings);
+ for(const source of [body,binder,label]){source.position.z=-2;scene.add(source);}scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ driver.configure(settings,128,128);pass.setSize(128,128);
+ let mask;gpu.render=s=>{mask=body.material;gpu.draws.push(s);};
+ try{
+  binder.visible=false;label.visible=false;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACHighlight.value,.3);assert.equal(driver.frame.worldACSharp.value,false);
+  assert.equal(driver.frame.worldACRadianceScale.value,16);assert.equal(gpu.draws.length,1);
+  const expected=acPreviewProfile(35,-1,1);
+  assert.equal(driver.frame.worldACLevels.value[0].y,expected[0].weight);
+  label.visible=true;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACRadianceScale.value,66);assert.equal(driver.frame.worldACHighlight.value,.3);
+  binder.visible=true;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,true);assert.equal(driver.frame.worldACHighlight.value,0);assert.equal(driver.frame.worldACRadianceScale.value,2**20);
+  binder.material.opacity=0;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACRadianceScale.value,66);
+  label.visible=false;body.visible=false;binder.material.opacity=1;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACHighlight.value,.8);
+  body.visible=true;body.userData.glowIntensity=0;pass.render(gpu,base,base,0);
+  assert.equal(driver.mixedProfiles,false);assert.equal(driver.frame.worldACHighlight.value,.8);
+  assert.equal(mask.userData.acEmissionEnabled.value,0);assert.equal(gpu.draws.length,6);
+ }finally{pass.dispose();base.dispose();body.geometry.dispose();geometry.dispose();body.material.dispose();binder.material.dispose();label.material.dispose();}
+});
+test('world source radiance caps use canonical AC before accumulation, without another draw',()=>{
+ const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(128,128);
+ const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material),spatial=createWorldSpatialPaint();
+ spatial.applyGlow(material,true,'nodeGlow');mesh.userData.glowIntensity=1;mesh.position.z=-2;scene.add(mesh);scene.updateMatrixWorld(true);camera.updateMatrixWorld();pass.setSize(128,128);
+ const config=cap=>palette({glowProfiles:{'ordinary:nodeGlow':{...DEFAULT_AC_GLOW,stops:22,uniform:32,cap}}});
+ let mask;gpu.render=s=>{mask=mesh.material;gpu.draws.push(s);};
+ try{
+  driver.configure(config(true),128,128);pass.render(gpu,base,base,0);
+  assert.equal(driver.frame.worldACRadianceScale.value,1);assert.equal(mask.userData.acSourceCap.value,true);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};mask.onBeforeCompile(shader,{});
+  assert.equal(shader.uniforms.worldACSourceCap.value,true);assert.match(shader.fragmentShader,/if\(cap\)q=min\(1.0,q\)/);assert.match(shader.fragmentShader,/worldACApplySource\(worldACRGB,worldACSourceTuning.x,worldACSourceTuning.y,worldACSourceCap\)/);
+  driver.configure(config(false),128,128);pass.render(gpu,base,base,0);
+  assert.equal(driver.frame.worldACRadianceScale.value,2**22+32);assert.equal(shader.uniforms.worldACSourceCap.value,false);assert.equal(gpu.draws.length,2);
+ }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
+});
+
 test('propagation-only comparison keeps the original mask and additive composition',()=>{
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(),gpu=renderer(),base=new T.WebGLRenderTarget(1024,512),halo=new T.Texture();
  const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material);

@@ -49,14 +49,17 @@ export function acEmissionLayer(rgb:readonly number[],coverage=0){
  const color=rgb.map(v=>Math.max(0,Math.min(1,v)));
  return [...color,Math.max(coverage,...color)];
 }
-// AC's display response is the lab's Khronos shoulder without black lift.
-export const acEmissionCompositeGLSL=`
+/** Shared linear source response: apply emission coefficients and optional
+ * radiance cap before the source is accumulated with other emitters. */
+export const acSourceGLSL=`
  vec3 acSource(vec3 rgb,float gain,float uniformIntensity,bool cap){
-  float p=uiPeak(rgb);
+  float p=max(rgb.r,max(rgb.g,rgb.b));
   float q=gain*p+uniformIntensity;
   if(cap)q=min(1.0,q);
   return p>0.0?rgb*(q/p):vec3(q);
- }
+ }`;
+// AC's display response is the lab's Khronos shoulder without black lift.
+export const acEmissionCompositeGLSL=`${acSourceGLSL}
  vec3 acResponse(vec3 rgb,float desaturation){
   float start=.76,p=uiPeak(rgb);
   if(p<=start)return rgb;

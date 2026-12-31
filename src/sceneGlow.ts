@@ -8,7 +8,7 @@ import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import {acHueSourceGLSL,acHueShift,acRawHueStrength,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
-import {acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
+import {acEmissionCompositeGLSL,acSourceGLSL} from './text/uiEmissionACComposite.ts';
 import type {WorldACFrame} from './world/acGlow.ts';
 import type {WorldKernelComparison,WorldSourceChannel} from './world/kernelComparison.ts';
 import {worldLabelEmission,bindTextEmissionViewport} from './textureGlow.ts';
@@ -22,6 +22,7 @@ export type GraphGlowExperiment={
  readonly includeWorldLabels?:boolean;
  beginSources?:()=>void;
  includeSourceSettings?:(settings:ACGlowSettings|undefined)=>void;
+ endSources?:()=>void;
  sourceNormalization?:()=>number;
  sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
  render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
@@ -103,6 +104,9 @@ export class SceneGlow extends Pass {
     const pixels=projectedGlowDetail(detail,matrix.elements,this.camera.matrixWorldInverse.elements,this.camera.projectionMatrix.elements[5],this.outputHeight,this.camera instanceof THREE.PerspectiveCamera,bound?.center??this.zero);
     return glowScale(pixels);
   }
+  private sourceProfile(original:THREE.Material,tint:unknown,label:ReturnType<typeof worldLabelEmission>){
+    return this.experiment?.directSource?(label?label.settings:this.experiment.sourceSettings?.(tint?undefined:worldSpatialGlowChannel(original))):undefined;
+  }
   private mask(original: THREE.Material, intensity: number,owner:THREE.Object3D) {
     let sources=this.cache.get(owner);if(!sources){sources=new Map();this.cache.set(owner,sources);}
     const entry=sources.get(original);let material=entry?.material;if(entry)entry.frame=this.frame;
@@ -111,18 +115,17 @@ export class SceneGlow extends Pass {
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
       if(this.experiment){
-       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0};
-       material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;
+       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0},cap={value:false};
+       material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;material.userData.acSourceCap=cap;
        material.onBeforeCompile=(shader,renderer)=>{
         before.call(material!,shader,renderer);
         shader.uniforms.acEmissionEnabled=enabled;
-        shader.uniforms.worldACSourceTuning=tuning;shader.uniforms.worldACSourceHue=hueOnly;
-        const sourceMath=SCENE_COLOR_SPACE_GLSL.replaceAll('displayColour','worldACDisplay').replaceAll('linearColour','worldACLinear')+acHueSourceGLSL.replaceAll('acHueSource','worldACSourceHueRGB');
-        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform float worldACSourceHue;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
+        shader.uniforms.worldACSourceTuning=tuning;shader.uniforms.worldACSourceHue=hueOnly;shader.uniforms.worldACSourceCap=cap;
+        const sourceMath=SCENE_COLOR_SPACE_GLSL.replaceAll('displayColour','worldACDisplay').replaceAll('linearColour','worldACLinear')+acHueSourceGLSL.replaceAll('acHueSource','worldACSourceHueRGB')+acSourceGLSL.replaceAll('acSource','worldACApplySource');
+        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform float worldACSourceHue;uniform bool worldACSourceCap;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
         const end=shader.fragmentShader.lastIndexOf('}');
         shader.fragmentShader=shader.fragmentShader.slice(0,end)+(this.experiment?.directSource?`\n          vec3 worldACRGB=worldACLinear(worldACSourceHueRGB(worldACDisplay(max(gl_FragColor.rgb,vec3(0.0))),worldACSourceHue,worldACSourceTuning.w));
-          float worldACPeak=max(worldACRGB.r,max(worldACRGB.g,worldACRGB.b));
-          vec3 worldACRadiance=worldACPeak>0.0?worldACRGB*(worldACSourceTuning.x+worldACSourceTuning.y/worldACPeak):vec3(worldACSourceTuning.y);
+          vec3 worldACRadiance=worldACApplySource(worldACRGB,worldACSourceTuning.x,worldACSourceTuning.y,worldACSourceCap);
           gl_FragColor.rgb=worldACRadiance*worldACSourceTuning.z;\n`:'')+'acCoverage=vec4(vec3(acEmissionEnabled),gl_FragColor.a);\n'+shader.fragmentShader.slice(end);
        };
        const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource);
@@ -152,7 +155,7 @@ export class SceneGlow extends Pass {
     material.visible = original.visible;
     const label=this.experiment?.includeWorldLabels?worldLabelEmission(original):undefined;
     const color = (material as Colored).color,tint=label?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
-    const direct=!!this.experiment?.directSource,channel=tint?undefined:worldSpatialGlowChannel(original),ac=direct?(label?label.settings:this.experiment?.sourceSettings?.(channel)):undefined;
+    const direct=!!this.experiment?.directSource,ac=direct?this.sourceProfile(original,tint,label):undefined;
     const local=direct&&ac&&!acTextEmissionEnabled(ac)?0:intensity;
     const maskGain=direct?(local>0?1:0):intensity;
     if(color){if(tint)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
@@ -171,7 +174,7 @@ export class SceneGlow extends Pass {
       material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
     }
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
-      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;}
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;material.userData.acSourceCap.value=ac?.cap??false;}
     }
     return material;
   }
@@ -187,7 +190,6 @@ export class SceneGlow extends Pass {
         if(!object.layers.test(this.camera.layers))return;
         if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
         const label=this.experiment?.includeWorldLabels&&!Array.isArray(object.material)?worldLabelEmission(object.material):undefined;
-        if(label&&label.strength>0)this.experiment?.includeSourceSettings?.(label.settings);
         const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
         if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
@@ -204,6 +206,22 @@ export class SceneGlow extends Pass {
         for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();this.cache.clear();
        }
       }
+      // Resolve after inherited projected-detail fades, using the existing
+      // visible draw list (no additional scene traversal or GPU pass).
+      if(this.experiment?.includeSourceSettings){
+       const include=this.experiment.includeSourceSettings;
+       const visit=(m:THREE.Material,tint:unknown)=>{
+        if(!m.visible||m.opacity<=0)return;
+        const label=this.experiment?.includeWorldLabels?worldLabelEmission(m):undefined;
+        include(this.sourceProfile(m,label?undefined:tint,label));
+       };
+       for(const {object,material,owner,intensity}of saved){
+        if(intensity*(owner?ownerScales.get(owner)??1:1)<=0)continue;
+        const tint=inheritedOwner(object,'glowColor')?.userData.glowColor;
+        if(Array.isArray(material))for(const m of material)visit(m,tint);else visit(material,tint);
+       }
+      }
+      this.experiment?.endSources?.();
       for(const {object,material,owner,intensity}of saved){
         const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);
