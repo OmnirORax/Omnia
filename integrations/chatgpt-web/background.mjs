@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='adopt-active-turn-20261231-v12';
+const BRIDGE_REVISION='conversation-import-20261231-v13';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -271,6 +271,15 @@ function connectSync(port){
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
   }
+  if(message?.type==='manual-stop'){
+   const task=link?.job;
+   if(!link||!currentBinding(link)||!link.ready||!task||task.completed||message.id!==task.id)return;
+   try{
+    const reply=await sendToChatGPT(link.target,{type:'omnium-manual-stop',binding:link.id,id:task.id});
+    if(currentBinding(link)&&link.job===task&&reply?.accepted!==true)notify(port,{type:'manual-progress',id:task.id,message:reply?.error||'Native Stop unavailable.'});
+   }catch(error){if(currentBinding(link))notify(port,{type:'manual-progress',id:task.id,message:error?.message||'Native Stop unavailable.'});}
+   return;
+  }
   if(message?.type==='read-aloud'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-read-aloud',prompt:message.prompt,response:message.response,path:link.path,binding:link.id});if(reply?.accepted!==true)throw Error(reply?.error||'Read aloud unavailable.');notify(port,{type:'read-aloud-result',message:'Read aloud activated in ChatGPT.'});}catch(error){notify(port,{type:'read-aloud-result',message:error?.message||'Read aloud unavailable.'});}return;
   }
@@ -340,15 +349,24 @@ function connectSync(port){
    const latest=linkedDocument(destination.source,documentId),latestTarget=bindings.get(destination.target);
    if(latestTarget&&latestTarget!==latest||latest&&(!destination.explicit||latest.job&&!latest.job.completed)||documentJobs.has(docKey(destination.source,documentId))&&destination.explicit||activeJobs.has(destination.target)&&activeJobs.get(destination.target)!==running)throw Error('This ChatGPT tab or document is already in use.');
    if(latest)stopBinding(latest,undefined);
-   link={id:crypto.randomUUID(),...destination,documentId,path,port,connectionLabel:connectionLabel(destination.target),conversationTitle:conversationTitle(tab)};bindings.set(link.target,link);
+   link={id:crypto.randomUUID(),...destination,documentId,path,port,initialPath:path,initialReports:[],connectionLabel:connectionLabel(destination.target),conversationTitle:conversationTitle(tab)};bindings.set(link.target,link);
    if(destination.explicit)await chrome.storage.local.set({['builder-disabled:'+link.target]:false});
    await saveAssignment(link);
    if(!currentBinding(link))return;
-   const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,adoptRunning:!running&&(destination.explicit||message.chooseCurrent===true)});
+   const explicit=destination.explicit||message.chooseCurrent===true;
+   const scope=message.importScope;
+   const importScope=!running&&explicit&&(scope==='all'||scope==='live'||Number.isSafeInteger(scope)&&scope>=1&&scope<=1000)?scope:'live';
+   const reply=await sendToChatGPT(link.target,{type:'omnium-sync-start',id:link.id,path,importScope,adoptRunning:!running&&!!explicit});
    if(!currentBinding(link))return;
    if(reply?.accepted!==true)throw Error(reply?.error||'Reload the paired ChatGPT tab and link it again.');
    link.ready=true;await paintLink(link,'connected','Document connection live.');
    notify(port,readyEvent(link));
+   if(importScope!=='live'&&Array.isArray(reply.history)){
+    const turns=reply.history.filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
+    notify(port,{type:'history-import',turns,partial:reply.historyPartial===true});
+   }
+   const queued=link.initialReports;link.initialReports=undefined;
+   link.replayingInitial=true;try{for(const {message,sender} of queued||[])handlePageReport(message,sender);}finally{link.replayingInitial=false;}
   }catch(error){
    if(link&&currentBinding(link))stopBinding(link,error.message);
    else if(!closed){void syncDesiredPairing();notify(port,{type:'error',message:error.message});try{port.disconnect();}catch{}}
@@ -477,17 +495,18 @@ chrome.runtime.onConnectExternal.addListener(port=>{
   if(message?.type==='cancel')release(job,true);
  });
 });
-chrome.runtime.onMessage.addListener((message,sender)=>{
+function handlePageReport(message,sender){
  const binding=bindings.get(sender?.tab?.id),active=activeJobs.get(sender?.tab?.id);
  if(message?.binding){
   const link=binding;
   const path=reportPath(sender,message);
   if(!link||message.binding!==link.id||sender?.tab?.id!==link.target||!path)return;
+  if(link.initialReports){link.initialReports.push({message,sender});return;}
   if(link.path==='/'&&(link.job?.id===message.id||!active&&message.type==='progress'&&message.phase==='manual-start'&&(!link.job||link.job.completed)))adoptConversation(link.target,path);
-  if(path!==link.path&&!(link.job?.originPath==='/'&&path==='/'))return;
+  if(path!==link.path&&!(path==='/'&&(link.job?.originPath==='/'||link.replayingInitial&&link.initialPath==='/')))return;
   if(!isSyncResult({...sender,url:'https://chatgpt.com'+link.path},link,message))return;
   if(message.type==='progress'&&message.phase==='manual-start'){
-   if(!active&&(!link.job||link.job.completed)){link.job={id:message.id,originPath:link.path,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
+   if(!active&&(!link.job||link.job.completed)){link.job={id:message.id,originPath:path,identified:false,pendingText:'',diagnosticCount:0,deltaCount:0,activityIds:new Set()};notify(link.port,{type:'manual-start',id:message.id});}
    return;
   }
   const manual=link.job;
@@ -580,5 +599,5 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
  if(message.type==='complete'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=MAX_TEXT){if(binding&&binding.source===job.source&&binding.documentId===job.documentId&&binding.target===job.target)binding.outboundActivityJob=job;notify(job.port,{type:'complete',text:message.text});}
  else notify(job.port,{type:'error',message:message.type==='error'&&typeof message.message==='string'?message.message:'ChatGPT returned an invalid or oversized reply.'});
  release(job);
-});
-
+}
+chrome.runtime.onMessage.addListener(handlePageReport);

@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='adopt-active-turn-20261231-v12';
+export const BUILDER_BRIDGE_REVISION='conversation-import-20261231-v13';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -156,7 +156,11 @@ export function retainBuilderActivityTree(_previous:ActivityTreeNode|undefined,n
  // A native snapshot replaces the previous snapshot, including removed controls and children.
  return next;
 }
+export type BuilderImportScope='live'|'all'|number;
+export type BuilderImportedTurn={prompt:string;response:string};
+export function stopBuilderManual(documentId:string,id:string):boolean{const port=syncPorts.get(documentId);if(!port||!id)return false;try{port.postMessage({type:'manual-stop',id});return true;}catch{return false;}}
 export type BuilderSyncEvent=
+ | {type:'history-import';turns:BuilderImportedTurn[];partial:boolean}
  | {type:'widget-states';states:ResponseWidget[]}
  | {type:'widget-action-diagnostic';message:string}
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
@@ -180,7 +184,7 @@ export type BuilderSyncEvent=
  | {type:'manual-delta'|'manual-complete';id:string;text:string};
 
 /** One live document link, independent of outbound Builder requests. */
-export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false,targetId?:number):()=>void{
+export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidgetIds?:()=>string[],documentId='',chooseCurrent=false,targetId?:number,importScope?:BuilderImportScope):()=>void{
  const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
  let port:BridgePort|undefined,closed=false,heartbeat:ReturnType<typeof setInterval>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
  let widgetPoll:ReturnType<typeof setInterval>|undefined,refresh:{id:string;epoch:number;sentAt:number}|undefined,ready=false;
@@ -219,6 +223,11 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
      if(heartbeat===undefined)heartbeat=setInterval(()=>{try{port?.postMessage({type:'keepalive'});}catch{fail('Builder link disconnected.');}},20_000);
      onEvent({type:'ready',...(connectionLabel?{connectionLabel,conversationTitle}:{})});return;
     }
+    if(event.type==='history-import'){
+     const turns=(value as {turns?:unknown}).turns;
+     if(ready&&Array.isArray(turns))onEvent({type:'history-import',partial:(value as {partial?:unknown}).partial===true,turns:turns.filter((turn):turn is BuilderImportedTurn=>Boolean(turn&&typeof turn.prompt==='string'&&turn.prompt.trim()&&turn.prompt.length<=200000&&typeof turn.response==='string'&&turn.response.trim()&&turn.response.length<=200000))});
+     return;
+    }
     if(event.type==='picker-result'){const data=value as {items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
     if(event.type==='start-voice-result'){onEvent({type:'start-voice-result',message:event.message||'',active:(value as {active?:boolean}).active});return;}
     if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}
@@ -240,7 +249,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
    deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),25_000);
-   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{})}:{})});
+   port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{}),...(importScope!==undefined?{importScope}:{})}:{})});
   }catch{fail('Could not link the Builder extension.');}
  });
  return close;
