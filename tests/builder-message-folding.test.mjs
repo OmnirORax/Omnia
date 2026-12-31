@@ -142,3 +142,11 @@ test('response action buttons suppress spatial button border channels without di
  assert.match(block,/cursor:pointer!important/);
  assert.doesNotMatch(block,/all:unset|::before|::after|content:none/);
 });
+
+test('Builder response actions opt out of the global button contour renderer and retain press feedback',()=>{
+ const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ assert.match(registry,/selector: "button:not\(\[data-ui-paint-owner\]\):not\(\.radial-menu button\):not\(\.cm-builder-response-actions button\)"/);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon\s*\{[^}]*pointer-events:auto!important/s);
+});

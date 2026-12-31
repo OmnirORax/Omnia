@@ -330,6 +330,18 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-toggle[aria-expanded="true"] { box-shadow:0 0 0 1px currentColor; }
 
 .cm-builder-response-actions button.document-chat-icon,
+.cm-builder-response-actions button.document-chat-icon {
+ cursor:pointer!important;pointer-events:auto!important;
+ transition:transform 90ms ease,background-color 90ms ease,filter 90ms ease!important;
+}
+.cm-builder-response-actions button.document-chat-icon:active {
+ transform:scale(.88)!important;
+ background:rgb(255 255 255 / .2)!important;
+ filter:brightness(1.2)!important;
+}
+@media(prefers-reduced-motion:reduce){
+ .cm-builder-response-actions button.document-chat-icon{transition:none!important;}
+}
 .cm-builder-response-actions button.document-chat-icon:hover,
 .cm-builder-response-actions button.document-chat-icon:focus,
 .cm-builder-response-actions button.document-chat-icon:focus-visible,
