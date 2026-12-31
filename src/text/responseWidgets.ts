@@ -5,10 +5,13 @@ type Option={label:string;value:string;selected:boolean;disabled:boolean};
 export type ResponseWidget=WidgetBase&(
  {kind:'choice';variant:'checkbox'|'radio'|'switch';checked:boolean|'mixed'}|
  {kind:'slider';min:number;max:number;value:number;step?:number;valueText?:string}|
- {kind:'dropdown';value:string;options:Option[];optionsKnown:boolean}
+ {kind:'dropdown';value:string;options:Option[];optionsKnown:boolean}|
+ {kind:'action';variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
+ {kind:'input';variant:'text'|'textarea'|'number'|'password'|'search'|'email'|'url'|'tel'|'date'|'time'|'datetime-local'|'month'|'week';value:string;placeholder:string;required:boolean;invalid:boolean;min?:string;max?:string;step?:string}
 );
 const prefix='omnium-widget:';
 const short=(value:unknown):value is string=>typeof value==='string'&&value.length<=240&&!/[\x00-\x1f\x7f]/.test(value);
+const inputValue=(value:unknown):value is string=>typeof value==='string'&&value.length<=4096&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
 const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value);
 
 export function parseResponseWidget(destination:string,title:string):ResponseWidget|undefined{
@@ -26,9 +29,19 @@ export function parseResponseWidget(destination:string,title:string):ResponseWid
   if(w.kind==='dropdown'&&short(w.value)&&typeof w.optionsKnown==='boolean'&&Array.isArray(w.options)&&w.options.length<=40&&
    w.options.every((o:Option)=>o&&short(o.label)&&short(o.value)&&typeof o.selected==='boolean'&&typeof o.disabled==='boolean'))
    return {...base,kind:'dropdown',value:w.value,options:w.options.map((o:Option)=>({label:o.label,value:o.value,selected:o.selected,disabled:o.disabled})),optionsKnown:w.optionsKnown};
+  if(w.kind==='action'&&['button','disclosure','tab','toggle'].includes(w.variant)&&typeof w.busy==='boolean'&&
+   (w.selected===undefined||typeof w.selected==='boolean'))
+   return {...base,kind:'action',variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
+  if(w.kind==='input'&&['text','textarea','number','password','search','email','url','tel','date','time','datetime-local','month','week'].includes(w.variant)&&
+   inputValue(w.value)&&!(w.variant==='password'&&w.value!=='')&&short(w.placeholder)&&typeof w.required==='boolean'&&typeof w.invalid==='boolean'&&
+   [w.min,w.max,w.step].every(v=>v===undefined||short(v)))
+   return {...base,kind:'input',variant:w.variant,value:w.value,placeholder:w.placeholder,required:w.required,invalid:w.invalid,
+    ...(w.min!==undefined?{min:w.min}:{}),...(w.max!==undefined?{max:w.max}:{}),...(w.step!==undefined?{step:w.step}:{})};
  }catch{return;}
 }
 export function responseWidgetValue(w:ResponseWidget):string{
+ if(w.kind==='action')return w.busy?'Loading':w.variant==='disclosure'?(w.selected?'Expanded':'Collapsed'):w.selected!==undefined?(w.selected?'Selected':'Not selected'):'Action';
+ if(w.kind==='input')return w.placeholder||'Input';
  return w.kind==='choice'?(w.checked==='mixed'?'Mixed':w.checked?'On':'Off'):w.kind==='slider'?(w.valueText||String(w.value)):(w.value||'No selection');
 }
 
@@ -62,4 +75,13 @@ export function responseSliderPointerValue(min:number,max:number,fraction:number
  const raw=min+(max-min)*ratio;
  const value=step&&Number.isFinite(step)&&step>0?min+Math.round((raw-min)/step)*step:raw;
  return Math.max(min,Math.min(max,Number(value.toPrecision(12))));
+}
+
+/** Replace a uniquely matched, unedited source region only. The shared widget
+ * identity distinguishes it from identical prose in another response. */
+export function responseWidgetContentChange(source:string,before:string,after:string):{from:number;to:number;insert:string}|undefined{
+ if(!before||before===after||before.length>160_000||after.length>160_000||!responseWidgetIds(before).length)return;
+ const from=source.indexOf(before);
+ if(from<0||source.indexOf(before,from+1)>=0)return;
+ return {from,to:from+before.length,insert:after};
 }

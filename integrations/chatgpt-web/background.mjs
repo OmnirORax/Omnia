@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v19';
+const BRIDGE_REVISION='shared-turn-session-20261231-v20';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -358,11 +358,11 @@ function connectSync(port){
   if(message?.type==='widget-action'){
    const {requestId,widgetId,action,checked,value}=message;
    try{
-    const validAction=action==='select'&&typeof checked==='boolean'||action==='set-value'&&typeof value==='number'&&Number.isFinite(value)||action==='open-options'||action==='choose-option'&&typeof value==='string'&&value.length<=240;
+    const validAction=action==='select'&&typeof checked==='boolean'||action==='set-value'&&typeof value==='number'&&Number.isFinite(value)||action==='open-options'||action==='choose-option'&&typeof value==='string'&&value.length<=240||action==='activate'||action==='edit-text'&&typeof value==='string'&&value.length<=4096;
     if(!link||!currentBinding(link)||!link.ready||link.suspended||typeof requestId!=='string'||requestId.length>100||typeof widgetId!=='string'||!/^widget-[a-z0-9-]{1,100}$/.test(widgetId)||!validAction)throw Error('Link the original reply to ChatGPT before using this widget.');
     const reply=await sendToChatGPT(link.target,{type:'omnium-widget-action',binding:link.id,path:link.path,widgetId,action,checked,value});
     if(!currentBinding(link))throw Error('The linked reply changed.');
-    notify(port,{type:'widget-action-result',requestId,accepted:reply?.accepted===true,states:reply?.states,message:reply?.error,diagnostic:reply?.diagnostic});
+    notify(port,{type:'widget-action-result',requestId,accepted:reply?.accepted===true,states:reply?.states,content:reply?.content,message:reply?.error,diagnostic:reply?.diagnostic});
    }catch(error){notify(port,{type:'widget-action-result',requestId,accepted:false,message:error?.message||'Widget action unavailable.'});}
    return;
   }

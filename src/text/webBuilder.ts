@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v19';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20261231-v20';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -122,7 +122,9 @@ export function selectBuilderWidget(widgetId:string,checked:boolean,documentId='
 export function setBuilderWidgetValue(widgetId:string,value:number,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'set-value',value},documentId);}
 export function openBuilderWidgetOptions(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'open-options'},documentId);}
 export function chooseBuilderWidgetOption(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'choose-option',value},documentId);}
-function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string},documentId:string):Promise<ResponseWidget[]>{
+export function activateBuilderWidget(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'activate'},documentId);}
+export function editBuilderWidget(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'edit-text',value},documentId);}
+function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string}|{action:'activate'}|{action:'edit-text';value:string},documentId:string):Promise<ResponseWidget[]>{
  const port=syncPorts.get(documentId);
  if(!port||taskPorts.has(documentId)||widgetBusy(port))return Promise.reject(Error('Link the original ChatGPT reply and wait until generation finishes.'));
  return new Promise((resolve,reject)=>{
@@ -140,12 +142,15 @@ function validateWidgetStates(raw:unknown):ResponseWidget[]{
  }).filter((state):state is ResponseWidget=>Boolean(state));
 }
 function receiveWidgetResult(value:unknown,port:BridgePort,onEvent:(event:BuilderSyncEvent)=>void){
- const event=value as {requestId?:string;accepted?:boolean;states?:unknown[];message?:string;diagnostic?:unknown};
+ const event=value as {requestId?:string;accepted?:boolean;states?:unknown[];message?:string;diagnostic?:unknown;content?:{before?:unknown;after?:unknown}};
  const id=event.requestId;if(typeof id!=='string'||widgetRequests.get(id)?.port!==port)return;
  onEvent({type:'widget-action-diagnostic',message:JSON.stringify({accepted:event.accepted===true,detail:event.diagnostic,message:event.message}).slice(0,2000)});
  if(event.accepted!==true){finishWidgetRequest(id,Error(event.message||'ChatGPT did not confirm the widget state.'));return;}
  const states=validateWidgetStates(event.states);
  if(!states.length){finishWidgetRequest(id,Error('ChatGPT returned no valid widget state.'));return;}
+ const content=event.content;
+ if(content&&typeof content.before==='string'&&typeof content.after==='string'&&content.before.length<=160000&&content.after.length<=160000)
+  onEvent({type:'widget-content',before:content.before,after:content.after});
  finishWidgetRequest(id,undefined,states);
 }
 export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
@@ -168,6 +173,7 @@ export function stopBuilderManual(documentId:string,id:string):boolean{const por
 export type BuilderSyncEvent=
  | {type:'history-import';scope?:BuilderImportScope;turns:BuilderImportedTurn[];partial:boolean;diagnostic?:string}
  | {type:'widget-states';states:ResponseWidget[]}
+ | {type:'widget-content';before:string;after:string}
  | {type:'widget-action-diagnostic';message:string}
  | {type:'picker-result';items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
  | {type:'start-voice-result';message:string;active?:boolean}

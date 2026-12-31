@@ -1,7 +1,7 @@
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
-import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh} from './webBuilder.ts';
+import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,activateBuilderWidget,editBuilderWidget} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
@@ -144,6 +144,64 @@ class DocumentResponseWidget extends WidgetType {
   if(interactive){span.contentEditable='false';span.dataset.inputOwner='';span.dataset.uiControl='';}
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
+  if(w.kind==='action'||w.kind==='input'){
+   const status=document.createElement('span');status.setAttribute('aria-live','polite');
+   let pending=false,releaseRefresh:(()=>void)|undefined;
+   const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
+   const hold=()=>{releaseRefresh??=holdBuilderWidgetRefresh(builderDocumentId(view));};
+   const run=async(action:string,request:()=>Promise<ResponseWidget[]>)=>{
+    if(pending||w.disabled)return false;
+    pending=true;status.textContent=' · …';
+    try{
+     hold();
+     const states=await request();
+     if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this control.');
+     if(view.dom.isConnected){const changes=responseWidgetChanges(view.state.doc.toString(),states);if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});}
+     status.textContent='';return true;
+    }catch(error){status.textContent=' · failed';span.title=reportWidgetError(view,w.id,action,error);return false;}
+    finally{pending=false;release();}
+   };
+   if(w.kind==='action'){
+    const button=document.createElement('button');button.type='button';button.textContent=w.label;button.disabled=w.disabled||w.busy;
+    button.className='document-widget-action';button.style.cssText='font:inherit;color:inherit;border:1px solid currentColor;border-radius:0.35em;padding:0.12em 0.45em;background:transparent;cursor:pointer;opacity:'+(button.disabled?'0.5':'1');
+    if(w.variant==='tab'){button.setAttribute('role','tab');button.setAttribute('aria-selected',String(w.selected));}
+    else if(w.variant==='disclosure'){button.setAttribute('aria-expanded',String(w.selected));button.textContent=(w.selected?'▾ ':'▸ ')+w.label;}
+    else if(w.variant==='toggle')button.setAttribute('aria-pressed',String(w.selected));
+    if(w.selected===true)button.style.background='color-mix(in srgb,currentColor 15%,transparent)';
+    if(w.busy)button.setAttribute('aria-busy','true');
+    button.addEventListener('mousedown',event=>event.stopPropagation());
+    button.addEventListener('click',async event=>{
+     event.preventDefault();event.stopPropagation();if(pending||button.disabled)return;
+     button.disabled=true;await run('activate',()=>activateBuilderWidget(w.id,builderDocumentId(view)));button.disabled=w.disabled||w.busy;
+    });
+    span.append(button,status);
+   }else{
+    const field=w.variant==='textarea'?document.createElement('textarea'):document.createElement('input');
+    if(field instanceof HTMLInputElement){field.type=w.variant==='textarea'?'text':w.variant;for(const attr of ['min','max','step'] as const){if(w[attr]!==undefined)field.setAttribute(attr,w[attr]!);}}
+    else field.rows=2;
+    field.className='document-widget-input';field.setAttribute('aria-label',w.label);
+    field.style.cssText='font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:0.35em;padding:0.1em 0.3em;width:12em;max-width:100%;';
+    field.value=w.value;field.placeholder=w.placeholder;field.disabled=w.disabled;field.required=w.required;field.maxLength=4096;
+    if(w.variant==='password')field.autocomplete='off';
+    if(w.invalid)field.setAttribute('aria-invalid','true');
+    let confirmed=w.value;
+    const commit=async()=>{
+     if(pending||w.disabled||field.value===confirmed){release();return;}
+     const value=field.value;
+     const ok=await run('edit-text',()=>{field.disabled=true;return editBuilderWidget(w.id,value,builderDocumentId(view));});
+     if(w.variant==='password'){field.value='';confirmed='';}else if(ok)confirmed=value;else field.value=confirmed;
+     field.disabled=w.disabled;
+    };
+    field.addEventListener('focus',()=>{try{hold();}catch{}});
+    field.addEventListener('mousedown',event=>event.stopPropagation());
+    field.addEventListener('change',()=>{void commit();});
+    field.addEventListener('blur',()=>{if(!pending)void commit();});
+    field.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Enter'&&w.variant!=='textarea'){event.preventDefault();field.blur();void commit();}});
+    span.append(field,status);
+   }
+   this.dropdowns.set(span,release);
+   return span;
+  }
   if(w.kind==='dropdown'){
    span.classList.add('scene-content');
    const select=document.createElement('select'),status=document.createElement('span');

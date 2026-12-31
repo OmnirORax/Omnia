@@ -4,7 +4,7 @@ import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,listBuilderTabs,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
 import {builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
-import {responseWidgetChanges,responseWidgetIds} from './responseWidgets.ts';
+import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChange} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
@@ -1249,6 +1249,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         applyHistoryScope(skip?event.turns.filter(turn=>!(turn.prompt.trim()===skip.prompt.trim()&&turn.response.trim()===skip.text.trim())):event.turns,event.partial||Boolean(skip));return;
       }
       if(event.type==='widget-action-diagnostic'){recordBuilderDiagnostic('widget-action '+event.message);return;}
+      if(event.type==='widget-content'){
+        if(!chatting&&!builderRunning){const change=responseWidgetContentChange(editor.state.doc.toString(),event.before,event.after);if(change)editor.dispatch({changes:change,annotations:Transaction.addToHistory.of(false)});}
+        return;
+      }
       if(event.type==='widget-states'){
         if(!chatting&&!builderRunning){const changes=responseWidgetChanges(editor.state.doc.toString(),event.states);if(changes.length){editor.dispatch({changes,annotations:Transaction.addToHistory.of(false)});recordBuilderDiagnostic('widget-sync updated='+changes.length);}}
         return;

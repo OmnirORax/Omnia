@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v19';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v20';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -560,7 +560,9 @@
  const citationSelector='[data-testid="webpage-citation"],[data-testid="citation-link"],[data-citation]';
  const mathSelector='.katex-display,.katex,math';
  const popupWidgetSelector='span[role="button"][type="button"][aria-haspopup="dialog"][aria-expanded][data-state]';
- const responseWidgetSelector=popupWidgetSelector+',input[type="checkbox"],input[type="radio"],input[type="range"],select,button[aria-haspopup="listbox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
+ const inputWidgetSelector='textarea,input:not([type]),input[type="text"],input[type="search"],input[type="number"],input[type="password"],input[type="email"],input[type="url"],input[type="tel"],input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"],input[type="week"]';
+ const actionWidgetSelector='button,[role="button"],[role="tab"],summary,input[type="button"],input[type="submit"],input[type="reset"]';
+ const responseWidgetSelector=inputWidgetSelector+','+actionWidgetSelector+','+popupWidgetSelector+',input[type="checkbox"],input[type="radio"],input[type="range"],select,button[aria-haspopup="listbox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="combobox"]';
  // Synchronous scope, set only while serializing an already correlated reply branch.
  let responseWidgetScope;
  function replyContentText(node){
@@ -577,7 +579,7 @@
  // Keep only structural public identities and the exact correlated reply
  // boundary. A rerender can replace a thumb/button or the whole body.
  function widgetIdentity(state){
-  return JSON.stringify([state.kind,state.label,state.kind==='choice'?state.variant:state.kind==='slider'?[state.min,state.max]:null]);
+  return JSON.stringify([state.kind,state.label,['choice','action','input'].includes(state.kind)?state.variant:state.kind==='slider'?[state.min,state.max]:null]);
  }
  function scopedWidgets(root){
   if(!root?.isConnected||!layoutVisible(root))return [];
@@ -656,7 +658,13 @@
   if(!root)return;
   if(root===entry.root&&entry.node?.isConnected&&root.contains(entry.node)){
    const previous=responseWidgetScope;responseWidgetScope=root;
-   try{const state=responseWidget(entry.node,false);if(state?.id===id&&widgetIdentity(state)===entry.key)return state;}finally{responseWidgetScope=previous;}
+   try{const state=responseWidget(entry.node,false);if(state?.id===id){
+     const key=widgetIdentity(state);
+     if(key===entry.key)return state;
+     // A live action may change its own accessible label, e.g. Show → Hide.
+     const previous=JSON.parse(entry.key);
+     if(['action','input'].includes(state.kind)&&previous[0]===state.kind&&previous[2]===state.variant){entry.key=key;entry.keys[entry.index]=key;return state;}
+    }}finally{responseWidgetScope=previous;}
   }
   const widgets=scopedWidgets(root);
   let candidate=widgets.find(widget=>widget.node===entry.node&&widget.key===entry.key);
@@ -948,22 +956,77 @@
    if(opened)await closeResponseDropdown(entry,popup,previous,stillCurrent);
   }
  }
+ // Refresh dependent prose and newly mounted controls only after an explicit
+ // widget action. No extra whole-reply serialization in the polling hot path.
  async function activateResponseWidget(message){
+  const entry=liveWidgets.get(message.widgetId);
+  let before;
+  try{if(entry&&message.action!=='open-options'&&sync?.id===message.binding&&sync.path===conversation()&&message.path===conversation()&&!active&&!generating()&&!widgetActionRunning){
+   const root=recoverWidgetRoot(entry);
+   if(root&&root.textContent.length<=100000){before=replyBody(replyContentText(root));if(before.length>160000)before=undefined;}
+  }}catch{before=undefined;}
+  const result=await performResponseWidgetAction(message);
+  try{if(before&&result.accepted&&sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating()){
+   const root=recoverWidgetRoot(entry);
+   if(root&&root.textContent.length<=100000){
+    // Rebind existing stable identities before assigning IDs to new controls.
+    widgetStates([...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([id])=>id));
+    const after=replyBody(replyContentText(root));
+    if(after!==before&&after.length<=160000){
+     rememberReplyWidgets({id:entry.jobId},after,[root]);
+     result.content={before,after};
+    }
+   }
+  }}catch{/* Optional content refresh must not fail the dispatched action. */}
+  if(before!==undefined&&!active)capturedWidgets.clear();
+  return result;
+ }
+ async function performResponseWidgetAction(message){
   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning)return {accepted:false,error:'The original linked reply must be idle and available.'};
   const id=message.widgetId;if(typeof id!=='string'||!widgetIdPattern.test(id))return {accepted:false,error:'Invalid widget identity.'};
   const entry=liveWidgets.get(id),before=liveWidgetState(id,entry);
   const choice=before?.kind==='choice'&&message.action==='select'&&typeof message.checked==='boolean'&&!(before.variant==='radio'&&!message.checked);
   const slider=before?.kind==='slider'&&message.action==='set-value'&&typeof message.value==='number'&&Number.isFinite(message.value)&&message.value>=before.min&&message.value<=before.max;
+  const click=before?.kind==='action'&&!before.busy&&message.action==='activate';
+  const edit=before?.kind==='input'&&message.action==='edit-text'&&typeof message.value==='string'&&message.value.length<=4096;
   const dropdown=before?.kind==='dropdown'&&(message.action==='open-options'||message.action==='choose-option'&&typeof message.value==='string'&&message.value.length<=240);
-  if(!before||before.disabled||(!choice&&!slider&&!dropdown)){
+  if(!before||before.disabled||(!choice&&!slider&&!dropdown&&!click&&!edit)){
    const reason=!entry?'not-registered':!before?'stale-node':before.disabled?'source-disabled':'unsupported-action';
    return {accepted:false,error:'Widget '+reason+'.',diagnostic:{reason,requestedId:id,session:responseWidgetSession,registry:liveWidgets.size,entry:!!entry,rootConnected:!!entry?.root?.isConnected,nodeConnected:!!entry?.node?.isConnected,rebound:entry?.rebound,kind:before?.kind,action:message.action}};
   }
-  const requested=choice?message.checked:message.value;
+  const requested=choice?message.checked:edit&&before.variant==='password'?'[redacted]':message.value;
   const stillCurrent=()=>sync?.id===message.binding&&conversation()===entry.path&&!active&&!generating();
   let current=before;widgetActionRunning=true;
   try{
    if(dropdown)return await dropdownWidgetAction(entry,id,before,message,stillCurrent);
+   if(click){
+    // Dispatch exactly once. An arbitrary action need not expose observable
+    // confirmation (copy, external open, etc.); never retry side effects.
+    entry.node.click();
+    await pause(120);
+    const current=liveWidgetState(id,entry);
+    if(before.selected!==undefined&&current?.selected===before.selected&&before.variant==='disclosure'&&stillCurrent()){
+     // Some disclosures update asynchronously; allow a bounded observation.
+     await pause(200);
+    }
+    const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
+    return {accepted:true,states:widgetStates(ids).concat(liveWidgetState(id,entry)?[]:[before]),diagnostic:{id,kind:before.kind,dispatched:true}};
+   }
+   if(edit){
+    const node=entry.node;
+    const proto=node.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+    const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+    if(!setter)return {accepted:false,error:'The source input is unavailable.'};
+    setter.call(node,message.value);
+    node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
+    await pause(120);
+    const current=liveWidgetState(id,entry);
+    // Passwords are never read back, serialized, or written to diagnostics.
+    if(!stillCurrent()||current?.kind!=='input'||before.variant!=='password'&&String(entry.node.value)!==message.value)
+     return {accepted:false,error:'ChatGPT did not confirm the input.'};
+    const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
+    return {accepted:true,states:widgetStates(ids),diagnostic:{id,kind:before.kind,confirmed:true}};
+   }
    if(choice&&before.checked!==message.checked)entry.node.click();
    if(slider&&!sliderEqual(before.value,message.value)){
     current=await moveResponseSlider(entry,id,before,message.value,stillCurrent);
@@ -1025,6 +1088,21 @@
    const selected=options.find(option=>option.selected)||(native?options.find(option=>option.value===node.value):undefined);
    const value=widgetString(selected?.label??(native?node.value:node.getAttribute('aria-valuetext')||node.textContent));
    return {value,options,optionsKnown:native&&node.querySelectorAll('option').length<=40};
+  }},
+  {kind:'input',selector:inputWidgetSelector,read(node){
+   const variant=node.tagName==='TEXTAREA'?'textarea':(node.getAttribute('type')||'text').toLowerCase();
+   // Keep credentials out of document snapshots; password edits are transient.
+   const secret=variant==='password'||/^(?:current-password|new-password|one-time-code|cc-)/i.test(node.getAttribute('autocomplete')||'');
+   const value=secret?'':String(node.value??node.getAttribute('value')??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').slice(0,4096);
+   const attrs={};for(const key of ['min','max','step']){const attr=node.getAttribute(key);if(attr!==null)attrs[key]=widgetString(attr);}
+   return {variant:secret?'password':variant,value,placeholder:widgetString(node.getAttribute('placeholder')),required:node.required===true||node.getAttribute('aria-required')==='true'||node.hasAttribute('required'),invalid:node.getAttribute('aria-invalid')==='true'||Boolean(node.validity&&!node.validity.valid),...attrs};
+  }},
+  {kind:'action',selector:actionWidgetSelector,read(node){
+   const role=node.getAttribute('role'),expanded=node.getAttribute('aria-expanded'),pressed=node.getAttribute('aria-pressed'),selected=node.getAttribute('aria-selected');
+   const details=node.tagName==='SUMMARY'?node.closest('details'):null;
+   const variant=details||['true','false'].includes(expanded)?'disclosure':role==='tab'?'tab':['true','false'].includes(pressed)?'toggle':'button';
+   const state=details?details.hasAttribute('open'):variant==='disclosure'?expanded==='true':variant==='tab'?selected==='true':variant==='toggle'?pressed==='true':undefined;
+   return {variant,busy:node.getAttribute('aria-busy')==='true'||node.getAttribute('data-loading')==='true',...(state!==undefined?{selected:state}:{})};
   }}
  ];
  function responseWidget(node,remember=true){
@@ -1035,15 +1113,25 @@
   if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',[data-file-id],[data-file-name]'))return;
   if(node.matches('input[type="checkbox"]')&&node.closest('li')&&(node.parentElement===node.closest('li')||node.closest('.task-list-item')))return;
   const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
-  const state=adapter?.read(node);if(!adapter||!state)return;
+  if(!adapter)return;
+  if((adapter.kind==='action'||adapter.kind==='input')&&(
+   node.matches(assistantActionSelector+','+explicitCopySelector+',button[aria-label="Copy code"],button[title="Copy code"],button[data-testid="copy-code-button"],button[aria-label="Download file"],'+editActionSelector)||
+   node.closest('[data-testid="composer"],[data-testid="chat-composer"],[data-type="unified-composer"],[data-testid*="file" i],[data-testid*="artifact" i],'+resourceRowSelector)||
+   adapter.kind==='input'&&node.matches('#prompt-textarea,[data-testid="prompt-textarea"]')||
+   adapter.kind==='action'&&mediaButton(node)||
+   adapter.kind==='action'&&node.matches(codeCopySelector)&&[node.parentElement,node.parentElement?.parentElement].some(parent=>{const code=parent?.querySelector('pre,code');return code&&codeHeader(parent,code)!==undefined;})
+  ))return;
+  if(adapter.kind==='action'&&node.querySelector(responseWidgetSelector))return;
+  const state=adapter.read(node);if(!state)return;
   let id=responseWidgetIds.get(node);
   if(!id){id='widget-'+responseWidgetSession+'-'+(++responseWidgetSequence);responseWidgetIds.set(node,id);}
   if(remember&&responseWidgetScope?.contains(node)){capturedWidgets.set(id,{node,root:body});while(capturedWidgets.size>400)capturedWidgets.delete(capturedWidgets.keys().next().value);}
-  return {version:1,id,kind:adapter.kind,label:widgetLabel(node,adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':'Dropdown'),disabled:disabledWidget(node),...state};
+  const fallback=adapter.kind==='choice'?state.variant:adapter.kind==='slider'?'Slider':adapter.kind==='dropdown'?'Dropdown':adapter.kind==='input'?(state.placeholder||state.variant):widgetString(node.textContent||node.getAttribute('value')||node.querySelector('svg title')?.textContent)||'Button';
+  return {version:1,id,kind:adapter.kind,label:widgetLabel(node,fallback),disabled:disabledWidget(node)||adapter.kind==='input'&&(node.readOnly===true||node.hasAttribute('readonly')),...state};
  }
  function responseWidgetMarkdown(node){
   const widget=responseWidget(node);if(!widget)return;
-  const value=widget.kind==='choice'?(widget.checked==='mixed'?'Mixed':widget.checked?'On':'Off'):widget.kind==='slider'?(widget.valueText||String(widget.value)):(widget.value||'No selection');
+  const value=widget.kind==='action'?(widget.busy?'Loading':widget.variant==='disclosure'?(widget.selected?'Expanded':'Collapsed'):widget.selected!==undefined?(widget.selected?'Selected':'Not selected'):'Action'):widget.kind==='input'?(widget.placeholder||'Input'):widget.kind==='choice'?(widget.checked==='mixed'?'Mixed':widget.checked?'On':'Off'):widget.kind==='slider'?(widget.valueText||String(widget.value)):(widget.value||'No selection');
   const label=mdEscape(widget.label+' · '+value).replace(/[\[\]]/g,'\\$&');
   return '['+label+'](<omnium-widget:'+widget.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(widget)).replace(/"/g,'%22')+'")';
  }
