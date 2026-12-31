@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='response-boundary-20261231-v6';
+ const PAGE_BRIDGE_REVISION='response-boundary-20261231-v7';
  let active,sync,activityJob;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -62,7 +62,7 @@
   })):undefined;
  }
  const generating=()=>{
-  if(visibleMatches(document,stopSelector).length)return true;
+  if(visibleMatches(document,stopSelector).some(node=>!node.closest(contentSelector+','+wrapperSelector)))return true;
   // A generic Stop label is meaningful only on the active composer, not
   // on arbitrary controls elsewhere in a conversation (e.g. audio playback).
   const box=composer(),region=box?.closest(composerRegion);
@@ -70,6 +70,15 @@
    /^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim())
   ));
  };
+ // Native composer mode is a second independent completion signal. A
+ // response widget labelled Stop/Send is not part of this composer.
+ function composerIdle(){
+  const box=composer(),region=box?.closest(composerRegion);
+  if(!box||!region)return false;
+  const send=sendButton(box);
+  return Boolean(send&&region.contains(send)||visibleMatches(region,'button').some(node=>
+   /^(start voice(?: mode)?|voice mode|start voice chat)$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim())));
+ }
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
  // A turn can expose its author on the message itself, on an outer turn
  // container, or via a visible/accessibility heading. Keep one ordered record
@@ -1476,7 +1485,7 @@
  // During generation ChatGPT can render the assistant body before its turn
  // receives the response toolbar/author markers used by readTurns(). Capture
  // only the first visible message body after the exact correlated user turn.
- function streamingAssistantTextAfter(userRecord){
+ function streamingAssistantTextAfter(userRecord,captureUnique){
   if(!userRecord?.node?.isConnected)return '';
   // Do not wait for ChatGPT to add a turn wrapper, author marker or action
   // toolbar. The rendered message body itself is enough to observe streaming.
@@ -1488,7 +1497,7 @@
    afterUser(node)&&!node.closest('nav,aside,header,footer,[role="navigation"],[role="dialog"],[role="menu"],[role="toolbar"],form,[data-testid="composer"],[data-testid="chat-composer"]'));
   for(const content of candidates){
    const value=replyContentText(content).trim();
-   if(value)return value;
+   if(value){if(captureUnique){const roots=candidates.filter(node=>!candidates.some(other=>other!==node&&other.contains(node)));if(roots.length===1)captureUnique(roots[0]);}return value;}
   }
   // Alternate layouts may expose the message body only inside a turn wrapper.
   const following=visibleMatches(document,actionWrapperSelector).filter(node=>
@@ -1630,7 +1639,7 @@
   // visible message-body node after the exact submitted prompt, never to a
   // page-wide text scrape.
   if(copies.length!==1||contentBetween(promptLeaf,copies[0])?.length!==0){
-   const fallback=streamingAssistantTextAfter({node:promptLeaf});
+   const fallback=streamingAssistantTextAfter({node:promptLeaf},node=>{if(copies.length===1&&(copies[0].compareDocumentPosition(node)&4))plainStreamNode=node;});
    if(fallback){plainStreamStatus='body-found-after-prompt; chars='+fallback.length;return replyBody(fallback);}
    return '';
   }
@@ -1914,7 +1923,7 @@
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
-   const start=Date.now();let stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let sawGenerating=false,idleSince=0,stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    ourUser=snapshot.retryUser;plainUser=snapshot.retryLeaf;if(plainUser)plainEvidenceAt=Date.now();
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
@@ -1952,6 +1961,14 @@
     }
    });
    job.publishActivityTree=publishActivityTree;
+   const completeReply=async(result,roots)=>{
+    try{const summary=rememberReplyWidgets(job,result,roots);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(summary)});}
+    catch(error){void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind failed: '+String(error?.message||error).slice(0,200)});}
+    job.completed=true;activityJob=job;publishActivityTree();
+    // Prepare the terminal payload while this job is still active; an
+    // exception must reach fail() instead of leaving the task port waiting.
+    const delivery=report(job,'complete',{text:result});active=undefined;await delivery;
+   };
    const scheduleActivityTree=()=>{if(activityCaptureFailed||activitySnapshotTimer!==undefined)return;activitySnapshotTimer=setTimeout(()=>{activitySnapshotTimer=undefined;publishActivityTree();},120);};
    const inResponseContent=node=>{
     let element=node?.nodeType===1?node:node?.parentElement;
@@ -1997,7 +2014,11 @@
      if(sync?.id===job.binding&&sync.path==='/'&&/\/c\/[^/]+\/?$/.test(conversation()))sync.path=conversation();
      if(!sync||sync.id!==job.binding||conversation()!==sync.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     }
-    const now=Date.now();
+    const now=Date.now(),busy=generating();
+    if(busy){sawGenerating=true;idleSince=0;}
+    else if(sawGenerating&&composerIdle()){idleSince||=now;}
+    else idleSince=0;
+    const composerFinished=Boolean(idleSince&&now-idleSince>=6000);
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
@@ -2067,7 +2088,7 @@
      if(index>=0){
       if(messages.slice(index+1).some(r=>r.role==='user'))throw Error('Another message was sent in the paired ChatGPT conversation. Result not inserted.');
       const answer=messages.slice(index+1).findLast(r=>r.role==='assistant');
-      const busy=generating(),ready=!!answer&&completedCopy(answer);
+      const ready=!!answer&&completedCopy(answer);
       if(answer){
        const fileDiagnostics=JSON.stringify(fileDomDiagnostics(answer.node));
        if(fileDiagnostics!==job.fileDiagnostic){job.fileDiagnostic=fileDiagnostics;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG file-dom '+fileDiagnostics});}
@@ -2078,17 +2099,16 @@
        const signature=JSON.stringify(media);
        if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media '+signature});}
       }
-      const result=ready&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
+      const result=(ready||composerFinished)&&answer&&!busy?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser)||(answer?turnText(answer,'assistant'):'');
       if(answer)publishWidgetDiagnostics(job,[answer.content],result,'marked');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
       if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-      // A quiet DOM and a missing Stop button are not completion evidence.
-      // Require ChatGPT's response-level actions first, then retain the full
-      // stability window to reject transient pauses before the toolbar appears.
-      if(result&&ready&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
+      // Require the response toolbar OR an observed generating-to-idle
+      // composer transition sustained for six seconds, plus a correlated body.
+      if(result&&answer&&(ready||composerFinished)&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld)){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){const bindingSummary=rememberReplyWidgets(job,result,[answer.content]);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;}
+       else if(now-stableAt>=2200){await completeReply(result,[answer.content]);return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.length===0){
@@ -2108,12 +2128,11 @@
       const signature=JSON.stringify(media);
       if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media plain '+signature+'; serialized='+match.answer.text.includes('omnium-media:')});}
      }
-     const busy=generating();
      // When ChatGPT's plain layout never yields a uniquely associated Copy
      // action, the exact-prompt-anchored body may still be finalized after it
      // stops generating, displays multiple new non-code response controls,
      // and remains unchanged for the full stability window.
-     const result=replyBody(match.answer?.text||(!busy&&match.newCopies>=3&&preview&&preview===streamed?preview:''));
+     const result=replyBody(match.answer?.text||(!busy&&preview&&preview===streamed&&(match.newCopies>=3||composerFinished&&plainStreamNode&&match.newCopies===1)?preview:''));
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const replySnapshot=result||preview;
@@ -2143,7 +2162,7 @@
         void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-correlation '+JSON.stringify({pinned:visible(plainUser),exact:normalized(textOf(plainUser))===normalized(prompt),latest:leaves.at(-1)===plainUser,remaining:leaves.length,roots:replyRoots.length})});
         throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
        }
-       const bindingSummary=rememberReplyWidgets(job,result,replyRoots);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(bindingSummary)});job.completed=true;activityJob=job;publishActivityTree();active=undefined;await report(job,'complete',{text:result});return;
+       await completeReply(result,replyRoots);return;
       }
      }else{stable='';stableAt=0;}
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');

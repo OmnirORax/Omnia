@@ -1,31 +1,29 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='response-boundary-20261231-v6';
+const BRIDGE_REVISION='response-boundary-20261231-v7';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
-// A short display identity belongs to the target tab, not the current selection.
-const connectionLabels=new Map();let nextConnectionLabel=0,labelInit;
-function initializeLabels(){
- return labelInit??=(async()=>{
-  try{const saved=(await chrome.storage.session?.get('builder-tab-identities'))?.['builder-tab-identities'];
-   if(saved&&Array.isArray(saved.labels)&&Number.isSafeInteger(saved.next)){nextConnectionLabel=saved.next;for(const [id,label] of saved.labels)if(Number.isInteger(id)&&typeof label==='string')connectionLabels.set(id,label);}
-  }catch{}
- })();
-}
-function persistLabels(){void chrome.storage.session?.set({'builder-tab-identities':{next:nextConnectionLabel,labels:[...connectionLabels]}}).catch(()=>{});}
-function connectionLabel(target){
- if(!connectionLabels.has(target)){connectionLabels.set(target,String(++nextConnectionLabel));persistLabels();}
- return connectionLabels.get(target);
-}
-async function numberChatGPTTab(tab){
- if(!Number.isInteger(tab?.id)||!isChatGPT(tab.url))return;
- await initializeLabels();connectionLabel(tab.id);await setTabState(tab.id,'inactive','Available. Select this numbered tab from a document.');
-}
-async function numberOpenChatGPTTabs(){
- const tabs=await chrome.tabs.query({url:'https://chatgpt.com/*'});
- await initializeLabels();
- for(const tab of tabs)if(isChatGPT(tab.url)&&Number.isInteger(tab.id))connectionLabel(tab.id);
- await Promise.all(tabs.map(numberChatGPTTab));return tabs;
+// Display numbers are a projection of currently open ChatGPT tabs, never
+// persisted identities. Pairing continues to use the real browser tab ID.
+const connectionLabels=new Map();let labelQueue=Promise.resolve();
+const connectionLabel=target=>connectionLabels.get(target);
+function numberOpenChatGPTTabs(){
+ const refresh=labelQueue.then(async()=>{
+  const tabs=(await chrome.tabs.query({url:'https://chatgpt.com/*'})).filter(tab=>isChatGPT(tab.url)&&Number.isInteger(tab.id));
+  tabs.sort((a,b)=>(a.windowId??0)-(b.windowId??0)||(a.index??a.id)-(b.index??b.id)||a.id-b.id);
+  const previous=new Map(connectionLabels);connectionLabels.clear();
+  for(const [index,tab] of tabs.entries())connectionLabels.set(tab.id,String(index+1));
+  const affected=new Set();
+  for(const tab of tabs){
+   const label=connectionLabel(tab.id),link=bindings.get(tab.id);
+   if(link&&link.connectionLabel!==label){link.connectionLabel=label;affected.add(link.source);if(link.ready&&link.documentId)notify(link.port,{type:'link-info',...connectionInfo(link)});}
+   if(previous.get(tab.id)!==label)affected.add(tab.id);
+  }
+  for(const id of previous.keys())if(!connectionLabels.has(id))affected.add(id);
+  await Promise.all([...affected].map(id=>setTabState(id,linkedTab(id)?.ready?'connected':'inactive',connectionLabels.has(id)?'Available. Select this numbered tab from a document.':'Inactive. Click to pair this tab.')));
+  return tabs;
+ });
+ labelQueue=refresh.catch(()=>{});return refresh;
 }
 async function listBuilderTabs(sender,documentId){
  const source=sender?.tab?.id,pair=await pairing();
@@ -177,8 +175,7 @@ function stopBinding(link,message,updateBadge=true){
  try{link.port.disconnect();}catch{}
 }
 chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
- if(change.url&&!isChatGPT(change.url)&&connectionLabels.has(id)){connectionLabels.delete(id);persistLabels();await clearTabState(id);}
- if((change.url||change.status==='complete')&&isChatGPT(tab?.url||change.url))void numberChatGPTTab(tab||{id,url:change.url}).catch(()=>{});
+ if((change.url||change.status==='complete')&&(isChatGPT(tab?.url||change.url)||connectionLabels.has(id)))await numberOpenChatGPTTabs().catch(()=>{});
  const link=bindings.get(id),job=activeJobs.get(id);
  if(change.url&&job){const next=conversationPath(change.url);if(job.path==='/'&&next&&next!=='/'){job.path=next;void saveAssignment(job).catch(()=>{});}else if(job.path&&next!==job.path){notify(job.port,{type:'error',message:'ChatGPT conversation changed during this task.'});release(job,true);}}
  if(link){
@@ -290,7 +287,7 @@ function connectSync(port){
    if(occupied&&occupied!==previous||previous&&!destination.explicit)throw Error('This ChatGPT tab or document already has a Builder link. Unlink it first.');
    const running=activeJobs.get(destination.target);
    if(running&&(running.source!==destination.source||running.documentId!==documentId))throw Error('Another document is using this ChatGPT tab.');
-   await initializeLabels();if(closed)return;
+   await numberOpenChatGPTTabs();if(closed)return;
    const latest=linkedDocument(destination.source,documentId),latestTarget=bindings.get(destination.target);
    if(latestTarget&&latestTarget!==latest||latest&&(!destination.explicit||latest.job&&!latest.job.completed)||documentJobs.has(docKey(destination.source,documentId))&&destination.explicit||activeJobs.has(destination.target)&&activeJobs.get(destination.target)!==running)throw Error('This ChatGPT tab or document is already in use.');
    if(latest)stopBinding(latest,undefined);
@@ -372,23 +369,24 @@ async function togglePairIntent(tab){
  }
  return syncDesiredPairing();
 }
-chrome.tabs.onActivated?.addListener(async({tabId})=>{try{await numberChatGPTTab(await chrome.tabs.get(tabId));}catch{}});
+for(const event of [chrome.tabs.onCreated,chrome.tabs.onMoved,chrome.tabs.onAttached,chrome.tabs.onDetached,chrome.tabs.onReplaced])event?.addListener(()=>{void numberOpenChatGPTTabs().catch(()=>{});});
 chrome.action.onClicked.addListener(tab=>{
  if(!isOmnium(tab.url)&&!isChatGPT(tab.url))return;
- return (async()=>{if(isChatGPT(tab.url))await numberChatGPTTab(tab);return togglePairIntent(tab);})().catch(error=>setTabState(tab.id,'pending',error.message));
+ return (async()=>{if(isChatGPT(tab.url))await numberOpenChatGPTTabs();return togglePairIntent(tab);})().catch(error=>setTabState(tab.id,'pending',error.message));
 });
 
 chrome.runtime.onInstalled.addListener(()=>{void numberOpenChatGPTTabs().catch(()=>{});void syncDesiredPairing();});
 chrome.runtime.onStartup.addListener(()=>{void numberOpenChatGPTTabs().catch(()=>{});void syncDesiredPairing();});
-void initializeLabels().then(()=>{if(chrome.tabs.query)void numberOpenChatGPTTabs().catch(()=>{});});
+void numberOpenChatGPTTabs().catch(()=>{});
 chrome.tabs.onRemoved.addListener(async id=>{
- lastRecovery.delete(id);connectionLabels.delete(id);persistLabels();
+ lastRecovery.delete(id);
  for(const link of bindings.values())if(link.target===id||link.source===id)stopBinding(link,'A linked tab closed.',false);
  const pair=await pairing();
  if(pair.source===id){await chrome.storage.local.remove('source');await clearTabState(id);}
  if(pair.target===id){await chrome.storage.local.remove('target');await clearTabState(id);}
  if(pair.source===id||pair.target===id)await refreshPairState('pending','A requested tab closed. Select a replacement tab and turn its pairing intent on.');
  for(const job of documentJobs.values())if(job.target===id||job.source===id){notify(job.port,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(job,true);}
+ await numberOpenChatGPTTabs().catch(()=>{});
 });
 chrome.runtime.onConnectExternal.addListener(port=>{
  if(port.name===SYNC_PORT_NAME&&isOmnium(port.sender?.url)){connectSync(port);return;}
