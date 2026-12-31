@@ -259,8 +259,8 @@ class DocumentMediaWidget extends WidgetType {
   const wrapper=document.createElement('span');wrapper.className='document-response-media';
   wrapper.style.cssText='display:inline-flex;vertical-align:top;max-width:100%;flex-direction:column;gap:0';
   if(this.kind==='image'){
-   wrapper.style.cssText+='width:160px;margin:0 6px 6px 0;overflow:hidden;border-radius:8px';
-   const image=document.createElement('img');image.alt=this.label;image.loading='lazy';image.referrerPolicy='no-referrer';image.style.cssText='display:block;width:100%;height:120px;object-fit:cover;cursor:zoom-in';image.src=this.url;
+   wrapper.style.cssText+='width:clamp(120px,calc((100% - 24px)/3),180px);margin:0 6px 6px 0;overflow:hidden;border-radius:8px';
+   const image=document.createElement('img');image.alt=this.label;image.loading='lazy';image.referrerPolicy='no-referrer';image.style.cssText='display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;cursor:zoom-in';image.src=this.url;
    const link=document.createElement('a');link.href=this.url;link.target='_blank';link.rel='noopener noreferrer';link.style.cssText='display:block;width:100%;height:100%';link.append(image);wrapper.append(link);
   }else{
    const media=document.createElement(this.kind==='audio'?'audio':'video');media.controls=true;media.preload='none';media.style.cssText='max-width:min(100%,480px);max-height:220px';media.setAttribute('aria-label',this.label);media.src=this.url;wrapper.append(media);

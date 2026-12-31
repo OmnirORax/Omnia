@@ -9,5 +9,5 @@ test('response gallery thumbnails override the inline-image glyph height cap',()
  assert.match(css,/\.document-content img\s*\{[^}]*max-height:\s*1\.25em/);
  assert.match(css,/\.document-content \.document-response-media img\s*\{[^}]*max-height:\s*120px/);
  assert.match(presentation,/className='document-response-media'/);
- assert.match(presentation,/height:120px;object-fit:cover/);
+ assert.match(presentation,/width:clamp\(120px,calc\(\(100% - 24px\)\/3\),180px\)/);\n assert.match(presentation,/aspect-ratio:4\/3;object-fit:cover/);
 });
