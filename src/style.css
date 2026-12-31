@@ -375,3 +375,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-category.document-chat-icon { display:inline-flex; align-items:center; justify-content:flex-start; gap:5px; width:auto; min-width:0; }
 .document-chat-category.document-chat-icon svg { flex:none; }
+
+/* Pickup feedback follows the pointer across all surfaces until placement or cancellation. */
+:root[data-window-repositioning], :root[data-window-repositioning] * { cursor: move !important; }

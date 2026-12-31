@@ -4,16 +4,17 @@ import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
 import {windowDrag} from '../src/ui/windowDrag.ts';
 
 test('shared window drag moves from blank title space, clamps and restores on cancellation',()=>{
- const previous={window:globalThis.window,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element {closest(){return null;}}
+ const attrs=new Set();globalThis.document={documentElement:{setAttribute:name=>attrs.add(name),removeAttribute:name=>attrs.delete(name)}};
  const listeners=new Map();const fire=(type,event={})=>{for(const fn of [...(listeners.get(type)??[])])fn({button:0,preventDefault(){},stopImmediatePropagation(){},...event});};
  Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600});
  try{
   const root={isConnected:true,style:{cssText:'original',left:'',top:'',right:'auto'},getBoundingClientRect:()=>({left:100,top:80})},heading={style:{},setPointerCapture:id=>{assert.equal(id,1);}};let committed;
   windowDrag(root,heading,before=>{committed=before;});
   const press={button:0,target:new Element(),pointerId:1,clientX:150,clientY:90,preventDefault(){}};
-  heading.onpointerdown(press);fire('pointermove',{clientX:250,clientY:140});assert.equal(root.style.left,'200px');assert.equal(root.style.top,'130px');root.style.cssText='moved';fire('pointerup');fire('pointerdown');assert.equal(committed,'original');
-  heading.onpointerdown(press);fire('pointermove',{clientX:9999,clientY:-999});assert.equal(root.style.left,'760px');assert.equal(root.style.top,'0px');fire('pointercancel');assert.equal(root.style.cssText,'moved');
+  heading.onpointerdown(press);assert.equal(attrs.has('data-window-repositioning'),true);fire('pointermove',{clientX:250,clientY:140});assert.equal(root.style.left,'200px');assert.equal(root.style.top,'130px');root.style.cssText='moved';fire('pointerup');fire('pointerdown');assert.equal(committed,'original');assert.equal(attrs.has('data-window-repositioning'),false);
+  heading.onpointerdown(press);fire('pointermove',{clientX:9999,clientY:-999});assert.equal(root.style.left,'760px');assert.equal(root.style.top,'0px');fire('pointercancel');assert.equal(root.style.cssText,'moved');assert.equal(attrs.has('data-window-repositioning'),false);
  }finally{Object.assign(globalThis,previous);}
 });
 

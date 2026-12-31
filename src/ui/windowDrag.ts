@@ -5,9 +5,10 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  heading.style.cursor='move';heading.style.touchAction='none';
  type Active={before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
  let active:Active|undefined;
+ const cursorState=()=>globalThis.document?.documentElement;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
-  const current=active;if(!current)return;active=undefined;current.releaseSlider?.();heading.style.cursor='move';
+  const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
@@ -47,6 +48,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
      commit:()=>{},cancel:()=>{}}
    });
   }
+  cursorState()?.setAttribute('data-window-repositioning','');
   event.preventDefault();if(options)event.stopPropagation();
   
  };
