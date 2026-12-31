@@ -149,14 +149,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let creatingBuilderTab=false,branchPending=false;
   const builderTabRoot=document.createElement('span'),builderTabSelect=document.createElement('select');builderTabRoot.append(builderSyncButton,builderTabSelect);
   const builderTabDropdown=bindDropdown(builderTabRoot,builderTabSelect,builderSyncButton);
-  const builderCreateRoot=document.createElement('span');builderCreateRoot.style.display='inline-flex';builderCreateRoot.style.alignItems='center';builderCreateRoot.style.gap='2px';
-  const builderNewChat=document.createElement('button'),builderPersonalizedChat=document.createElement('button'),builderUnpersonalizedChat=document.createElement('button');
-  const builderCreateButtons=[builderNewChat,builderPersonalizedChat,builderUnpersonalizedChat];
-  for(const button of builderCreateButtons){button.type='button';button.classList.add('document-chat-icon');}
-  const incognito=document.createElementNS('http://www.w3.org/2000/svg','svg');incognito.setAttribute('viewBox','0 0 24 24');incognito.setAttribute('aria-hidden','true');incognito.style.width='1.2em';incognito.style.height='1.2em';incognito.style.fill='none';incognito.style.stroke='currentColor';incognito.style.strokeWidth='1.8';
-  const incognitoPath=document.createElementNS(incognito.namespaceURI,'path');incognitoPath.setAttribute('d','M3 11h18M6 11l2-7h8l2 7M3 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M13 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 16h2');incognito.append(incognitoPath);
-  builderCreateRoot.append(builderNewChat,incognito,builderPersonalizedChat,builderUnpersonalizedChat);
-  builderTabRoot.append(builderCreateRoot);
   const builderImportRoot=document.createElement('span'),builderImportChoice=document.createElement('span'),builderImportSelect=document.createElement('select'),builderImportCount=document.createElement('input');
   builderImportSelect.setAttribute('aria-label','ChatGPT import scope');
   builderImportSelect.title='Choose existing ChatGPT history to import';
@@ -241,11 +233,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
     button.replaceChildren(svg);
   }
-  for(const [button,label,shape] of [[builderNewChat,'New chat','M5 12h14M12 5v14'],[builderPersonalizedChat,'Temporary chat · personalized','M5 12h14M12 5v14'],[builderUnpersonalizedChat,'Temporary chat · unpersonalized','M5 12h14']] as const){
-    setIcon(button,label);
-    const svg=button.querySelector('svg')!;
-    const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',shape);svg.append(path);
-  }
   const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove');
   const accountToggle=makeButton('Account'),accountPanel=document.createElement('div');
   accountPanel.className='document-chat-account';accountPanel.hidden=true;
@@ -314,7 +301,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     nativeStopButton.hidden=!isBuilder()||!nativeBusy;
     nativeStopButton.disabled=!nativeBusy;
     setIcon(nativeStopButton,'Stop','Stop generation in ChatGPT');
-    builderSyncButton.disabled=managedDelta||creatingBuilderTab;for(const button of builderCreateButtons)button.disabled=busy||managedDelta||creatingBuilderTab;builderImportSelect.disabled=builderImportCount.disabled=busy||managedDelta;builderImportDropdown.sync();builderImportButton.disabled=busy||managedDelta||builderImportSelect.value==='live';
+    builderSyncButton.disabled=managedDelta||creatingBuilderTab;builderImportSelect.disabled=builderImportCount.disabled=busy||managedDelta;builderImportDropdown.sync();builderImportButton.disabled=busy||managedDelta||builderImportSelect.value==='live';
     setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
     const linkIcon=builderSyncButton.querySelector('svg');
@@ -1008,20 +995,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const group=(label:string,options:HTMLOptionElement[])=>{const result=document.createElement('optgroup');result.label=label;result.append(...options);return result;};
       const placeholder=new Option('Choose ChatGPT tab','');placeholder.disabled=true;
       const local=tabs.filter(tab=>!tab.otherWindow),other=tabs.filter(tab=>tab.otherWindow);
-      builderTabSelect.replaceChildren(placeholder,...(local.length?[group('This window',local.map(tabOption))]:[]),...(other.length?[group('Other windows',other.map(tabOption))]:[]));builderTabSelect.value=String(tabs.find(tab=>tab.current)?.id??'');builderTabDropdown.sync();
+      builderTabSelect.replaceChildren(placeholder,group('Create chat',[new Option('+ Regular chat','new'),new Option('+ Temporary · personalized','personalized'),new Option('+ Temporary · unpersonalized','unpersonalized')]),...(local.length?[group('This window',local.map(tabOption))]:[]),...(other.length?[group('Other windows',other.map(tabOption))]:[]));builderTabSelect.value=String(tabs.find(tab=>tab.current)?.id??'');builderTabDropdown.sync();
       builderSyncButton.focus({preventScroll:true});builderTabDropdown.open();
     }catch(error){if(request===tabMenuRequest)feedback(error instanceof Error?error.message:String(error));}
   };
-  builderTabSelect.onchange=()=>{
+  builderTabSelect.onchange=async()=>{
     if(chatting||builderRunning||creatingBuilderTab||!builderTabSelect.value)return;
-    const targetId=Number(builderTabSelect.value);if(!Number.isSafeInteger(targetId))return;
-    unlinkBuilder(false);linkBuilder(true,targetId);
-  };
-  builderNewChat.onclick=()=>void openBuilderChat('regular');
-  builderPersonalizedChat.onclick=()=>void openBuilderChat('personalized');
-  builderUnpersonalizedChat.onclick=()=>void openBuilderChat('unpersonalized');
-  async function openBuilderChat(mode:BuilderChatMode){
-    if(chatting||builderRunning||creatingBuilderTab||managedDelta||!isBuilder())return;
+    const choice=builderTabSelect.value;
+    const mode:BuilderChatMode|undefined=choice==='new'?'regular':choice==='personalized'||choice==='unpersonalized'?choice:undefined;
+    if(!mode){
+      const targetId=Number(choice);if(!Number.isSafeInteger(targetId))return;
+      unlinkBuilder(false);linkBuilder(true,targetId);return;
+    }
     const request=++tabMenuRequest;
     creatingBuilderTab=true;builderTabDropdown.close();updateControls();feedback('Opening a new ChatGPT chat…');
     try{
@@ -1030,7 +1015,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       unlinkBuilder(false);linkBuilder(true,targetId);
     }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP create-chat '+mode+' failed: '+message);feedback(message);}}
     finally{creatingBuilderTab=false;if(view.root.isConnected)updateControls();}
-  }
+  };
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
   workspaceToolsButton.onclick=()=>{if(!chatting){workspaceToolsEnabled=!workspaceToolsEnabled;updateControls();}};
