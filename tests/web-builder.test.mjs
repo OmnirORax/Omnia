@@ -7,6 +7,11 @@ import {sendBuilder,subscribeBuilder,activateBuilderFile,toggleBuilderActivity,t
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
+const builderPageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+test('adjacent image-only response blocks preserve one inline gallery paragraph',()=>{
+ assert.match(builderPageSource,/const imageBlock=part=>/);
+ assert.match(builderPageSource,/imageBlock\(parts\[index-1\]\)&&imageBlock\(part\)\?' '/);
+});
 test('extension ID matches manifest; only paired exact loopback source and ChatGPT result accepted',()=>{
  assert.equal(manifest.action.default_popup,undefined);
  const id=[...createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
