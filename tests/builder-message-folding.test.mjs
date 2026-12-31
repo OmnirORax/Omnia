@@ -107,27 +107,37 @@ test('Builder response actions use a branch glyph and borderless native icon but
  assert.match(editor,/setIcon\(branch,'Branch chat','Branch chat'\)/);
  assert.doesNotMatch(editor,/branch\.textContent='Branch'/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:hover/);
- assert.match(styles,/border:0!important;border-color:transparent!important;outline:0!important/);
+ assert.match(styles,/border:0!important;border-color:transparent!important/);
+ assert.match(styles,/outline:0!important/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:disabled/);
 });
 
-test('response action buttons suppress spatial borders using the same reset as message fold arrows',()=>{
+// The fold arrow and the response controls intentionally use different reset
+// mechanisms: the blanket reset and pseudo-element removal on response
+// buttons interfered with native interaction. Test their shared outcome
+// without requiring the same CSS shorthand or the order of the rules.
+function borderlessRules(styles){
+ const arrow=styles.match(/\.document-chat-role button\.document-message-fold,[^{]*\{([^}]+)\}/)?.[1];
+ const actions=styles.match(/\.cm-builder-response-actions button\.document-chat-icon,[^{]*\{([^}]+)\}/)?.[1];
+ assert.ok(arrow&&actions,'both control rules exist');
+ return [arrow,actions].map(rule=>rule.replace(/\s*!important/g,'!important').replace(/;\s*/g,';'));
+}
+test('response actions and fold arrows suppress the same native and spatial borders',()=>{
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
- const arrow=styles.slice(styles.indexOf('.document-chat-role button.document-message-fold'),styles.indexOf('.cm-builder-response-actions button.document-chat-icon,'));
- const actions=styles.slice(styles.indexOf('.cm-builder-response-actions button.document-chat-icon,'),styles.indexOf('.document-tools .document-chat-icon {'));
- for(const rule of ['all:unset !important','border:0 none transparent !important','border-image:none !important','outline:0 none transparent !important','--omnium-spatial-hide-border:transparent !important','--visual-text-border-shadow:none !important']){
-   assert.ok(arrow.includes(rule.replaceAll(' !important','!important'))||arrow.includes(rule), 'arrow rule contains '+rule);
-   assert.ok(actions.includes(rule.replaceAll(' !important','!important'))||actions.includes(rule), 'action rule contains '+rule);
- }
- assert.match(actions,/display:inline-grid!important/);
+ const [arrow,actions]=borderlessRules(styles);
+ assert.match(arrow,/border:0 none transparent!important/);
+ assert.match(arrow,/outline:0 none transparent!important/);
+ assert.match(actions,/border:0!important/);
+ assert.match(actions,/border-color:transparent!important/);
+ assert.match(actions,/outline:0!important/);
+ for(const rule of [arrow,actions])for(const token of ['border-image:none!important','outline-offset:0!important','box-shadow:none!important','--omnium-spatial-hide-border:transparent!important','--visual-text-border-shadow:none!important','--omnium-spatial-background:transparent!important','display:inline-grid!important'])assert.ok(rule.includes(token),token);
 });
 
-test('response action controls use the complete borderless fold-control reset and suppress pseudo-element frames',()=>{
+test('response action controls explicitly reset their frame without resetting native button behavior',()=>{
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
- const start=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
- const end=styles.indexOf('.document-tools .document-chat-icon {',start);
- const block=styles.slice(start,end);
- for(const token of ['all:unset!important','border:0 none transparent!important','border-image:none!important','outline:0 none transparent!important','outline-offset:0!important','--omnium-spatial-hide-border:transparent!important','--visual-text-border-shadow:none!important','button.document-chat-icon::before','button.document-chat-icon::after','content:none!important']) assert.ok(block.includes(token),token);
+ const [,actions]=borderlessRules(styles);
+ for(const token of ['appearance:none!important','-webkit-appearance:none!important','background:transparent!important','color:inherit!important','place-items:center!important','width:1.25em!important','height:1.25em!important','padding:0!important','margin:0!important'])assert.ok(actions.includes(token),token);
+ assert.doesNotMatch(actions,/all:unset/);
 });
 
 test('response action buttons suppress spatial button border channels without disabling pointer interaction',()=>{
@@ -148,5 +158,9 @@ test('Builder response actions opt out of the global button contour renderer and
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
  assert.match(registry,/selector: "button:not\(\[data-ui-paint-owner\]\):not\(\.radial-menu button\):not\(\.cm-builder-response-actions button\)"/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
+ const reset=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
+ const feedback=styles.indexOf('.cm-builder-response-actions button.document-chat-icon:active {',reset);
+ assert.ok(feedback>styles.indexOf('--visual-button-border-color:transparent!important',reset),'active feedback follows the reset');
+ assert.match(styles.slice(reset,feedback),/\.cm-builder-response-actions button\.document-chat-icon,\s*\.cm-builder-response-actions button\.document-chat-icon:hover,/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon\s*\{[^}]*pointer-events:auto!important/s);
 });

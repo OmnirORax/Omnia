@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {builderResponseRanges,builderHistoryInsertions,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn} from '../src/text/builderResponseActions.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue,responseWidgetContentChange} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
@@ -46,7 +46,7 @@ test('temporary chat creation sends the explicit mode and does not resolve an un
  const fake=fakeRuntime(SYNC_PORT_NAME),diagnostics=[];
  try{
   const result=createBuilderTab('node-a','unpersonalized',message=>diagnostics.push(message));
-  fake.receive({type:'bridge-info',bridgeRevision:'shared-turn-session-20261231-v28'});
+  fake.receive({type:'bridge-info',bridgeRevision:BUILDER_BRIDGE_REVISION});
   assert.deepEqual(fake.sent.at(-1),{type:'create-tab',documentId:'node-a',mode:'unpersonalized'});
   fake.receive({type:'create-tab-result',message:'Temporary mode was not confirmed.',diagnostic:'{"candidates":[]}'});
   await assert.rejects(result,/not confirmed/);assert.deepEqual(diagnostics,['{"candidates":[]}']);
@@ -57,7 +57,7 @@ test('new chat uses a version-checked standalone port and returns the new tab id
  try{
   const result=createBuilderTab('node-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'shared-turn-session-20261231-v28'});
+  fake.receive({type:'bridge-info',bridgeRevision:BUILDER_BRIDGE_REVISION});
   assert.deepEqual(fake.sent.at(-1),{type:'create-tab',documentId:'node-a'});
   fake.receive({type:'create-tab-result',targetId:10});
   assert.equal(await result,10);assert.equal(fake.closed(),1);
@@ -67,7 +67,7 @@ test('Branch request uses the linked response identity without sending a generat
  const fake=fakeRuntime(SYNC_PORT_NAME),events=[];let close;
  try{
   close=subscribeBuilder(event=>events.push(event),undefined,'node-a');await Promise.resolve();
-  fake.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v28'});
+  fake.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION});
   assert.equal(branchBuilderResponse('node-a',{prompt:'old prompt',response:'old answer'}),true);
   assert.deepEqual(fake.sent.at(-1),{type:'branch-response',prompt:'old prompt',response:'old answer'});
   fake.receive({type:'branch-response-result',accepted:true,message:'Branch requested'});
@@ -1512,7 +1512,7 @@ test('document import scope and native Stop use the existing document link port'
  try{
   close=subscribeBuilder(e=>events.push(e),undefined,'doc',true,2,'all');await Promise.resolve();
   assert.equal(fake.sent[0].importScope,'all');
-  fake.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v28',connectionLabel:'2'});
+  fake.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,connectionLabel:'2'});
   assert.equal(importBuilderHistory('doc',5),true);assert.deepEqual(fake.sent.at(-1),{type:'history-import',importScope:5});
   fake.receive({type:'history-import',turns:[{prompt:'old',response:'old answer'},{prompt:'invalid'}],partial:false,diagnostic:'count=1'});
   fake.receive({type:'manual-start',id:'native'});
@@ -1542,7 +1542,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
    storage:{local:{get:async()=>({...pair}),set:async value=>Object.assign(pair,value),remove:async()=>{}}},
    tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
     tabMessages.push(message);
-    if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v28',binding:pageBinding,activeJobId:pageJob,completedJobId:pageCompleted};
+    if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:BUILDER_BRIDGE_REVISION,binding:pageBinding,activeJobId:pageJob,completedJobId:pageCompleted};
     if(message.type==='omnium-sync-start'){
      pageBinding=message.id;
      await handlers.report({id:'adopted',binding:pageBinding,type:'progress',phase:'manual-start',path:'/'},{url:targetTab.url,tab:{id:2}});
@@ -1616,7 +1616,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
   tabs:{onUpdated:channel('updated'),onRemoved:channel('removed'),query:async()=>[targetTab],get:async id=>id===1?sourceTab:targetTab,sendMessage:async(id,message)=>{
    if(!receiver)throw Error('Could not establish connection. Receiving end does not exist.');
    tabMessages.push({id,message});
-   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v28',binding:activePageBinding};
+   if(message.type==='omnium-page-ready')return {bridge:true,bridgeRevision:BUILDER_BRIDGE_REVISION,binding:activePageBinding};
    if(message.type==='omnium-sync-start')activePageBinding=message.id;
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
@@ -1859,7 +1859,7 @@ test('page readiness is acknowledged once even when the script is injected twice
  runInNewContext(pageSource,ctx);runInNewContext(pageSource,ctx);
  assert.equal(listeners.length,1);
  let reply;listeners[0]({type:'omnium-page-ready'},{id:'bridge'},value=>{reply=value;});
- assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,'shared-turn-session-20261231-v28');assert.equal(reply.path,'/');
+ assert.equal(reply.bridge,true);assert.equal(reply.bridgeRevision,BUILDER_BRIDGE_REVISION);assert.equal(reply.path,'/');
 });
 
 test('semantic response formatting survives both marked and unmarked capture, including native synchronization',async()=>{
@@ -2186,7 +2186,7 @@ test('two document links and outbound tasks remain isolated across selected Chat
  runInNewContext(source,{PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult,Date,crypto:{randomUUID:()=>String(++sequence)},chrome:{
   action:{onClicked:event('action'),setBadgeText:async({tabId,text})=>badges.set(tabId,text),setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{},setTitle:async()=>{}},
   storage:{local:{get:async()=>({...storage}),set:async value=>Object.assign(storage,value),remove:async key=>delete storage[key]}},
-  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),create:async options=>{assert.equal(options.url,'https://chatgpt.com/');assert.equal(options.active,false);const tab={id:++createdTab,url:options.url,status:'complete',windowId:1};tabs.set(tab.id,tab);return tab;},get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});if(message.type==='omnium-create-temporary-chat')return {accepted:temporaryConfirmed,mode:message.mode};if(message.type==='omnium-native-state'&&nativeBusy)return {accepted:true,busy:true,idle:false};if(message.type==='omnium-resume-turn'&&completedSnapshot?.id===message.jobId)return {...completedSnapshot,accepted:true,completed:true};if(message.type==='omnium-sync-start'&&message.resumeJobId&&completedSnapshot)return {accepted:true,history:[{prompt:completedSnapshot.prompt,response:completedSnapshot.text}]};return {bridge:true,bridgeRevision:'shared-turn-session-20261231-v28',accepted:true};}},
+  tabs:{onUpdated:event('updated'),onRemoved:event('removed'),query:async()=>[...tabs.values()].filter(tab=>tab.id!==1),create:async options=>{assert.equal(options.url,'https://chatgpt.com/');assert.equal(options.active,false);const tab={id:++createdTab,url:options.url,status:'complete',windowId:1};tabs.set(tab.id,tab);return tab;},get:async id=>{if(!tabs.has(id))throw Error('missing');return tabs.get(id);},sendMessage:async(id,message)=>{sent.push({id,message});if(message.type==='omnium-create-temporary-chat')return {accepted:temporaryConfirmed,mode:message.mode};if(message.type==='omnium-native-state'&&nativeBusy)return {accepted:true,busy:true,idle:false};if(message.type==='omnium-resume-turn'&&completedSnapshot?.id===message.jobId)return {...completedSnapshot,accepted:true,completed:true};if(message.type==='omnium-sync-start'&&message.resumeJobId&&completedSnapshot)return {accepted:true,history:[{prompt:completedSnapshot.prompt,response:completedSnapshot.text}]};return {bridge:true,bridgeRevision:BUILDER_BRIDGE_REVISION,accepted:true};}},
   runtime:{onConnectExternal:event('connect'),onMessage:event('report'),onInstalled:event('installed'),onStartup:event('startup')}
  }});
  const port=name=>{const messages=[],onMessage=channel(),onDisconnect=channel();const p={name,sender:{url:tabs.get(1).url,tab:{id:1,windowId:1}},onMessage,onDisconnect,postMessage:m=>messages.push(m),disconnect:()=>onDisconnect.fire(),messages};handlers.connect.fire(p);return p;};
@@ -2363,7 +2363,7 @@ test('response editor owns the document connection and widget actions route only
  try{
   closeA=subscribeBuilder(()=>{},undefined,'doc-a');closeB=subscribeBuilder(()=>{},undefined,'doc-b');
   await Promise.resolve();
-  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v28',extensionVersion:'0.1.64'}));
+  ports.forEach(port=>port.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,extensionVersion:manifest.version}));
   const result=selectBuilderWidget('widget-session-2',true,'doc-b');
   assert.equal(ports[0].sent.length,1);assert.equal(ports[1].sent.at(-1).type,'widget-action');
   ports[1].receive({type:'widget-action-result',requestId:ports[1].sent.at(-1).requestId,accepted:true,states:[{version:1,id:'widget-session-2',kind:'choice',label:'Enabled',disabled:false,variant:'checkbox',checked:true}]});
@@ -2399,7 +2399,7 @@ test('dropdown opens through its public pointer handler when synthetic click and
 test('file action results are delivered to the linked document and not discarded without a turn id',async()=>{
  const runtime=fakeRuntime(SYNC_PORT_NAME),events=[];
  const close=subscribeBuilder(event=>events.push(event),undefined,'file-doc');
- await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v28',extensionVersion:'0.1.64'});
+ await Promise.resolve();runtime.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,extensionVersion:manifest.version});
  assert.equal(activateBuilderFile('file-id','other-doc'),false);
  assert.equal(activateBuilderFile('file-id','file-doc'),true);
  assert.deepEqual(runtime.sent.at(-1),{type:'file-action',fileId:'file-id'});
@@ -2422,7 +2422,7 @@ test('editing a response control suspends only that document’s widget refreshe
  try{
   closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
-  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:'shared-turn-session-20261231-v28',extensionVersion:'0.1.64'}));
+  release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,extensionVersion:manifest.version}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
@@ -2446,10 +2446,10 @@ test('document task waits for the current extension version before sending',asyn
  try{
   const result=sendBuilder('submit after verification',controller.signal,msg=>diagnostics.push(msg),()=>{},()=>{},[],()=>{},false,'doc-a');
   assert.deepEqual(fake.sent,[{type:'bridge-info'}]);
-  fake.receive({type:'bridge-info',bridgeRevision:'shared-turn-session-20261231-v28',extensionVersion:'0.1.64'});
+  fake.receive({type:'bridge-info',bridgeRevision:BUILDER_BRIDGE_REVISION,extensionVersion:manifest.version});
   assert.equal(fake.sent[1].type,'send');assert.equal(fake.sent[1].documentId,'doc-a');
   fake.receive({type:'complete',text:'done'});assert.equal(await result,'done');
-  assert.match(diagnostics[0],/widget-bridge.*0\.1\.64/);
+  assert.match(diagnostics[0],/widget-bridge/);assert.ok(diagnostics[0].includes(manifest.version));
  }finally{controller.abort();delete globalThis.chrome;}
 });
 
