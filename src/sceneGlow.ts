@@ -1,4 +1,4 @@
-import {createNodeSpread,planGeometrySpread} from './world/nodeSpread.ts';
+import {GeometrySpreadScratch,createNodeSpread,planGeometrySpread} from './world/nodeSpread.ts';
 import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission,worldSpatialGlowChannel} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
@@ -53,6 +53,7 @@ export class SceneGlow extends Pass {
   private kernel?:WorldKernelComparison;
   private kernelAttachments=1;
   private acAttachments=2;
+  private scratch?:GeometrySpreadScratch;
   private spread?:ReturnType<typeof createNodeSpread>;
   private extra?:ReturnType<typeof createNodeSpread>;
   private combined?:WorldACFrame & Record<string,THREE.IUniform>;
@@ -70,9 +71,11 @@ export class SceneGlow extends Pass {
     ]);
     this.routes=routes;
     if(!this.spread&&!profiles.length)return;
+    const scratch=this.scratch??=new GeometrySpreadScratch();
+    const slots=scratch.configure(profiles);
     const split=profiles.length>1;
     if(!this.spread){
-      this.spread=createNodeSpread();
+      this.spread=createNodeSpread(scratch);
       this.spread.bindMix(this.mix);
       // The final mix reads Unreal's composite directly. Its copy back
       // would overwrite the other attachments of the shared mask.
@@ -80,7 +83,7 @@ export class SceneGlow extends Pass {
     }
     if(split!==!!this.extra){
       if(split){
-        this.extra=createNodeSpread();
+        this.extra=createNodeSpread(scratch);
         const combined=this.combined={...this.spread.uniforms,worldACReady:{value:false},extraACReady:{value:false}} as WorldACFrame & Record<string,THREE.IUniform>;
         for(const [name,u] of Object.entries(this.extra.uniforms))combined[name.replace('worldAC','extraAC')]=u;
         Object.assign(this.mix.uniforms,combined);
@@ -99,8 +102,8 @@ export class SceneGlow extends Pass {
       for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();
       this.cache.clear();
     }
-    this.spread.configure(profiles[0],wallpaper);
-    this.extra?.configure(profiles[1],wallpaper);
+    this.spread.configure(profiles[0],wallpaper,slots[0]);
+    this.extra?.configure(profiles[1],wallpaper,slots[1]);
   }
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
@@ -348,5 +351,5 @@ export class SceneGlow extends Pass {
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
   override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
-  override dispose() { this.extra?.dispose();this.spread?.dispose();this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
+  override dispose() { this.extra?.dispose();this.spread?.dispose();this.scratch?.dispose();this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }

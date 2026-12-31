@@ -38,16 +38,41 @@ export function planGeometrySpread<K>(targets:readonly {id:K;profile?:ACGlowSett
  return {profiles,routes};
 }
 
-export function createNodeSpread(){
+// Fields run sequentially at the same pixel ratio. Both packed modes use
+// the joint kernel. Keep one warm FFT per distinct kernel and one temporary
+// wallpaper input, while each field owns its persistent output and coverage.
+export class GeometrySpreadScratch {
+ readonly packed=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+ private drivers:ReturnType<typeof createACGpuPropagation>[]=[];
+ configure(profiles:readonly ACGlowSettings[]){
+  const kernels:ACGlowSettings[]=[];
+  const slots=profiles.map(g=>{
+   const index=kernels.findIndex(k=>k.spread===g.spread&&k.distribution===g.distribution);
+   return index<0?kernels.push(g)-1:index;
+  });
+  this.trim(kernels.length);
+  if(!profiles.some(g=>g.propagation==='separate'))this.packed.setSize(1,1);
+  return slots;
+ }
+ driver(renderer:T.WebGLRenderer,slot:number){
+  return this.drivers[slot]??=createACGpuPropagation(renderer);
+ }
+ private trim(count:number){
+  while(this.drivers.length>count)this.drivers.pop()?.dispose();
+ }
+ dispose(){this.trim(0);this.packed.dispose();}
+}
+
+export function createNodeSpread(scratch:GeometrySpreadScratch){
  const tuning={value:new T.Vector4()},hue={value:new T.Vector2()},cap={value:false};
  const bounds=createNodeGlowBounds(),coverageOnly={value:false};
  const maskHeight={value:1},frame=frameUniforms(),internal={value:false};
  frame.worldACNode.value=true;frame.worldACPreview.value=false;
- let gpu:ReturnType<typeof createACGpuPropagation>|undefined,field:ACGpuField|undefined;
+ let kernelSlot=0,field:ACGpuField|undefined;
  // Separate AC convolves wallpaper light independently of silhouette coverage.
  // Pack both into the document FFT's four real channels and normalize RGB only.
  let source:ReturnType<typeof worldSpatialGlowSource>;
- const packed=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+ const {packed}=scratch;
  const pack=new T.ShaderMaterial({depthTest:false,depthWrite:false,blending:T.NoBlending,
   uniforms:{coverage:{value:null},wallpaper:{value:null},tuning,hue,cap,materialTuning:{value:new T.Vector4()},blackOnly:{value:false},fixedInk:{value:false},colorInk:{value:new T.Vector3()}},
   vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
@@ -66,7 +91,8 @@ export function createNodeSpread(){
   uniforms:frame,
   get ready(){return ready;},
   get frame(){return ready&&external?frame:undefined;},
-  configure(g:ACGlowSettings|undefined,wallpaper:boolean){
+  configure(g:ACGlowSettings|undefined,wallpaper:boolean,slot:number){
+   kernelSlot=slot;
    external=wallpaper;ready=false;internal.value=false;
    profile=activeSpread(g);
    if(!g||!profile)return;
@@ -86,7 +112,7 @@ export function createNodeSpread(){
   begin(camera:T.Camera,width:number,height:number){bounds.begin(camera,width,height);source=undefined;maskHeight.value=height;ready=false;internal.value=false;},
   propagate(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget,ratio:number,attachment=1){
    if(!profile||!source||!bounds.intersects(0,0,target.width,target.height,0))return;
-   gpu??=createACGpuPropagation(renderer);
+   const gpu=scratch.driver(renderer,kernelSlot);
    const mask=target.textures[attachment];
    const separate=coverageOnly.value;
    if(separate){
@@ -103,7 +129,7 @@ export function createNodeSpread(){
    field=next;frame.worldACHalo.value=next.field;frame.worldACCoverage.value=mask;
    ready=true;internal.value=!external;
   },
-  dispose(){quad.dispose();pack.dispose();packed.dispose();field?.dispose();gpu?.dispose();},
+  dispose(){quad.dispose();pack.dispose();field?.dispose();},
   setCompositeReady(value:boolean){internal.value=value&&!external;},
   bindMix(mix:T.ShaderMaterial){
    Object.assign(mix.uniforms,frame,{nodeInternal:internal});

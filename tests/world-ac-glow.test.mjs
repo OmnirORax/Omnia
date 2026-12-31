@@ -740,6 +740,7 @@ test('one mask draw feeds independent node and binder fields, clears hidden rout
  scene.updateMatrixWorld();camera.updateMatrixWorld();
  const a={...DEFAULT_AC_GLOW,spread:6},b={...a,spread:15,highlight:.75,stops:4,propagation:'separate'};
  const source=worldSpatialGlowSource(line.material);source.ready={value:1};source.field={value:new T.Texture()};
+ gpu.render=function(scene){this.draws.push({scene,target:this.target,uniforms:scene.material?.uniforms});};
  const draw=()=>{
   gpu.draws.length=0;pass.render(gpu,out,base,0);
   const masks=gpu.draws.filter(d=>d.scene===scene);
@@ -757,7 +758,24 @@ test('one mask draw feeds independent node and binder fields, clears hidden rout
   node.visible=false;draw();assert.equal(pass.nodeFrame.worldACReady.value,false);assert.equal(pass.nodeFrame.extraACReady.value,true);
   node.visible=true;line.visible=false;draw();assert.equal(pass.nodeFrame.extraACReady.value,false);
   node.visible=false;draw();assert.equal(pass.nodeFrame,undefined);
-  node.visible=line.visible=true;pass.setNodeSpread(a,128,128,true,a);
+  node.visible=line.visible=true;
+  const nodeSource=worldSpatialGlowSource(node.material);
+  nodeSource.ready={value:1};nodeSource.field=source.field;
+  const targets=uniform=>gpu.draws.filter(d=>d.uniforms?.[uniform]).map(d=>d.target);
+  const separate={...a,propagation:'separate'};
+  pass.setNodeSpread(separate,128,128,true,b,false);draw();
+  const inputs=targets('materialTuning'),drivers=targets('rawSource');
+  assert.equal(inputs.length,2);assert.equal(inputs[0],inputs[1]);
+  assert.equal(drivers.length,2);assert.notEqual(drivers[0],drivers[1]);
+  let releases=0;drivers[1].addEventListener('dispose',()=>releases++);
+  pass.setNodeSpread(separate,128,128,true,{...b,spread:a.spread},false);draw();
+  assert.equal(releases,1);
+  assert.deepEqual(targets('rawSource').map(t=>t.texture.uuid),[drivers[0].texture.uuid,drivers[0].texture.uuid]);
+  assert.equal(targets('kernel').length,0);
+  assert.notEqual(pass.nodeFrame.worldACHalo.value,pass.nodeFrame.extraACHalo.value);
+  pass.setNodeSpread(a,128,128,true,{...b,spread:a.spread,distribution:0},false);draw();
+  assert.equal(targets('kernel').length,1);
+  pass.setNodeSpread(a,128,128,true,a);
   assert.equal(draw().length,2);assert.equal(pass.nodeFrame.extraACReady,undefined);
  }finally{pass.dispose();base.dispose();out.dispose();source.field.value.dispose();for(const o of [node,line]){o.geometry.dispose();o.material.dispose();}}
 });
