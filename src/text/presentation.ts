@@ -272,6 +272,20 @@ class DocumentMediaWidget extends WidgetType {
    frame.style.cssText='display:block;width:100%;max-width:100%;aspect-ratio:16/9;height:auto;border:0;border-radius:8px';
    wrapper.style.cssText+='display:block;width:min(100%,560px);';wrapper.append(frame);
    const open=document.createElement('a');open.href=this.url;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Open video';open.style.color='inherit';wrapper.append(open);
+   if(this.metadata?.provider==='youtube'){
+    const videoId=this.url.match(/youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})/)?.[1];
+    if(videoId){
+     const fallback=()=>{if(!frame.isConnected)return;const card=document.createElement('a');card.href='https://www.youtube.com/watch?v='+videoId;card.target='_blank';card.rel='noopener noreferrer';card.style.cssText='display:flex;position:relative;align-items:center;justify-content:center;aspect-ratio:16/9;width:100%;overflow:hidden;border-radius:8px;background:#111;color:white;text-decoration:none';
+      const image=document.createElement('img');image.src='https://i.ytimg.com/vi/'+videoId+'/hqdefault.jpg';image.alt=this.label;image.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.72';card.append(image);
+      const play=document.createElement('span');play.textContent='▶  Watch on YouTube';play.style.cssText='position:relative;padding:12px 18px;border-radius:24px;background:#c00;color:white;font-weight:600';card.append(play);frame.replaceWith(card);open.textContent='Watch on YouTube';};
+     const w=window as any,attach=(api:any)=>{try{new api.Player(frame,{events:{onError:(event:any)=>{if([100,101,150].includes(event.data))fallback();}}});}catch{}};
+     if(w.YT?.Player)attach(w.YT);else{
+      const key='__omniumYouTubeIframeApi';
+      if(!w[key])w[key]=new Promise<void>(resolve=>{const previous=w.onYouTubeIframeAPIReady;w.onYouTubeIframeAPIReady=()=>{try{previous?.();}finally{resolve();}};const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.async=true;document.head.append(script);});
+      w[key].then(()=>{if(frame.isConnected&&w.YT?.Player)attach(w.YT);});
+     }
+    }
+   }
   }else{
    const media=document.createElement(this.kind==='audio'?'audio':'video');media.controls=true;media.preload='none';media.setAttribute('aria-label',this.label);
    if(this.kind==='audio')media.style.cssText='display:block;width:100%;max-width:100%';

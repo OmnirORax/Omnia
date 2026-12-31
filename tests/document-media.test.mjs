@@ -29,4 +29,7 @@ test('provider embeds are captured as responsive, allowlisted iframe players',()
  assert.match(presentation,/frame\.referrerPolicy='strict-origin-when-cross-origin'/);
  assert.match(presentation,/frame\.allowFullscreen=true/);
  assert.match(presentation,/aspect-ratio:16\/9/);
+ assert.match(presentation,/onError:\(event:any\)=>\{if\(\[100,101,150\]\.includes\(event\.data\)\)fallback\(\);\}/);
+ assert.match(presentation,/i\.ytimg\.com\/vi\//);
+ assert.match(presentation,/Watch on YouTube/);
 });
