@@ -153,9 +153,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const row=document.createElement('span');row.style.display='flex';row.style.alignItems='center';row.style.gap='4px';row.style.padding='3px 6px';row.setAttribute('role','group');row.setAttribute('aria-label','Create chat');
     const icon=(shape:string)=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.style.width='1.2em';svg.style.height='1.2em';svg.style.fill='none';svg.style.stroke='currentColor';svg.style.strokeWidth='2';const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',shape);svg.append(path);return svg;};
     const button=(value:string,label:string,shape:string)=>{const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.classList.add('document-chat-icon');b.append(icon(shape));b.onmousedown=event=>event.preventDefault();b.onclick=event=>{event.stopPropagation();builderTabSelect.value=value;builderTabSelect.dispatchEvent(new Event('change',{bubbles:true}));};return b;};
-    const temporary=document.createElement('span');temporary.style.display='inline-flex';temporary.style.alignItems='center';temporary.style.gap='2px';
-    temporary.append(icon('M3 11h18M6 11l2-7h8l2 7M3 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M13 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 16h2'),button('personalized','Temporary chat · personalized','M5 12h14M12 5v14'),button('unpersonalized','Temporary chat · unpersonalized','M5 12h14'));
-    row.append(button('new','Regular chat','M5 12h14M12 5v14'),temporary);return row;
+    const temporary=document.createElement('span');temporary.style.display='inline-flex';temporary.style.alignItems='center';temporary.style.gap='1px';
+    const signs=document.createElement('span');signs.style.display='inline-flex';signs.style.flexDirection='column';signs.style.alignItems='center';signs.style.gap='0';
+    const plus=button('personalized','Temporary chat · personalized','M5 12h14M12 5v14'),minus=button('unpersonalized','Temporary chat · unpersonalized','M5 12h14');
+    for(const sign of [plus,minus]){sign.style.setProperty('padding','0','important');sign.style.width='10px';sign.style.height='10px';sign.style.lineHeight='1';const svg=sign.querySelector('svg')!;svg.style.width='10px';svg.style.height='10px';}
+    signs.append(plus,minus);
+    temporary.append(icon('M3 11h18M6 11l2-7h8l2 7M3 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M13 16a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 16h2'),signs);
+    row.append(button('new','Regular chat','M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5Z'),temporary);return row;
   }});
   const builderImportRoot=document.createElement('span'),builderImportChoice=document.createElement('span'),builderImportSelect=document.createElement('select'),builderImportCount=document.createElement('input');
   builderImportSelect.setAttribute('aria-label','ChatGPT import scope');
