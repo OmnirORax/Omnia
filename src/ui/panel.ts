@@ -105,10 +105,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   });
   const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
   const toggleExpansion=createWindowExpansion(root,windowViewport,recordGeometry);
-  maximize.onclick=()=>{
-    if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();
-    else toggleExpansion();
-  };
+  maximize.onclick=toggleExpansion;
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
     const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
