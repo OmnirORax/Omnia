@@ -621,13 +621,26 @@ test('sparse glow clears prior positions, skips empty tiles and retains the docu
   capabilities:{maxTextureSize:4096},extensions:{has:()=>true},
   getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,getRenderTarget(){return this.target;},
   getContext:()=>({checkFramebufferStatus:()=>1,FRAMEBUFFER_COMPLETE:1}),
+  render(){this.draws.push({target:this.target,viewport:this.target.viewport.toArray()});},
   getClearColor:c=>c.set(0),getClearAlpha:()=>0,setClearColor(){},clear(){clears++;}
  });
  const driver=createACGpuPropagation(gpu),raw=new T.Texture(),s={...DEFAULT_AC_GLOW,spread:20,cap:false};
  const run=(reuse,hit)=>driver.convolve(raw,1024,180,'separate-radiance',1,s,reuse,hit);
  const field=run();
  assert.ok(gpu.draws.every(d=>d.target.textures.length===1));
- gpu.draws.length=0;run(field);const full=gpu.draws.length;
+ gpu.draws.length=0;
+ let visits=0;
+ run(field,()=>{visits++;return true;});
+ assert.equal(visits,3);assert.equal(clears,0);
+ const full=gpu.draws.length,r=acKernel(s.spread,s.distribution,1,'joint').radius;
+ for(let i=0;i<3;i++){
+  const x=i*(512-2*r),width=Math.min(512-2*r,1024-x);
+  const draws=gpu.draws.slice(i*19,i*19+19);
+  for(const d of draws.slice(0,14))assert.deepEqual(d.viewport,[0,0,512,256]);
+  for(const d of draws.slice(14,18))assert.deepEqual(d.viewport,[r,0,width,256]);
+  assert.deepEqual(draws[18].viewport,[x,0,width,180]);
+ }
+ assert.deepEqual(field.target.viewport.toArray(),[0,0,1024,180]);
  gpu.draws.length=0;
  assert.equal(run(field,x=>x===0),field);
  // One 512x256 tile: seed plus nine forward and nine inverse draws.

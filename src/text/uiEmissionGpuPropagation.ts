@@ -18,6 +18,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  // Shared scratch, independent of the number of open documents/panes.
  // Packed node fields never need the second RGBA32F output. Only promote
  // a driver when a separate uniform-intensity transform is actually used.
+ let tileHits=new Uint8Array(0);
  let ping=[target(1),target(1)];
  const spectrum=target(1),clear=new THREE.Color();
  const tex=()=>({value:null as THREE.Texture|null}),vec=()=>({value:new THREE.Vector2()});
@@ -53,7 +54,7 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   }
   quad.material=m;quad.render(renderer);
  }
- function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false,paired=false,output?:THREE.WebGLRenderTarget){
+ function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false,paired=false,output?:THREE.WebGLRenderTarget,validWidth=0){
   const read=ping[index],write=ping[1-index];
   butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1]??null;
   butterfly.spectrum.value=firstInverse?spectrum.texture:read.textures[0];
@@ -62,17 +63,25 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
   if(output){
    const {x,y}=crop.tileOrigin.value,r=crop.radius.value;
    draw(paired?finalPair:finalStage,output,x,y,Math.min(read.width-2*r,output.width-x),Math.min(read.height-2*r,output.height-y));
-  }else draw(paired?pairMaterial:butterflyMaterial,write);
+  }else{
+   const shader=paired?pairMaterial:butterflyMaterial;
+   // The final horizontal inverse resolves independent columns. Vertical
+   // butterflies only read their own column, so none need discarded padding
+   // or columns past the right edge. Keep absolute gl_FragCoord unchanged.
+   if(validWidth&&(axis===1||span===read.width))draw(shader,write,crop.radius.value,0,validWidth,read.height);
+   else draw(shader,write);
+  }
   return 1-index;
  }
  function transform(index:number,W:number,H:number,inverse:boolean,withUniform:boolean,packed=false,output?:THREE.WebGLRenderTarget){
+  const validWidth=output?Math.min(W-2*crop.radius.value,output.width-crop.tileOrigin.value.x):0;
   let first=inverse;
   for(let axis=0;axis<2;axis++){
    const size=axis===0?W:H;
    for(let span=inverse?2:size;inverse?span<=size:span>=2;span=inverse?span*2:span/2){
     const paired=packed&&(inverse?span*2<=size:span>=4);
     if(paired)span=inverse?span*2:span/2;
-    index=stage(index,span,axis,inverse,withUniform,first,paired,axis===1&&span===H?output:undefined);
+    index=stage(index,span,axis,inverse,withUniform,first,paired,axis===1&&span===H?output:undefined,validWidth);
     first=false;
    }
   }
@@ -130,15 +139,27 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
     seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=seedKind[kind];
     seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
     crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=acGpuRoundoffFloor(W,H,r,kernelMass);
-    // Keep the original overlap-save grid and padding. Clear reused output
-    // before omitting tiles so camera motion cannot leave old light behind.
+    // Visit each bound once. A dense frame overwrites every output pixel,
+    // even on partial edge tiles. Sparse reuse still clears old light.
+    let tile=0;
     if(intersects&&reused){
-     const alpha=renderer.getClearAlpha();renderer.getClearColor(clear);
-     try{renderer.setRenderTarget(output);renderer.setClearColor(0,0);renderer.clear(true,false,false);}
-     finally{renderer.setClearColor(clear,alpha);}
+     const count=Math.ceil(w/coreW)*Math.ceil(h/coreH);
+     if(tileHits.length<count)tileHits=new Uint8Array(count);
+     let sparse=false;
+     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
+      const hit=intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1);
+      tileHits[tile++]=hit?1:0;
+      if(!hit)sparse=true;
+     }
+     if(sparse){
+      const alpha=renderer.getClearAlpha();renderer.getClearColor(clear);
+      try{renderer.setRenderTarget(output);renderer.setClearColor(0,0);renderer.clear(true,false,false);}
+      finally{renderer.setClearColor(clear,alpha);}
+     }
+     tile=0;
     }
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
-     if(intersects&&!intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1))continue;
+     if(intersects&&!(reused?tileHits[tile++]:intersects(x,y,Math.min(coreW,w-x),Math.min(coreH,h-y),r+1)))continue;
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
      const forward=r?transform(0,W,H,false,withUniform,packed):0;
      crop.tileOrigin.value.set(x,y);
