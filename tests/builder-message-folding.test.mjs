@@ -110,3 +110,14 @@ test('Builder response actions use a branch glyph and borderless native icon but
  assert.match(styles,/border:0!important;border-color:transparent!important;outline:0!important/);
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:disabled/);
 });
+
+test('response action buttons suppress spatial borders using the same reset as message fold arrows',()=>{
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ const arrow=styles.slice(styles.indexOf('.document-chat-role button.document-message-fold'),styles.indexOf('.cm-builder-response-actions button.document-chat-icon,'));
+ const actions=styles.slice(styles.indexOf('.cm-builder-response-actions button.document-chat-icon,'),styles.indexOf('.document-tools .document-chat-icon {'));
+ for(const rule of ['all:unset !important','border:0 none transparent !important','border-image:none !important','outline:0 none transparent !important','--omnium-spatial-hide-border:transparent !important','--visual-text-border-shadow:none !important']){
+   assert.ok(arrow.includes(rule.replaceAll(' !important','!important'))||arrow.includes(rule), 'arrow rule contains '+rule);
+   assert.ok(actions.includes(rule.replaceAll(' !important','!important'))||actions.includes(rule), 'action rule contains '+rule);
+ }
+ assert.match(actions,/display:inline-grid!important/);
+});

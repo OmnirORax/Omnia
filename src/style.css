@@ -335,9 +335,16 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .cm-builder-response-actions button.document-chat-icon:focus-visible,
 .cm-builder-response-actions button.document-chat-icon:active,
 .cm-builder-response-actions button.document-chat-icon:disabled {
+ all:unset!important;
  appearance:none!important;-webkit-appearance:none!important;
- border:0!important;border-color:transparent!important;outline:0!important;
+ display:inline-grid!important;place-items:center!important;
+ min-width:28px!important;min-height:28px!important;padding:4px!important;margin:0!important;
+ border:0 none transparent!important;border-color:transparent!important;border-image:none!important;
+ outline:0 none transparent!important;outline-offset:0!important;
  box-shadow:none!important;background:transparent!important;
+ --omnium-spatial-hide-border:transparent!important;
+ --visual-text-border-shadow:none!important;
+ --omnium-spatial-background:transparent!important;
 }
 .cm-builder-response-actions button.document-chat-icon svg{width:17px;height:17px;}
 .document-tools .document-chat-icon { appearance:none; -webkit-appearance:none; display:inline-grid; place-items:center; padding:4px; min-width:28px; min-height:28px; border:0 !important; outline:0 !important; box-shadow:none !important; background:transparent !important; }
