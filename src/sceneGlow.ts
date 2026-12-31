@@ -76,7 +76,7 @@ export class SceneGlow extends Pass {
       for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();
       this.cache.clear();
     }
-    this.spread?.configure(profile,Math.min(this.target.width/Math.max(1,width),this.target.height/Math.max(1,height)));
+    this.spread?.configure(profile,Math.min(this.target.width/Math.max(1,width),this.target.height/Math.max(1,height)),this.target.height);
   }
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {

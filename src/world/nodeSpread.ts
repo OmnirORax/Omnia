@@ -22,11 +22,12 @@ export function nodeSpreadRadiance(g:ACGlowSettings){
 
 export function createNodeSpread(){
  const tuning={value:new T.Vector4()},hue={value:new T.Vector2()},cap={value:false};
- const footprint={value:new T.Vector4()},light={value:null as T.Texture|null};
+ const maskHeight={value:1},footprint={value:new T.Vector4()},light={value:null as T.Texture|null};
  let active=false;
  return {
   get active(){return active;},
-  configure(g:ACGlowSettings|undefined,ratio:number){
+  configure(g:ACGlowSettings|undefined,ratio:number,height:number){
+   maskHeight.value=height;
    active=!!g&&acTextEmissionEnabled(g)&&g.spread>0;
    if(!g||!active){footprint.value.set(0,0,0,0);return;}
    footprint.value.set(...nodeSpreadTuning(g.spread,g.distribution,ratio));
@@ -60,7 +61,7 @@ export function createNodeSpread(){
       ${shader.fragmentShader.slice(end)}`;
      return;
     }
-    Object.assign(shader.uniforms,{nodeWeight:weight,nodeTuning:tuning,nodeHue:hue,nodeCap:cap});
+    Object.assign(shader.uniforms,{nodeMaskHeight:maskHeight,nodeWeight:weight,nodeTuning:tuning,nodeHue:hue,nodeCap:cap});
     // Namespace the shared AC functions because a spatial mask also binds
     // wallpaper color conversion. A negative weight selects the original mask.
     const math=(SCENE_COLOR_SPACE_GLSL+acHueSourceGLSL+acSourceGLSL)
