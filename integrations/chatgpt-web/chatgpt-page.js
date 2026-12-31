@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v23';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v24';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1669,11 +1669,11 @@
  // Some layouts put the rendered response in a shared presentation branch
  // with the prompt, then render the response's toolbar separately. Use the
  // two newly observed empty action rows as boundaries, not a whole-page read.
- function contentBetween(from,to,mediaRoots,innerCopies,trustedHistory=false,plain=false){
+ function contentBetween(from,to,mediaRoots,innerCopies,trustedHistory=false,plain=false,authorRole){
   // Edit/Share next to the user's Copy belong to the same action row,
   // not to the response interval.
-  const fromRow=from.matches(copySelector+','+editActionSelector)&&nativeTurnToolbar(from);
-  const toRow=to.matches(copySelector+','+editActionSelector)&&nativeTurnToolbar(to);
+  const fromRow=from.matches(copySelector+','+editActionSelector+','+userToolbarAction)&&nativeTurnToolbar(from);
+  const toRow=to.matches(copySelector+','+editActionSelector+','+userToolbarAction)&&nativeTurnToolbar(to);
   if(fromRow&&!fromRow.contains(to))from=fromRow;
   if(toRow&&!toRow.contains(from))to=toRow;
   if(!(from.compareDocumentPosition(to)&4)||from.contains(to)||to.contains(from))return;
@@ -1697,9 +1697,18 @@
   for(const branch of branches){
    if(branch.nodeType===1){
     if(!layoutVisible(branch))continue;
-    if(branch.matches(nativeTurnToolbarSelector))return; // a competing turn boundary
-    if(branch.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')&&!branch.closest(contentSelector)&&/^you said:?$/i.test(normalized(textOf(branch))))return;
-    if(composerBoundaryEditors(branch,!trustedHistory).length||turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))||branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length||branch.matches(roleSelector)&&explicitRole(branch)==='user'||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)==='user'))return;
+    if(branch.matches(nativeTurnToolbarSelector)){
+     // Author headings already establish the interval. Its own action
+     // row is not a second turn; an opposite-author row still is.
+     if(authorRole&&userToolbar(branch)===(authorRole==='user'))continue;
+     return;
+    }
+    if(branch.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')&&!branch.closest(contentSelector)&&(authorRole?/^(you said|chatgpt said):?$/i:/^you said:?$/i).test(normalized(textOf(branch))))return;
+    const competingRole=authorRole==='user'?'assistant':'user';
+    if(composerBoundaryEditors(branch,!trustedHistory).length||branch.matches(roleSelector)&&explicitRole(branch)===competingRole||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)===competingRole))return;
+    if(!authorRole&&(turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))))return;
+    if(authorRole!=='user'&&(branch.matches(editActionSelector)||visibleMatches(branch,editActionSelector).length))return;
+    if(authorRole==='user'&&(branch.matches(assistantOnlyActions)||visibleMatches(branch,assistantOnlyActions).length))return;
     if(branch.matches(chromeOnly)&&!(mediaRoots&&(branch.matches(responseWidgetSelector)||mediaButton(branch))))continue;
    }
    if(mediaRoots&&branch.nodeType===1)mediaRoots.push(branch);
@@ -2528,9 +2537,36 @@
  // "You said:" heading. Each heading starts a new user turn, independently
  // of how many Copy widgets happen to be mounted inside the answer.
  const historyBefore=(a,b)=>a!==b&&Boolean(a.compareDocumentPosition(b)&4);
- function historyHeadings(){
-  const nodes=unique([...plainPromptLeaves('You said:'),...visibleMatches(document,'h1,h2,h3,h4,h5,h6,[role="heading"]').filter(node=>/^you said:$/i.test(normalized(textOf(node))))]);
-  return nodes.filter(node=>!node.closest(nonMessage)&&(!node.closest(contentSelector)||node.closest('[data-message-author-role="user"],[data-turn="user"]'))&&!nodes.some(other=>other!==node&&node.contains(other))).sort((a,b)=>historyBefore(a,b)?-1:1);
+ function historyHeadings(role='user'){
+  const label=role==='user'?'You said:':'ChatGPT said:';
+  const matches=node=>normalized(textOf(node)).replace(/:$/,'').toLowerCase()===label.slice(0,-1).toLowerCase();
+  const semantic=visibleMatches(document,'h1,h2,h3,h4,h5,h6,[role="heading"]').filter(matches);
+  const nodes=unique([...semantic,...(role==='assistant'&&semantic.length?[]:plainPromptLeaves(label))]);
+  return nodes.filter(node=>!node.closest(nonMessage)&&(!node.closest(contentSelector)||node.closest(roleSelector)&&explicitRole(node.closest(roleSelector))===role)&&!nodes.some(other=>other!==node&&node.contains(other))).sort((a,b)=>historyBefore(a,b)?-1:1);
+ }
+ // Author headings are independent of whether the web UI has mounted its
+ // hover-only action controls. Use the actual idle composer as the final
+ // boundary when there is no later heading or completed response toolbar.
+ function historyEndBoundary(){
+  const box=composer();
+  return box&&(box.closest(composerRegion)||box);
+ }
+ function headingPair(heading,next,assistants,copies,endBoundary){
+  const before=contentBetween(heading,assistants[0],undefined,undefined,true,true,'user');
+  const prompt=before?.join('\n\n').trim();
+  if(!prompt)return;
+  const roots=[],parts=[];
+  for(let i=0;i<assistants.length;i++){
+   const assistant=assistants[i],end=assistants[i+1]||next;
+   const afterCopies=copies.filter(copy=>historyBefore(assistant,copy)&&(!end||historyBefore(copy,end)));
+   const target=afterCopies.filter(historyStrongCopy).at(-1)||end||endBoundary;
+   if(!target||!historyBefore(assistant,target))return;
+   const fragments=contentBetween(assistant,target,roots,undefined,true,false,'assistant');
+   if(!fragments)return;
+   parts.push(...fragments);
+  }
+  if(!parts.length)return;
+  return {anchor:heading,prompt,text:replyBody(joinResponseBlocks(parts)),roots};
  }
  function historyStrongCopy(copy){
   const row=nativeTurnToolbar(copy);
@@ -2544,29 +2580,48 @@
   }
   return false;
  }
- function headingHistoryPairs(headings,copies,pairs,records,busy,stats){
+ function headingHistoryPairs(headings,assistantHeadings,copies,userActions,pairs,records,busy,stats){
+  const endBoundary=busy?undefined:historyEndBoundary();
   for(let i=0;i<headings.length;i++){
    const heading=headings[i],next=headings[i+1];
    if(pairs.some(pair=>pair.anchor.contains(heading))||busy&&!next)continue;
    const interval=copies.filter(copy=>historyBefore(heading,copy)&&(!next||historyBefore(copy,next)));
-   const first=interval[0];
+   const assistant=assistantHeadings.filter(node=>historyBefore(heading,node)&&(!next||historyBefore(node,next)));
+   if(assistant.length){
+    const pair=headingPair(heading,next,assistant,copies,endBoundary);
+    if(pair){
+     const existing=pairs.find(item=>historyBefore(heading,item.anchor)&&(!next||historyBefore(item.anchor,next)));
+     if(existing){if(normalized(existing.prompt)===normalized(pair.prompt)){pair.key=existing.key;pairs[pairs.indexOf(existing)]=pair;}}
+     else pairs.push(pair);
+     stats.authorPairs++;continue;
+    }
+    stats.authorMiss++;
+   }
+   // An Edit or Share prompt action can identify the user side even when
+   // the user Copy was not mounted. Never use an assistant Copy as the
+   // beginning of the reply merely because it was the first one found.
+   const ownActions=userActions.filter(action=>historyBefore(heading,action)&&(!next||historyBefore(action,next)));
+   const userCopies=interval.filter(copy=>userToolbar(nativeTurnToolbar(copy)));
+   const explicitUser=[...ownActions,...userCopies].sort((a,b)=>historyBefore(a,b)?-1:1)[0];
+   const first=explicitUser||interval[0];
    if(!first){stats.headingMiss++;continue;}
    const owner=promptAtCopy(first);
-   if(!owner&&historyStrongCopy(first)){stats.headingMiss++;continue;}
-   const promptParts=contentBetween(heading,first,undefined,undefined,false,true);
-   const prompt=String(owner?.prompt||promptParts?.join('\n\n')||'').replace(/^you said:\s*/i,'').trim();
+   if(!owner&&!explicitUser&&historyStrongCopy(first)){stats.headingMiss++;continue;}
+   const promptParts=contentBetween(heading,first,undefined,undefined,Boolean(explicitUser),true,explicitUser?'user':undefined);
+   const prompt=String((explicitUser&&promptParts?.join('\n\n'))||owner?.prompt||promptParts?.join('\n\n')||'').replace(/^you said:\s*/i,'').trim();
    if(promptParts?.length&&normalized(promptParts.join(' '))!==normalized(prompt)&&!promptParts.every(part=>normalized(part)===normalized(prompt))){stats.headingMiss++;continue;}
    if(!prompt){stats.headingMiss++;continue;}
    const anchor=owner?.leaf||heading;
    if(pairs.some(pair=>pair.anchor.contains(anchor)||anchor.contains(pair.anchor))||records.some(record=>record.role==='assistant'&&record.node.contains(anchor)))continue;
    // The final response toolbar, not any internal widget's Copy, ends this
    // turn. A following user heading is a second independent boundary.
-   const rest=interval.slice(1),strong=rest.filter(historyStrongCopy);
-   const target=strong.at(-1)||rest.at(-1)||next;
+   const firstRow=nativeTurnToolbar(first);
+   const rest=interval.filter(copy=>historyBefore(first,copy)&&!firstRow?.contains(copy)),strong=rest.filter(historyStrongCopy);
+   const target=strong.at(-1)||(explicitUser?(next||endBoundary):undefined)||rest.at(-1)||next;
    if(!target){stats.headingMiss++;continue;}
    const roots=[],inner=new Set(rest.filter(copy=>copy!==target));
-   let parts=contentBetween(first,target,roots,inner,true);
-   if(!strong.length&&next&&target!==next){
+   let parts=contentBetween(first,target,roots,inner,true,false,explicitUser?'assistant':undefined);
+   if(!explicitUser&&!strong.length&&next&&target!==next){
     // If the last generic Copy was itself a widget, retain the text after it
     // through the next user heading rather than truncating the reply there.
     const extraRoots=[],extra=contentBetween(target,next,extraRoots,new Set(),true);
@@ -2586,7 +2641,7 @@
   if(scope==='live'||scope===undefined)return [];
   const limit=scope==='all'?Infinity:Math.max(0,Number(scope)-(busy?1:0));
   if(!limit)return [];
-  const records=readTurns(undefined,true),pairs=[],stats={users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,headings:0,headingPairs:0,headingMiss:0,empty:0,oversize:0,serializationError:0};
+  const records=readTurns(undefined,true),pairs=[],stats={users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length,headings:0,headingPairs:0,headingMiss:0,assistantHeadings:0,authorPairs:0,authorMiss:0,empty:0,oversize:0,serializationError:0};
   for(let index=0;index<records.length;index++){
    const user=records[index];
    if(user.role!=='user')continue;
@@ -2599,8 +2654,8 @@
   // reply even when the response contains its own generic Copy widgets.
   // Never apply this exception across another Edit or explicit user turn.
   const copies=visibleMatches(document,copySelector).filter(turnCopyCandidate),edits=visibleMatches(document,editActionSelector);
-  const headings=historyHeadings();stats.headings=headings.length;
-  headingHistoryPairs(headings,copies,pairs,records,busy,stats);
+  const headings=historyHeadings(),assistantHeadings=historyHeadings('assistant');stats.headings=headings.length;stats.assistantHeadings=assistantHeadings.length;
+  headingHistoryPairs(headings,assistantHeadings,copies,unique([...edits,...visibleMatches(document,'button[aria-label="Share prompt"]')]),pairs,records,busy,stats);
   const strongCopy=historyStrongCopy;
   for(const copy of copies){
    if(!userToolbar(nativeTurnToolbar(copy)))continue;
@@ -2657,6 +2712,14 @@
     pairs.push({anchor:candidate.leaf,prompt:candidate.prompt,text:match.text,roots:match.mediaRoots||[match.node]});
    }
   }
+  // Distinguish heading discovery from successful pairing across all
+  // fallback routes. Only public boundary counts, not prompt content.
+  stats.unpairedHeadings=0;stats.intervals=headings.map((heading,index)=>{
+   const next=headings[index+1],inside=node=>historyBefore(heading,node)&&(!next||historyBefore(node,next));
+   const matched=pairs.some(pair=>pair.anchor.contains(heading)||pair.anchor===heading||inside(pair.anchor));
+   if(!matched&&(!busy||next))stats.unpairedHeadings++;
+   return [assistantHeadings.filter(inside).length,copies.filter(inside).length,edits.filter(inside).length,matched?1:0];
+  }).slice(-20);
   pairs.sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
   const selected=pairs.slice(-limit),out=[];out.stats=stats;
   for(const pair of selected){
@@ -2667,7 +2730,7 @@
    try{rememberReplyWidgets({id:'import-'+crypto.randomUUID()},response,pair.roots);}catch{}
    out.push({prompt,response,...(pair.key?{key:pair.key}:{})});
   }
-  if(stats.headingMiss)out.incomplete=true;
+  if(stats.unpairedHeadings)out.incomplete=true;
   return out;
  }
  // ChatGPT often keeps the entire conversation mounted, but very long
