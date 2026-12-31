@@ -32,3 +32,13 @@ test('document presentation wires independent fold controls to You and Builder r
  assert.match(presentation,/foldable=match\[1\]==='You'\|\|match\[1\]==='Builder'/);
  assert.match(presentation,/Decoration\.replace\(\{\}\)\.range\(range\.from,range\.to\)/);
 });
+
+test('fold controls keep the role icon intact and delegate clicks through the editor root',()=>{
+ const presentation=readFileSync(new URL('../src/text/presentation.ts',import.meta.url),'utf8');
+ const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
+ assert.match(presentation,/button\.dataset\.messageFold='true'/);
+ assert.match(presentation,/view\.dom\.addEventListener\('click',this\.toggleMessageFold,true\)/);
+ assert.match(presentation,/this\.view\.dispatch\(\{effects:refreshDocumentGlyphs\.of\(\)\}\)/);
+ assert.doesNotMatch(presentation,/ignoreEvent\(\)\{return Boolean\(this\.toggle\);\}/);
+ assert.match(styles,/\.document-chat-role svg \{ display:block; flex:none; width:1\.35em; height:1\.35em;/);
+});

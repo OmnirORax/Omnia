@@ -363,9 +363,9 @@ class DocumentMediaWidget extends WidgetType {
 }
 
 class ChatRoleWidget extends WidgetType {
-  readonly role:string;readonly collapsed:boolean;readonly toggle?:()=>void;
-  constructor(role:string,collapsed=false,toggle?:()=>void){super();this.role=role;this.collapsed=collapsed;this.toggle=toggle;}
-  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed;}
+  readonly role:string;readonly collapsed:boolean;readonly foldable:boolean;readonly headingFrom:number;
+  constructor(role:string,collapsed=false,headingFrom=-1){super();this.role=role;this.collapsed=collapsed;this.foldable=role==='You'||role==='Builder';this.headingFrom=headingFrom;}
+  eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.headingFrom===other.headingFrom;}
   toDOM(){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -373,16 +373,13 @@ class ChatRoleWidget extends WidgetType {
     const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
     paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
     span.append(svg);
-    if(this.toggle){
-      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.textContent=this.collapsed?'▸':'▾';
-      button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
-      button.addEventListener('mousedown',event=>event.preventDefault());
-      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.toggle?.();});
+    if(this.foldable){
+      const button=document.createElement('button');button.type='button';button.className='document-message-fold';button.dataset.messageFold='true';button.dataset.messageFrom=String(this.headingFrom);button.textContent=this.collapsed?'▸':'▾';
+      button.setAttribute('aria-expanded',String(!this.collapsed));button.setAttribute('aria-label',(this.collapsed?'Expand ':'Collapse ')+this.role+' message');button.title=button.getAttribute('aria-label')!;
       span.append(button);
     }
     return span;
   }
-  ignoreEvent(){return Boolean(this.toggle);}
 }
 class GlyphWidget extends WidgetType {
   readonly part:Exclude<TextPart,string>;readonly node:Structure|undefined;readonly asset:import('../graph/assets.ts').VisualAsset|undefined;readonly glyphs:ReturnType<typeof createGlyphPresentation>;
@@ -512,6 +509,19 @@ export function documentPresentation(read: () => World) {
       event.preventDefault();event.stopPropagation();
       activateDocumentFile(this.view,anchor);
     };
+    toggleMessageFold=(event:MouseEvent)=>{
+      const target=event.target instanceof Element?event.target.closest<HTMLButtonElement>('button[data-message-fold="true"]'):null;
+      if(!target||!this.view.dom.contains(target)||event.button!==0||event.altKey||event.shiftKey)return;
+      const from=Number(target.dataset.messageFrom);
+      if(!Number.isSafeInteger(from)||from<0)return;
+      event.preventDefault();event.stopPropagation();
+      if(this.collapsedMessages.has(from))this.collapsedMessages.delete(from);else this.collapsedMessages.add(from);
+      this.view.dispatch({effects:refreshDocumentGlyphs.of()});
+    };
+    preventMessageFoldSelection=(event:MouseEvent)=>{
+      const target=event.target instanceof Element?event.target.closest('button[data-message-fold="true"]'):null;
+      if(target&&this.view.dom.contains(target))event.preventDefault();
+    };
     readonly view:EditorView;
     constructor(view:EditorView){
       this.view=view;
@@ -519,8 +529,15 @@ export function documentPresentation(read: () => World) {
       // A focused link takes Enter before the editor's newline key binding.
       view.dom.addEventListener('keydown',this.openFocusedLink,true);
       view.dom.addEventListener('click',this.openFileLink,true);
+      view.dom.addEventListener('mousedown',this.preventMessageFoldSelection,true);
+      view.dom.addEventListener('click',this.toggleMessageFold,true);
     }
-    destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
+    destroy(){
+      this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);
+      this.view.dom.removeEventListener('click',this.openFileLink,true);
+      this.view.dom.removeEventListener('mousedown',this.preventMessageFoldSelection,true);
+      this.view.dom.removeEventListener('click',this.toggleMessageFold,true);
+    }
     update(update: import('@codemirror/view').ViewUpdate) {
       if(update.docChanged)this.collapsedMessages=new Set([...this.collapsedMessages].map(pos=>update.changes.mapPos(pos,1)));
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
@@ -545,10 +562,7 @@ export function documentPresentation(read: () => World) {
           if(match){
             roleLines.push(line);
             const foldable=match[1]==='You'||match[1]==='Builder',collapsed=foldable&&this.collapsedMessages.has(line.from);
-            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,foldable?()=>{
-              if(this.collapsedMessages.has(line.from))this.collapsedMessages.delete(line.from);else this.collapsedMessages.add(line.from);
-              this.view.dispatch({effects:refreshDocumentGlyphs.of()});
-            }:undefined)}).range(line.from,line.to));
+            ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,foldable?line.from:-1)}).range(line.from,line.to));
             if(collapsed){
               const range=collapsedRanges.find(value=>value.from===line.to+1);
               if(range)ranges.push(Decoration.replace({}).range(range.from,range.to));
