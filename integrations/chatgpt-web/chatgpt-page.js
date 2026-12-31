@@ -1640,7 +1640,12 @@
    const [first,second]=emptyActions;
    const mediaRoots=[];const before=contentBetween(promptLeaf,first),body=contentBetween(first,second,mediaRoots);
    between=body?.length??0;
-   if(before?.length===0&&singleReplyParts(body)&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,copy:second,text:body.join('\n\n'),mediaRoots});
+   // Some ChatGPT layouts repeat the user text in a presentation wrapper
+   // between its body and its own Copy action. Permit that one exact prompt
+   // echo, but never arbitrary intervening prose. The interval between the
+   // two newly-created actions must still contain one distinct reply body.
+   const promptOnlyGap=Array.isArray(before)&&before.length<=1&&before.every(part=>!normalized(part)||normalized(part)===normalized(textOf(promptLeaf)));
+   if(promptOnlyGap&&singleReplyParts(body)&&normalized(body[0])!==normalized(textOf(promptLeaf)))candidates.push({node:second,copy:second,text:body.join('\n\n'),mediaRoots});
   }
   return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
  }
@@ -2006,6 +2011,9 @@
   return {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies:new Set(visibleMatches(document,copySelector)),beforeActivity,activitySnapshotFailed,allowPlainFallback:before.length===0};
  }
  async function waitForReply(job,prompt,snapshot,attachments=[]){
+  // ChatGPT's idle composer and exact turn anchor are stronger completion
+  // signals than a long generic quiet period. Keep a brief render guard.
+  const REPLY_STABILITY_MS=350,COMPOSER_IDLE_SETTLE_MS=1200,REPLY_POLL_MS=150;
   let observer,activitySnapshotTimer;
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
@@ -2101,7 +2109,7 @@
     if(busy){sawGenerating=true;idleSince=0;}
     else if(sawGenerating&&(composerIdle()||job.stopRequested)){idleSince||=now;}
     else idleSince=0;
-    const composerFinished=Boolean(idleSince&&now-idleSince>=6000);
+    const composerFinished=Boolean(idleSince&&now-idleSince>=COMPOSER_IDLE_SETTLE_MS);
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(snapshot.adoptedLeaf&&plainUser&&lastUser&&(lastUser.node===plainUser||lastUser.node.contains(plainUser))&&matchesPrompt(lastUser,prompt,attachments)){ourUser=lastUser;plainUser=undefined;}
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -2193,7 +2201,7 @@
       // composer transition sustained for six seconds, plus a correlated body.
       if(result&&answer&&(ready||composerFinished)&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
        if(result!==stable){stable=result;stableAt=now;}
-       else if(now-stableAt>=2200){await completeReply(result,[answer.content]);return;}
+       else if(now-stableAt>=REPLY_STABILITY_MS){await completeReply(result,[answer.content]);return;}
       }else{stable='';stableAt=0;}
      }else{stable='';stableAt=0;}
     }else if(plainUser&&(users.length===0||snapshot.adoptedLeaf&&users.every(user=>Boolean(user.node.compareDocumentPosition(plainUser)&4)&&!user.node.contains(plainUser)))){
@@ -2236,7 +2244,7 @@
      // Require a stable, action-anchored final snapshot and revalidate the prompt.
      if(result&&!busy&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
       if(result!==stable){stable=result;stableAt=now;}
-      else if(now-stableAt>=1500){
+      else if(now-stableAt>=REPLY_STABILITY_MS){
        // Keep the exact user leaf pinned when the submitted turn first appears.
        // Reply content can echo a short prompt, including inside widgets.
        // Ignore matches in the independently action-correlated reply, but
@@ -2263,9 +2271,9 @@
     // Never leave an identified turn permanently busy after the native
     // composer has returned to its idle controls. Normal completion wins
     // above; if the final DOM cannot be correlated, retain streamed text.
-    if(job.stopRequested&&!busy&&idleSince&&now-idleSince>=6000&&job.lastText){await completeReply(job.lastText,[]);return;}
+    if(job.stopRequested&&!busy&&idleSince&&now-idleSince>=COMPOSER_IDLE_SETTLE_MS&&job.lastText){await completeReply(job.lastText,[]);return;}
     if(idleSince&&now-idleSince>=15000&&!stableAt)throw Error('ChatGPT finished, but Builder could not finalize its response. Received text was retained; use Current to recover the completed turn.');
-    await pause(500);
+    await pause(REPLY_POLL_MS);
    }
    observer?.disconnect();
    if(active===job)throw Error('Builder timed out waiting for completion. Check the actual ChatGPT tab before retrying.');

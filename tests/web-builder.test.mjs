@@ -203,10 +203,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(turnLayout==='plainHiddenInput'){const hidden=new FixtureTextarea();hidden.hidden=true;turn.children.push(hidden);hidden.parent=turn;}
    if(turnLayout==='plainComposerAfter'){const following=new FixtureTextarea();turn.children.push(following);following.parent=turn;}
    if(turnLayout==='plainEmpty'){answer.innerText='';}
-   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy'].includes(turnLayout)){
+   if(['plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy','plainBoundaryPromptEcho'].includes(turnLayout)){
     const children=[user,answer];if(turnLayout==='plainBoundaryExtra'){const extra=new FixtureNode('div');extra.innerText='unrelated extra message';children.push(extra);}
     user=new FixtureNode('div',{},children);turn=turnLayout==='plainBoundaryNoResponseCopy'?new FixtureNode('div'):toolbar;
-    if(turnLayout==='plainBoundaryStreaming'){
+    if(turnLayout==='plainBoundaryPromptEcho'){
+   const echo=new FixtureNode('div');echo.innerText=userText;user.children.splice(1,0,echo);echo.parent=user;
+  }
+  if(turnLayout==='plainBoundaryStreaming'){
      answer.innerText='Partial answer';toolbar.hidden=true;toolbar.children[0].hidden=true;
      const unrelated=new FixtureNode('button',{'aria-label':'Stop reading aloud'});root.children.push(unrelated);unrelated.parent=root;
      transientFinalize=()=>{answer.innerText='Partial answer, now complete.';if(echoPrompt){const echo=new FixtureNode('p');echo.innerText=userText;answer.children.push(echo);echo.parent=answer;}toolbar.hidden=false;toolbar.children[0].hidden=false;};
@@ -498,6 +501,15 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  const result=await done;
  return {result,sent,reports,focused,fileClicks,async activateFile(id,{remount=false,wrongBinding=false}={}){if(remount){const previous=root.querySelectorAll('button[aria-label="Download file"]')[0];const replacement=new FixtureNode('button',{'aria-label':'Download file'});replacement.click=()=>fileClicks.push('replacement');const parent=previous.parentElement;parent.children[parent.children.indexOf(previous)]=replacement;replacement.parent=parent;previous.isConnected=false;}listener({type:'omnium-sync-start',id:'file-binding',path:location.pathname},{id:'bridge'},reply=>assert.equal(reply.accepted,true));return new Promise(resolve=>listener({type:'omnium-file-action',fileId:id,binding:wrongBinding?'wrong':'file-binding',path:location.pathname},{id:'bridge'},resolve));},elapsed:clock-100_000,fileInput,uploadDraft,submittedPrompt,async removeActivity(){assert.equal(observerDisconnected,false,'completed activity observer should remain connected');const controls=root.querySelectorAll('button,[role="button"]');for(const node of controls){if(/Worked for|Searched|Searching/.test(node.innerText)){node.isConnected=false;node.hidden=true;}}mutationCallback([{type:'childList',target:root,addedNodes:[]}]);await Promise.resolve();await Promise.resolve();}};
 }
+test('completed ChatGPT responses are captured without a multi-second stability delay',async()=>{
+ const marked=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'turn'});
+ assert.equal(marked.result.type,'complete',marked.result.message);
+ assert.ok(marked.elapsed<=1000,'marked response capture took '+marked.elapsed+'ms');
+ const plain=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plain'});
+ assert.equal(plain.result.type,'complete',plain.result.message);
+ assert.ok(plain.elapsed<=1000,'plain response capture took '+plain.elapsed+'ms');
+});
+
 test('content script uploads real image and document Files through ChatGPT native file input before sending',async()=>{
  const files=[{name:'reference.png',data:'data:image/png;base64,AQID'},{name:'brief.pdf',data:'data:application/pdf;base64,BAUG'}];
  const result=await pageFixture({fields:[new FixtureTextarea()],attachments:files,fileUpload:true});
@@ -764,8 +776,10 @@ test('stable multiple unassociated Copy controls return diagnostics promptly wit
 });
 
 test('two empty action rows recover a single visible body between prompt Copy and response Copy',async()=>{
- const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary'});
- assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+ for(const turnLayout of ['plainBoundary','plainBoundaryPromptEcho']){
+  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout});
+  assert.equal(result.sent,1);assert.equal(result.result.type,'complete',result.result.message);assert.equal(result.result.text,'Done');
+ }
 });
 test('unmarked response completes when a native form mounts during streaming',async()=>{
  for(const formWidgets of ['textarea','copy']){
