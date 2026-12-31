@@ -9,6 +9,7 @@ import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,wo
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow,worldACMode,worldACLabelsEnabled,worldGeometryHaloWeight} from '../src/world/acGlow.ts';
 import {createSceneComposite} from '../src/world/composite.ts';
+import {nodeSpreadRadiance,nodeSpreadTuning} from '../src/world/nodeSpread.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint,paintWorldSpatialEmission,worldPaintConsumerInputs} from '../src/world/spatialMaterialPaint.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -556,4 +557,20 @@ test('enrolled atomic spheres retain authored native rim shape and matching sour
   spatial.applyGlow(material,false);assert.equal(native.uniforms.carrierGlow.value,.7);
   spatial.applyGlow(material,true);assert.equal(native.uniforms.carrierGlow.value,.7);
  }finally{material.dispose();mask.dispose();}
+});
+
+test('node spread preserves uniform and proportional light through filtering before display response',()=>{
+ const max={...DEFAULT_AC_GLOW,uniform:32,spread:180};
+ for(const stops of [0,12,22]){
+  const [gain,uniform,,restore]=nodeSpreadRadiance({...max,stops});
+  assert.ok(gain<=1&&uniform<=1);
+  // A thin cyan shell with 1% filtered coverage must retain the full gain.
+  assert.equal((gain*.5+uniform)*.01*restore,(2**stops*.5+32)*.01);
+ }
+ assert.equal(nodeSpreadRadiance({...max,cap:true})[3],1);
+ assert.equal(nodeSpreadRadiance({...max,textAccumulationLimit:0})[3],0);
+ for(const distribution of [-1,1]){
+  const [inner,outer,blend]=nodeSpreadTuning(180,distribution,.25);
+  assert.ok(inner>0&&outer>inner&&blend>0&&blend<1);
+ }
 });

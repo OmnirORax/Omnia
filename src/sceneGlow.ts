@@ -69,7 +69,7 @@ export class SceneGlow extends Pass {
       this.target=new THREE.WebGLRenderTarget(w,h,{count:2,type:THREE.HalfFloatType});
       const texture=this.target.textures[1];
       texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;
-      this.spread.bindMix(this.mix,texture,()=>this.legacyStrength);
+      this.spread.bindMix(this.mix,texture);
       // The final mix reads the composite directly. Unreal's redundant copy
       // back into its input would write over the second attachment.
       this.bloom.blendMaterial.visible=false;

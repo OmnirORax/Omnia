@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {acHueShift,acHueSourceGLSL,acRawHueStrength,acTextEmissionEnabled,type ACGlowSettings} from '../properties/uiEmission.ts';
-import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
+import {acSourceGLSL,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 
 // Two nested, linearly reconstructed footprints. Only the diffuse light uses
@@ -9,7 +9,15 @@ import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 export function nodeSpreadTuning(spread:number,distribution:number,ratio:number){
  const radius=spread*ratio;
  return [sigmaToMipmapLod(radius/6,9),sigmaToMipmapLod(radius/2,9),
-  (distribution+1)/2,Math.min(1,radius)] as const;
+  // Retain both the inner falloff and the broad tail at either extreme.
+  0.5+0.3*distribution,Math.min(1,radius)] as const;
+}
+
+// Keep the source in half-float range even at 22 stops. Undo this common
+// scale after filtering. An explicit AC source cap still applies before blur.
+export function nodeSpreadRadiance(g:ACGlowSettings){
+ const gain=2**g.stops,scale=g.cap?1:Math.max(1,gain,g.uniform);
+ return [gain/scale,g.uniform/scale,g.highlight,scale*Math.min(1,g.textAccumulationLimit??1)] as const;
 }
 
 export function createNodeSpread(){
@@ -22,17 +30,19 @@ export function createNodeSpread(){
    active=!!g&&acTextEmissionEnabled(g)&&g.spread>0;
    if(!g||!active){footprint.value.set(0,0,0,0);return;}
    footprint.value.set(...nodeSpreadTuning(g.spread,g.distribution,ratio));
-   tuning.value.set(2**g.stops,g.uniform,g.highlight,g.textAccumulationLimit??1);
+   tuning.value.set(...nodeSpreadRadiance(g));
    hue.value.set(acRawHueStrength(g),acHueShift(g));cap.value=g.cap;
   },
-  bindMix(mix:T.ShaderMaterial,texture:T.Texture,strength:()=>number){
+  bindMix(mix:T.ShaderMaterial,texture:T.Texture){
    light.value=texture;
-   Object.assign(mix.uniforms,{nodeLight:light,nodeFootprint:footprint,nodeStrength:{get value(){return strength();}}});
-   mix.fragmentShader='uniform float nodeStrength;uniform sampler2D nodeLight;uniform vec4 nodeFootprint;\n'+mix.fragmentShader.replace('gl_FragColor=vec4(center.rgb+',`
+   Object.assign(mix.uniforms,{nodeLight:light,nodeFootprint:footprint,nodeTuning:tuning});
+   mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+'float uiPeak(vec3 c){return max(c.r,max(c.g,c.b));}'+acEmissionCompositeGLSL+
+    'uniform vec4 nodeTuning;uniform sampler2D nodeLight;uniform vec4 nodeFootprint;\n'+mix.fragmentShader.replace('gl_FragColor=vec4(center.rgb+',`
     if(nodeFootprint.w>0.0){
      vec3 nearLight=textureLod(nodeLight,uv0,nodeFootprint.x).rgb;
      vec3 farLight=textureLod(nodeLight,uv0,nodeFootprint.y).rgb;
-     center.rgb+=mix(nearLight,farLight,nodeFootprint.z)*nodeFootprint.w*nodeStrength;
+     vec3 radiance=mix(nearLight,farLight,nodeFootprint.z)*nodeFootprint.w*nodeTuning.w;
+     center.rgb+=acResponse(radiance,nodeTuning.z);
     }
     gl_FragColor=vec4(center.rgb+`);
    mix.needsUpdate=true;
@@ -53,21 +63,17 @@ export function createNodeSpread(){
     Object.assign(shader.uniforms,{nodeWeight:weight,nodeTuning:tuning,nodeHue:hue,nodeCap:cap});
     // Namespace the shared AC functions because a spatial mask also binds
     // wallpaper color conversion. A negative weight selects the original mask.
-    const math=(SCENE_COLOR_SPACE_GLSL+acHueSourceGLSL+acEmissionCompositeGLSL)
-     .replaceAll('displayColour','nodeDisplay').replaceAll('linearColour','nodeLinear')
-     .replaceAll('uiPeak','nodePeak');
+    const math=(SCENE_COLOR_SPACE_GLSL+acHueSourceGLSL+acSourceGLSL)
+     .replaceAll('displayColour','nodeDisplay').replaceAll('linearColour','nodeLinear');
     shader.fragmentShader=`layout(location=1) out vec4 nodeEmission;
      uniform float nodeWeight;uniform vec4 nodeTuning;uniform vec2 nodeHue;uniform bool nodeCap;
-     float nodePeak(vec3 c){return max(c.r,max(c.g,c.b));}
      ${math}
      ${shader.fragmentShader.slice(0,end)}
      nodeEmission=vec4(0.0,0.0,0.0,gl_FragColor.a);
      if(nodeWeight>=0.0){
       vec3 ink=nodeLinear(acHueSource(nodeDisplay(max(gl_FragColor.rgb,vec3(0.0))),nodeHue.x,nodeHue.y));
       vec3 emitted=acSource(ink,nodeTuning.x,nodeTuning.y,nodeCap);
-      // Compress before filtering so a high stop setting cannot turn every
-      // partially covered source texel into an opaque square.
-      nodeEmission.rgb=acResponse(emitted,nodeTuning.z)*nodeWeight*min(1.0,nodeTuning.w);
+      nodeEmission.rgb=emitted*nodeWeight;
       gl_FragColor.rgb=vec3(0.0);
      }
      ${shader.fragmentShader.slice(end)}`;
