@@ -13,7 +13,8 @@ export function createBuilderTitles(){
     title:(id:string)=>titles.get(id)??'',
     caption(id:string,name:string){
       const title=titles.get(id);
-      return title?(name.trim()?name+'\n'+title:title):name;
+      if(!title||name.trim()===title)return name;
+      return name.trim()?name+'\n'+title:title;
     },
     clear(){const ids=[...titles.keys()];titles.clear();if(ids.length)for(const notify of listeners)notify(ids);},
     subscribe(listener:(ids:readonly string[])=>void){listeners.add(listener);return ()=>listeners.delete(listener);}

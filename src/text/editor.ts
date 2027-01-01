@@ -156,18 +156,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let creatingBuilderTab=false,builderNewTabPending=false,branchPending=false;
   const chatSubtitle=document.createElement('span');chatSubtitle.className='document-chat-subtitle';chatSubtitle.dir='auto';
   let documentName=actual.label?.trim()||'';
+  let inheritNodeName=false;
   function renamePairedChat(event:MouseEvent){
     if(!builderLinked||!builderConversationTitle)return;
     event.preventDefault();event.stopPropagation();
     const title=window.prompt('Rename ChatGPT chat',builderConversationTitle)?.trim();
     if(!title||title===builderConversationTitle)return;
     if(title.length>200){feedback('Chat titles can contain up to 200 characters.');return;}
+    inheritNodeName=false;
     if(!renameBuilderChat(builderDocumentId,title))feedback('Reconnect the ChatGPT tab to rename it.');
   }
   function syncDocumentHeading(){
     const chatName=builderTitles.title(builderDocumentId);
     view.setTitle(documentName||chatName||'Document');
-    const subtitle=documentName?chatName:'';
+    const subtitle=documentName&&documentName!==chatName?chatName:'';
     if(chatSubtitle.textContent!==subtitle)chatSubtitle.textContent=subtitle;
   }
   const builderTabRoot=document.createElement('span'),builderTabSelect=document.createElement('select');builderTabRoot.append(builderSyncButton,builderTabSelect);
@@ -1020,6 +1022,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     (view.root.hasAttribute('data-front-document')||view.root.contains(document.activeElement));
   function acknowledgeReply(){if(viewingReply())builderUnread.open(builderDocumentId);}
   function completedReply(){
+    // A new chat has no saved sidebar entry until the first turn.
+    if(inheritNodeName){
+      inheritNodeName=false;
+      if(documentName&&documentName!==builderConversationTitle){
+        if(documentName.length>200)feedback('Node name exceeds the 200-character ChatGPT title limit.');
+        else if(!builderLinked||!renameBuilderChat(builderDocumentId,documentName))feedback('Reconnect the ChatGPT tab to rename it.');
+      }
+    }
     const closed=closePending||view.root.hidden||!view.root.isConnected;
     builderUnread.complete(builderDocumentId,!closed&&viewingReply(),closed?undefined:paintUnread);
   }
@@ -1135,7 +1145,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const edge=view.root.querySelector(':scope > .panel-edge')!;
     edge.append(chatSubtitle);
     edge.addEventListener('contextmenu',event=>{
-      const target=documentName?chatSubtitle:edge.querySelector('span');
+      const target=chatSubtitle.textContent?chatSubtitle:edge.querySelector('span');
       if(event.target===target)renamePairedChat(event as MouseEvent);
     });
     view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
@@ -1174,7 +1184,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     try{
       const targetId=await createBuilderTab(builderDocumentId,mode,detail=>{if(view.root.isConnected)recordBuilderDiagnostic('APP temporary-chat '+detail);});
       if(request!==tabMenuRequest||!view.root.isConnected||!isBuilder()||chatting||builderRunning||managedDelta)return;
-      unlinkBuilder(false,true);builderNewTabPending=true;linkBuilder(true,targetId,2);
+      unlinkBuilder(false,true);builderNewTabPending=true;
+      inheritNodeName=mode==='regular'&&!!documentName;
+      linkBuilder(true,targetId,2);
     }catch(error){if(view.root.isConnected){const message=error instanceof Error?error.message:String(error);recordBuilderDiagnostic('APP create-chat '+mode+' failed: '+message);feedback(message);}}
     finally{creatingBuilderTab=false;if(view.root.isConnected)updateControls();}
   };
@@ -1374,7 +1386,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   try{historyOwnership=readBuilderHistoryOwnership(sessionStorage.getItem(historyOwnershipKey));}catch{}
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.disabled=true;}
-    if(!preserveIntent){reloadCheckUntil=0;builderTitles.set(builderDocumentId,'');builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
+    if(!preserveIntent){inheritNodeName=false;reloadCheckUntil=0;builderTitles.set(builderDocumentId,'');builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=resumeHistoryImport=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
     // The subscribed native stream and the outbound task port are separate.
     // Explicit unlink detaches both immediately, retaining only received text.

@@ -59,3 +59,12 @@ test('rename edits only the linked sidebar row and stops on navigation or lost c
   await assert.rejects(context.rename({...request,title:'Unconfirmed'}),/confirm/);
   assert.equal(row.textContent,'New');
 });
+
+test('matching chat and node names share one caption until independently renamed',()=>{
+  const titles=createBuilderTitles();
+  titles.set('a','Atlas');
+  assert.equal(titles.caption('a','Atlas'),'Atlas');
+  assert.equal(titles.title('a'),'Atlas');
+  titles.set('a','Details');
+  assert.equal(titles.caption('a','Atlas'),'Atlas\nDetails');
+});
