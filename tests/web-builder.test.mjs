@@ -4021,3 +4021,48 @@ test('native older GET keeps every eligible query byte except before across succ
   assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|foo|bar|second|%2f|https:/);
  }
 });
+
+test('requested reload carries only same-chat successful page settings and uses a fresh cursor',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['native','initial','duplicate','wrong','failed','invalid','stale']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
+  const query='?before=stale&num_turns=12&include_has_versions=false&unrelated=private'+(mode==='duplicate'?'&num_turns=9':'');
+  const entry={name:(mode==='wrong'?base+'2':base)+'/messages'+query,initiatorType:'fetch',responseStatus:mode==='failed'?404:200};
+  const old={location,URL,performance:{getEntriesByType:()=>mode==='initial'?[]:[entry]}};
+  runInNewContext(read('history-timing'),old);
+  let stamp;
+  const historyCheck={mode:'reload',location:{...location,reload(){}},__omniumOlderSettings:old.__omniumOlderSettings,
+   sessionStorage:{setItem(key,value){stamp=value;}}};
+  const reply=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+  assert.equal(reply.reloading,true);
+  assert.doesNotMatch(stamp,/stale|private|unrelated|before/);
+  const marker=JSON.parse(stamp);
+  if(mode==='invalid')marker.settings.versions='false&extra=private';
+  if(mode==='stale')marker.path='/c/other';
+  const calls=[];
+  const native=async(url,opts)=>{
+   if(opts)calls.push(url);
+   const n=opts?1:2;
+   const page={messages:[{id:String(n),create_time:n,parent:n===1?null:'1',role:'user',content:'private'}],
+    current_node:'2',page_info:{start_cursor:opts?'root':'fresh',end_cursor:'hidden',has_previous_page:!opts,has_next_page:!!opts}};
+   return Object.defineProperty(new Response(JSON.stringify(page),{headers:{'content-type':'application/json'}}),'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout,
+   Date:{now:()=>marker.at+5},sessionStorage:{getItem:()=>JSON.stringify(marker),removeItem(){stamp=null;}}};
+  runInNewContext(read('history-reload'),env);runInNewContext(read('history-original'),env);
+  assert.equal(stamp,null);
+  if(mode==='stale'){assert.equal(window.fetch,native);continue;}
+  const info=window[Object.getOwnPropertySymbols(window)[0]];
+  await window.fetch(base+'?num_turns=5&include_has_versions=true&unrelated=private');await info.pending;
+  assert.equal(calls.length,0);
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>
+   !request.snapshot?info.latest:request.advance?info.advance():info.snapshot()}}};
+  runInNewContext(read('history-timing'),timing);
+  await timing.__omniumRefreshHistory('test');
+  const expected=mode==='native'?'12&include_has_versions=false':'5&include_has_versions=true';
+  assert.deepEqual(calls,[base+'/messages?before=fresh&num_turns='+expected],mode);
+  const summary=timing.__omniumHistoryTiming('test').comparisonReport;
+  assert.match(summary,/2 contributing pages · 2 entries · oldest page · root reached/);
+  assert.doesNotMatch(summary,/private|fresh|stale|false|true/);
+ }
+});

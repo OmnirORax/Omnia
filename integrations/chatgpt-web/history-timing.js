@@ -68,6 +68,12 @@
      (typeof value.stop==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.stop)?' · '+value.stop:value.oldest===true?' · oldest page':value.more?' · more pages':'');
     original+=' · '+comparisonReport;
    }
+   if(!comparisonReport&&['native','initial','partial'].includes(value.settingsSource)&&value.forwarded){
+    const status=typeof value.stop==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.stop)?value.stop:
+     value.oldest===true?'oldest page':value.stop?'stopped':value.more?'more pages':'incomplete';
+    comparisonReport='settings '+value.settingsSource+' · '+number(value.forwarded)+' attempted · '+number(value.distinct)+' contributing pages · '+number(value.count)+' entries · '+status+
+     (['selected','single tip'].includes(value.branch)?' · root reached':' · branch unverified');
+   }
    if(value.oldest===true)original+=' · oldest page reported';
    for(const [label,keys] of [['query',value.queryFields],['page',value.pageFields]]){
     if(!Array.isArray(keys))continue;
@@ -166,6 +172,19 @@
    }catch{}
   }
  }
+ // Only the two observed pagination settings may cross a requested reload.
+ // Read from the same chat's successful older pages, even after reinjection.
+ globalThis.__omniumOlderSettings=expected=>{
+  if(!expected||expected!==chatId())return;
+  const reads=globalThis.__omniumHistoryTiming(expected)?.reads||[];
+  for(const read of reads.filter(item=>item.route==='backend-api/conversations/:chat/messages').sort((a,b)=>b.at-a.at)){
+   const params=new URL(read.search,location.origin).searchParams;
+   const turns=params.getAll('num_turns'),versions=params.getAll('include_has_versions');
+   if(params.getAll('before').length===1&&params.get('before')&&turns.length===1&&versions.length===1&&
+      /^(?:[1-9]|[1-9][0-9]|100)$/.test(turns[0])&&/^(?:true|false|0|1)$/.test(versions[0]))
+    return {turns:turns[0],versions:versions[0]};
+  }
+ };
  const early=counts();
  let observer,full=false;
  globalThis.__omniumHistoryTiming=expected=>{

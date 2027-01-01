@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v90';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v91';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -4393,7 +4393,9 @@
     const blockers=reloadBlockers();
     if(blockers.length){respond({message:'Reload skipped · '+blockers.join(' · ')});return;}
     try{
-     sessionStorage.setItem('omnium-history-reload',JSON.stringify({at:Date.now(),path:location.pathname}));
+     const chatId=message.path.split('/').filter(Boolean).pop();
+     const settings=globalThis.__omniumOlderSettings?.(chatId);
+     sessionStorage.setItem('omnium-history-reload',JSON.stringify({at:Date.now(),path:location.pathname,settings}));
      checkingReload=true;
      location.reload();
      respond({reloading:true});

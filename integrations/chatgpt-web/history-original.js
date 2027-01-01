@@ -5,7 +5,7 @@
  delete window[flag];
  const key='omnium-history-reload';
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
- let early=false,explicit=false;
+ let early=false,explicit=false,reloadSettings,settingsSource;
  if(preload)try{
   const raw=sessionStorage.getItem(key);
   if(raw!==null)sessionStorage.removeItem(key);
@@ -15,11 +15,14 @@
   // explicit, matching reload may proceed without Chrome's reload signal.
   if(age>=0&&age<30000){
    explicit=marker?.path===path&&Number.isSafeInteger(marker.at);
+   if(explicit&&typeof marker.settings?.turns==='string'&&typeof marker.settings.versions==='string'&&
+      /^(?:[1-9]|[1-9][0-9]|100)$/.test(marker.settings.turns)&&/^(?:true|false|0|1)$/.test(marker.settings.versions))
+    reloadSettings=marker.settings;
    early=explicit||(Number.isSafeInteger(marker)&&performance.getEntriesByType('navigation')[0]?.type==='reload');
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v90');
+ const slot=Symbol.for('omnium.original.history.v91');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -49,7 +52,7 @@
   function finish(result){
    if(done)return;
    const current=location.pathname===path;
-   const summary=result&&current?{...result,overlapping,started:info.started,early,explicit,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
+   const summary=result&&current?{...result,settingsSource,overlapping,started:info.started,early,explicit,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
    if(summary?.pages&&failedStatus&&!comparison)summary.stop=failedStatus;
    if(summary?.pages||!info.latest)info.latest=summary;
    else if(summary)info.latest.stop=summary.state;
@@ -153,9 +156,18 @@
       const previous=new URL(url.pathname+'/messages',location.origin);
       previous.searchParams.set('before',cursor);
       const sizesFound=[...url.searchParams].filter(([key,value])=>pageSize(key,value));
-      if(sizesFound.length===1&&url.searchParams.getAll(sizesFound[0][0]).length===1){
+      if(reloadSettings){
+       previous.searchParams.set('num_turns',reloadSettings.turns);
+       previous.searchParams.set('include_has_versions',reloadSettings.versions);
+       settingsSource='native';
+      }else if(sizesFound.length===1&&url.searchParams.getAll(sizesFound[0][0]).length===1){
        previous.searchParams.set(...sizesFound[0]);
        result.pageSizeField=sizesFound[0][0];
+       const versions=url.searchParams.getAll('include_has_versions');
+       if(versions.length===1&&/^(?:true|false|0|1)$/.test(versions[0])){
+        previous.searchParams.set('include_has_versions',versions[0]);
+        settingsSource='initial';
+       }else settingsSource='partial';
       }
       result.transition='proposed';result.cursorField='before';
       return {href:previous.href,relation:'previous'};
