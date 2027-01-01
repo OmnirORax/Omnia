@@ -3684,7 +3684,7 @@ test('overlapping native history reads keep arrival order and capture an older s
 test('fresh history reload is explicit, guarded and keeps the selected chat',async()=>{
  const blocked={namedStop:'Stop control visible',namedAttachment:'Remove control detected',draft:'unsent draft',busy:'Stop control visible',missing:'composer controls unverified',
   attachment:'Remove control detected',unverified:'composer controls unverified',file:'file selected',voice:'voice session active',
-  both:'unsent draft · Remove control detected',ambiguous:'composer missing or ambiguous'};
+  both:'unsent draft (textarea, Send enabled) · Remove control detected',ambiguous:'composer missing or ambiguous'};
  for(const mode of ['idle','named','namedVoice','namedHistory',...Object.keys(blocked)]){
   let reloads=0,armed=false;
   const named=['named','namedVoice','namedHistory','namedStop','namedAttachment','unverified'].includes(mode);
@@ -3819,4 +3819,25 @@ test('working Builder sends a follow-up once, keeps capture and never clicks Sto
  send.click=()=>{};
  await assert.rejects(context.follow({...request,prompt:'Unconfirmed'}),/unconfirmed/);
  assert.equal(box.value,'Unconfirmed');
+});
+
+test('reload distinguishes inline predictions from accepted text and mixed drafts',async()=>{
+ for(const mode of ['widget','marked','accepted','prefix','unknown','nested','enabled','styled']){
+  const attrs=mode==='marked'?{'data-ghost-text':'','contenteditable':'false'}:
+   mode==='unknown'?{'contenteditable':'false'}:mode==='styled'?{class:'ghost-text'}:
+   {class:'ProseMirror-widget','contenteditable':'false','aria-hidden':'true'};
+  const hint=new FixtureNode('span',attrs,mode==='nested'?[new FixtureNode('span',{contenteditable:'true'})]:[]);
+  hint.innerText='private prediction';
+  const paragraph=new FixtureNode('p',{},mode==='accepted'?[]:[hint]);
+  if(mode==='accepted')paragraph.innerText=hint.innerText;
+  if(mode==='prefix')paragraph.innerText='private prefix';
+  const box=new FixtureNode('div',{id:'prompt-textarea',contenteditable:'true'},[paragraph]);
+  let reloads=0;
+  const historyCheck={mode:'reload',location:{origin:'https://chatgpt.com',pathname:'/c/test',reload(){reloads++;}},
+   sessionStorage:{setItem(){}}};
+  const reply=await pageFixture({fields:[box],historyCheck,sendAttrs:mode==='enabled'?{'data-testid':'send-button'}:{'aria-label':'Start voice mode'},manualMode:'import',importScope:'live'});
+  const safe=['widget','marked'].includes(mode);
+  assert.equal(reloads,safe?1:0,mode+' '+reply.message);
+  if(!safe){assert.match(reply.message,/unsent draft/);assert.doesNotMatch(reply.message,/private/);}
+ }
 });

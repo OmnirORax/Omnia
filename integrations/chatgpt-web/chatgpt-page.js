@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v83';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v84';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -2508,7 +2508,17 @@
  }
  // Read logical lines, not innerText's extra spacing between paragraphs.
  // Marks (e.g. highlighted links) can split a line into many inline nodes.
- function draftText(box){
+ // Predictions can be rendered inside the editor as non-editable decorations.
+ // Never infer that ordinary editable text is a prediction from its appearance.
+ function predictionDecoration(node){
+  if(!node.matches('span,div')||node.querySelector('[contenteditable="true"],[contenteditable="plaintext-only"],input,textarea,img,a,button'))return false;
+  const widget=node.matches('.ProseMirror-widget');
+  const inert=node.getAttribute('contenteditable')==='false';
+  const hidden=node.getAttribute('aria-hidden')==='true';
+  const marked=node.matches('[data-ghost-text],[data-testid="ghost-text"],[data-testid="composer-suggestion"],.ghost-text,.inline-suggestion');
+  return (marked&&(inert||hidden&&widget))||(widget&&inert&&hidden);
+ }
+ function draftText(box,ignorePredictions=false){
   if(box instanceof HTMLTextAreaElement)return box.value;
   if(!box.children.length)return textOf(box);
   function read(parent){
@@ -2518,6 +2528,7 @@
     if(child.nodeType===3){inline+=child.nodeValue;continue;}
     if(child.nodeType===8)continue;
     if(child.nodeType!==1)return;
+    if(ignorePredictions&&predictionDecoration(child))continue;
     const tag=child.tagName;
     if(tag==='BR'){
      if(!child.matches('.ProseMirror-trailingBreak')&&parent.childNodes.length>1)inline+='\n';
@@ -4351,7 +4362,15 @@
     }
    }
    if(!verified)blockers.push('composer controls unverified');
-   if(draftText(box).trim())blockers.push('unsent draft');
+   if(draftText(box).trim()){
+    const send=sendButton(box);
+    const enabled=send&&!sendDisabled(send);
+    if(enabled||draftText(box,true).trim()){
+     const kind=box instanceof HTMLTextAreaElement?'textarea':box.querySelector('.ProseMirror-widget')?'widget':
+      box.querySelector('[contenteditable="false"]')?'noneditable':box.querySelector('[aria-hidden="true"]')?'hidden':'editable';
+     blockers.push('unsent draft ('+kind+', '+(enabled?'Send enabled':'no enabled Send')+')');
+    }
+   }
    if(attachmentChipCount(box))blockers.push('Remove control detected');
   }
   if([...document.querySelectorAll('input[type="file"]')].some(input=>input.files?.length))blockers.push('file selected');
