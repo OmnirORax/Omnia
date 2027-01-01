@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {builderResponseRanges,builderHistoryInsertions,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn} from '../src/text/builderResponseActions.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue,responseWidgetContentChange,responseWidgetContentChanges} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
@@ -208,7 +208,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false,lateReply,responseAction,importScope,virtualHistory=false,nativeToolbar=false}){
+async function pageFixture({historyCheck,fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false,lateReply,responseAction,importScope,virtualHistory=false,nativeToolbar=false}){
  const fileClicks=[];let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -541,7 +541,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(message.type==='omnium-visualization-request'&&widgets==='history-loading'&&reports.filter(m=>m.type===message.type).length===1)return Promise.resolve({error:'frame-missing'});
     if(message.type==='omnium-visualization-request')return Promise.resolve({documentId:'nested',text:'Remote playground',bound:0});
     if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   location,URL,crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
+   location,URL,...(historyCheck?{performance:historyCheck.performance,fetch:historyCheck.fetch,AbortSignal,TextDecoder}:{}),crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
@@ -573,6 +573,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(transientStop)transientStop.click=()=>{stopped++;transientStop.hidden=true;};
   const reply=await new Promise(resolve=>listener({type:'omnium-sync-start',id:'binding',path:location.pathname,adoptRunning:true,importScope},{id:'bridge'},resolve));
   assert.equal(reply.accepted,true);const history=reply.history;
+  if(historyCheck)return new Promise(resolve=>listener({type:'omnium-history-check',binding:'binding',path:location.pathname},{id:'bridge'},resolve));
   if(widgets?.historyAction)return widgets.historyAction(history,mainWindow,message=>new Promise(resolve=>listener({type:'omnium-widget-action',binding:'binding',path:location.pathname,...message},{id:'bridge'},resolve)));
   if(manualMode==='import-detach'){
    const call=message=>{let response;listener(message,{id:'bridge'},value=>response=value);return response;};
@@ -1648,6 +1649,9 @@ test('document import scope and native Stop use the existing document link port'
   close=subscribeBuilder(e=>events.push(e),undefined,'doc',true,2,'all');await Promise.resolve();
   assert.equal(fake.sent[0].importScope,'all');
   fake.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,connectionLabel:'2'});
+  assert.equal(checkBuilderHistory('doc'),true);assert.deepEqual(fake.sent.at(-1),{type:'history-check'});
+  fake.receive({type:'history-check-result',message:'root reached'});
+  assert.equal(events.at(-1).message,'root reached');
   assert.equal(importBuilderHistory('doc',5),true);assert.deepEqual(fake.sent.at(-1),{type:'history-import',importScope:5});
   fake.receive({type:'history-import',turns:[{prompt:'old',response:'old answer'},{prompt:'invalid'}],partial:false,diagnostic:'count=1'});
   fake.receive({type:'manual-start',id:'native'});
@@ -1685,6 +1689,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
      await handlers.report({id:'adopted',binding:pageBinding,type:'progress',phase:'identified',prompt:'current',path:'/'},{url:targetTab.url,tab:{id:2}});
      return {accepted:true,history:[{prompt:'older',response:'answer'}]};
     }
+    if(message.type==='omnium-history-check'){assert.equal(message.binding,pageBinding);return {message:'check complete'};}
     if(message.type==='omnium-history-import'){assert.equal(message.id,pageBinding);return {accepted:true,history:[{prompt:'explicit',response:'imported'},null],historyDiagnostic:{users:1}};}
     if(message.type==='omnium-native-state'||message.type==='omnium-native-stop'){
      assert.equal(message.binding,pageBinding);return {accepted:true,busy:message.type==='omnium-native-state',idle:message.type==='omnium-native-stop',usage:{fiveHour:49,weekly:33}};
@@ -1707,6 +1712,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
   await handlers.bind({type:'native-stop'});
   assert.equal(linkMessages.at(-1).busy,false);
   assert.equal(linkMessages.at(-1).idle,true);
+  await handlers.bind({type:'history-check'});assert.equal(linkMessages.at(-1).message,'check complete');
   await handlers.bind({type:'history-import',importScope:1});assert.equal(linkMessages.at(-1).turns[0].response,'imported');assert.match(linkMessages.at(-1).diagnostic,/received/);assert.equal(linkMessages.at(-1).partial,true);
   assert.ok(!tabMessages.some(m=>m.type==='omnium-sync-stop'));
   assert.equal(tabMessages.find(m=>m.type==='omnium-sync-start').adoptRunning,true);
@@ -3222,4 +3228,30 @@ test('playground buttons keep their visible glyph, accessible name and both side
  const reply=await call('action',{action:'activate',widgetId:states.at(-1).id});
  assert.equal(reply.accepted,true);
  assert.deepEqual(read(reply.content.after).slice(-2).map(w=>[w.label,w.selected]),[['Small',false],['Large',true]]);
+});
+
+test('direct history check only reads the linked observed resource and returns active branch counts',async()=>{
+ const url='https://chatgpt.com/backend-api/conversation/test';
+ const node=(parent,role)=>({parent,message:{author:{role},content:{parts:['private text']}}});
+ for(const mode of ['ok','denied','missing','cycle','other','unobserved']){
+  const mapping={root:{parent:null},u:node('root','user'),a:node('u','assistant'),unused:node('u','assistant'),last:node('a','user')};
+  if(mode==='missing')delete mapping.a;
+  if(mode==='cycle')mapping.u.parent='last';
+  const resources=[url+'-different',url.replace('chatgpt.com','example.org'),url+'?sensitive=value'];
+  if(mode!=='unobserved')resources.push(url);
+  const calls=[];
+  const historyCheck={
+   performance:{getEntriesByType:()=>resources.map(name=>({name,initiatorType:'fetch'}))},
+   fetch:async(name,init)=>{
+    calls.push({name,init});
+    if(mode==='denied')return new Response('private text',{status:401});
+    return Response.json({conversation_id:mode==='other'?'different':'test',current_node:'last',mapping});
+   }
+  };
+  const result=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+  assert.equal(calls.length,mode==='unobserved'?0:1);
+  if(calls.length){assert.equal(calls[0].name,url);assert.equal(calls[0].init.redirect,'error');assert.equal(calls[0].init.mode,'same-origin');}
+  assert.doesNotMatch(JSON.stringify(result),/private text|sensitive|https:/);
+  assert.match(result.message,({ok:/root reached · 2 prompts · 1 replies/,denied:/HTTP 401/,missing:/incomplete branch/,cycle:/incomplete branch/,other:/unsupported response/,unobserved:/no matching request/})[mode]);
+ }
 });

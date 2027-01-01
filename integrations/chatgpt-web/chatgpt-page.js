@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v58';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v59';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3345,6 +3345,60 @@
   for(let n=Math.min(a.length,b.length);n>0;n--)if(a.slice(-n).every((key,i)=>same(key,b[i])))return [...earlier,...later.slice(n)];
   return [...earlier,...later];
  }
+ // Explicit, read-only feasibility check. Resource Timing exposes names,
+ // not bodies. Only repeat an observed same-origin conversation read.
+ function summarizeHistorySource(data,id){
+  const nodes=data?.mapping;
+  if((data?.conversation_id??data?.id)!==id||!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof data.current_node!=='string')return 'unsupported response';
+  const seen=new Set();
+  let key=data.current_node,users=0,answers=0,other=0;
+  while(key!==null){
+   if(typeof key!=='string'||seen.has(key)||!Object.hasOwn(nodes,key)||!nodes[key])return 'incomplete branch';
+   seen.add(key);
+   const {message,parent}=nodes[key];
+   if(message&&!message.metadata?.is_visually_hidden_from_conversation){
+    const role=message.author?.role;
+    if(role==='user')users++;
+    else if(role==='assistant'&&(!message.recipient||message.recipient==='all')&&(!message.channel||message.channel==='final'))answers++;
+    else other++;
+   }
+   key=parent;
+  }
+  return 'root reached · '+users+' prompts · '+answers+' replies · '+other+' other nodes';
+ }
+ async function checkHistorySource(binding,path){
+  const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
+  const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
+  if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
+  const resources=performance.getEntriesByType('resource').filter(item=>item.initiatorType==='fetch'||item.initiatorType==='xmlhttprequest');
+  const match=resources.find(item=>{
+   try{
+    const url=new URL(item.name);
+    return url.origin===location.origin&&!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/backend-api/conversation/'+id;
+   }catch{return false;}
+  });
+  const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
+  const suffix=' · '+mounted+' mounted prompts';
+  if(!match)return 'no matching request in resource timing'+suffix;
+  const signal=AbortSignal.timeout(10000);
+  try{
+   const response=await fetch(match.name,{mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+   if(!current())return 'link changed';
+   if(!response.ok)return 'HTTP '+response.status+suffix;
+   if(!response.headers.get('content-type')?.includes('application/json')||!response.body)return 'non-JSON response'+suffix;
+   const reader=response.body.getReader(),decoder=new TextDecoder();
+   let size=0,json='';
+   for(;;){
+    const {value,done}=await reader.read();
+    if(done)break;
+    size+=value.byteLength;
+    if(!current()||size>16*1024*1024){void reader.cancel();return current()?'over 16 MiB limit':'link changed';}
+    json+=decoder.decode(value,{stream:true});
+   }
+   if(!current())return 'link changed';
+   return summarizeHistorySource(JSON.parse(json+decoder.decode()),id)+suffix;
+  }catch{return signal.aborted?'timed out':'read failed'+suffix;}
+ }
  function conversationScroller(){
   const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];
   for(let node=anchor?.parentElement;node;node=node.parentElement){
@@ -3978,6 +4032,14 @@
    void configureTemporaryChat(message.mode).then(mode=>respond({accepted:true,mode}),error=>respond({accepted:false,error:error?.message||String(error),diagnostic:temporaryControlDiagnostic()}));return true;
   }
   if(message?.type==='omnium-page-ready'){respond({bridge:true,bridgeRevision:PAGE_BRIDGE_REVISION,binding:sync?.id,path:conversation(),activeJobId:active?.id,completedJobId:activityJob?.completed?activityJob.id:undefined,voiceActive:Boolean(voiceExit())});return;}
+  if(message?.type==='omnium-history-check'){
+   if(!sync||sync.id!==message.binding||sync.path!==message.path||sync.path!==conversation()){respond({message:'link changed'});return;}
+   if(sync.checkingHistory){respond({message:'already checking'});return;}
+   const owner=sync;owner.checkingHistory=true;
+   void checkHistorySource(message.binding,message.path).catch(()=>'check unavailable')
+    .finally(()=>{owner.checkingHistory=false;}).then(message=>respond({message}));
+   return true;
+  }
   if(message?.type==='omnium-sync-start'||message?.type==='omnium-history-import'){
    const starting=message.type==='omnium-sync-start';
    if(typeof message.id!=='string'||conversation()!==message.path||!starting&&sync?.id!==message.id){respond({accepted:false,error:'Open a linked ChatGPT conversation tab before importing.'});return;}

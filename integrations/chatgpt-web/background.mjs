@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v58';
+const BRIDGE_REVISION='shared-turn-session-20270101-v59';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -317,6 +317,16 @@ function connectSync(port){
   }
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
+  }
+  if(message?.type==='history-check'){
+   const result=message=>notify(port,{type:'history-check-result',message});
+   if(!link||!currentBinding(link)||!link.ready||link.suspended){result('link unavailable');return;}
+   const path=link.path;
+   try{
+    const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-history-check',binding:link.id,path},{frameId:0});
+    if(currentBinding(link))result(link.path===path&&typeof reply?.message==='string'?reply.message.slice(0,200):'check unavailable');
+   }catch{if(currentBinding(link))result('check unavailable');}
+   return;
   }
   if(message?.type==='history-import'){
    const scope=message.importScope;

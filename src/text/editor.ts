@@ -3,7 +3,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChanges} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -176,7 +176,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderImportRoot=document.createElement('span'),builderImportChoice=document.createElement('span'),builderImportSelect=document.createElement('select'),builderImportCount=document.createElement('input');
   builderImportSelect.setAttribute('aria-label','ChatGPT import scope');
   builderImportSelect.title='Choose existing ChatGPT history to import';
-  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
+  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['check','Check direct history'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
   builderImportSelect.value='1';
   builderImportChoice.append(builderImportSelect);builderImportRoot.append(builderImportChoice,builderImportCount);
   const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportButton.textContent='Import';builderImportButton.title='Import selected history from the currently linked ChatGPT conversation';builderImportRoot.append(builderImportButton);
@@ -184,6 +184,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderImportCount.type='number';builderImportCount.min='1';builderImportCount.max='1000';builderImportCount.step='1';builderImportCount.value='10';builderImportCount.style.width='4em';builderImportCount.hidden=true;builderImportCount.setAttribute('aria-label','Number of ChatGPT turns to import');
   let lastImportChoice=builderImportSelect.value;
   builderImportSelect.onchange=()=>{
+   if(builderImportSelect.value==='check'){
+    builderImportSelect.value=lastImportChoice;builderImportDropdown.sync();
+    feedback(builderLinked&&checkBuilderHistory(builderDocumentId)?'Checking direct history…':'Link Builder first.');
+    return;
+   }
    if(builderImportSelect.value==='visualizations'){
     builderImportSelect.value=lastImportChoice;builderImportDropdown.sync();
     if(!builderLinked||!openVisualizationSettings(builderDocumentId))feedback('Link Builder first or open the Builder extension options.');
@@ -1441,6 +1446,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.type==='file-action-result'){recordBuilderDiagnostic('file-action '+JSON.stringify(event).slice(0,800));feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='resume-complete'){completeInterruptedTurn(event.id,event.text,event.prompt);return;}
+      if(event.type==='history-check-result'){
+        recordBuilderDiagnostic('APP direct-history '+event.message);
+        feedback('Direct history · '+event.message);return;
+      }
       if(event.type==='history-import'){
         historyRequestPending=false;
         if(chatting||managedDelta||failed){feedback('Document unavailable for ChatGPT history import.');return;}
