@@ -503,6 +503,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   Object.assign(builderPicker.style,{flex:'0 0 11ch',width:'11ch',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});
   const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices,builderPicker,{preferAbove:true});
   const pickerQueue=builderPickerQueue(({action,label})=>{
+    tracePicker('send '+action+(action==='effort'?' target='+label:''));
     builderPicker.setAttribute('aria-busy','true');
     return requestBuilderPicker(action,label,builderDocumentId);
   },()=>{builderPicker.removeAttribute('aria-busy');feedback('Link Builder first.');restorePower();});
@@ -894,6 +895,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
+  // Picker interactions are independent of turns. Keep their bounded trace
+  // across beginBuilderDiagnostic, which resets the message transcript.
+  const pickerTrace:string[]=[];
+  function tracePicker(detail:string){
+    pickerTrace.push('APP model-picker '+Math.round(performance.now())+'ms '+detail);
+    if(pickerTrace.length>16)pickerTrace.shift();
+    builderDiagnosticsHistory.textContent=diagnosticTrace();
+  }
   let diagnosticProgressIndex=-1,diagnosticProgressKey='',diagnosticProgressCount=0,diagnosticDropped=0;
   // Temporary widget-focused diagnostic view; other bridge features still run.
   const widgetFocusedDiagnostics=true;
@@ -925,7 +934,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderDiagnosticsLatest.textContent=sample;
     builderDiagnosticsHistory.textContent=diagnosticTrace();
   }
-  function diagnosticTrace(){return (diagnosticDropped?'[Emergency limit: '+diagnosticDropped+' entries removed or truncated]\n':'')+builderDiagnosticSamples.join('\n');}
+  function diagnosticTrace(){return (diagnosticDropped?'[Emergency limit: '+diagnosticDropped+' entries removed or truncated]\n':'')+[...builderDiagnosticSamples,...pickerTrace].join('\n');}
   function beginBuilderDiagnostic(source:'web'|'omnium'){
     builderDiagnosticSamples=[];diagnosticProgressIndex=-1;diagnosticProgressKey='';diagnosticProgressCount=0;diagnosticDropped=0;
     recordBuilderDiagnostic('APP start source='+source+'; submitted=no; responseChars=0');
@@ -1382,10 +1391,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!completed||!builderLinked)return;
       if(!pickerQueue.busy)builderPicker.removeAttribute('aria-busy');
       if(event.message){
-        recordBuilderDiagnostic('APP model-picker '+completed.action+' · '+event.message);
+        tracePicker('failed '+completed.action+' · '+event.message.slice(0,1200));
         if(completed.action!=='read')feedback(event.message);
       }
+      if(!event.message)tracePicker('done '+completed.action+' items='+event.items.length+' effort='+(event.effort?.value??'unavailable'));
       applyPickerState(event);
+      if(completed.action==='choose'&&!event.message&&!event.items.length&&!event.effort&&!pickerQueue.busy)requestPicker('read');
       updateControls();
       if(event.items.length&&!pickerQueue.busy&&isBuilder()&&!chatPanel.hidden&&!builderPicker.disabled){
         const placeholder=new Option('Choose model','',true,true);placeholder.hidden=true;

@@ -22,7 +22,7 @@ function pickerRequest(document,pause=async()=>{}){
  const block=source.slice(source.indexOf("  if(message?.type==='omnium-model-picker')"),source.indexOf("  if(message?.type==='omnium-start-voice')"));
  const helpers=source.slice(source.indexOf(' function nativePicker(){'),source.indexOf(' const receive=(message,sender,respond)=>'));
  class InputEvent{constructor(type,props){this.type=type;Object.assign(this,props);}}
- return runInNewContext(helpers+'\n(message,respond)=>{'+block+'}',{document,normalized:s=>String(s??'').trim().replace(/\s+/g,' '),one:a=>a.length===1?a[0]:undefined,visible:()=>true,generating:()=>false,pause,PointerEvent:InputEvent,KeyboardEvent:InputEvent});
+ return runInNewContext(helpers+'\n(message,respond)=>{'+block+'}',{document,composer:()=>document.composer,normalized:s=>String(s??'').trim().replace(/\s+/g,' '),one:a=>a.length===1?a[0]:undefined,visible:()=>true,generating:()=>false,pause,PointerEvent:InputEvent,KeyboardEvent:InputEvent});
 }
 
 for(const nested of [true,false])test('one open request reaches '+(nested?'nested':'direct')+' model options',async()=>{
@@ -154,4 +154,26 @@ test('effort label and keyboard input may be siblings',async()=>{
  const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[menu]:[row()]});
  const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'effort',label:'1'},resolve));
  assert.equal(result.effort?.label,'Instant',result.error);assert.equal(changes,1);
+});
+
+test('selection survives a missing chip during redraw and reopens from outside the inner form',async()=>{
+ let menu,trigger,delay=0,opens=0;
+ const row=(name,action)=>({innerText:name,textContent:name,getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false,dispatchEvent(){},click:action});
+ const list=()=>{
+  opens++;
+  const rows=[row('GPT-6.3 Astra'),row('GPT-6.2 Sol',()=>{menu=trigger=undefined;delay=2;})];
+  menu={innerText:'Select model',querySelectorAll:s=>s.includes('slider')?[]:rows};
+ };
+ trigger=row('6.3 Astra Medium',list);
+ const outer={contains:n=>n===trigger};
+ const composer={parentElement:{contains:()=>false,parentElement:outer}};
+ const document={composer,querySelectorAll:s=>s.includes('listbox')?menu?[menu]:[]:s.includes('aria-label')||!trigger?[]:[trigger]};
+ const request=pickerRequest(document,async()=>{if(delay&&!--delay)trigger=row('6.2 Sol Medium',list);});
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ assert.equal((await send('open')).items.length,2);
+ const selected=await send('choose','GPT-6.2 Sol');
+ assert.equal(selected.current,'6.2 Sol',selected.error);
+ assert.equal(opens,1);
+ assert.equal((await send('open')).items.length,2);
+ assert.equal(opens,2);
 });

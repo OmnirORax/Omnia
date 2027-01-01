@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v44';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v45';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3362,11 +3362,23 @@
   const power=/\b(Extra High|[a-z]+),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
   const choice=name=>/^(older models|default)$/i.test(name)||model.test(name)&&!effortSuffix.test(name);
   const controls=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+  // The model chip can move outside the inner form when the composer remounts.
+  // Resolve by proximity, never by document order or a previous DOM reference.
   const triggers=()=>{
-   const exact=controls(document,'button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]').filter(node=>!node.closest('[data-message-author-role],nav,aside'));
-   if(exact.length)return exact;
-   const region=composer()?.closest(composerRegion);
-   return region?controls(region,'button,[role="button"]').filter(node=>modelOf(node)||names(node).some(name=>/^(select effort|instant|thinking|light|medium|high|extra high|pro|auto|default|gpt-.+)$/i.test(name))):[];
+   const eligible=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true'&&
+    !node.closest('[data-message-author-role],article,nav,aside,header,[role="dialog"],[role="menu"],[role="option"],[role="navigation"]');
+   const exact=controls(document,'button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]').filter(eligible);
+   if(exact.length===1)return exact;
+   const box=composer(),buttons='button,[role="button"]';
+   const candidates=exact.length?exact:controls(document,buttons).filter(node=>eligible(node)&&
+    (modelOf(node)||names(node).some(name=>/^(select (?:model|effort)|instant|thinking|light|medium|high|extra high|pro|auto|default)$/i.test(name))));
+   for(let root=box?.parentElement;root&&root!==document.body;root=root.parentElement){
+    const local=candidates.filter(node=>root.contains(node));
+    if(!local.length)continue;
+    const named=local.filter(node=>modelOf(node)||names(node).some(name=>/^select (?:model|effort)$/i.test(name)));
+    return named.length?named:local;
+   }
+   return candidates.filter(node=>exact.length||names(node).some(name=>/^select effort$/i.test(name)||model.test(name)&&effortSuffix.test(name)));
   };
   const trigger=()=>one(triggers());
   const menus=()=>controls(document,menuSelector).filter(menu=>menu.getAttribute?.('data-state')!=='closed');
@@ -3388,10 +3400,15 @@
   function surface(menu){
    const rows=controls(menu,actions).filter(node=>!node.closest?.(menuSelector)||node.closest(menuSelector)===menu);
    const standard=controls(menu,'[role="slider"],input[type="range"]');
-   const description=[menu.innerText??menu.textContent,menu.getAttribute?.('aria-label')].map(text=>normalized(text).match(power)).find(Boolean);
    const slider=one(standard);
-   const match=slider&&names(slider).map(name=>name.match(power)).find(Boolean)||description||
-    rows.map(row=>normalized(row.getAttribute('aria-label')).match(power)).find(Boolean);
+   const matchPower=node=>names(node).map(name=>name.match(power)).find(Boolean);
+   // Read the description at its source. Container textContent can concatenate
+   // the model name with the effort label across adjacent elements.
+   const hiddenPower=!slider?controls(menu,'*').filter(node=>matchPower(node)):[];
+   const leaf=one(hiddenPower.filter(node=>!hiddenPower.some(other=>other!==node&&node.contains(other))));
+   const match=slider&&matchPower(slider)||leaf&&matchPower(leaf)||
+    rows.map(row=>normalized(row.getAttribute('aria-label')).match(power)).find(Boolean)||
+    normalized(menu.innerText||menu.getAttribute?.('aria-label')).match(power);
    // The sliding panels share a menu. The effort control can stay mounted
    // behind the model list, and its description may survive in textContent.
    const candidates=options(menu);
@@ -3424,8 +3441,6 @@
      const min=Number(attr('aria-valuemin')??attr('min')??0),max=Number(attr('aria-valuemax')??attr('max')??slider.max),value=Number(attr('aria-valuenow')??slider.value);
      if(Number.isFinite(value)&&max>min&&value>=min&&value<=max)effort={min,max,value,label:normalized(attr('aria-valuetext'))||String(value)};
     }
-    const hiddenPower=match&&!slider?controls(menu,'*').filter(node=>names(node).some(name=>power.test(name))):[];
-    const leaf=one(hiddenPower.filter(node=>!hiddenPower.some(other=>other!==node&&node.contains(other))));
     const control=slider||leaf||one(rows.filter(row=>names(row).some(name=>power.test(name))));
     // The accessible description and key listener can live on siblings.
     // Prefer a real range or focusable slider. Never probe arbitrary menu buttons.
@@ -3435,9 +3450,11 @@
      const focusable='[role="slider"],input[type="range"],[tabindex]:not(button):not([role="button"]):not([role^="menuitem"])';
      const owner=control.closest(focusable+',button,[role="button"]');
      if(owner&&owner!==menu&&menu.contains(owner))add(owner);
-     else add(control);
+     // A description can be inside the menu's roving focus wrapper.
+     // Dispatch from the leaf too when the wrapper did not consume the key.
+     add(control);
      for(let group=control.parentElement;group;group=group.parentElement){
-      const neighbors=controls(group,focusable).filter(node=>node!==control&&node!==header&&!node.contains(control)&&!header?.contains(node)&&!node.contains(header??null));
+      const neighbors=controls(group,focusable+',button[aria-valuenow],[role="button"][aria-valuenow]').filter(node=>node!==control&&node!==header&&!node.contains(control)&&!header?.contains(node)&&!node.contains(header??null));
       if(neighbors.length===1){add(neighbors[0]);break;}
       if(group===menu||neighbors.length)break;
      }
@@ -3454,16 +3471,17 @@
    const button=active?.current?undefined:trigger();
    const current=active?.current||(button&&modelOf(button));
    const summary=button&&current&&names(button).find(name=>name.includes(current+' '));
-   return {...active,current,effortLabel:summary?.split(current+' ').pop()};
+   return {...active,button,current,effortLabel:summary?.split(current+' ').pop()};
   }
-  return {read,trigger,menus};
+  return {read,trigger,menus,triggers};
  }
  function pickerSnapshot(){
   const {current,effort,effortLabel}=nativePicker().read();
   return current?{current,effort,effortLabel}:undefined;
  }
  async function operatePicker(message){
-  const {read,trigger,menus}=nativePicker();
+  const {read,trigger,menus,triggers}=nativePicker();
+  const attempts=[];
   const wait=async (stage,predicate)=>{
    const deadline=Date.now()+2500;
    for(let i=0;i<100&&Date.now()<deadline;i++){
@@ -3473,7 +3491,7 @@
    }
    const state=read();
    if(predicate(state))return state;
-   const details={stage,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
+   const details={stage,attempts,triggerCount:triggers().length,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
    throw Error('ChatGPT picker timed out '+JSON.stringify(details));
   };
   const activate=async node=>{
@@ -3487,9 +3505,9 @@
    target.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
   };
   const ensure=async()=>{
-   const state=read();
+   const state=await wait('resolving composer model button',s=>s.menu||s.button);
    if(state.menu)return state;
-   await activate(trigger());
+   await activate(state.button);
    return wait('opening native popup',s=>s.menu);
   };
   let state=read();
@@ -3531,8 +3549,9 @@
     state=await wait('opening older models',s=>s.items&&s.menu!==state.menu||s.items&&!s.items.some(row=>row.name===item.name));
     return {items:state.items.map(row=>row.name)};
    }
-   await wait('closing model list',s=>!s.items);
-   state=await ensure();
+   // Selecting a model can replace the whole composer. Observe that transition
+   // without clicking a second time or reopening a just-closed native list.
+   state=await wait('closing model list',s=>!s.items);
    const expected=item.name.replace(/^GPT-/i,'');
    if(/^\d+\.\d+ [\w.-]+$/i.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
    return {current:state.current||item.name,effort:state.effort};
@@ -3556,6 +3575,7 @@
     node.focus();
     const handled=!node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
     node.dispatchEvent(new KeyboardEvent('keyup',{key,code:key,bubbles:true,cancelable:true}));
+    attempts.push({key,previous,focused:document.activeElement===node,handled});
     if(handled||node===state.targets.at(-1))break;
     await pause(250);
     const observed=read();
