@@ -1400,7 +1400,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!completed||!builderLinked)return;
       if(event.pickerDom){
         copyPicker.hidden=false;
-        const key=event.message?'failure':completed.action;
+        const key=event.message?'failure-'+completed.action:completed.action;
         pickerSnapshots.set(key,'APP picker-dom '+Math.round(performance.now())+'ms '+completed.action+' '+(event.message?'failed':'ok')+' '+event.pickerDom);
       }
       if(!pickerQueue.busy)builderPicker.removeAttribute('aria-busy');

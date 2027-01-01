@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v53';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v54';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3610,7 +3610,20 @@
     // Prefer a real range or focusable slider. Never probe arbitrary menu buttons.
     const targets=[];
     const add=node=>{if(node&&node!==menu&&visible(node)&&!targets.includes(node))targets.push(node);};
-    if(control){
+    // ChatGPT's power description and roving menuitem share a wrapper.
+    // The thumb can have tabindex -1 even while focused. Stop before the
+    // header so other commands in the menu never receive effort keys.
+    if(leaf){
+     for(let group=leaf;group&&group!==menu&&!group.contains(header??null);group=group.parentElement){
+      const thumbs=controls(group,'[aria-disabled] [role="menuitem"][tabindex]').filter(node=>
+       node.getAttribute('role')==='menuitem'&&node.closest(menuSelector)===menu&&!node.closest('[aria-disabled="true"]'));
+      if(thumbs.length){
+       add(thumbs.find(node=>node===document.activeElement)||one(thumbs));
+       break;
+      }
+     }
+    }
+    if(control&&!targets.length){
      const focusable='[role="slider"],input[type="range"],[tabindex]:not(button):not([role="button"]):not([role^="menuitem"])';
      const owner=control.closest(focusable+',button,[role="button"]');
      if(owner&&owner!==menu&&menu.contains(owner))add(owner);
@@ -3629,15 +3642,22 @@
   function read(){
    const surfaces=menus().map(surface).filter(Boolean);
    const lists=surfaces.filter(s=>s.items);
-   // A submenu can coexist with its parent.
-   const expanded=surface=>surface.items.some(({node})=>node.getAttribute('aria-expanded')==='true'||node.getAttribute('data-state')==='open');
-   const active=one(lists.filter(s=>!expanded(s)))||one(surfaces);
+   // Keep both catalogs reachable while the older list is in a portal.
+   const parent=one(lists.filter(s=>s.items.some(({node,name})=>/^older models$/i.test(name)&&
+    (node.getAttribute('aria-expanded')==='true'||node.getAttribute('data-state')==='open'))));
+   const child=parent&&one(lists.filter(s=>s!==parent));
+   let active=one(lists)||one(surfaces);
+   if(child){
+    const main=parent.items.filter(row=>!/^older models$/i.test(row.name));
+    const older=child.items.filter(row=>!main.some(other=>other.name===row.name));
+    active={...child,parent,items:[...main,...older],current:child.current||parent.current};
+   }
    const button=active?.current?undefined:trigger();
    const current=active?.current||(button&&modelOf(button));
    const summary=button&&modelSummary(button);
    return {...active,button,current,effortLabel:summary?.match(effortSuffix)?.[0].trim()};
   }
-  return {read,trigger,menus,triggers,triggerReport,model};
+  return {read,trigger,menus,triggers,triggerReport,model,modelOf};
  }
  function pickerSnapshot(){
   const {current,effort,effortLabel}=nativePicker().read();
@@ -3692,6 +3712,7 @@
    const add=node=>{if(node?.tagName&&!node.closest(omit))roots.add(node);};
    add(state.button);
    add(state.menu);
+   add(state.parent?.menu);
    if(target&&!state.menu?.contains(target))add(target);
    if(!state.menu){
     // Include a popup the resolver failed to classify, only with picker evidence.
@@ -3734,7 +3755,7 @@
   };
  }
  async function operatePicker(message,trace){
-  const {read,trigger,menus,triggers,triggerReport,model}=nativePicker();
+  const {read,trigger,menus,triggers,triggerReport,model,modelOf}=nativePicker();
   const attempts=[];
   const wait=async (stage,predicate)=>{
    const deadline=Date.now()+2500;
@@ -3759,6 +3780,14 @@
    const target=state.menu.contains(document.activeElement)?document.activeElement:state.menu;
    target.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
   };
+  const closeLayer=async state=>{
+   dismiss(state);
+   return wait('closing model list',s=>!s.items||state.parent&&!s.parent&&s.menu!==state.menu);
+  };
+  const closeLists=async state=>{
+   if(state.parent)state=await closeLayer(state);
+   return state.items?closeLayer(state):state;
+  };
   const ensure=async()=>{
    const state=await wait('resolving composer model button',s=>s.menu||s.button);
    if(state.menu)return state;
@@ -3781,7 +3810,7 @@
    }
    return {current:state.current,effort:state.effort};
   }
-  if(message.action==='open'){
+  const openList=async()=>{
    state=await ensure();
    const {current,effort}=state;
    if(!state.items){
@@ -3798,26 +3827,43 @@
    }
    trace.capture('options',state);
    return {current:state.current||current,effort,items:state.items.map(row=>row.name)};
-  }
+  };
+  if(message.action==='open')return openList();
   if(message.action==='choose'){
-   const item=one(state.items?.filter(row=>row.name===message.label)||[]);
+   const requested=s=>one(s.items?.filter(row=>row.name===message.label)||[]);
+   // Escape can dismiss just the child or the whole picker. Resolve the
+   // row again after the transition instead of clicking a detached node.
+   if(state.parent&&requested(state.parent)){
+    state=await closeLayer(state);
+    if(!state.items)await openList();
+   }
+   const item=requested(state);
    if(!item)throw Error('ChatGPT model menu changed. Reopen the picker.');
    trace.capture('choose',state,item.node);
    await activate(item.node);
    if(/^older models$/i.test(item.name)){
     item.node.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
     state=await wait('opening older models',s=>s.items&&s.menu!==state.menu||s.items&&!s.items.some(row=>row.name===item.name));
+    trace.capture('older',state);
     return {items:state.items.map(row=>row.name)};
    }
    // Selecting a model can replace the whole composer. Observe that transition
    // without clicking a second time or reopening a just-closed native list.
-   state=await wait('closing model list',s=>!s.items);
    const expected=item.name.replace(/^GPT-/i,'');
+   const nested=!!state.parent;
+   state=await wait('closing model list',s=>{
+    if(!s.items)return true;
+    if(!nested)return false;
+    const button=s.button||trigger();
+    return !s.parent||s.current===expected||requested(s)?.node.getAttribute('aria-checked')==='true'||
+     !!button&&modelOf(button)===expected;
+   });
+   if(state.items)state=await closeLists(state);
    if(model.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
    trace.capture('selected',state);
    return {current:state.current||item.name,effort:state.effort};
   }
-  if(state.items){dismiss(state);await wait('closing model list',s=>!s.items);}
+  if(state.items)await closeLists(state);
   state=await ensure();
   state=await wait('finding effort',s=>s.effort);
   const target=Number(message.label);

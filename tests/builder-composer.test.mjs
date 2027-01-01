@@ -258,3 +258,63 @@ test('an unrelated integer count on a menu button cannot open the picker',async(
  const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
  assert.match(result.error,/resolving composer model button/);
 });
+
+test('power uses the focused menuitem inside the description wrapper and follows thumb replacements',async()=>{
+ let level=1,keys=[];
+ const document={querySelectorAll:s=>s.includes('listbox')?[menu]:[]};
+ const base={closest:s=>s.includes('listbox')?menu:null,contains:()=>false,getAttribute:()=>null,matches:()=>false};
+ const description={...base,parentElement:null,querySelectorAll:()=>[]};
+ const wrapper={...base,querySelectorAll:()=>[document.activeElement]};
+ description.parentElement=wrapper;
+ function render(){
+  description.innerText='Light, '+level+' of 6. Use Left and Right arrow keys to adjust power';
+  document.activeElement={...base,getAttribute:k=>({role:'menuitem',tabindex:'-1'})[k]??null,focus(){},
+   dispatchEvent(e){
+    if(e.type==='keydown'){
+     assert.equal(this,document.activeElement);
+     keys.push(e.key);level+=e.key==='ArrowRight'?1:-1;render();
+    }
+    return true;
+   }};
+ }
+ const menu={innerText:'',querySelectorAll:s=>s==='*'?[description]:[]};
+ render();
+ const request=pickerRequest(document);
+ for(const label of ['3','2']){
+  const res=await new Promise(resolve=>request({type:'omnium-model-picker',action:'effort',label},resolve));
+  assert.equal(res.effort?.value,Number(label),res.error);
+ }
+ assert.deepEqual(keys,['ArrowRight','ArrowRight','ArrowLeft']);
+});
+
+test('older portal preserves main options and unwinds confirmed selections one menu at a time',async()=>{
+ let menus=[],current='6 Luna',escapes=0;
+ const row=(owner,innerText,click,attrs={})=>({innerText,click,contains:()=>false,dispatchEvent(){},
+  closest:s=>s.includes('listbox')?owner:null,getAttribute:key=>attrs[key]??null});
+ function list(){
+  const parent=panel(()=>{menus=[];});
+  const expanded={'aria-expanded':'false'};
+  parent.rows=[row(parent,'GPT-6 Luna',()=>{current='6 Luna';menus=[];}),row(parent,'Older models',()=>{
+   expanded['aria-expanded']='true';
+   const child=panel(()=>{expanded['aria-expanded']='false';menus=[parent];});
+   const checked={'aria-checked':'false'};
+   child.rows=[row(child,'GPT-6 Sol',()=>{current='6 Sol';checked['aria-checked']='true';},checked),row(child,'GPT-5.5')];
+   menus.push(child);
+  },expanded)];
+  menus=[parent];
+ }
+ function panel(close){
+  return {innerText:'Select model',contains:()=>false,querySelectorAll(s){return s.includes('slider')?[]:this.rows;},
+   dispatchEvent(e){if(e.key==='Escape'){escapes++;close();}}};
+ }
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?menus:[row(null,current,list,{'aria-label':'Select effort'})]});
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ for(const name of ['6 Sol','6 Luna']){
+  await send('open');
+  const result=await send('choose','Older models');
+  assert.deepEqual([...result.items],['GPT-6 Luna','GPT-6 Sol','GPT-5.5']);
+  const chosen=await send('choose','GPT-'+name);
+  assert.equal(chosen.current,name,chosen.error);
+ }
+ assert.equal(escapes,3);
+});
