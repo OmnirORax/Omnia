@@ -4,19 +4,25 @@
  const flag=Symbol.for('omnium.history.preload'),preload=window[flag]===true;
  delete window[flag];
  const key='omnium-history-reload';
- let early=false;
- try{
-  const stamp=Number(sessionStorage.getItem(key));
-  if(stamp)sessionStorage.removeItem(key);
-  const age=Date.now()-stamp;
-  early=age>=0&&age<30000&&performance.getEntriesByType('navigation')[0]?.type==='reload';
- }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
+ let early=false,explicit=false;
+ if(preload)try{
+  const raw=sessionStorage.getItem(key);
+  if(raw!==null)sessionStorage.removeItem(key);
+  const marker=JSON.parse(raw);
+  const age=Date.now()-(marker?.at??marker);
+  // Navigation timing can still be empty at document_start. Only an
+  // explicit, matching reload may proceed without Chrome's reload signal.
+  if(age>=0&&age<30000){
+   explicit=marker?.path===path&&Number.isSafeInteger(marker.at);
+   early=explicit||(Number.isSafeInteger(marker)&&performance.getEntriesByType('navigation')[0]?.type==='reload');
+  }
+ }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v77');
+ const slot=Symbol.for('omnium.original.history.v78');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
- const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
+ const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
  Object.defineProperty(window,slot,{value:info,configurable:true});
  const native=window.fetch,limit=4*1024*1024;
  const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
@@ -37,7 +43,7 @@
   function finish(result){
    if(done)return;
    const current=location.pathname===path;
-   const summary=result&&current?{...result,overlapping,started:info.started,early,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
+   const summary=result&&current?{...result,overlapping,started:info.started,early,explicit,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
    if(summary?.pages||!info.latest)info.latest=summary;
    else if(summary)info.latest.stop=summary.state;
    resolve(info.latest);

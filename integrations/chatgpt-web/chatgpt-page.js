@@ -3,12 +3,13 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v77';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v78';
  let active,sync,activityJob,lastCompletedTurn;
- // One-use reload hint. No conversation identifier, messages or credentials.
+ // Preserve the explicit one-use reload marker through pagehide.
+ let checkingReload=false;
  globalThis.window?.addEventListener?.('pagehide',()=>{
   try{
-   if(sync&&!sync.detached&&sync.path===location.pathname&&chrome.runtime.id)
+   if(!checkingReload&&sync&&!sync.detached&&sync.path===location.pathname&&chrome.runtime.id)
     sessionStorage.setItem('omnium-history-reload',String(Date.now()));
   }catch{}
  });
@@ -4227,10 +4228,15 @@
      respond({message:'Reload skipped. Check for an active turn, voice, draft or attachment.'});return;
     }
     try{
-     sessionStorage.setItem('omnium-history-reload',String(Date.now()));
+     sessionStorage.setItem('omnium-history-reload',JSON.stringify({at:Date.now(),path:location.pathname}));
+     checkingReload=true;
      location.reload();
      respond({reloading:true});
-    }catch{respond({message:'Could not reload the linked tab.'});}
+    }catch{
+     checkingReload=false;
+     try{sessionStorage.removeItem('omnium-history-reload');}catch{}
+     respond({message:'Could not reload the linked tab.'});
+    }
     return;
    }
    const owner=sync;owner.checkingHistory=true;

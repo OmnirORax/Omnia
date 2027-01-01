@@ -3488,7 +3488,7 @@ test('linked reload captures fetch and XHR before background injection and leave
  const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name,import.meta.url),'utf8');
  const scripts=JSON.parse(read('manifest.json')).content_scripts.find(item=>item.world==='MAIN');
  assert.equal(scripts.run_at,'document_start');
- for(const mode of ['fetch','xhr','unlinked','expired','navigate']){
+ for(const mode of ['fetch','xhr','unlinked','expired','navigate','requested','wrong-chat','stale-request']){
   const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test?secret=value';
   const body=JSON.stringify({messages:['private'],has_more:true});
   const native=async()=>Object.defineProperty(new Response(body,{headers:{'content-type':'application/json'}}),'url',{value:url});
@@ -3498,16 +3498,18 @@ test('linked reload captures fetch and XHR before background injection and leave
   }
   const send=XHR.prototype.send,window={fetch:native,XMLHttpRequest:XHR};
   let stamp=mode==='unlinked'?null:String(Date.now()-(mode==='expired'?40000:0));
+  const explicit=['requested','wrong-chat','stale-request'].includes(mode);
+  if(explicit)stamp=JSON.stringify({at:Date.now()-(mode==='stale-request'?40000:0),path:mode==='wrong-chat'?'/c/other':'/c/test'});
   const env={window,URL,location:{origin,pathname:'/c/test'},TextEncoder,TextDecoder,setTimeout,clearTimeout,
-   performance:{now:()=>2,getEntriesByType:()=>[{type:mode==='navigate'?'navigate':'reload'}]},
+   performance:{now:()=>2,getEntriesByType:()=>explicit?[]:[{type:mode==='navigate'?'navigate':'reload'}]},
    sessionStorage:{getItem:()=>stamp,removeItem(){stamp=null;}}};
   for(const name of scripts.js)runInNewContext(read(name),env);
   assert.equal(stamp,null);
-  if(['unlinked','expired','navigate'].includes(mode)){assert.equal(window.fetch,native);assert.equal(XHR.prototype.send,send);continue;}
-  if(mode==='fetch')assert.equal(await (await window.fetch(url)).text(),body);
+  if(['unlinked','expired','navigate','wrong-chat','stale-request'].includes(mode)){assert.equal(window.fetch,native);assert.equal(XHR.prototype.send,send);continue;}
+  if(mode==='fetch'||explicit)assert.equal(await (await window.fetch(url)).text(),body);
   else{const xhr=new XHR();xhr.send();assert.equal(xhr.responseText,body);}
   const result=await runInNewContext(read('history-original.js'),env);
-  assert.equal(result.early,true);assert.equal(result.via,mode);assert.equal(result.state,'messages');
+  assert.equal(result.early,true);assert.equal(result.explicit,explicit);assert.equal(result.via,explicit?'fetch':mode);assert.equal(result.state,'messages');
   assert.equal(result.more,true);assert.equal(result.count,1);
   assert.equal(window.fetch,native);assert.equal(XHR.prototype.send,send);
   assert.doesNotMatch(JSON.stringify(result),/secret|private/);
@@ -3685,7 +3687,7 @@ test('fresh history reload is explicit, guarded and keeps the selected chat',asy
   const fields=[new FixtureTextarea()];
   if(mode==='attachment')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
   const historyCheck={mode:'reload',location:{origin:'https://chatgpt.com',pathname:'/c/test',reload(){reloads++;}},
-   sessionStorage:{setItem(key){armed=key==='omnium-history-reload';}}};
+   sessionStorage:{setItem(key,value){armed=key==='omnium-history-reload'&&JSON.parse(value).path==='/c/test';}}};
   const reply=await pageFixture({fields,form:mode!=='missing',existingDraft:mode==='draft'?'unsent':'',historyCheck,manualMode:mode==='busy'?'import-stop-unknown':'import',importScope:'live'});
   assert.equal(reloads,mode==='idle'?1:0,mode);
   assert.equal(armed,mode==='idle',mode);

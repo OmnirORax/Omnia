@@ -56,7 +56,7 @@
    if(['limit','large','timeout','expired','unreadable','nonjson','unknown','no growth','changed','read failed'].includes(value.stop)||typeof value.stop==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.stop))original+=' · capture stopped ('+value.stop+')';
    if(value.via==='xhr'||value.via==='fetch')original+=' · '+value.via;
    if(['GET','POST','other'].includes(value.method))original+=' '+value.method;
-   if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
+   if(value.started!==undefined)original+=(value.explicit===true?' · requested preload ':value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
   }
   function connect(){
    original=originalState='listening';
