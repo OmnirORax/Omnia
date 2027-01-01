@@ -19,7 +19,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v88');
+ const slot=Symbol.for('omnium.original.history.v89');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -32,6 +32,9 @@
   const waiting=[],activeReaders=new Set();
   let reserved=0,overlapping=0;
   const visited=new Set(),starts=new Set();
+  const diagnosticKey=key=>typeof key==='string'&&/^[a-z_][a-z0-9_.-]{0,63}$/i.test(key)&&
+  !/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation|private|[0-9]{6}|[a-f0-9]{16}/i.test(key);
+  let nativeKeys;
   let boundary,failedPage,comparison,comparisonExtra=false,extraFields,unknownFields=0,learnedAt;
   // Only bounded page sizes can travel from the bootstrap URL to /messages.
   const sizes=['num_turns','num_messages','turn_count','message_count','max_turns','max_messages','turns_per_page','messages_per_page','page_size','pageSize','limit','turn_limit','message_limit','last','turns'];
@@ -47,11 +50,12 @@
    if(done)return;
    const current=location.pathname===path;
    const summary=result&&current?{...result,overlapping,started:info.started,early,explicit,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
+   if(summary?.pages&&failedStatus&&!comparison)summary.stop=failedStatus;
    if(summary?.pages||!info.latest)info.latest=summary;
    else if(summary)info.latest.stop=summary.state;
    resolve(info.latest);
    reading=false;
-   if(summary?.pages&&summary.more&&!summary.stop&&pages<8&&used<limit){
+   if(summary?.pages&&summary.more&&(!summary.stop||summary.stop===failedStatus)&&pages<8&&used<limit){
     drain();return;
    }
    for(const reader of activeReaders)void reader.cancel().catch(()=>{});
@@ -248,6 +252,14 @@
       return analyze(result,rows,head);
      if(merged.size+rows.length>20000)return {state:'large'};
      if(!pages&&validId(head))headId=head;
+     // Discovery is independent of the much narrower replay rules.
+     if(base&&base.length<=4096&&info.method==='GET'){
+      const url=new URL(base);
+      if(url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.searchParams.has('before')){
+       const keys=[...url.searchParams.keys()].filter(key=>key!=='before'&&diagnosticKey(key));
+       if(keys.length)nativeKeys=[...new Set([...(nativeKeys||[]),...keys])].slice(0,16);
+      }
+     }
      // Only compare the first successful native older page after a failed
      // direct read. Keep URL and cursor values inside this short-lived hook.
      if(failedPage&&!comparison&&base&&base.length<=4096&&info.method==='GET'){
@@ -281,7 +293,7 @@
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
-     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra,extraFields,unknownFields,learnedAt});
+     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra,extraFields,unknownFields,learnedAt,nativeKeys});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
      const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
      const supplied=adjacent(base,header,body,result);
@@ -294,7 +306,7 @@
       result.relation=continuation.relation;
       result.more=true;
      }
-     if(following&&!added){result.stop='no growth';continuation=undefined;delete result.relation;}
+     if(following===base&&!added){result.stop='no growth';continuation=undefined;delete result.relation;}
      if(result.previous===false&&result.transition==='matched'){
       // has_next_page points back at newer messages already captured.
       result.oldest=true;result.more=false;continuation=undefined;delete result.relation;
@@ -395,13 +407,13 @@
   info.advance=async()=>{
    if(done||following||reading||failedStatus||!continuation||location.pathname!==path)return info.latest;
    const {href}=continuation;
-   continuation=undefined;following=true;forwarded++;
-   const before=pages;
+   continuation=undefined;following=href;forwarded++;
+   const before=distinct;
    const request=window.fetch===observe?native:window.fetch;
    transport=request===native?'browser':'page';
    Object.assign(info.latest,{transport,forwarded});
    function stop(reason){
-    if(done||location.pathname!==path||pages!==before||!info.latest)return;
+    if(done||location.pathname!==path||distinct!==before||!info.latest)return;
     failedStatus=reason;
     const url=new URL(href);
     if(reason==='HTTP 404'&&url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.searchParams.has('before')){
@@ -416,7 +428,7 @@
      void response.body?.cancel().catch(()=>{});
      stop(response.status!==200?'HTTP '+response.status:'changed');
     }else if(!done&&location.pathname===path){
-     if(!captured.has(response)&&pages===before&&!reading)capture(response,[],true);
+     if(!captured.has(response)&&distinct===before)capture(response,[],true);
      else void response.body?.cancel().catch(()=>{});
      await info.snapshot();
     }

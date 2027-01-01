@@ -1,10 +1,13 @@
 // Isolated world. Retain bounded, observed history reads for this chat only.
-// Queries stay local to the tab and are never included in the report.
+// Query values stay local. Report only bounded, validated field names.
 (()=>{
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
- let original,originalState,comparisonReport;
+ const diagnosticKey=key=>typeof key==='string'&&/^[a-z_][a-z0-9_.-]{0,63}$/i.test(key)&&
+  !/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation|private|[0-9]{6}|[a-f0-9]{16}/i.test(key);
+ const fieldNames=keys=>Array.isArray(keys)?[...new Set(keys.slice(0,16).filter(diagnosticKey))]:[];
+ let original,originalState,comparisonReport,nativeKeys=[];
  if(initial&&globalThis.chrome?.runtime?.sendMessage){
   function formatOriginal(value){
    // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
@@ -50,11 +53,13 @@
     original+=' · older request '+value.transition;
     if(allowed.includes(value.cursorField))original+=' ('+value.cursorField+')';
    }
+   nativeKeys=fieldNames(value.nativeKeys);
    const sizes=['num_turns','num_messages','turn_count','message_count','max_turns','max_messages','turns_per_page','messages_per_page','page_size','pageSize','limit','turn_limit','message_limit','last','turns'];
    if(sizes.includes(value.pageSizeField))original+=' · page size via '+value.pageSizeField;
    if(['same URL','missing or ambiguous before','start cursor','end cursor','message ID','other value'].includes(value.comparison)){
     comparisonReport='native 200 vs 404 · '+value.comparison+(value.comparisonExtra===true?' + extra fields':'');
-    if(Array.isArray(value.extraFields)){
+    if(nativeKeys.length)comparisonReport+=' · fields '+nativeKeys.join(',');
+    else if(Array.isArray(value.extraFields)){
      const names=sizes.filter(name=>value.extraFields.includes(name));
      if(names.length)comparisonReport+=' · '+names.join(',');
      if(value.unknownFields)comparisonReport+=' · unrecognized '+number(value.unknownFields);
@@ -111,7 +116,7 @@
    }catch{}
   };
  }
- const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false,historySeen:false,blocked:false,missing:new Set()});
+ const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],olderKeys:new Set(),reads:new Map(),overflow:false,historySeen:false,blocked:false,missing:new Set()});
  const known=new Set(('backend-api api f v1 v2 conversation conversations messages mapping history turns nodes tree data metadata '+
   'stream_status stream-status stream status title settings permissions attachments files share sharing shared sidebar limits state '+
   'canvas tools tasks projects project presence read receipts read_state latest bootstrap summaries summary async active branch branches').split(' '));
@@ -134,6 +139,9 @@
     const history=/^(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/:chat(?:\/(?:mapping|history|messages|turns|tree|nodes))?$/.test(route)&&
      parts.length<=8&&parts.filter(p=>p===id).length===1;
     if(history)out.historySeen=true;
+    if(entry.responseStatus===200&&url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.search.length<=4096&&url.searchParams.has('before')){
+     for(const key of url.searchParams.keys())if(key!=='before'&&out.olderKeys.size<16&&diagnosticKey(key))out.olderKeys.add(key);
+    }
     const restricted=url.search.length>2048||[...url.searchParams.keys()].some(key=>/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation/i.test(key));
     const reason=!history?'auxiliary or unknown':entry.responseStatus!==200?'unconfirmed':restricted?'restricted query':'';
     if(history&&reason){
@@ -188,7 +196,12 @@
    if(first.has(read.route))rest.push(read);
    else first.set(read.route,read);
   }
-  return {report,comparisonReport:id===initial?comparisonReport:undefined,originalState:id===initial?originalState:undefined,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
+  // Resource timing can outlive the preload and an extension update.
+  const keys=new Set(id===initial?nativeKeys:[]);
+  for(const key of [...now.olderKeys,...(load?.olderKeys||[])])if(keys.size<16)keys.add(key);
+  const short=id===initial&&comparisonReport?comparisonReport:keys.size&&(id!==initial||originalState!=='messages')?'older page fields · '+[...keys].join(','):undefined;
+  const detail=keys.size?' · older page fields '+[...keys].join(','):'';
+  return {report:report+detail,comparisonReport:short,originalState:id===initial?originalState:undefined,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};

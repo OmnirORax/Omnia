@@ -3864,7 +3864,7 @@ test('reload distinguishes inline predictions from accepted text and mixed draft
 
 test('older history uses the installed page fetch once and retains later native evidence after a 404',async()=>{
  const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
- const comparisons={denied:['before=private1','same URL'],extra:['before=private1&secret=value','start cursor + extra fields · unrecognized 1'],
+ const comparisons={discover:['before=private1&new_field=private&clientMode=hidden&new_field=other&secret=value','start cursor + extra fields · fields new_field,clientMode'],denied:['before=private1','same URL'],extra:['before=private1&secret=value','start cursor + extra fields · unrecognized 1'],
   end:['before=hidden','end cursor'],message:['before=b','message ID'],different:['before=unknown','other value'],
   ambiguous:['before=b&before=private1','missing or ambiguous before']};
  for(const mode of ['wrapped','replaced',...Object.keys(comparisons)]){
@@ -3946,4 +3946,43 @@ test('older page sizes are bounded and a verified native next cursor can recover
   if(mode==='bootstrap')assert.equal(info.latest.oldest,true);
   assert.doesNotMatch(JSON.stringify(info.latest)+report.original,/private|secret|hidden|https:/);
  }
+});
+
+test('older page names survive recovery from timing without replay or disclosure of values',async()=>{
+ const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/';
+ const entry=(path,responseStatus=200)=>({name:url+path,initiatorType:'fetch',responseStatus});
+ const timing={location:{origin,pathname:'/c/test'},URL,performance:{getEntriesByType:()=>[
+  entry('test/messages?before=private&unlisted_option=hidden&clientVersion=private&unlisted_option=private&bad%20key=hidden'),
+  entry('other/messages?before=private&unrelated=hidden'),entry('test/messages?before=private&failed=hidden',404)]}};
+ runInNewContext(readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8'),timing);
+ let calls=0;
+ const historyCheck={__omniumHistoryTiming:timing.__omniumHistoryTiming,fetch(){calls++;}};
+ const result=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+ assert.equal(result.message,'older page fields · unlisted_option,clientVersion');
+ assert.equal(calls,0);
+});
+
+test('a concurrent bootstrap repeat cannot mask an older page 404 or end native observation',async()=>{
+ const origin='https://chatgpt.com',base=origin+'/backend-api/conversations/test';
+ let release;
+ const native=async(url,options)=>{
+  if(options)await new Promise(resolve=>{release=resolve;});
+  const older=url!==base;
+  const page={messages:[{id:older?'a':'b',create_time:older?1:2,parent:older?null:'a',role:'user',content:'private'}],
+   current_node:'b',page_info:{start_cursor:older?'older':'first',end_cursor:'hidden',has_previous_page:!older,has_next_page:older}};
+  return Object.defineProperty(new Response(JSON.stringify(page),{status:options?404:200,headers:{'content-type':'application/json'}}),'url',{value:url});
+ };
+ const window={fetch:native},location={origin,pathname:'/c/test'};
+ const first=runInNewContext(readFileSync(new URL('../integrations/chatgpt-web/history-original.js',import.meta.url),'utf8'),{window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout});
+ const info=window[Object.getOwnPropertySymbols(window)[0]];
+ await window.fetch(base);await first;
+ const pending=info.advance();
+ await window.fetch(base);await info.snapshot();
+ assert.equal(info.latest.stop,undefined);
+ release();await pending;
+ assert.equal(info.latest.stop,'HTTP 404');
+ await window.fetch(base+'/messages?before=first&unexpected_option=private');await info.snapshot();
+ assert.equal(info.latest.comparison,'start cursor');
+ assert.equal(info.latest.nativeKeys.join(','),'unexpected_option');
+ assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
 });

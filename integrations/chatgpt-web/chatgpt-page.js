@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v88';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v89';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -3661,7 +3661,7 @@
   const original=source?.original;
   // A verified native comparison already answers the check. Avoid scanning
   // unrelated page scripts and returning the full resource log again.
-  if(source?.originalState==='messages'&&source.comparisonReport)return source.comparisonReport;
+  if(source?.comparisonReport&&(!fresh||source.originalState==='messages'))return source.comparisonReport;
   if(original)results.push('original · '+original);
   const reads=source?.reads||[];
   if(original&&!['unavailable','missed'].includes(source.originalState))results.push('replay skipped');
