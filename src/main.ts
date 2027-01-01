@@ -310,8 +310,13 @@ systemMessageLogHeader.append(systemMessageLogTitle,systemMessageLogClose);
 const systemMessageLogEntries=document.createElement('ol');systemMessageLogEntries.setAttribute('role','log');systemMessageLogEntries.setAttribute('aria-live','off');
 systemMessageLog.append(systemMessageLogHeader,systemMessageLogEntries);document.body.append(systemMessageLog);
 let systemMessageTimer:ReturnType<typeof setTimeout>|undefined;
-function copySystemMessage(text:string){
- void navigator.clipboard.writeText(text).then(()=>showTransientCursorReadout('Copied',cursorPosition())).catch(error=>showTransientCursorReadout(String(error),cursorPosition()));
+async function copySystemMessage(text:string,fromLog=false){
+ const timer=systemMessageTimer;
+ try{await navigator.clipboard.writeText(text);}
+ catch(error){showTransientCursorReadout(String(error),cursorPosition());return;}
+ if(fromLog)systemMessageLog.hidden=true;
+ if(timer===systemMessageTimer&&statusText.data===text&&message===text)showSystemMessage('');
+ showTransientCursorReadout('Copied',cursorPosition());
 }
 status.addEventListener('contextmenu',event=>{
  if(status.hidden||!statusText.data||event.target===reloadModuleButton)return;
@@ -323,7 +328,7 @@ function showSystemMessage(text:string){
  message=text;status.hidden=false;statusText.data=text;
  const now=new Date(),time=now.toLocaleTimeString();
  const item=document.createElement('li'),stamp=document.createElement('time'),content=document.createElement('span');
- stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.title='Click to copy message';item.style.cursor='pointer';item.onclick=()=>copySystemMessage(text);item.append(stamp,content);systemMessageLogEntries.append(item);if(!systemMessageLog.hidden)item.scrollIntoView({block:'nearest'});
+ stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.title='Click to copy message';item.style.cursor='pointer';item.onclick=()=>copySystemMessage(text,true);item.append(stamp,content);systemMessageLogEntries.append(item);if(!systemMessageLog.hidden)item.scrollIntoView({block:'nearest'});
  clearTimeout(systemMessageTimer);
  systemMessageTimer=setTimeout(()=>{if(statusText.data===text){message='';statusText.data=store.message||'';status.hidden=!statusText.data;}},4500);
 }
