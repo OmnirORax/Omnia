@@ -1,3 +1,4 @@
+import {EditorView} from '@codemirror/view';
 import {documentUnderline} from '../src/text/underline.ts';
 import {rememberCorrectionTarget,correctLastSelection,documentAutocorrect,setAutocorrect,readAutocorrect} from '../src/text/autocorrect.ts';
 import {markdownHTML} from '../src/text/markdown.ts';
@@ -332,8 +333,22 @@ test('offline correction handles missing letters, swapped keys and regional spel
  e.run(undo);assert.equal(e.state.doc.toString(),source);
  setAutocorrect(true);
  try{
-  const typed=editor(['speling'],[[7,7]]);
-  typed.dispatch(typed.state.update({changes:{from:7,insert:' '},selection:{anchor:8},userEvent:'input.type'}));
-  assert.equal(typed.state.doc.toString(),'spelling ');
+  for(const [word,gold] of [['speling','spelling'],['crteinaly','certainly']]){
+   const typed=focusForCorrection(editor([word],[[word.length,word.length]]));
+   const dispatch=typed.dispatch;
+   typed.dispatch=spec=>{
+    const tr=spec.startState?spec:typed.state.update(spec);
+    dispatch(tr);
+    for(const listener of typed.state.facet(EditorView.updateListener))listener({view:typed,transactions:[tr]});
+   };
+   const type=letter=>typed.dispatch({changes:{from:typed.state.doc.length,insert:letter},userEvent:'input.type'});
+   type(' ');type('a');
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(typed.state.doc.toString(),gold+' a');
+   typed.run(undo);assert.equal(typed.state.doc.toString(),word+' a');
+   typed.select([[0,typed.state.doc.length]]);
+   assert.equal(await correctLastSelection(),'Corrected 1 word.');
+   assert.equal(typed.state.doc.toString(),gold+' a');
+  }
  }finally{setAutocorrect(false);}
 });
