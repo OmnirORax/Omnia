@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v41';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v42';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -627,7 +627,12 @@
  // Synchronous scope, set only while serializing an already correlated reply branch.
  let responseWidgetScope;
  function replyContentText(node){
-  const previous=responseWidgetScope;responseWidgetScope=node.nodeType===1?node:undefined;
+  const previous=responseWidgetScope;
+  if(node.nodeType===11&&node.host){
+   responseWidgetScope=node;
+   try{return [...node.childNodes].map(markdown).filter(Boolean).join('\n\n');}finally{responseWidgetScope=previous;}
+  }
+  responseWidgetScope=node.nodeType===1?node:undefined;
   try{return contentText(node);}finally{responseWidgetScope=previous;}
  }
  const responseWidgetIds=new WeakMap();let responseWidgetSequence=0;
@@ -643,10 +648,10 @@
   return JSON.stringify([state.kind,state.label,['choice','action','input'].includes(state.kind)?state.variant:state.kind==='slider'?[state.min,state.max]:null]);
  }
  function scopedWidgets(root){
-  if(!root?.isConnected||!layoutVisible(root))return [];
+  if(!root?.isConnected||!layoutVisible(root.nodeType===11?root.host:root))return [];
   const previous=responseWidgetScope;responseWidgetScope=root;
   try{
-   return [ ...(root.matches(responseWidgetSelector)?[root]:[]),...root.querySelectorAll(responseWidgetSelector)]
+   return [ ...(root.matches?.(responseWidgetSelector)?[root]:[]),...root.querySelectorAll(responseWidgetSelector)]
     .flatMap(node=>{const state=responseWidget(node,false);return state?[{node,state,key:widgetIdentity(state)}]:[];});
   }finally{responseWidgetScope=previous;}
  }
@@ -698,6 +703,7 @@
  }
  function sameWidgetKeys(widgets,keys){return widgets.length===keys.length&&widgets.every((widget,i)=>widget.key===keys[i]);}
  function recoverWidgetRoot(entry){
+  if(!sandboxAttached(entry.root))return;
   const frame=visualizationFrames.get(entry.root);
   if(frame&&(!visible(frame)||visualizationFrame(frame)?.body!==entry.root))return;
   if(entry.root?.isConnected)return entry.root;
@@ -1240,6 +1246,7 @@
    try{
     const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',operation:'read',...route});
     if(remoteFrames.get(leaf)!==entry||conversation()!==route.path||visualizationFrame(node)?.leaf!==leaf)return;
+    entry.probe=reply?.probe;
     if(!reply?.text||typeof reply.text!=='string'||reply.text.length>160000||!reply.documentId){entry.status=reply?.error||'empty';return;}
     entry.documentId=reply.documentId;entry.status='captured';entry.bound=reply.bound;
     storeRemoteText(entry,reply.text);
@@ -1258,21 +1265,74 @@
    return reply;
   }catch{return stale;}
  }
+ // A sandbox can paint its output under an open shadow root or a local
+ // frame. Keep the actual nodes for actions. Never follow external embeds.
+ const sandboxParents=new WeakMap();
+ function sandboxAttached(root){
+  while(sandboxParents.has(root)){
+   const {parent,frame}=sandboxParents.get(root);
+   if(frame&&(!visible(frame)||readVisualizationDocument(frame,true).body!==root))return false;
+   if(!frame&&(!layoutVisible(root.host)||root.host.shadowRoot!==root))return false;
+   root=parent;
+  }
+  return true;
+ }
+ function sandboxSnapshot(attempt){
+  const probe={attempt,ready:document.readyState,roots:0,shadows:0,frames:[],controls:0,tags:[]};
+  const roots=[],parts=[];
+  const visit=(root,depth)=>{
+   if(!root||depth>4||probe.roots>=16)return;
+   probe.roots++;
+   const controls=root.querySelectorAll(responseWidgetSelector);
+   probe.controls+=controls.length;
+   const text=replyBody(replyContentText(root));
+   if(text){parts.push(text);roots.push(root);}
+   // Bound traversal on large generated documents. Only public structure,
+   // never text, URLs, attributes or values, goes into the diagnostic.
+   let remaining=1500;
+   const scan=node=>{
+    if(--remaining<0)return;
+    if(probe.tags.length<12)probe.tags.push(/^[A-Z0-9]{1,15}$/.test(node.tagName)?node.tagName:'other');
+    if(node.shadowRoot&&layoutVisible(node)){
+     probe.shadows++;sandboxParents.set(node.shadowRoot,{parent:root});visit(node.shadowRoot,depth+1);
+    }
+    if(node.tagName==='IFRAME'&&visible(node)&&probe.frames.length<4){
+     const {body,info}=readVisualizationDocument(node,true);
+     probe.frames.push([info.source,info.access,info.ready]);
+     if(body){sandboxParents.set(body,{parent:root,frame:node});visit(body,depth+1);}
+    }
+    for(const child of node.children){if(!remaining)break;scan(child);}
+   };
+   for(const child of root.children){if(!remaining)break;scan(child);}
+  };
+  if(document.body){
+   probe.visible=layoutVisible(document.body);
+   probe.renderedChars=(document.body.innerText||'').trim().length;
+   visit(document.body,0);
+  }
+  return {probe,roots,text:parts.join('\n\n')};
+ }
+ async function readSandbox(){
+  // A loading label, hidden template or empty shell is not a ready signal.
+  // Wait for serialized controls, with a bounded fallback for prose-only output.
+  for(let attempt=0;;attempt++){
+   capturedWidgets.clear();
+   const {probe,roots,text}=sandboxSnapshot(attempt);
+   if(text.length>160000)return {error:'oversize',probe};
+   if(!text.includes('<omnium-widget:')&&attempt<(text?5:20)){await pause(150);continue;}
+   if(!text)return {error:probe.frames.length?'nested-empty':probe.renderedChars||probe.controls?'unserialized':'empty',probe};
+   sync={id:responseWidgetSession,path:conversation()};
+   const {bound}=rememberReplyWidgets({id:responseWidgetSession},text,roots);
+   return {text,bound,probe};
+  }
+ }
  function frameReceiver(message,sender,respond){
   if(sender.id!==chrome.runtime.id||message?.type!=='omnium-visualization'||message.origin!==location.origin||!Array.isArray(message.indices))return;
   let current=top;
   for(const i of message.indices)current=current?.frames[i];
   if(current!==window)return;
   if(message.operation==='read'){
-   void (async()=>{
-    for(let i=0;i<20&&(!document.body||!document.body.innerText.trim()&&!document.body.querySelector(responseWidgetSelector));i++)await pause(100);
-    if(!document.body)return {error:'empty'};
-    const text=replyBody(replyContentText(document.body));
-    if(!text||text.length>160000)return {error:text?'oversize':'empty'};
-    sync={id:responseWidgetSession,path:conversation()};
-    const {bound}=rememberReplyWidgets({id:responseWidgetSession},text,[document.body]);
-    return {text,bound};
-   })().then(respond,()=>respond({error:'serialization'}));return true;
+   void readSandbox().then(respond,()=>respond({error:'serialization'}));return true;
   }
   if(!sync||sync.path!==conversation())return;
   const payload=message.payload;
@@ -1298,7 +1358,7 @@
   if(wrappers.length)frame.info.wrappers=wrappers;
   const remote=remoteFrames.get(leaf);
   if(remote&&remote.path===conversation()&&remote.origin===frame.info.origin){
-   frame.info.relay=remote.status;frame.info.bound=remote.bound;
+   frame.info.relay=remote.status;frame.info.probe=remote.probe;frame.info.bound=remote.bound;
    if(remote.text)frame.text=remote.text;
   }
   return {...frame,node,leaf};

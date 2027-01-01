@@ -2788,3 +2788,41 @@ test('live capture replaces only the correlated sandbox placeholder in order',as
  const requests=reports.filter(r=>r.type==='omnium-visualization-request');
  assert.equal(requests.length,1);assert.equal(requests[0].indices.join(), '0,0');
 });
+test('sandbox waits past loading text and binds controls inside a shadow root or local child frame',async()=>{
+ for(const mode of ['shadow','child','external']){
+  const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+  const button=new FixtureNode('button',{role:'checkbox','aria-label':'Enable','aria-checked':'false'});
+  button.click=()=>{button.attrs['aria-checked']='true';};
+  const root=new FixtureNode('body',{},[button]);
+  const host=new FixtureNode(mode==='shadow'?'div':'iframe');
+  const body=new FixtureNode('body',{},[host]);
+  const window={},top={frames:[window]};
+  let receive,ticks=0;
+  const context={window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,clearTimeout,
+   setTimeout(cb){
+    if(++ticks===2){
+     body.innerText='';
+     if(mode==='shadow'){
+      Object.defineProperty(root,'nodeType',{value:11});
+      host.shadowRoot=root;root.host=host;
+     }else host.contentDocument={URL:mode==='child'?'about:srcdoc':'https://example.org/private',body:root};
+    }
+    queueMicrotask(cb);
+   }};
+  body.innerText='Loading';
+  runInNewContext(pageSource,context);
+  const call=message=>new Promise(resolve=>receive({type:'omnium-visualization',origin,indices:[0],...message},{id:'bridge'},resolve));
+  const result=await call({operation:'read'});
+  assert.ok(result.probe.attempt>=2);
+  assert.doesNotMatch(JSON.stringify(result.probe),/private|Enable|Loading/);
+  if(mode==='external'){
+   assert.equal(result.error,'nested-empty');assert.equal(result.probe.frames[0][1],'external');continue;
+  }
+  assert.equal(result.bound,1);assert.doesNotMatch(result.text,/Loading/);
+  const widgetId=result.text.match(/<omnium-widget:([^>]+)>/)[1];
+  const action={operation:'action',payload:{widgetId,action:'select',checked:true}};
+  assert.equal((await call(action)).accepted,true);assert.equal(button.attrs['aria-checked'],'true');
+  if(mode==='child')host.contentDocument=null;else host.shadowRoot=null;
+  assert.equal((await call({...action,payload:{...action.payload,checked:false}})).accepted,false);
+ }
+});
