@@ -187,6 +187,7 @@ function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:
   }};
 }
 
+const resizeCursor=(corner:ResizeDirection|number)=>typeof corner==='number'?'group-'+corner:(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw');
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
  resizable.set(root,record);
@@ -195,7 +196,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  type Active={entries:Participant[];move:(dx:number,dy:number)=>void;adjusting:boolean;releaseSlider?:()=>void;x:number;y:number;released:boolean;pressedAt:number};
  let active:Active|undefined;
  const cursor=(corner?:ResizeDirection|number)=>{
-  const value=typeof corner==='number'?'group-'+corner:corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
+  const value=corner?resizeCursor(corner):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
   if(value)root.setAttribute('data-spatial-resize-cursor',value);
   else root.removeAttribute('data-spatial-resize-cursor');
@@ -215,10 +216,10 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  selectionOperation.set(root,(event,shift)=>{
   const target=hit(event);if(!target)return;
   const {group}=target;
-  if(group?.inner&&!shift)return {peers:group.peers};
+  if(group?.inner&&!shift)return {cursor:resizeCursor(group.count),peers:group.peers};
   const junction=group&&(group.inner||target.corner.length===2)?group:undefined;
   const corner=junction?.diagonal??target.corner;
-  return {peers:junction?.peers,resize:(point,members)=>{
+  return {cursor:resizeCursor(group?.inner?corner:target.corner),peers:junction?.peers,resize:(point,members)=>{
    const groups:Participant[][]=junction?[junction.resize()]:[];
    const linked=new Set(groups[0]?.map(entry=>entry.root));
    for(const member of members){

@@ -12,6 +12,7 @@ import {createRenderScheduler} from './world/renderScheduler.ts';
 import {hasOriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES,axisNudgeDirection} from './world/axisNudge.ts';
 import {createNodeOverlap,createNodeVolumeOverlap} from './world/selectionOverlap.ts';
+import {windowSelectionActive} from './ui/windowDrag.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
 import {nodeCenter,nodeEdge} from './world/nodeBoundary.ts';
 import {previewActivation} from './ui/pointerBindings.ts';
@@ -655,6 +656,8 @@ export function createWorld(host: HTMLElement, input: Input) {
   const effectiveSelectionDimension=(event:{ctrlKey:boolean;metaKey?:boolean;shiftKey:boolean})=>selectionDimension({ctrlKey:event.ctrlKey||selectionLatch.control,metaKey:event.metaKey,shiftKey:event.shiftKey||selectionLatch.shift});
   function cursorRange(event:Pick<KeyboardEvent,'ctrlKey'|'metaKey'|'shiftKey'|'altKey'|'target'>){
     if(input.degreeActive?.())return;
+    // A window sweep can cross the canvas with Ctrl still physically down.
+    if(windowSelectionActive()){if(gesture?.passive)restore();return;}
     const dimension=effectiveSelectionDimension(event);
     if(!dimension){finishCursorRange();return;}
     if(creating||input.picking()||originPick||axisPicking||connectorDrag||alignment||drive.active||navigation.active||boundRotation.active||!pointerInside||!lastPoint||event.altKey||event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true],[data-input-owner]'))return;

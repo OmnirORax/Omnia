@@ -1,7 +1,8 @@
+import {selectionLatch} from '../src/ui/selectionLatch.ts';
 import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {windowDrag} from '../src/ui/windowDrag.ts';
+import {windowDrag,windowSelectionActive} from '../src/ui/windowDrag.ts';
 import {resizeCorner,resizeEdge,resizeFromCorner,resizeSymmetry,windowResize} from '../src/ui/windowResize.ts';
 
 const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
@@ -279,12 +280,25 @@ test('window pulse fades continuously and preserves preview phase when retuned',
 
 test('Ctrl over a bar or edge locks the operation before sweeping across other windows',()=>withResizePanels((panel,fire,records)=>{
  const a=panel(50,100),b=panel(400,100),neighbor=panel(400,260);
- globalThis.document={documentElement:{setAttribute(){},removeAttribute(){}},elementFromPoint:()=>b.root};
- const ctrl=()=>fire('keydown',{key:'Control'});
+ const attrs=new Map();
+ globalThis.document={documentElement:{setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)},elementFromPoint:x=>x>400?b.root:null};
+ const ctrl=()=>{
+  selectionLatch.press('Control');
+  fire('keydown',{key:'Control'});
+  selectionLatch.release('Control');
+  assert.equal(selectionLatch.control,false,'window Ctrl must not latch world selection');
+ };
  function sweep(target,y){
   a.hover({target,clientX:140,clientY:y});ctrl();
+  const cursor=target===a.heading?'move':'ns';
+  assert.equal(attrs.get('data-window-selecting'),cursor);
   assert.equal(a.root.getAttribute('data-window-selected'),'');
-  fire('pointermove',{clientX:450,clientY:180});ctrl();
+  fire('pointermove',{clientX:320,clientY:150,ctrlKey:true});
+  assert.equal(windowSelectionActive(),true,'crossing exposed canvas retains window ownership');
+  fire('pointermove',{clientX:450,clientY:180});
+  assert.equal(attrs.get('data-window-selecting'),cursor);
+  ctrl();
+  assert.equal(attrs.has('data-window-selecting'),false);
   assert.equal(b.root.getAttribute('data-window-selected'),'');
   fire('pointermove',{clientX:470,clientY:170});
  }
@@ -294,6 +308,7 @@ test('Ctrl over a bar or edge locks the operation before sweeping across other w
  move.adapter.input(70);move.selectAxis('y');move.adapter.input(90);
  assert.deepEqual(a.rect(),[70,90,200,160]);assert.deepEqual(b.rect(),[420,90,200,160]);
  move.finish(true);
+ assert.equal(windowSelectionActive(),false);
  sweep(a.root,101);
  const resize=getSpatialValueDrag();
  assert.equal(resize.adapter.actual(),160);resize.adapter.input(180);
@@ -304,6 +319,11 @@ test('Ctrl over a bar or edge locks the operation before sweeping across other w
  assert.deepEqual(a.rect(),[50,80,200,200]);assert.deepEqual(b.rect(),[400,80,200,180]);
  getSpatialValueDrag().finish(false);
  assert.equal(records.length,2);assert.equal(b.root.getAttribute('data-window-selected'),null);
+ assert.equal(windowSelectionActive(),false);
+ a.hover({target:a.heading,clientX:130,clientY:126});ctrl();
+ fire('keydown',{key:'Escape'});
+ assert.equal(attrs.has('data-window-selecting'),false);
+ assert.equal(windowSelectionActive(),false);
 }));
 
 test('Ctrl side and corner sweeps retain the grabbed axes and cancel together',()=>withResizePanels((panel,fire,records)=>{

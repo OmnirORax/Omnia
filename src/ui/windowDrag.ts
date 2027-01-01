@@ -1,3 +1,4 @@
+import {selectionLatch} from './selectionLatch.ts';
 import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {activateSpatialValueDrag,getWindowGesture,spatialAxisAdapter} from './spatialValueDrag.ts';
@@ -26,7 +27,8 @@ function blank(target:Element,root:HTMLElement,heading:HTMLElement){
   !Array.from(target.childNodes).some(n=>n.nodeType===3&&n.textContent?.trim());
 }
 type ResizeSelection=(point:Point,members:Set<HTMLElement>)=>void;
-type SelectionPlan={peers?:HTMLElement[];resize?:ResizeSelection};
+export const windowSelectionActive=()=>!!(selection||movingGroup);
+type SelectionPlan={cursor?:string;peers?:HTMLElement[];resize?:ResizeSelection};
 export const selectionOperation=new WeakMap<HTMLElement,(event:PointerEvent,shift:boolean)=>SelectionPlan|undefined>();
 export function clearWindowSelection(root:HTMLElement){
  if(!movingGroup?.members.has(root))return;
@@ -72,6 +74,7 @@ function swapSelected(event:KeyboardEvent){
  });
 }
 function selectWindows(first:HTMLElement,event:PointerEvent,plan?:SelectionPlan){
+ selectionLatch.use();
  const {peers,resize}=plan??{};
  const members=new Set<HTMLElement>();
  let point={x:event.clientX,y:event.clientY};
@@ -102,6 +105,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,plan?:SelectionPlan)
   e.preventDefault();e.stopImmediatePropagation();
   if(e.key==='Escape'){cancel();return;}
   if(e.repeat)return;
+  selectionLatch.use();
   const partners:Partner[]=[];
   for(const root of members){
    const item=selectable.get(root);
@@ -116,7 +120,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,plan?:SelectionPlan)
  selection={members,cancel};
  window.addEventListener('keydown',swapSelected,true);
  add(first);peers?.forEach(add);
- document.documentElement.setAttribute('data-window-selecting','');
+ document.documentElement.setAttribute('data-window-selecting',plan?.cursor??'move');
  window.addEventListener('pointermove',move,true);
  window.addEventListener('keydown',key,true);
  window.addEventListener('blur',cancel);
