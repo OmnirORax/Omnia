@@ -493,10 +493,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   .document-builder-diagnostics-actions button { height:14px; }
   .document-diagnostics-tab > .document-chat-category span { font-size:clamp(10px,8cqi,13px); }
 }
-.document-paired-tab-title { min-width:0; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.document-paired-tab-title:empty { display:none; }
-.document-chat-panel > .document-paired-tab-title { padding:0 10px; }
-.document-chat-controls > .document-paired-tab-title { flex:1 1 9em; }
 
 .document-chat-category { cursor:pointer; padding:3px 5px; text-align:left; }
 .document-chat-category-bodies > .document-chat-controls { padding:4px 7px; }
