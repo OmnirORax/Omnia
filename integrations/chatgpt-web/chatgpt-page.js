@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v45';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v46';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2567,7 +2567,7 @@
   let observer,activitySnapshotTimer,wakeReply,observedStops=[];
   try{
    const {before,beforeNodes,ids,beforePlain,plainBeforeNodes,beforeCopies,beforeActivity,allowPlainFallback}=snapshot;
-   const start=Date.now();let sawGenerating=Boolean(snapshot.adopted),idleSince=0,stable='',stableAt=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
+   const start=Date.now();let sawGenerating=Boolean(snapshot.adopted),idleSince=0,previewRoot,previewSince=0,streamed='',lastProgress=0,ourUser,plainUser,plainCount=0,plainEvidenceAt=0,replyStatus='Waiting for a correlated response…',lastReplyStatus='',unreadableSignature='',unreadableAt=0;
    ourUser=snapshot.adoptedUser||snapshot.retryUser;plainUser=snapshot.adoptedLeaf||snapshot.retryLeaf;if(plainUser)plainEvidenceAt=Date.now();
    plainStreamNode=null;plainStreamStatus='not-run';
    void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG page=waiting-for-turn; match=none'});
@@ -2688,7 +2688,7 @@
     if(busy){sawGenerating=true;idleSince=0;}
     else if(sawGenerating){idleSince||=now;}
     else idleSince=0;
-    const composerFinished=Boolean(sawGenerating&& !busy);
+    if(busy){previewRoot=undefined;previewSince=0;}
     const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(snapshot.adoptedLeaf&&plainUser&&lastUser&&(lastUser.node===plainUser||lastUser.node.contains(plainUser))&&matchesPrompt(lastUser,prompt,attachments)){ourUser=lastUser;plainUser=undefined;}
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
@@ -2786,9 +2786,9 @@
        const roots=[answer?.content||bodyRoot];
        if(await waitForFrames(result,roots))continue;
        await completeReply(result,roots);return;
-      }else{stable='';stableAt=0;}
+      }
        if(!busy&&!sawGenerating&&answer&&now-start>=5000&&!completedCopy(answer))throw Error('ChatGPT response was found, but completion could not be confirmed. Read the paired tab.');
-     }else{stable='';stableAt=0;}
+     }
     }else if(plainUser&&users.every(user=>Boolean(user.node.compareDocumentPosition(plainUser)&4)&&!user.node.contains(plainUser))){
      const match=visible(plainUser)?adjacentReply(plainUser,beforeCopies,Boolean(snapshot.targetedRetry)):{answer:undefined,newCopies:0,adjacentRows:0,readable:0,gapBlocked:0,tailBlocked:0,multipleBlocked:0,emptyRows:0,scopeBlocked:0,editableBlocked:0,layoutBlocked:0,between:0};
      const preview=visible(plainUser)&&!match.answer&&!snapshot.targetedRetry?plainStreamingText(plainUser,beforeCopies):'';
@@ -2806,10 +2806,8 @@
       const signature=JSON.stringify(media);
       if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media plain '+signature+'; serialized='+match.answer.text.includes('omnium-media:')});}
      }
-     // When ChatGPT's plain layout never yields a uniquely associated Copy
-     // action, the exact-prompt-anchored body may still be finalized after it
-     // stops generating, displays multiple new non-code response controls,
-     // and remains unchanged for the full stability window.
+     // A stream preview can be a transient status while Stop is being
+     // replaced. Only the correlated final row can complete immediately.
      const result=replyBody(match.answer?.text||(!busy&&preview?preview:''));
      if(result||busy||preview&&preview!==streamed)plainEvidenceAt=now;
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
@@ -2825,10 +2823,22 @@
       if(detail!==unreadableSignature){unreadableSignature=detail;unreadableAt=now;}
      }else{unreadableSignature='';unreadableAt=0;}
      if(!busy&&result&&!sawGenerating&&!match.answer&&now-start>=5000)throw Error('Builder located the submitted prompt, but could not associate a completed response. Read the reply in the paired tab.');
-     if(!result&&(sawGenerating&&!busy&&Boolean(composer())||now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate its response body ('+detail+'). Received text was retained; read the reply in the paired tab.');
+     if(!result&&(idleSince&&now-idleSince>=15000||now-plainEvidenceAt>45_000||(unreadableAt&&now-unreadableAt>=5000)))throw Error('Builder located the submitted prompt, but could not associate its response body ('+detail+'). Received text was retained; read the reply in the paired tab.');
      if(result.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
-     // Validate the exact submitted prompt, then capture on Stop disappearance.
-     if(result&&!busy&&(sawGenerating&&Boolean(composer())||Boolean(match.answer))&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
+     let settledPreview=false;
+     if(!busy&&!match.answer&&result&&sawGenerating&&plainStreamNode&&composer()){
+      const semantic=plainStreamNode.matches(contentSelector)||Boolean(plainStreamNode.querySelector(contentSelector));
+      const activityOnly=!semantic&&publicStatusLabels.has(normalized(result).replace(/[.…]+$/,'').toLowerCase());
+      const idle=composerIdle();
+      if(previewRoot!==plainStreamNode||!previewSince||plainStreamCaptureAt>previewSince){
+       previewRoot=plainStreamNode;previewSince=now;
+       void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-preview '+JSON.stringify({chars:result.length,semantic,activityOnly,idle})});
+      }
+      // Do not mistake a bare activity label for the reply. A genuine
+      // answer with that same text can still finish via a body or toolbar.
+      settledPreview=!activityOnly&&now-previewSince>=(idle&&semantic?400:1200);
+     }else{previewRoot=undefined;previewSince=0;}
+     if(result&&!busy&&(match.answer||settledPreview||job.stopRequested)&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
       {
        // Keep the exact user leaf pinned when the submitted turn first appears.
        // Reply content can echo a short prompt, including inside widgets.
@@ -2845,7 +2855,7 @@
        if(await waitForFrames(result,replyRoots))continue;
        await completeReply(result,replyRoots);return;
       }
-     }else{stable='';stableAt=0;}
+     }
     }else if(plainUser&&messages.length)throw Error('ChatGPT conversation changed while matching an unmarked turn. Read the reply in the paired tab.');
     else if(now-start>20_000)throw Error('Prompt was submitted, but Builder could not identify its new turn ('+turnDiagnostics(prompt)+', exact prompt: '+plainCount+'). Do not resend until you check the paired tab.');
     if((ourUser||plainUser)&&(replyStatus!==lastReplyStatus||now-lastProgress>=5000)){lastReplyStatus=replyStatus;lastProgress=now;void report(job,'progress',{message:replyStatus,phase:'identified'});}
@@ -2860,7 +2870,7 @@
     // composer has returned to its idle controls. Normal completion wins
     // above; if the final DOM cannot be correlated, retain streamed text.
     if(job.stopRequested&&!busy&&idleSince&&Boolean(composer())&&job.lastText){await completeReply(job.lastText,[]);return;}
-    if(idleSince&&now-idleSince>=15000&&!stableAt)throw Error('ChatGPT finished, but Builder could not finalize its response. Received text was retained; use Current to recover the completed turn.');
+    if(idleSince&&now-idleSince>=15000)throw Error('ChatGPT finished, but Builder could not finalize its response. Received text was retained; use Current to recover the completed turn.');
     await new Promise(resolve=>{
      const done=()=>{clearTimeout(timer);wakeReply=undefined;resolve();};
      const timer=setTimeout(done,REPLY_POLL_MS);wakeReply=done;

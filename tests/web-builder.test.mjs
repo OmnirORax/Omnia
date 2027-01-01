@@ -208,7 +208,7 @@ class FixtureTextarea extends FixtureNode{
  get value(){return this._value;}
  set value(value){this._value=value;}
 }
-async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false,responseAction,importScope,virtualHistory=false,nativeToolbar=false}){
+async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-button'},delay=0,sendAfterInput=false,turnLayout='legacy',prompt='inspect repository',prior=[],extraUser=false,codeOnly=false,plainExtra=false,manualMode,wrongPath=false,existingDraft,fresh=false,remount=false,voiceSwap=false,formatted=false,attachments=[],fileUpload=false,hideAttachmentNames=false,fourInputs=false,chunked=false,controlledDraft=false,loseTextOnUpload=false,loseFilesAfterUpload=false,publicActivity=false,probeOnly=false,movePriorActivity=false,observeActivity=false,activityCaptureFault=false,widgets=false,fileCards=false,mediaOutput=false,echoPrompt=false,formWidgets=false,noFinalToolbar=false,lateReply,responseAction,importScope,virtualHistory=false,nativeToolbar=false}){
  const fileClicks=[];let mutationCallback,observerDisconnected=false,randomId=0;let committedPrompt='',pendingPrompt,commitAt,uploadAt,uploadDraft,submittedPrompt;let listener,focused,sent=0,clock=100_000,transientFinalize,transientStop;const reports=[],events=new Map(),location={pathname:fresh?'/':'/c/test',origin:'https://chatgpt.com',get href(){return this.origin+this.pathname;}},pendingTimers=new Set();let timerId=0;
  const send=new FixtureNode('button',sendAttrs);send.hidden=sendAfterInput; if(voiceSwap)send.attrs['aria-label']='Start voice mode';
  if(existingDraft!==undefined&&fields[0]){if('value' in fields[0])fields[0].value=existingDraft;else fields[0].innerText=existingDraft;}
@@ -250,7 +250,18 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const answer=new FixtureNode('div',{class:turnLayout==='proseTransient'?'prose':'markdown'});answer.innerText='Partial answer';
    turn=plain?new FixtureNode('div',{},[answer]):new FixtureNode('article',{'data-turn':'assistant'},[answer]);
    const stop=new FixtureNode('button',turnLayout==='proseTransient'?{'aria-label':'Stop'}:{'data-testid':'stop-button'});root.children.push(stop);stop.parent=root;transientStop=stop;
-   transientFinalize=()=>{answer.innerText='Partial answer, now complete.';const copy=new FixtureNode('button',{'aria-label':'Copy response'});if(!noFinalToolbar){turn.children.push(copy);copy.parent=turn;}};
+   if(lateReply){
+    answer.innerText=lateReply.preview;
+    if(lateReply.unmarked){delete answer.attrs.class;const promptBody=new FixtureNode('div');promptBody.innerText=userText;const row=new FixtureNode('div',{},[promptBody,new FixtureNode('button',{'aria-label':'Copy'})]);user=new FixtureNode('div',{},[row,answer]);turn=new FixtureNode('div');}
+   }
+   transientFinalize=()=>{
+    answer.innerText=lateReply?.final??'Partial answer, now complete.';
+    if(lateReply?.frame){
+     const label=new FixtureNode('p');label.innerText='Playground mounted';
+     const frame=new FixtureNode('iframe',{srcdoc:'local'});frame.contentDocument={body:new FixtureNode('body',{},[label])};
+     const shell=new FixtureNode('div',{class:'visualize-paint-gutter'},[frame]);shell.parent=answer;answer.children.push(shell);
+    }
+    const copy=new FixtureNode('button',{'aria-label':'Copy response'});if(!noFinalToolbar){turn.children.push(copy);copy.parent=turn;}};
   }else if(['plain','plainDirect','plainCode','plainSplit','plainDeep','plainContents','plainHiddenInput','plainComposerAfter','plainEmpty','plainBoundary','plainBoundaryExtra','plainBoundaryStreaming','plainBoundaryNoResponseCopy','plainBoundaryPromptEcho','plainBoundaryCopyNested'].includes(turnLayout)){
    const body=new FixtureNode('div');body.innerText=userText;
    user=new FixtureNode('div',{},[body,new FixtureNode('button',{'aria-label':'Copy'})]);
@@ -528,7 +539,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;focused.afterInsert?.(text);if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.innerText=existingDraft||'';replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
-   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=101_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
+   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=101_000+(lateReply?.delay||0)){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
  });
  if(responseAction){
@@ -2855,5 +2866,25 @@ test('rich paragraph layout spacing does not alter verification of long multilin
   const result=await pageFixture({fields:[input],prompt});
   assert.equal(result.sent,change?0:1,result.result.message);
   if(change)assert.match(result.result.message,/complete replacement prompt/);
+ }
+});
+test('a stream-only preview cannot end the turn during a Stop gap before the frame mounts',async()=>{
+ for(const lateReply of [
+  {preview:'Thinking',unmarked:true,delay:4800},
+  {preview:'Opening…',delay:300},
+  {preview:'## Omni…',unmarked:true,delay:900},
+  {preview:'',delay:300}
+ ]){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainTransient',lateReply:{...lateReply,final:'Stage 7',frame:true}});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  assert.match(result.text,/Stage 7.*Playground mounted/s);
+  if(lateReply.preview==='Thinking')assert.ok(reports.some(r=>r.message?.includes('widget-preview')&&r.message.includes('activityOnly')));
+  assert.equal(reports.filter(r=>r.type==='complete').length,1);
+ }
+});
+test('a genuine short reply can finish without a toolbar',async()=>{
+ for(const final of ['12345678','Thinking']){
+  const {result,elapsed}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainTransient',noFinalToolbar:true,lateReply:{preview:final,final}});
+  assert.equal(result.type,'complete',result.message);assert.equal(result.text,final);assert.ok(elapsed<2500);
  }
 });
