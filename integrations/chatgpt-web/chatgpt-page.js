@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v34';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v35';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1200,13 +1200,35 @@
    return {info,body,node};
   }catch{info.access='blocked';return {info};}
  }
+ const framePlaceholder='(Interactive visualization)',frameLoading='(Interactive visualization loading)';
+ function frameDiagnostics(node){
+  const frame=visualizationFrame(node);
+  if(!frame?.body)return frame?.info;
+  const {body,info}=frame;
+  const controls=body.querySelectorAll(responseWidgetSelector);
+  const tags=[];
+  let shadows=0;
+  // Inspect a small structural sample only. Never log frame text or values.
+  const sample=(root,depth)=>{
+   for(const child of root.children){
+    if(tags.length>=24)break;
+    tags.push(child.tagName);
+    if(child.shadowRoot)shadows++;
+    if(depth<4)sample(child,depth+1);
+   }
+  };
+  sample(body,0);
+  return {...info,bodyVisible:layoutVisible(body),tags,shadows,innerControls:controls.length,
+   visibleSample:Array.prototype.slice.call(controls,0,20).filter(visible).length,
+   nestedFrames:body.querySelectorAll('iframe').length,renderedChars:(body.innerText||'').trim().length};
+ }
  function visualizationMarkdown(frame){
   if(!frame.body||frame.info.access!=='readable')return frame.info.access==='empty'?
-   '(Interactive visualization loading)':'(Interactive visualization unavailable in Omnium)';
+   frameLoading:'(Interactive visualization unavailable in Omnium)';
   const body=frame.body;
   visualizationFrames.set(body,frame.node);
   const text=replyContentText(body).trim();
-  return text||mdEscape((body.innerText||'').trim())||'(Interactive visualization)';
+  return text||mdEscape((body.innerText||'').trim())||framePlaceholder;
  }
  // Report the same narrow reply roots used by the serializer, including
  // public semantics of controls we cannot yet recognize. No clicks, private
@@ -1223,7 +1245,7 @@
    const root=valid.find(root=>root.contains(node));
    const previous=responseWidgetScope;responseWidgetScope=root;
    let recognized;try{recognized=responseWidget(node,false)?.kind||null;}finally{responseWidgetScope=previous;}
-   return {tag:node.tagName,attrs,frame:visualizationFrame(node)?.info,visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
+   return {tag:node.tagName,attrs,frame:frameDiagnostics(node),visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
     text:node.matches('input,textarea')?'':widgetString(node.textContent).slice(0,90),
     className:String(node.className||'').slice(0,120),parent:node.parentElement?.tagName,parentClass:String(node.parentElement?.className||'').slice(0,120),shadow:!!node.shadowRoot};
   });
@@ -2376,6 +2398,28 @@
     }
    });
    job.publishActivityTree=publishActivityTree;
+   // A loaded document can still be an empty shell. Poll only those frames,
+   // then re-correlate the turn once so final text and bindings use live nodes.
+   let checkedFrames=false;
+   const framePending=node=>{
+    if(!node.isConnected)return false;
+    const frame=visualizationFrame(node);
+    if(!frame)return false;
+    if(!frame.body)return frame.info.access==='empty';
+    return !layoutVisible(frame.body)||(!(frame.body.innerText||'').trim()&&!frame.body.querySelector(responseWidgetSelector));
+   };
+   const waitForFrames=async(result,roots)=>{
+    if(checkedFrames||job.stopRequested||!result.includes(framePlaceholder)&&!result.includes(frameLoading))return false;
+    checkedFrames=true;
+    const pending=unique(roots.flatMap(root=>root?.matches?.('iframe')?[root]:[...(root?.querySelectorAll?.('iframe')||[])]))
+     .filter(framePending).slice(0,8);
+    if(!pending.length)return false;
+    for(let i=0;i<20&&active===job&&!job.stopRequested;i++){
+     await pause(100);
+     if(!pending.some(framePending))break;
+    }
+    return true;
+   };
    const completeReply=async(result,roots)=>{
     try{const summary=rememberReplyWidgets(job,result,roots);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(summary)});}
     catch(error){void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind failed: '+String(error?.message||error).slice(0,200)});}
@@ -2527,7 +2571,11 @@
       // The native Stop control disappearing is the completion signal.
       // Capture the correlated assistant turn immediately; no Copy toolbar
       // or elapsed-time stability window is required.
-      if(result&&(answer||bodyRoot)&&!busy&&(sawGenerating&&Boolean(composer())||answer&&completedCopy(answer))&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){await completeReply(result,[answer?.content||bodyRoot]);return;}else{stable='';stableAt=0;}
+      if(result&&(answer||bodyRoot)&&!busy&&(sawGenerating&&Boolean(composer())||answer&&completedCopy(answer))&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
+       const roots=[answer?.content||bodyRoot];
+       if(await waitForFrames(result,roots))continue;
+       await completeReply(result,roots);return;
+      }else{stable='';stableAt=0;}
        if(!busy&&!sawGenerating&&answer&&now-start>=5000&&!completedCopy(answer))throw Error('ChatGPT response was found, but completion could not be confirmed. Read the paired tab.');
      }else{stable='';stableAt=0;}
     }else if(plainUser&&users.every(user=>Boolean(user.node.compareDocumentPosition(plainUser)&4)&&!user.node.contains(plainUser))){
@@ -2583,6 +2631,7 @@
         void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-correlation '+JSON.stringify({pinned:visible(plainUser),exact:normalized(textOf(plainUser))===normalized(prompt),latest:leaves.at(-1)===plainUser,remaining:leaves.length,roots:replyRoots.length})});
         throw Error('Builder found ambiguous prompt text. Read the reply in the paired tab.');
        }
+       if(await waitForFrames(result,replyRoots))continue;
        await completeReply(result,replyRoots);return;
       }
      }else{stable='';stableAt=0;}

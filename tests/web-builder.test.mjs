@@ -421,6 +421,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    if(widgets.startsWith?.('frame-')){
     const frame=el('iframe','',{sandbox:'',srcdoc:'private-source'});
     if(widgets==='frame-readable')frame.contentDocument={readyState:'complete',body:el('body','',{},[el('p','Playground'),checkbox,slider,select])};
+    if(widgets==='frame-late'||widgets==='frame-shell'){
+     const shell=el('body','',{},[el('div'),el('script','private-source')]);
+     const ready=el('body','',{},[el('p','Mounted playground'),checkbox,slider,select]);
+     const mountAt=clock+550;
+     frame.contentDocument={readyState:'complete',get body(){return widgets==='frame-late'&&clock>=mountAt?ready:shell;}};
+    }
     if(widgets==='frame-empty')frame.contentDocument={readyState:'loading',body:el('body')};
     if(widgets==='frame-blocked')Object.defineProperty(frame,'contentDocument',{get(){throw new Error('denied');}});
     const wrapper=el('div','',{class:widgets==='frame-other'?'other':'isolate !-m-[var(--visualize-paint-gutter)]'},[el('div','',{role:'group'},[frame])]);
@@ -2066,6 +2072,24 @@ test('history import keeps visualization prose and blocked frames in reply order
   const {history}=await pageFixture({fields:[new FixtureTextarea()],prior,manualMode:'import',importScope:'all'});
   assert.match(history.at(-1).response,/second answer.*Inside playground.*visualization unavailable/s);
  }
+});
+
+test('a complete visualization document can mount after the response toolbar',async()=>{
+ for(const turnLayout of ['plainBoundary','legacy']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout,widgets:'frame-late'});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  assert.match(result.text,/Before.*Mounted playground.*After/s);
+  assert.doesNotMatch(result.text,/private-source|Interactive visualization/);
+  assert.ok(reports.some(r=>r.message?.includes('widget-bind')&&r.message.includes('"bound":3')));
+  assert.ok(reports.some(r=>r.message?.includes('widget-dom')&&r.message.includes('"innerControls":3')));
+ }
+});
+test('a permanently empty visualization finishes once with bounded structural diagnostics',async()=>{
+ const {result,reports,sent,elapsed}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',widgets:'frame-shell'});
+ assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+ assert.match(result.text,/Interactive visualization/);assert.ok(elapsed<3500);
+ assert.ok(reports.some(r=>r.message?.includes('widget-dom')&&r.message.includes('"innerControls":0')));
+ assert.doesNotMatch(JSON.stringify(reports),/private-source/);
 });
 
 test('live visualization frames preserve position, readable widgets and explicit inaccessible states',async()=>{
