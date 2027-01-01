@@ -202,3 +202,19 @@ test('glyph runs expose their measured CSS font size',()=>{
  const glyph=measureGlyphRun({},'sample',{left:0,top:0,width:24,height:24},style,0,0,true);
  assert.equal(glyph.fontSize,24);
 });
+
+test('authored bold thickens native glyph coverage while global UI ink stays separate',()=>{
+ const style={textTransform:'none',fontVariantCaps:'normal',fontFeatureSettings:'normal',fontVariationSettings:'normal',
+  webkitTextStrokeWidth:'1.12px',getPropertyValue:key=>key==='--document-run-bold-weight'?'normal':'1',
+  fontWeight:'400',fontSize:'16px',fontStyle:'normal',fontFamily:'sample',direction:'ltr',fontKerning:'auto',letterSpacing:'normal',wordSpacing:'normal'};
+ const rect={left:0,top:0,width:20,height:16};
+ const bold=measureGlyphRun({},'abcd',rect,style,0,0,true);
+ const ui=measureGlyphRun({},'abcd',rect,{...style,getPropertyValue:()=>'',webkitTextStrokeWidth:'0px'},0,0,true,8);
+ const strokes=[];
+ const context={scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),fillText(){},
+  strokeText(){strokes.push([this.strokeStyle,this.lineWidth,this.globalAlpha]);}};
+ rasterDocumentGlyphMask({getContext:()=>context},{x:0,y:0,width:40,height:20,runs:[bold,ui]},1);
+ assert.deepEqual(strokes[0],['#f00',1.12,1]);
+ assert.equal(strokes[1][0],'#00f');
+ assert.equal(bold.width,ui.width);
+});

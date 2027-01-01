@@ -323,3 +323,17 @@ test('only whole words in the last focused editable selection are corrected',asy
  e.dom.isConnected=false;assert.match(await correctLastSelection(),/Select text/);
  assert.equal(e.state.doc.toString(),'ateh the adn the');
 });
+
+test('offline correction handles missing letters, swapped keys and regional spelling in both paths',async()=>{
+ const source='tsting autocorrec wurking atocorrect worjing freind color colour toggled Omnium `speling`';
+ const e=focusForCorrection(editor([source],[[0,source.length]]));
+ assert.equal(await correctLastSelection(),'Corrected 6 words.');
+ assert.equal(e.state.doc.toString(),'testing autocorrect working autocorrect working friend color colour toggled Omnium `speling`');
+ e.run(undo);assert.equal(e.state.doc.toString(),source);
+ setAutocorrect(true);
+ try{
+  const typed=editor(['speling'],[[7,7]]);
+  typed.dispatch(typed.state.update({changes:{from:7,insert:' '},selection:{anchor:8},userEvent:'input.type'}));
+  assert.equal(typed.state.doc.toString(),'spelling ');
+ }finally{setAutocorrect(false);}
+});

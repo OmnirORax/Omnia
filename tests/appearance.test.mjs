@@ -84,10 +84,10 @@ test('invalid paint values cannot be committed or imported',()=>{
 
 test('forced boldness is an independent reusable text property',()=>{
   assert.deepEqual(documentBoldStroke(0),{widthEm:0,opacity:0});
-  assert.deepEqual(documentBoldStroke(5),{widthEm:.04,opacity:.5});
-  assert.deepEqual(documentBoldStroke(10),{widthEm:.08,opacity:.5});
-  assert.equal(documentBoldStroke(0,true).widthEm,.04);
-  assert.equal(documentBoldStroke(10,true).widthEm,.12);
+  assert.deepEqual(documentBoldStroke(5),{widthEm:.025,opacity:1});
+  assert.deepEqual(documentBoldStroke(10),{widthEm:.05,opacity:1});
+  assert.equal(documentBoldStroke(0,true).widthEm,.03);
+  assert.equal(documentBoldStroke(10,true).widthEm,.08);
   assert.deepEqual(uiBoldStroke(0),{widthEm:0,opacity:0});
   assert.deepEqual(uiBoldStroke(5),{widthEm:.0175,opacity:.25});
   assert.deepEqual(uiBoldStroke(10),{widthEm:.035,opacity:.5});

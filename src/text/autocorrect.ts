@@ -7,16 +7,24 @@ const key='omnia.document.autocorrect';
 export function readAutocorrect(){
   try{return localStorage.getItem(key)==='on';}catch{return false;}
 }
+let suggest:typeof import('./englishCorrection.ts').englishCorrection|undefined;
+async function loadDictionary(){
+  try{suggest=(await import('./englishCorrection.ts')).englishCorrection;}
+  catch{/* Keep the built-in corrections available offline if the chunk is missing. */}
+}
 let enabled=readAutocorrect();
+if(enabled)void loadDictionary();
 export function autocorrectEnabled(){return enabled;}
 export function setAutocorrect(on:boolean){
   enabled=on;
+  if(on&&!suggest)void loadDictionary();
   try{localStorage.setItem(key,on?'on':'off');}catch{/* Session only. */}
 }
 
 const corrections=new Map(Object.entries({
   teh:'the',adn:'and',thier:'their',recieve:'receive',recieved:'received',
   seperate:'separate',definately:'definitely',becuase:'because',wierd:'weird',
+  dont:"don't",shouldnt:"shouldn't",havent:"haven't",wasnt:"wasn't",theres:"there's",whats:"what's",
   doesnt:"doesn't",didnt:"didn't",isnt:"isn't",couldnt:"couldn't",wouldnt:"wouldn't",
 }));
 
@@ -39,11 +47,12 @@ export const documentAutocorrect=EditorState.transactionFilter.of(tr=>{
 
 function correction(word:string,tree:ReturnType<typeof syntaxTree>,at:number){
   if(!/^[A-Z]?[a-z]+$/.test(word))return;
-  const replacement=corrections.get(word.toLowerCase());
-  if(!replacement)return;
+  const lower=word.toLowerCase();
   for(let node=tree.resolveInner(at,-1);node;node=node.parent!){
     if(/Code|Math|Link|URL|HTML|Image/.test(node.name))return;
   }
+  const replacement=corrections.get(lower)??(word===lower?suggest?.(lower):undefined);
+  if(!replacement)return;
   return word[0]===word[0].toUpperCase()?replacement[0].toUpperCase()+replacement.slice(1):replacement;
 }
 
@@ -56,21 +65,29 @@ export async function correctLastSelection(){
     return 'Select text in a document or prompt first.';
   if(view.state.readOnly||!view.contentDOM.isContentEditable)return 'The selection is read-only.';
   const state=view.state,{ranges}=state.selection;
+  const stale=()=>view.state.doc!==state.doc||!view.state.selection.eq(state.selection)||!view.dom.isConnected||!view.dom.getClientRects().length||target?.deref()!==view;
+  if(!suggest)await loadDictionary();
+  if(stale())return 'Selection changed. Try again.';
   const end=ranges[ranges.length-1].to;
   // Finish parsing offscreen Markdown in short slices. Never apply stale offsets.
   let tree=ensureSyntaxTree(state,end,20);
   for(let i=0;!tree&&i<50;i++){
     await new Promise(resolve=>setTimeout(resolve,0));
-    if(view.state.doc!==state.doc||!view.state.selection.eq(state.selection)||!view.dom.isConnected||!view.dom.getClientRects().length||target?.deref()!==view)return 'Selection changed. Try again.';
+    if(stale())return 'Selection changed. Try again.';
     tree=ensureSyntaxTree(state,end,20);
   }
   if(!tree)return 'Could not parse the selection. Try a smaller section.';
   const changes:{from:number;to:number;insert:string}[]=[];
+  let scanned=0;
   for(const range of ranges){
     if(range.empty)continue;
     const start=Math.max(0,range.from-1);
     const text=state.sliceDoc(start,Math.min(state.doc.length,range.to+2));
     for(const match of text.matchAll(/(?<![\p{L}\p{N}_'’@./\\-])[A-Za-z]+(?![\p{L}\p{N}_'’@/\\-]|\.[\p{L}\p{N}])/gu)){
+      if(++scanned%256===0){
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(stale())return 'Selection changed. Try again.';
+      }
       const from=start+match.index,to=from+match[0].length;
       if(from<range.from||to>range.to)continue;
       const insert=correction(match[0],tree,to);

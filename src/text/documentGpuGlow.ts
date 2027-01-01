@@ -41,7 +41,7 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
 
 type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;inkStroke?:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type PaintShape=DocumentPaintShape;
 type PaintVector={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
 export type MaskLayout=Bounds&{runs:GlyphRun[];shapes?:PaintShape[];vectors?:PaintVector[]};
@@ -94,17 +94,16 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
  const documentBold=!!style.getPropertyValue('--document-run-bold-weight');
  const strokeOpacity=documentBold
-  ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY
+  ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))
   : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
  const fontSize=parseFloat(style.fontSize);
- // UI's global bold control uses the same soft coverage as an authored document
- // bold run, without changing its layout or actual font weight.
+ // Keep global UI bold in the soft channel, separate from authored document ink.
  const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?uiBoldStroke(uiEmbolden):undefined;
  const softStroke=documentBold||!!uiBold;
  const opacity=uiBold?uiBold.opacity*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY:strokeOpacity;
  const contourWeight=documentBold?700:Number(style.fontWeight);
  const local=(value:number)=>Math.round(value*64)/64;
- return {element,first,text,stroke:softStroke?0:stroke,strokeOpacity:opacity,
+ return {element,first,text,inkStroke:documentBold,stroke:softStroke?0:stroke,strokeOpacity:opacity,
   contourStroke:uiBold?uiBold.widthEm*fontSize:documentBold?stroke:fontSize*CONTOUR_EMBOLDEN_STROKE_EM,
   contourBoldWeight:documentContourBoldWeight(contourWeight,softStroke?opacity*.5:opacity),fontSize,
   x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
@@ -115,7 +114,7 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
 export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&(a.shapes??[]).length===(b.shapes??[]).length&&(a.shapes??[]).every((old,i)=>{const next=(b.shapes??[])[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&old.radius===next.radius&&old.border===next.border&&old.dots===next.dots&&old.elements.length===next.elements.length&&old.elements.every((element,index)=>element===next.elements[index]);})&&(a.vectors??[]).length===(b.vectors??[]).length&&(a.vectors??[]).every((old,i)=>{const next=(b.vectors??[])[i];return old.owner===next.owner&&old.d===next.d&&old.a===next.a&&old.b===next.b&&old.c===next.c&&old.dY===next.dY&&old.e===next.e&&old.f===next.f&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.inkStroke===next.inkStroke&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
@@ -160,6 +159,8 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
    configure(run);
    const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
    if(run.strokeOpacity>0){
+    // Authored bold expands the same red coverage used by hollow AC and filled text.
+    ctx.strokeStyle=run.inkStroke?'#f00':'#00f';
     ctx.globalAlpha=run.strokeOpacity;
     ctx.lineWidth=run.contourStroke;
     ctx.strokeText(run.text,x,y);
@@ -177,7 +178,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
     // A custom hard stroke elsewhere in this batch must not erase the
     // canonical soft fill of an ordinary text run.
     if(!run.stroke&&run.strokeOpacity>0){
-     filled.globalAlpha=Math.min(run.strokeOpacity,MAX_EMBOLDEN_STROKE_OPACITY)*MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY;
+     filled.globalAlpha=run.inkStroke?run.strokeOpacity:Math.min(run.strokeOpacity,MAX_EMBOLDEN_STROKE_OPACITY)*MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY;
      filled.lineWidth=run.contourStroke;filled.strokeText(run.text,x,y);filled.globalAlpha=1;
     }
     filled.fillText(run.text,x,y);

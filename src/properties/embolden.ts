@@ -4,7 +4,7 @@ export const MAX_DOCUMENT_BOLD_STROKE_OPACITY=.5;
 // Keep native bold metrics fixed. Imported single-face fonts need a base stroke.
 export function documentBoldStroke(amount=0,singleFace=false){
   const strength=Math.max(0,Math.min(10,amount))/10;
-  return {widthEm:((singleFace?4:0)+strength*8)/100,opacity:singleFace||strength>0?MAX_DOCUMENT_BOLD_STROKE_OPACITY:0};
+  return {widthEm:((singleFace?3:0)+strength*5)/100,opacity:singleFace||strength>0?1:0};
 }
 export function uiBoldStroke(amount=0){
   const strength=Math.max(0,Math.min(10,amount))/10;
