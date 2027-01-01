@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v78';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v79';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -105,12 +105,13 @@
  const generating=()=>composerStops().length>0;
  // Native composer mode is a second independent completion signal. A
  // response widget labelled Stop/Send is not part of this composer.
+ const startVoiceLabel=/^(start voice(?: mode)?|voice mode|start voice chat)$/i;
  function composerIdle(){
   const box=composer(),region=box?.closest(composerRegion);
   if(!box||!region)return false;
   const send=sendButton(box);
   return Boolean(send&&region.contains(send)||visibleMatches(region,'button').some(node=>
-   /^(start voice(?: mode)?|voice mode|start voice chat)$/i.test((node.getAttribute('aria-label')||node.getAttribute('title')||'').trim())));
+   startVoiceLabel.test(sendLabel(node))));
  }
  const textOf=node=>String(node?.innerText??node?.textContent??'').replace(/\r\n/g,'\n').trim();
  // A turn can expose its author on the message itself, on an outer turn
@@ -4211,6 +4212,33 @@
   trace.capture('adjusted',state);
   return {current:state.current,effort:state.effort};
  }
+ // Report every blocker without including draft text, filenames or page labels.
+ function reloadBlockers(){
+  const blockers=[],box=composer();
+  if(active)blockers.push('Builder turn active');
+  if(generating())blockers.push('Stop control visible');
+  if(voiceExit())blockers.push('voice session active');
+  if(!box)blockers.push('composer missing or ambiguous');
+  else{
+   // A named ChatGPT editor can share a plain wrapper with its controls.
+   // Require a nearby native action, never a generic editor alone.
+   let verified=Boolean(box.closest(composerRegion));
+   if(!verified&&box.closest(explicitComposer)){
+    const send=sendButton(box);
+    let region=box.parentElement;
+    for(let i=0;i<8&&region&&!region.matches('main,body,html,[role="main"]');i++,region=region.parentElement){
+     if((send&&region.contains(send))||visibleMatches(region,'button').some(node=>startVoiceLabel.test(sendLabel(node)))){
+      verified=true;break;
+     }
+    }
+   }
+   if(!verified)blockers.push('composer controls unverified');
+   if(draftText(box).trim())blockers.push('unsent draft');
+   if(attachmentChipCount(box))blockers.push('Remove control detected');
+  }
+  if([...document.querySelectorAll('input[type="file"]')].some(input=>input.files?.length))blockers.push('file selected');
+  return blockers;
+ }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-create-temporary-chat'){
@@ -4222,11 +4250,8 @@
    if(sync.checkingHistory){respond({message:'already checking'});return;}
    if(message.mode==='reload'){
     if(!/\/c\/[a-z0-9_-]+\/?$/i.test(message.path)||location.origin!=='https://chatgpt.com'){respond({message:'Open a saved ChatGPT conversation first.'});return;}
-    const box=composer();
-    if(active||generating()||voiceExit()||!box||!box.closest(composerRegion)||draftText(box).trim()||attachmentChipCount(box)||
-       [...document.querySelectorAll('input[type="file"]')].some(input=>input.files?.length)){
-     respond({message:'Reload skipped. Check for an active turn, voice, draft or attachment.'});return;
-    }
+    const blockers=reloadBlockers();
+    if(blockers.length){respond({message:'Reload skipped · '+blockers.join(' · ')});return;}
     try{
      sessionStorage.setItem('omnium-history-reload',JSON.stringify({at:Date.now(),path:location.pathname}));
      checkingReload=true;

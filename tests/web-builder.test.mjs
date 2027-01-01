@@ -3682,17 +3682,29 @@ test('overlapping native history reads keep arrival order and capture an older s
 });
 
 test('fresh history reload is explicit, guarded and keeps the selected chat',async()=>{
- for(const mode of ['idle','draft','busy','missing','attachment']){
+ const blocked={draft:'unsent draft',busy:'Stop control visible',missing:'composer controls unverified',
+  attachment:'Remove control detected',unverified:'composer controls unverified',file:'file selected',voice:'voice session active',
+  both:'unsent draft · Remove control detected',ambiguous:'composer missing or ambiguous'};
+ for(const mode of ['idle','named','namedVoice',...Object.keys(blocked)]){
   let reloads=0,armed=false;
-  const fields=[new FixtureTextarea()];
-  if(mode==='attachment')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
+  const named=['named','namedVoice','unverified'].includes(mode);
+  const fields=[new FixtureTextarea(named?{id:'prompt-textarea'}:{})];
+  if(mode==='ambiguous')fields.push(new FixtureTextarea());
+  if(mode==='attachment'||mode==='both')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
+  if(mode==='voice')fields.push(new FixtureNode('button',{'aria-label':'End voice'}));
+  if(mode==='file')fields.push(Object.assign(new FixtureNode('input',{type:'file'}),{files:[{name:'private'}]}));
   const historyCheck={mode:'reload',location:{origin:'https://chatgpt.com',pathname:'/c/test',reload(){reloads++;}},
    sessionStorage:{setItem(key,value){armed=key==='omnium-history-reload'&&JSON.parse(value).path==='/c/test';}}};
-  const reply=await pageFixture({fields,form:mode!=='missing',existingDraft:mode==='draft'?'unsent':'',historyCheck,manualMode:mode==='busy'?'import-stop-unknown':'import',importScope:'live'});
-  assert.equal(reloads,mode==='idle'?1:0,mode);
-  assert.equal(armed,mode==='idle',mode);
-  if(mode==='idle')assert.equal(reply.reloading,true);
-  else assert.match(reply.message,/skipped/);
+  const reply=await pageFixture({fields,form:!named&&mode!=='missing',existingDraft:['draft','both'].includes(mode)?'private':'',
+   sendAttrs:mode==='unverified'?{}:mode==='namedVoice'?{'aria-label':'Start voice mode'}:undefined,
+   historyCheck,manualMode:mode==='busy'?'import-stop-unknown':'import',importScope:'live'});
+  assert.equal(reloads,blocked[mode]?0:1,mode);
+  assert.equal(armed,!blocked[mode],mode);
+  if(!blocked[mode])assert.equal(reply.reloading,true);
+  else{
+   assert.ok(reply.message.includes(blocked[mode]),mode+' '+reply.message);
+   assert.doesNotMatch(reply.message,/private/);
+  }
  }
 });
 
