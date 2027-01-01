@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -262,12 +262,14 @@ test('clock placement stays on the browser origin across workspace groups',async
 test('follow URLs preserve flags and hashes, and an explicit revision pins the tab',()=>{
  const url=path=>new URL(path,'http://127.0.0.1:5174');
  assert.equal(requestedPull(url('/?pr=143')),'143');
+ assert.equal(revisionAddress(url('/?pr=42&commit=latest&sha=aaaaaaa'),B,'20/20'),'/?pr=42&commit=20/20&sha=bbbbbbb');
+ assert.equal(revisionAddress(url('/?fromPR=42&rev=aaaaaaa'),A,'3/20'),'/?fromPR=42&commit=3/20&rev=aaaaaaa');
  assert.equal(requestedPull(url('/index.html?pr=8')),'8');
  assert.equal(requestedPull(url('/src/main.ts?pr=143')),null);
  assert.equal(requestedPull(url('/?pr=143&rev=aaaaaaa')),null);
  for(const value of ['','0','-1','1&pr=2','refs/heads/main','123abc'])assert.throws(()=>requestedPull(url('/?pr='+value)),/positive PR/);
- assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&sha=aaaaaaa#x');
- assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&sha=bbbbbbb');
+ assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&commit=latest&sha=aaaaaaa#x');
+ assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&commit=latest&sha=bbbbbbb');
  assert.equal(revisionAddress(url('/?pr=143&sha=aaaaaaa&rev=bbbbbbb#x'),B),'/?rev=bbbbbbb#x');
 });
 
@@ -284,11 +286,18 @@ test('PR refresh follows a moving origin head, fetches only missing objects and 
   git(origin,'update-ref','refs/pull/42/head','HEAD');
   return git(origin,'rev-parse','HEAD');
  };
+ const base=commit('base');
  const first=commit('first');
  assert.equal(await resolvePullHead(local,'42'),first);
  const second=commit('second');
  assert.notEqual(first,second);
  assert.equal(await resolvePullHead(local,'42'),second);
+ git(local,'remote','set-url','origin','https://github.com/example/project.git');
+ const metadata=async()=>({ok:true,json:async()=>({commits:2,base:{sha:base},head:{sha:second}})});
+ assert.equal(await pullPosition(local,'42',first,metadata),'1/2');
+ assert.equal(await pullPosition(local,'42',second,metadata),'2/2');
+ assert.equal(await pullPosition(local,'42',base,metadata),null);
+ git(local,'remote','set-url','origin',origin);
  assert.equal(git(local,'status','--porcelain'),'');
  assert.equal(git(local,'branch','--list'),'');
  git(origin,'update-ref','refs/pull/42/head',first);
@@ -312,8 +321,8 @@ test('launcher checks PR only for trusted entry navigation and returns through t
  assert.equal((await request('/src/main.ts?pr=42')).next,true);
  const pin=await request('/?pr=42&sha=BBBBBBB&worldac=exact');
  assert.equal(pin.statusCode,303);
- assert.equal(pin.headers.Location,'/?worldac=exact&rev=bbbbbbb');
- assert.equal((await request('/?pr=42&sha='+C)).headers.Location,'/?rev='+C);
+ assert.equal(pin.headers.Location,'/?worldac=exact&fromPR=42&rev=bbbbbbb');
+ assert.equal((await request('/?pr=42&sha='+C)).headers.Location,'/?fromPR=42&rev='+C);
  assert.equal((await request('/?pr=42&sha=HEAD')).statusCode,409);
  assert.equal(calls,0);
  assert.equal((await request('/?pr=42&sha=aaaaaaa')).next,true);

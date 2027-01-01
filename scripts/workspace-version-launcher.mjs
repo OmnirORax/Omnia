@@ -284,19 +284,48 @@ export async function resolvePullHead(root,number,run=gitAsync){
  }
  return sha;
 }
-export function revisionAddress(href,revision){
+export async function pullPosition(root,number,revision,fetcher=fetch){
+ assert(/^[1-9][0-9]{0,9}$/.test(number),'Invalid PR.');
+ const repo=githubRepository(git(root,'remote','get-url','origin'));
+ if(!repo)return null;
+ const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(5000)});
+ if(!response.ok)return null;
+ const pull=await response.json(),total=pull.commits,head=id(pull.head.sha);
+ if(!Number.isSafeInteger(total)||total<1)return null;
+ if(head===revision)return total+'/'+total;
+ // Only report a historical position if local history accounts for the whole PR.
+ const range=id(pull.base.sha)+'..'+head;
+ const {stdout}=await gitAsync('git',['rev-list','--reverse','--topo-order',range],{cwd:root,timeout:5000});
+ const commits=stdout.trim().split(/\s+/),index=commits.indexOf(revision);
+ return commits.length===total&&index>=0?(index+1)+'/'+total:null;
+}
+export function revisionAddress(href,revision,position){
  const url=new URL(href);
  url.searchParams.delete('__omnium_loaded');
  url.searchParams.delete('sha');
+ url.searchParams.delete('commit');
+ if(position)url.searchParams.set('commit',position);
  if(url.searchParams.has('rev')||!url.searchParams.has('pr')){
   url.searchParams.delete('pr');
   url.searchParams.delete('rev');
   url.searchParams.set('rev',revision.slice(0,7));
- }else url.searchParams.set('sha',revision.slice(0,7));
- return url.pathname+url.search+url.hash;
+ }else{
+  if(!position)url.searchParams.set('commit','latest');
+  url.searchParams.set('sha',revision.slice(0,7));
+ }
+ return url.pathname+url.search.replace(/([?&]commit=\d+)%2F(\d+)/,'$1/$2')+url.hash;
 }
 export function requestedRevision(url){
  return url.pathname===PREFIX+'switch'||url.pathname==='/'||url.pathname==='/index.html'?url.searchParams.get('rev'):null;
+}
+async function displayPosition(prefix,revision){
+ const url=new URL(location.href),pr=url.searchParams.get('pr')||url.searchParams.get('fromPR');
+ if(!pr)return;
+ const response=await fetch(prefix+'position?pr='+encodeURIComponent(pr),{cache:'no-store'});
+ if(!response.ok)return;
+ const data=await response.json();
+ if(data.revision===revision&&data.position&&location.href===url.href)
+  history.replaceState(history.state,'',revisionAddress(location.href,revision,data.position));
 }
 function browserModule(group,token,revision){
  // The same pure transition implementation is tested in Node and executed in
@@ -304,7 +333,7 @@ function browserModule(group,token,revision){
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
+  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),displayPosition.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
@@ -313,6 +342,7 @@ function browserModule(group,token,revision){
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');if(result.created)document.documentElement.dataset.omniumWorkspaceInherited='true';return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
   "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
+  "displayPosition("+JSON.stringify(PREFIX)+","+JSON.stringify(revision)+").catch(()=>{});",
   "await import('/src/main.ts');",
   "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
@@ -359,6 +389,11 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
     const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
+    if(url.pathname===PREFIX+'position'&&req.method==='GET'){
+     if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
+     const position=await pullPosition(root,url.searchParams.get('pr'),revision).catch(()=>null);
+     reply(200,{revision,position});return;
+    }
     const requested=requestedRevision(url);
     const following=['/','/index.html'].includes(url.pathname)&&url.searchParams.has('pr')&&requested===null;
     if((requested!==null||following)&&req.method==='GET'){
@@ -373,6 +408,8 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
        const sha=url.searchParams.get('sha')?.trim().toLowerCase();
        if(sha&&sha!==revision.slice(0,7)){
         assert(/^[a-f0-9]{4,40}$/.test(sha),'Expected a commit SHA of 4 to 40 hexadecimal characters.');
+        url.searchParams.set('fromPR',requestedPull(url));
+        url.searchParams.delete('commit');
         url.searchParams.delete('pr');
         url.searchParams.delete('sha');
         url.searchParams.set('rev',sha);
