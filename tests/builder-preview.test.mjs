@@ -7,7 +7,7 @@ import {markdown} from '@codemirror/lang-markdown';
 import {documentBuilderContext,documentPresentation} from '../src/text/presentation.ts';
 import {glyphField} from '../src/text/source.ts';
 import {emptyWorld} from '../src/core/model.ts';
-import {switchBuilderPreview,finishBuilderPreview} from '../src/text/builderPreview.ts';
+import {finishBuilderPreview} from '../src/text/builderPreview.ts';
 import {BUILDER_BRIDGE_REVISION} from '../src/text/webBuilder.ts';
 import * as protocol from '../integrations/chatgpt-web/bridge-protocol.mjs';
 
@@ -30,16 +30,16 @@ function bridge(version=BUILDER_BRIDGE_REVISION){
  };
  return {runtime,connect,jobs:context.jobs,context};
 }
-test('only full standalone hashes in local Builder responses get update actions',t=>{
+test('Builder hashes remain text on local and hosted origins',t=>{
  globalThis.location={origin};t.after(()=>delete globalThis.location);
  const doc=['**You**',sha,'**Builder**','`'+sha+'`',sha,'prefix '+sha,sha.slice(0,7),'~~~',sha,'~~~','**You**',sha].join('\n');
  const state=EditorState.create({doc,extensions:[markdown(),glyphField,documentBuilderContext.of({documentId:'doc'})]});
  const render=()=>{
   const plugin=documentPresentation(()=>emptyWorld())[2].create({state,dom:new EventTarget(),visibleRanges:[{from:0,to:doc.length}],lineBlockAt:()=>({height:15}),defaultLineHeight:15});
-  const found=[];plugin.decorations.between(0,doc.length,(from,to,val)=>{if(val.spec.attributes?.['data-preview-sha'])found.push([state.doc.lineAt(from).number,doc.slice(from,to)]);});
+  const found=[];plugin.decorations.between(0,doc.length,(from,to,val)=>{if(val.spec.tagName==='a'||val.spec.attributes?.role==='button')found.push([state.doc.lineAt(from).number,doc.slice(from,to)]);});
   return found;
  };
- assert.deepEqual(render(),[[4,sha],[5,sha]]);
+ assert.deepEqual(render(),[]);
  globalThis.location.origin='https://example.com';assert.deepEqual(render(),[]);
 });
 test('preview ticket is bound to the exact tab, revision and idle state',async()=>{
@@ -60,22 +60,23 @@ test('preview ticket is bound to the exact tab, revision and idle state',async()
  assert.equal((await send(apply)).type,'idle');
  assert.equal(reloads,0);
 });
-test('one switch uses the current tab and reloads once after the new worker replies',async t=>{
+test('a pending preview reloads once after the launcher matches and the new worker replies',async t=>{
  const oldFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=oldFetch;delete globalThis.location;delete globalThis.chrome;});
  const calls=[];
  let b=bridge('previous-release'),revision='b'.repeat(40);
  b.runtime.reload=()=>{calls.push('extension');b=bridge();};
  globalThis.chrome={runtime:{connect:()=>b.connect()}};
- globalThis.location={origin,assign:url=>calls.push(url),reload:()=>calls.push('app')};
+ globalThis.location={origin,reload:()=>calls.push('app')};
  globalThis.fetch=async url=>{assert.equal(url,'/__omnium_workspace__/ready');return {ok:true,json:async()=>({revision})};};
- await switchBuilderPreview(sha);
+ const port=b.connect();
+ await port.postMessage({type:'prepare',sha});port.disconnect();
  await finishBuilderPreview();
- assert.deepEqual(calls,['/?rev='+sha]);
+ assert.deepEqual(calls,[]);
  revision=sha;
  await finishBuilderPreview();
  await finishBuilderPreview();
- assert.deepEqual(calls,['/?rev='+sha,'extension','app']);
+ assert.deepEqual(calls,['extension','app']);
 });
 test('manual preview verifies the launcher SHA and skips extra work when already matched',async t=>{
  const oldFetch=globalThis.fetch;

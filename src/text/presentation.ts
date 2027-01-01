@@ -1,5 +1,4 @@
 import {createPathIcon} from '../ui/pathIcon.ts';
-import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts';
 import {documentPalette} from './palettePresentation.ts';
 import {documentPaintRuns} from './paintRuns.ts';
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
@@ -700,8 +699,7 @@ export function documentPresentation(read: () => World) {
       if(!anchor||!this.view.dom.contains(anchor))return;
       event.preventDefault();
       event.stopPropagation();
-      if(anchor.dataset.previewSha){if(event.isTrusted&&!event.repeat)void switchBuilderPreview(anchor.dataset.previewSha);}
-      else if(anchor.dataset.fileAction==='true')activateDocumentFile(this.view,anchor);
+      if(anchor.dataset.fileAction==='true')activateDocumentFile(this.view,anchor);
       else if(anchor.dataset.documentFile==='true')anchor.click();
       else window.open(anchor.href,'_blank','noopener,noreferrer');
     };
@@ -710,11 +708,6 @@ export function documentPresentation(read: () => World) {
     openFileLink=(event:MouseEvent)=>{
       const anchor=documentLinkElement(event.target);
       if(!anchor||!this.view.dom.contains(anchor)||event.button!==0)return;
-      if(anchor.dataset.previewSha){
-        event.preventDefault();event.stopPropagation();
-        if(event.isTrusted&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey)void switchBuilderPreview(anchor.dataset.previewSha);
-        return;
-      }
       if(anchor.dataset.fileAction!=='true'||event.altKey||event.shiftKey)return;
       event.preventDefault();event.stopPropagation();
       activateDocumentFile(this.view,anchor);
@@ -762,13 +755,10 @@ export function documentPresentation(read: () => World) {
       // Keep role widgets and fold arrows independent of viewport visibility.
       // Collapsing body blocks can otherwise make CodeMirror omit their headings
       // from visibleRanges, which removes the only control that can expand them.
-      const previews=localPreview()&&view.state.facet(documentBuilderContext);
-      let builderReply=false;
       const allRoleLines:{from:number;to:number}[]=[];
       for(let n=1;n<=doc.lines;n++){
         const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
         if(match){
-          builderReply=match[1]==='Builder';
           allRoleLines.push(line);
           const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
           const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
@@ -778,18 +768,6 @@ export function documentPresentation(read: () => World) {
           ranges.push(Decoration.replace({widget:new ChatRoleWidget(match[1],collapsed,match[1]==='Builder'&&hasMultipleRows,line.from,bodyRange?.to??line.to,toggle)}).range(line.from,line.to));
           if(match[1]==='You'&&hasMultipleRows){
             ranges.push(Decoration.widget({widget:new MessageFoldWidget(match[1],collapsed,toggle,true,line.from,bodyRange?.to??line.to),side:1}).range(line.to));
-          }
-        }
-        if(previews&&builderReply&&line.length>=40&&line.length<=48&&!isCollapsed(line.from,line.to)){
-          const sha=previewSha(line.text);
-          if(sha){
-            const from=line.from+line.text.indexOf(sha),node=tree.resolveInner(from+1);
-            if(!['CodeText','FencedCode','CodeBlock'].includes(node.name)){
-              const label='Switch Omnium to '+sha.slice(0,7)+' and update Builder';
-              ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:{
-                'data-preview-sha':sha.toLowerCase(),role:'button',tabindex:'0',title:label,'aria-label':label
-              }}).range(from,from+sha.length));
-            }
           }
         }
         if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));

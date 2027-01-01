@@ -1,0 +1,133 @@
+--- a/src/text/builderPreview.ts
++++ b/src/text/builderPreview.ts
+@@ -4,4 +4,7 @@
+ const origin='http://127.0.0.1:5174';
+ export const localPreview=()=>globalThis.location?.origin===origin;
++export function previewSha(line:string){
++ return /^\s*(`?)([a-f0-9]{40})\1\s*$/i.exec(line)?.[2];
++}
+ async function launcherRevision(){
+  const response=await fetch('/__omnium_workspace__/ready',{cache:'no-store'});
+@@ -10,4 +13,15 @@
+  return sha;
+ }
++let switching=false;
++export async function switchBuilderPreview(sha:string){
++ if(switching||!localPreview()||!/^[a-f0-9]{40}$/.test(sha))return;
++ switching=true;
++ try{
++  await launcherRevision();
++  const reply=await previewBridge({type:'prepare',sha});
++  if(reply.type!=='prepared'||reply.sha!==sha)throw Error('Builder could not prepare the preview.');
++  location.assign('/?rev='+sha);
++ }catch(error){switching=false;reportSystemMessage(String(error));}
++}
+ const updateKey='omnium.builder.verifiedReload';
+ function reportReady(reply:{bridgeRevision?:string;extensionVersion?:string},updated:boolean){
+--- a/src/text/presentation.ts
++++ b/src/text/presentation.ts
+@@ -1,3 +1,4 @@
+ import {createPathIcon} from '../ui/pathIcon.ts';
++import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts';
+ import {documentPalette} from './palettePresentation.ts';
+ import {documentPaintRuns} from './paintRuns.ts';
+@@ -700,5 +701,6 @@
+       event.preventDefault();
+       event.stopPropagation();
+-      if(anchor.dataset.fileAction==='true')activateDocumentFile(this.view,anchor);
++      if(anchor.dataset.previewSha){if(event.isTrusted&&!event.repeat)void switchBuilderPreview(anchor.dataset.previewSha);}
++      else if(anchor.dataset.fileAction==='true')activateDocumentFile(this.view,anchor);
+       else if(anchor.dataset.documentFile==='true')anchor.click();
+       else window.open(anchor.href,'_blank','noopener,noreferrer');
+@@ -709,4 +711,9 @@
+       const anchor=documentLinkElement(event.target);
+       if(!anchor||!this.view.dom.contains(anchor)||event.button!==0)return;
++      if(anchor.dataset.previewSha){
++        event.preventDefault();event.stopPropagation();
++        if(event.isTrusted&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey)void switchBuilderPreview(anchor.dataset.previewSha);
++        return;
++      }
+       if(anchor.dataset.fileAction!=='true'||event.altKey||event.shiftKey)return;
+       event.preventDefault();event.stopPropagation();
+@@ -756,8 +763,11 @@
+       // Collapsing body blocks can otherwise make CodeMirror omit their headings
+       // from visibleRanges, which removes the only control that can expand them.
++      const previews=localPreview()&&view.state.facet(documentBuilderContext);
++      let builderReply=false;
+       const allRoleLines:{from:number;to:number}[]=[];
+       for(let n=1;n<=doc.lines;n++){
+         const line=doc.line(n),match=/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.exec(line.text);
+         if(match){
++          builderReply=match[1]==='Builder';
+           allRoleLines.push(line);
+           const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
+@@ -771,4 +781,16 @@
+           }
+         }
++        if(previews&&builderReply&&line.length>=40&&line.length<=48&&!isCollapsed(line.from,line.to)){
++          const sha=previewSha(line.text);
++          if(sha){
++            const from=line.from+line.text.indexOf(sha),node=tree.resolveInner(from+1);
++            if(!['CodeText','FencedCode','CodeBlock'].includes(node.name)){
++              const label='Switch Omnium to '+sha.slice(0,7)+' and update Builder';
++              ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:{
++                'data-preview-sha':sha.toLowerCase(),role:'button',tabindex:'0',title:label,'aria-label':label
++              }}).range(from,from+sha.length));
++            }
++          }
++        }
+         if(!line.text&&n>1&&/^\*\*(You|ChatGPT|Builder)\*\*[ \t]*$/.test(doc.line(n-1).text)&&!isCollapsed(line.from,line.to))ranges.push(Decoration.line({class:'document-chat-role-gap'}).range(line.from));
+       }
+--- a/tests/builder-preview.test.mjs
++++ b/tests/builder-preview.test.mjs
+@@ -8,5 +8,5 @@
+ import {glyphField} from '../src/text/source.ts';
+ import {emptyWorld} from '../src/core/model.ts';
+-import {finishBuilderPreview} from '../src/text/builderPreview.ts';
++import {switchBuilderPreview,finishBuilderPreview} from '../src/text/builderPreview.ts';
+ import {BUILDER_BRIDGE_REVISION} from '../src/text/webBuilder.ts';
+ import * as protocol from '../integrations/chatgpt-web/bridge-protocol.mjs';
+@@ -31,5 +31,5 @@
+  return {runtime,connect,jobs:context.jobs,context};
+ }
+-test('Builder hashes remain text on local and hosted origins',t=>{
++test('only full standalone hashes in local Builder responses get update actions',t=>{
+  globalThis.location={origin};t.after(()=>delete globalThis.location);
+  const doc=['**You**',sha,'**Builder**','`'+sha+'`',sha,'prefix '+sha,sha.slice(0,7),'~~~',sha,'~~~','**You**',sha].join('\n');
+@@ -37,8 +37,8 @@
+  const render=()=>{
+   const plugin=documentPresentation(()=>emptyWorld())[2].create({state,dom:new EventTarget(),visibleRanges:[{from:0,to:doc.length}],lineBlockAt:()=>({height:15}),defaultLineHeight:15});
+-  const found=[];plugin.decorations.between(0,doc.length,(from,to,val)=>{if(val.spec.tagName==='a'||val.spec.attributes?.role==='button')found.push([state.doc.lineAt(from).number,doc.slice(from,to)]);});
++  const found=[];plugin.decorations.between(0,doc.length,(from,to,val)=>{if(val.spec.attributes?.['data-preview-sha'])found.push([state.doc.lineAt(from).number,doc.slice(from,to)]);});
+   return found;
+  };
+- assert.deepEqual(render(),[]);
++ assert.deepEqual(render(),[[4,sha],[5,sha]]);
+  globalThis.location.origin='https://example.com';assert.deepEqual(render(),[]);
+ });
+@@ -61,5 +61,5 @@
+  assert.equal(reloads,0);
+ });
+-test('a pending preview reloads once after the launcher matches and the new worker replies',async t=>{
++test('one switch uses the current tab and reloads once after the new worker replies',async t=>{
+  const oldFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=oldFetch;delete globalThis.location;delete globalThis.chrome;});
+@@ -68,14 +68,13 @@
+  b.runtime.reload=()=>{calls.push('extension');b=bridge();};
+  globalThis.chrome={runtime:{connect:()=>b.connect()}};
+- globalThis.location={origin,reload:()=>calls.push('app')};
++ globalThis.location={origin,assign:url=>calls.push(url),reload:()=>calls.push('app')};
+  globalThis.fetch=async url=>{assert.equal(url,'/__omnium_workspace__/ready');return {ok:true,json:async()=>({revision})};};
+- const port=b.connect();
+- await port.postMessage({type:'prepare',sha});port.disconnect();
++ await switchBuilderPreview(sha);
+  await finishBuilderPreview();
+- assert.deepEqual(calls,[]);
++ assert.deepEqual(calls,['/?rev='+sha]);
+  revision=sha;
+  await finishBuilderPreview();
+  await finishBuilderPreview();
+- assert.deepEqual(calls,['extension','app']);
++ assert.deepEqual(calls,['/?rev='+sha,'extension','app']);
+ });
+ test('manual preview verifies the launcher SHA and skips extra work when already matched',async t=>{

@@ -3,25 +3,11 @@ import {reportSystemMessage} from '../ui/systemMessage.ts';
 
 const origin='http://127.0.0.1:5174';
 export const localPreview=()=>globalThis.location?.origin===origin;
-export function previewSha(line:string){
- return /^\s*(`?)([a-f0-9]{40})\1\s*$/i.exec(line)?.[2];
-}
 async function launcherRevision(){
  const response=await fetch('/__omnium_workspace__/ready',{cache:'no-store'});
  const sha=response.ok&&(await response.json()).revision;
  if(typeof sha!=='string'||!/^[a-f0-9]{40}$/.test(sha))throw Error('Open Omnium in the workspace launcher.');
  return sha;
-}
-let switching=false;
-export async function switchBuilderPreview(sha:string){
- if(switching||!localPreview()||!/^[a-f0-9]{40}$/.test(sha))return;
- switching=true;
- try{
-  await launcherRevision();
-  const reply=await previewBridge({type:'prepare',sha});
-  if(reply.type!=='prepared'||reply.sha!==sha)throw Error('Builder could not prepare the preview.');
-  location.assign('/?rev='+sha);
- }catch(error){switching=false;reportSystemMessage(String(error));}
 }
 const updateKey='omnium.builder.verifiedReload';
 function reportReady(reply:{bridgeRevision?:string;extensionVersion?:string},updated:boolean){

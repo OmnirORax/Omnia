@@ -50,3 +50,7 @@ Source: `8b2dfabb976299b4ee3c065e421fe20286c2fbf4`. Paths relative to `non-ac-co
 | Legacy mipmap halo and fill/outline composition | `text/legacyGlyphHalo.ts.txt`, `text/legacyDocumentComposite.glsl`, `text/uiEmissionComposite.ts` |
 
 Shared source-sampling, geometry and shader helpers are still active; original import paths in these extracts refer to the source commit. The V4 regression test is preserved under `tests/` as recovery context, not an active test.
+
+## Builder transcript
+
+Switch Omnium to a commit and update Builder from a standalone SHA. [Restore patch](builder/shaAction.patch) contains the matcher, button, activation handlers, navigation and tests from af7816b607fd61c5ef8573549e7ce2019cc7841c in `src/text/{builderPreview,presentation}.ts` and `tests/builder-preview.test.mjs`. Apply from the repository root with `git apply reuse/builder/shaAction.patch`.
