@@ -129,7 +129,7 @@ function arithmeticStep(direction:1|-1,mode:SelectionMode|undefined,increment:nu
  return {delta,factor:(direction>0?multiply:1/multiply)**count};
 }
 export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>,lastSliderPress?:(event:PointerEvent)=>boolean){
-  type Drag={head?:{left:number;width:number;min:number;max:number};id:number;root:HTMLElement;adapter:ValueDragAdapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
+  type Drag={head?:{left:number;width:number;min:number;max:number;start:number};id:number;root:HTMLElement;adapter:ValueDragAdapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let shortcutRoot:HTMLElement|undefined;
   let lastSlider:{root:WeakRef<HTMLElement>;identity?:string;registered:boolean}|undefined;
   let routedPress:{id:number;button:number;modifiers:number}|undefined;
@@ -356,7 +356,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     try{if(current.active){
       const grid=grids.get(current.root),before=current.adapter.actual?.()??current.next;
       if(cancel)current.adapter.cancel(current.baseline);else{rememberSlider(current.root);current.adapter.commit(current.next);}
-      grid?.complete(before,current.adapter.actual?.()??current.next,cancel);
+      const after=current.adapter.actual?.()??current.next;
+      if(current.head&&!cancel&&current.head.start!==after){
+        recent.set(current.root,[current.head.start,after]);
+        buttonAxes.delete(current.root);
+        grid?.forget();
+      }
+      grid?.complete(before,after,cancel);
       if(grid){if(!cancel)saveSliderState(current.root);current.adapter.refreshDisplay?.();}
     }}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring||drag===amountOwner)document.documentElement.classList.remove('value-dragging');}
@@ -485,7 +491,22 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   interactionEvent('mousedown',event=>{sideDown(event);});
   interactionEvent('mouseup',event=>{sideUp(event);});
+  let pendingReference:HTMLElement|undefined;
+  function toggleReference(owner:HTMLElement,adapter:ValueDragAdapter,key:'Shift'|'Control'){
+      if(referenceBounds.get(owner)?.source===key){referenceBounds.delete(owner);customGridBounds.delete(owner);grids.get(owner)?.forget();}
+      else{
+        const config=adapter.read();if(!config)return;
+        const bounds=adapter.bounds?.()??config,pair=recent.get(owner);
+        const low=key==='Shift'&&pair?Math.min(...pair):bounds.min??0;
+        const high=key==='Shift'&&pair?Math.max(...pair):bounds.max??config.incrementMaximum;
+        if(adapter.actual)adapter.cancel(config.value);
+        if((key==='Shift'&&!pair)||high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Set a nonzero finite range first.');return;}
+        referenceBounds.set(owner,{low,high,source:key});customGridBounds.set(owner,{low,high});
+      }
+      clearGridEdit();subdivision=undefined;buttonAxes.delete(owner);saveSliderState(owner);adapter.refreshDisplay?.();
+  }
   interactionEvent('pointerdown',event=>{
+    pendingReference=undefined;
     routedPress=undefined;
     if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}
     
@@ -541,7 +562,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const bounds=adapter.bounds(),rect=track.getBoundingClientRect();
         if(rect.width>0&&Number.isFinite(bounds.max-bounds.min)&&bounds.max>bounds.min){
           const config=adapter.read();if(!config)return;
-          const current:Drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,configuring:false,baseline:config.value,released:false,next:config.value,head:{left:rect.left,width:rect.width,min:bounds.min,max:bounds.max}};
+          const current:Drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,configuring:false,baseline:config.value,released:false,next:config.value,head:{left:rect.left,width:rect.width,min:bounds.min,max:bounds.max,start:adapter.actual?.()??config.value}};
           drag=current;activate(current,event);suppressClick=true;sampleHead(current,event.clientX);return;
         }
       }
@@ -584,7 +605,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const raw=head.min+ratio*(head.max-head.min);
     const next=Number(Math.max(head.min,Math.min(head.max,ratio===1?head.max:step>0?head.min+Math.round((raw-head.min)/step)*step:raw)).toPrecision(12));
     const before=current.adapter.actual?.()??current.next;
-    if(next!==before&&current.adapter.head.input(next)){current.next=current.adapter.actual?.()??next;rememberValue(current,before);}
+    if(next!==before&&current.adapter.head.input(next))current.next=current.adapter.actual?.()??next;
   };
   window.addEventListener('pointermove',event=>{const current=drag;if(!current?.head||current.id!==event.pointerId)return;if(!current.root.isConnected){finish(true);return;}stop(event);sampleHead(current,event.clientX);},true);
   const move=(event:MouseEvent|PointerEvent)=>{
@@ -711,6 +732,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     typingTimer=setTimeout(()=>{typingTimer=undefined;if(drag===current&&current.text!==undefined)confirmSliding();},800);
   };
   interactionEvent('keyup',event=>{
+    if(event.key==='Control'&&pendingReference){
+      const owner=pendingReference;pendingReference=undefined;
+      const adapter=adapters.get(owner);
+      if(owner.isConnected&&adapter?.head&&!drag)toggleReference(owner,adapter,'Control');
+    }
     if(routedPress&&held&&modifiers(event)!==routedPress.modifiers){const current=held.owner;stopHold();current.released=true;if(drag===current)finish();}
     if(event.key==='.'&&periodPress){const press=periodPress;periodPress=undefined;stop(event);if(!press.chosen&&press.root.isConnected){if(arithmeticBases.has(press.root))arithmeticBases.delete(press.root);else arithmeticBases.set(press.root,{value:press.value});saveSliderState(press.root);refreshCursor();}return;}
     if(event.key==='Shift'&&pendingSettingShift){
@@ -725,6 +751,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
   function handleSliderKey(event:KeyboardEvent){
+   if(event.key!=='Control')pendingReference=undefined;
+   if(event.key==='Control'&&drag?.head){stop(event);return;}
    if(getWindowGesture()&&!getSpatialValueDrag())return;
    if(event.key!=='Shift')pendingSettingShift=false;
    const shortcut=({pause:'e',insert:'a',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
@@ -783,17 +811,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
     if(adapter&&(adapter.actual||adapter.buttonStep)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
-      if(referenceBounds.get(owner)?.source===event.key){referenceBounds.delete(owner);customGridBounds.delete(owner);grids.get(owner)?.forget();}
-      else{
-        const config=adapter.read();if(!config)return;
-        const bounds=adapter.bounds?.()??config,pair=recent.get(owner);
-        const low=event.key==='Shift'&&pair?Math.min(...pair):bounds.min??0;
-        const high=event.key==='Shift'&&pair?Math.max(...pair):bounds.max??config.incrementMaximum;
-        if(adapter.actual)adapter.cancel(config.value);
-        if((event.key==='Shift'&&!pair)||high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Set a nonzero finite range first.');return;}
-        referenceBounds.set(owner,{low,high,source:event.key});customGridBounds.set(owner,{low,high});
-      }
-      clearGridEdit();subdivision=undefined;buttonAxes.delete(owner);saveSliderState(owner);adapter.refreshDisplay?.();return;
+      // Ctrl alone toggles the reference. Ctrl+click only positions the head.
+      if(event.key==='Control'&&adapter.head){pendingReference=owner;return;}
+      toggleReference(owner,adapter,event.key);return;
     }
    }
    if(owner&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&shortcut!==undefined&&!(shortcut==='a'&&(event.ctrlKey||event.shiftKey))){
@@ -920,7 +940,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     }
     refreshCursor();
   };
-  const cancelAll=()=>{routedPress=undefined;periodPress=undefined;sidePress=undefined;pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
+  const cancelAll=()=>{pendingReference=undefined;routedPress=undefined;periodPress=undefined;sidePress=undefined;pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
   observeSpatialValueDrag(previous=>{

@@ -183,6 +183,39 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   const ownerC=new Element(),disposeC=bindOperationValueControl(ownerC,sharedOptions);
   await ownerC.click();assert.equal(dialNumber.max,60,'the reopened slider inherits the shortcut bounds');
   disposeC();
+  // Pressing Ctrl while already over the range must not also toggle frozen bounds.
+  const range=new Element(),manual=new Element();
+  let selected=10;
+  const releaseManual=bindOperationValueControl(manual,{label:'Manual',range,min:0,max:100,step:1,read:()=>selected,preview(){},commit:n=>{selected=n;},feedback:message=>assert.fail(message),loadDial});
+  const track=releaseManual.element;
+  track.querySelector=()=>manual;
+  manual.closest=selector=>selector==='.value-range-box'?track:selector==='[data-value-drag]'?manual:null;
+  hover=manual;send('pointermove',{target:manual});
+  const control=type=>send(type,{key:'Control',ctrlKey:type==='keydown',target:manual});
+  const position=(cancel=false)=>{
+   control('keydown');
+   send('pointerdown',{target:manual,ctrlKey:true,clientX:116});
+   send('pointermove',{target:manual,ctrlKey:true,clientX:128});
+   send(cancel?'pointercancel':'pointerup',{target:manual,ctrlKey:true,buttons:0,clientX:132});
+   control('keyup');
+  };
+  routedClick(manual,4);
+  position();assert.equal(selected,40);
+  routedClick(manual,2);assert.equal(selected,80,'double the selected value, not the distance from maximum');
+  routedClick(manual,0);assert.equal(selected,40);
+  control('keydown');control('keyup');
+  position();routedClick(manual,2);assert.equal(selected,70,'explicitly frozen upper reference survives placement');
+  position(true);assert.equal(selected,70);
+  routedClick(manual,0);assert.equal(selected,40,'cancel preserves reference math');
+  control('keydown');control('keyup');
+  routedClick(manual,0);assert.equal(selected,20);
+  position();position(true);
+  send('keydown',{target:manual,key:'Shift',shiftKey:true});send('keyup',{target:manual,key:'Shift'});
+  send('wheel',{target:manual,deltaY:1});
+  assert.equal(selected,20,'recent range uses the committed starting value and ignores cancelled samples');
+  send('wheel',{target:manual,deltaY:-1});
+  assert.equal(selected,40);
+  releaseManual();
   disposeOther();
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
