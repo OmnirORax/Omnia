@@ -3483,3 +3483,33 @@ test('original linked history observes only the native response and leaves its p
   }
  }
 });
+
+test('linked reload captures fetch and XHR before background injection and leaves unarmed tabs alone',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name,import.meta.url),'utf8');
+ const scripts=JSON.parse(read('manifest.json')).content_scripts.find(item=>item.world==='MAIN');
+ assert.equal(scripts.run_at,'document_start');
+ for(const mode of ['fetch','xhr','unlinked','expired','navigate']){
+  const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test?secret=value';
+  const body=JSON.stringify({messages:['private'],has_more:true});
+  const native=async()=>Object.defineProperty(new Response(body,{headers:{'content-type':'application/json'}}),'url',{value:url});
+  class XHR extends EventTarget{
+   send(){this.responseURL=url;this.responseType='text';this.status=200;this.responseText=body;this.dispatchEvent(new Event('loadend'));}
+   getResponseHeader(){return null;}
+  }
+  const send=XHR.prototype.send,window={fetch:native,XMLHttpRequest:XHR};
+  let stamp=mode==='unlinked'?null:String(Date.now()-(mode==='expired'?40000:0));
+  const env={window,URL,location:{origin,pathname:'/c/test'},TextEncoder,TextDecoder,setTimeout,clearTimeout,
+   performance:{now:()=>2,getEntriesByType:()=>[{type:mode==='navigate'?'navigate':'reload'}]},
+   sessionStorage:{getItem:()=>stamp,removeItem(){stamp=null;}}};
+  for(const name of scripts.js)runInNewContext(read(name),env);
+  assert.equal(stamp,null);
+  if(['unlinked','expired','navigate'].includes(mode)){assert.equal(window.fetch,native);assert.equal(XHR.prototype.send,send);continue;}
+  if(mode==='fetch')assert.equal(await (await window.fetch(url)).text(),body);
+  else{const xhr=new XHR();xhr.send();assert.equal(xhr.responseText,body);}
+  const result=await runInNewContext(read('history-original.js'),env);
+  assert.equal(result.early,true);assert.equal(result.via,mode);assert.equal(result.state,'messages');
+  assert.equal(result.more,true);assert.equal(result.count,1);
+  assert.equal(window.fetch,native);assert.equal(XHR.prototype.send,send);
+  assert.doesNotMatch(JSON.stringify(result),/secret|private/);
+ }
+});

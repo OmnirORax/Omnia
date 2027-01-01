@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v69';
+const BRIDGE_REVISION='shared-turn-session-20270101-v70';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -324,7 +324,21 @@ function connectSync(port){
    const path=link.path;
    try{
     const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-history-check',binding:link.id,path},{frameId:0});
-    if(currentBinding(link))result(link.path===path&&typeof reply?.message==='string'?reply.message.slice(0,4096):'check unavailable');
+    let report=reply?.message;
+    if(currentBinding(link)&&link.path===path&&typeof report==='string'&&report.startsWith('original · listening')){
+     try{
+      const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
+       if(location.pathname!==expected)return null;
+       const info=window[Symbol.for('omnium.original.history.v70')];
+       if(info)return [info.early,info.started,info.fetches,info.xhrs];
+      }});
+      const data=row?.result;
+      const stats=Array.isArray(data)&&data.length===4&&data.slice(1).every(n=>Number.isSafeInteger(n)&&n>=0)
+       ?(data[0]===true?'preload ':'injected ')+data[1]+'ms · fetch/xhr '+data[2]+'/'+data[3]:'hook absent';
+      report=report.replace('original · listening','original · listening · '+stats);
+     }catch{report=report.replace('original · listening','original · listening · status unavailable');}
+    }
+    if(currentBinding(link))result(link.path===path&&typeof report==='string'?report.slice(0,4096):'check unavailable');
    }catch{if(currentBinding(link))result('check unavailable');}
    return;
   }

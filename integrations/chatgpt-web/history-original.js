@@ -1,18 +1,34 @@
-// MAIN world, injected into the linked document only. Return aggregate diagnostics
-// to the extension. Never pass a request, URL, header or message across worlds.
+// Start before the app on a linked reload. The background script retrieves
+// only the summary, after checking the exact tab, frame and conversation.
 (()=>{
+ const flag=Symbol.for('omnium.history.preload'),preload=window[flag]===true;
+ delete window[flag];
+ const key='omnium-history-reload';
+ let early=false;
+ try{
+  const stamp=Number(sessionStorage.getItem(key));
+  if(stamp)sessionStorage.removeItem(key);
+  const age=Date.now()-stamp;
+  early=age>=0&&age<30000&&performance.getEntriesByType('navigation')[0]?.type==='reload';
+ }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
+ const slot=Symbol.for('omnium.original.history.v70');
+ if(preload&&!early)return;
+ if(window[slot])return window[slot].pending;
+ const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
+ Object.defineProperty(window,slot,{value:info,configurable:true});
  const native=window.fetch,limit=4*1024*1024;
- return new Promise(resolve=>{
+ const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
+ info.pending=new Promise(resolve=>{
   let done=false,reading=false,reader;
   const timer=setTimeout(()=>finish({state:reading?'timeout':'missed'}),60000);
-  function restore(){if(window.fetch===observe)window.fetch=native;}
+  function restore(){if(window.fetch===observe)window.fetch=native;if(xhr&&xhr.send===observeXHR)xhr.send=send;}
   function finish(result){
    if(done)return;
    done=true;clearTimeout(timer);restore();
    if(reader)void reader.cancel().catch(()=>{});
-   resolve(location.pathname===path?result:undefined);
+   resolve(result&&location.pathname===path?{...result,started:info.started,early,via:info.via}:undefined);
   }
   function inspect(data,bytes){
    const result={state:'unknown',bytes,more:false};
@@ -46,10 +62,32 @@
    }
    return result;
   }
+  function matches(value){
+   if(!value)return false;
+   const url=new URL(value);
+   return url.origin===location.origin&&['/backend-api/conversations/'+id,'/backend-api/conversation/'+id].includes(url.pathname);
+  }
+  function loaded(){
+   if(done||reading||location.pathname!==path||this.status!==200||!matches(this.responseURL))return;
+   info.via='xhr';reading=true;restore();
+   try{
+    if(Number(this.getResponseHeader('content-length'))>limit)return finish({state:'large'});
+    if(this.responseType==='json')return finish(inspect(this.response));
+    if(this.responseType!==''&&this.responseType!=='text')return finish({state:'nonjson'});
+    const text=this.responseText;
+    if(text.length>limit)return finish({state:'large'});
+    const bytes=new TextEncoder().encode(text).length;
+    finish(bytes>limit?{state:'large'}:inspect(JSON.parse(text),bytes));
+   }catch{finish({state:'unreadable'});}
+  }
+  function observeXHR(...args){
+   if(!done&&!reading){info.xhrs++;this.addEventListener('loadend',loaded,{once:true});}
+   return Reflect.apply(send,this,args);
+  }
   async function capture(response){
    if(done||reading||location.pathname!==path||response.status!==200||response.redirected)return;
-   const url=new URL(response.url);
-   if(url.origin!==location.origin||!['/backend-api/conversations/'+id,'/backend-api/conversation/'+id].includes(url.pathname))return;
+   if(!matches(response.url))return;
+   info.via='fetch';
    reading=true;restore();
    try{
     if(!response.headers.get('content-type')?.includes('json'))return finish({state:'nonjson'});
@@ -70,9 +108,11 @@
   }
   function observe(...args){
    const pending=Reflect.apply(native,this,args);
-   if(!done&&!reading)pending.then(capture).catch(()=>{});
+   if(!done&&!reading){info.fetches++;pending.then(capture).catch(()=>{});}
    return pending;
   }
   window.fetch=observe;
+  if(send)xhr.send=observeXHR;
  });
+ if(!preload)return info.pending;
 })();

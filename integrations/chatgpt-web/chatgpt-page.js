@@ -3,8 +3,15 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v69';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v70';
  let active,sync,activityJob,lastCompletedTurn;
+ // One-use reload hint. No conversation identifier, messages or credentials.
+ globalThis.window?.addEventListener?.('pagehide',()=>{
+  try{
+   if(sync&&!sync.detached&&sync.path===location.pathname&&chrome.runtime.id)
+    sessionStorage.setItem('omnium-history-reload',String(Date.now()));
+  }catch{}
+ });
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
  const activityControlLabelsById=new Map();
