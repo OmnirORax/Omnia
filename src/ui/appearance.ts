@@ -106,6 +106,10 @@ const scrollbarCSS=`
  :root[data-visual-text] ::-webkit-scrollbar{width:12px;height:12px;background:transparent}
  :root[data-visual-text] ::-webkit-scrollbar-track,:root[data-visual-text] ::-webkit-scrollbar-corner,:root[data-visual-text] ::-webkit-scrollbar-button{background:transparent}
  :root[data-visual-text] ::-webkit-scrollbar-thumb{background:var(--document-text-color,var(--visual-text-color));box-shadow:var(--document-text-shadow,var(--visual-text-textShadow));border-radius:6px}
+ /* Reuse the native icon field. Fixed coordinates follow the thumb without scroll listeners. */
+ :root[data-visual-text][data-spatial-native-field] :is(.panel,.panel *,#tools,#tools *)::-webkit-scrollbar-thumb{
+  background-image:var(--omnium-native-spatial-field);background-size:100vw 100vh;background-attachment:fixed;
+ }
 }`;
 let palettePaint:ReturnType<typeof createPalettePaint>|undefined;
 const buttonSurface=TARGETS.find(target=>target.id==='ui.buttons.background')!.binding!.selector!;
