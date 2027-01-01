@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v43';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v44';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1374,7 +1374,12 @@
    if(!doc)return {info};
    // A navigated site inside a visualization is not part of the playground.
    if(nested&&doc.URL&&!/^(?:about:(?:blank|srcdoc)(?:[?#]|$)|blob:)/i.test(doc.URL)){
-    info.access='external';return {info};
+    // document.open/write on a source-less frame can inherit the writer's
+    // HTTPS URL. Only accept that shell inside the authorized sandbox.
+    if(info.source!=='blank'||!sandboxOrigin(location.origin)||new URL(doc.URL).origin!==location.origin){
+     info.access='external';return {info};
+    }
+    info.inherited=true;
    }
    info.ready=doc.readyState;
    const body=doc.body;
@@ -2245,24 +2250,36 @@
   }
   throw Error('ChatGPT did not confirm that every attachment finished uploading. The prompt was not sent; check the paired tab.');
  }
- // innerText inserts layout spacing between paragraphs. Read plain editor
- // paragraphs as logical lines, retaining empty lines and explicit breaks.
+ // Read logical lines, not innerText's extra spacing between paragraphs.
+ // Marks (e.g. highlighted links) can split a line into many inline nodes.
  function draftText(box){
   if(box instanceof HTMLTextAreaElement)return box.value;
   if(!box.children.length)return textOf(box);
-  const lines=[];
-  for(const block of box.childNodes){
-   if(block.nodeType!==1||block.tagName!=='P')return textOf(box);
-   let line='';
-   for(const child of block.childNodes){
-    if(child.nodeType===3)line+=child.nodeValue;
-    else if(child.tagName==='BR'){
-     if(!child.matches('.ProseMirror-trailingBreak')&&block.childNodes.length>1)line+='\n';
-    }else return textOf(box);
+  function read(parent){
+   const lines=[];
+   let inline='';
+   for(const child of parent.childNodes){
+    if(child.nodeType===3){inline+=child.nodeValue;continue;}
+    if(child.nodeType===8)continue;
+    if(child.nodeType!==1)return;
+    const tag=child.tagName;
+    if(tag==='BR'){
+     if(!child.matches('.ProseMirror-trailingBreak')&&parent.childNodes.length>1)inline+='\n';
+     continue;
+    }
+    const block=tag==='P'||tag==='DIV';
+    if(!block&&!/^(SPAN|A|STRONG|B|EM|I|U|S|DEL|CODE|MARK|SUB|SUP|WBR)$/.test(tag))return;
+    const value=read(child);
+    if(value===undefined)return;
+    if(block){
+     if(inline)lines.push(inline);
+     inline='';lines.push(value);
+    }else inline+=value;
    }
-   lines.push(line);
+   if(inline)lines.push(inline);
+   return lines.join('\n');
   }
-  return lines.join('\n');
+  return read(box)??textOf(box);
  }
  // Never collapse internal spacing or line breaks when verifying code.
  const draftKey=value=>value.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').trim();
@@ -2295,8 +2312,8 @@
  // Establish the ordinary text draft before touching file input. With files
  // present, Send can be enabled even when the editor's visible text has not
  // reached ChatGPT's submit state. Never insert or repair text after upload.
- async function readyDraft(job,prompt,box,{settleMs=0,filesReady}={}){
-  let stableAt,stableBox,stableButton;
+ async function readyDraft(job,prompt,box,{settleMs=0,filesReady,originalDraft}={}){
+  let stableAt,stableBox,stableButton,replaced=false;
   const expected=draftKey(prompt);
   for(let i=0;i<60&&active===job;i++){
    if(generating())throw Error('ChatGPT started generating before the prompt could be submitted. No second message was sent.');
@@ -2304,10 +2321,16 @@
    if(current){
     const changed=current!==box;box=current;
     const draft=draftKey(draftText(box));
-    if(draft&&draft!==expected)throw Error('ChatGPT composer contains a different draft. Nothing was submitted.');
-    if(changed&&!filesReady&&expected&&!draft){await putPrompt(job,box,prompt);continue;}
+    // Hydration can remount the editor with the previous unsent draft.
+    // Replace once before uploading, never after files have enabled Send.
+    if(job.path!==conversation())throw Error('The paired ChatGPT conversation changed before submission.');
+    if(!filesReady&&!replaced&&expected&&draft!==expected&&(changed||draft===originalDraft)){
+     replaced=true;stableAt=undefined;
+     await putPrompt(job,box,prompt);continue;
+    }
+    if(draft&&draft!==expected)throw Error('ChatGPT composer contains a different draft ('+draftMismatch(expected,draft,box)+'). Nothing was submitted.');
     const button=sendButton(box);
-    if(draftKey(draftText(box))===expected&&button&&!sendDisabled(button)&&(!filesReady||filesReady(box))){
+    if(draft===expected&&button&&!sendDisabled(button)&&(!filesReady||filesReady(box))){
      if(stableBox!==box||stableButton!==button||stableAt===undefined){stableAt=Date.now();stableBox=box;stableButton=button;}
      if(Date.now()-stableAt>=settleMs)return {box,button};
     }else stableAt=undefined;
@@ -2506,7 +2529,7 @@
    // turn, before file selection can independently enable that control.
    let finished,filesReady;
    if(prompt.trim()){
-    const textReady=await readyDraft(job,prompt,box,{settleMs:attachments.length?800:0});
+    const textReady=await readyDraft(job,prompt,box,{settleMs:attachments.length?800:0,originalDraft:draftKey(existingDraft)});
     if(!textReady||active!==job)return;
     box=textReady.box;
     finished=textReady;

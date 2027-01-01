@@ -526,7 +526,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
-    assert.equal(command,'insertText');focused.innerText=text;focused.afterInsert?.(text);if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
+    assert.equal(command,'insertText');focused.innerText=text;focused.afterInsert?.(text);if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.innerText=existingDraft||'';replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
    Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=101_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
@@ -2789,7 +2789,7 @@ test('live capture replaces only the correlated sandbox placeholder in order',as
  assert.equal(requests.length,1);assert.equal(requests[0].indices.join(), '0,0');
 });
 test('sandbox waits past loading text and binds controls inside a shadow root or local child frame',async()=>{
- for(const mode of ['shadow','child','external']){
+ for(const mode of ['shadow','child','inherited','explicit','external']){
   const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
   const button=new FixtureNode('button',{role:'checkbox','aria-label':'Enable','aria-checked':'false'});
   button.click=()=>{button.attrs['aria-checked']='true';};
@@ -2805,7 +2805,10 @@ test('sandbox waits past loading text and binds controls inside a shadow root or
      if(mode==='shadow'){
       Object.defineProperty(root,'nodeType',{value:11});
       host.shadowRoot=root;root.host=host;
-     }else host.contentDocument={URL:mode==='child'?'about:srcdoc':'https://example.org/private',body:root};
+     }else{
+      if(mode==='explicit')host.attrs.src=origin+'/embed';
+      host.contentDocument={URL:mode==='child'?'about:srcdoc':mode==='external'?'https://example.org/private':origin+'/render',body:root};
+     }
     }
     queueMicrotask(cb);
    }};
@@ -2815,14 +2818,42 @@ test('sandbox waits past loading text and binds controls inside a shadow root or
   const result=await call({operation:'read'});
   assert.ok(result.probe.attempt>=2);
   assert.doesNotMatch(JSON.stringify(result.probe),/private|Enable|Loading/);
-  if(mode==='external'){
+  if(mode==='external'||mode==='explicit'){
    assert.equal(result.error,'nested-empty');assert.equal(result.probe.frames[0][1],'external');continue;
   }
   assert.equal(result.bound,1);assert.doesNotMatch(result.text,/Loading/);
   const widgetId=result.text.match(/<omnium-widget:([^>]+)>/)[1];
   const action={operation:'action',payload:{widgetId,action:'select',checked:true}};
   assert.equal((await call(action)).accepted,true);assert.equal(button.attrs['aria-checked'],'true');
-  if(mode==='child')host.contentDocument=null;else host.shadowRoot=null;
+  if(mode==='shadow')host.shadowRoot=null;else host.contentDocument=null;
   assert.equal((await call({...action,payload:{...action.payload,checked:false}})).accepted,false);
+ }
+});
+test('a remounted composer restoring a stale draft gets the replacement exactly once',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const result=await pageFixture({fields:[input],existingDraft:'previous unsent text',prompt:'new prompt',remount:true});
+ assert.equal(result.sent,1,result.result.message);
+ assert.equal(result.submittedPrompt,'new prompt');
+});
+test('rich paragraph layout spacing does not alter verification of long multiline drafts',async()=>{
+ const lines=['x'.repeat(31),...Array(7).fill('y'.repeat(250)),'z'.repeat(316)];
+ const prompt=lines.join('\n');
+ assert.equal(prompt.length,2105);
+ for(const change of [false,true]){
+  const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+  input.afterInsert=()=>{
+   const actual=lines.slice();
+   if(change)actual.splice(4,0,'');
+   Object.defineProperty(input,'childNodes',{get:()=>input.children});
+   input.children=actual.map(line=>{
+    const span=new FixtureNode('span');span.innerText=line;
+    return new FixtureNode('p',{},[new FixtureNode('a',{},[span])]);
+   });
+   input.innerText=actual.join('\n\n');
+   if(!change)assert.equal(input.innerText.length,2113);
+  };
+  const result=await pageFixture({fields:[input],prompt});
+  assert.equal(result.sent,change?0:1,result.result.message);
+  if(change)assert.match(result.result.message,/complete replacement prompt/);
  }
 });
