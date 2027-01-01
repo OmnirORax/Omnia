@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v48';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v49';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1462,9 +1462,8 @@
   if(!valid.length)return;
   const nodes=unique(valid.flatMap(root=>[...(root.matches(widgetDiagnosticSelector)?[root]:[]),...root.querySelectorAll(widgetDiagnosticSelector)]));
   const candidates=nodes.filter(node=>visible(node)||node.matches(responseWidgetSelector)).slice(0,40);
-  const fields=['role','type','aria-label','aria-labelledby','aria-haspopup','aria-expanded','aria-checked','aria-pressed','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-disabled','aria-selected','data-state','data-testid','tabindex','min','max','step','disabled'];
   const controls=candidates.map(node=>{
-   const attrs={};for(const name of fields){const value=node.getAttribute(name);if(value!==null)attrs[name]=String(value).slice(0,100);}
+   const attrs=diagnosticAttributes(node);
    const root=valid.find(root=>root.contains(node));
    const previous=responseWidgetScope;responseWidgetScope=root;
    let recognized;try{recognized=responseWidget(node,false)?.kind||null;}finally{responseWidgetScope=previous;}
@@ -3559,7 +3558,97 @@
   const {current,effort,effortLabel}=nativePicker().read();
   return current?{current,effort,effortLabel}:undefined;
  }
- async function operatePicker(message){
+ // Same public DOM fields as reply widgets, with a stricter filter for composer UI.
+ function diagnosticAttributes(node,filter=()=>true){
+  const fields=['role','type','aria-label','aria-labelledby','aria-haspopup','aria-expanded','aria-checked','aria-pressed','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-disabled','aria-selected','data-state','data-testid','tabindex','min','max','step','disabled'];
+  const attrs={};
+  for(const name of fields){
+   const value=node.getAttribute(name);
+   if(value!==null&&filter(name,value))attrs[name]=String(value).slice(0,100);
+  }
+  return attrs;
+ }
+ function pickerDomTrace(){
+  const start=Date.now(),frames=[],ids=new WeakMap();
+  let next=0;
+  const id=node=>{if(!ids.has(node))ids.set(node,++next);return ids.get(node);};
+  const label=/^(?:select (?:model|effort)|older models|default|auto|instant|light|medium|high|extra high|thinking|pro|(?:GPT-)?\d+(?:\.\d+)?(?: (?:Sol|Astra|Terra|Luna))?(?: (?:instant|light|medium|high|extra high|thinking|pro))?)$/i;
+  const safe=(name,value)=>{
+   if(name==='aria-label'||name==='aria-valuetext')return label.test(normalized(value));
+   if(name==='data-testid')return /^(?:model|effort|reasoning|composer)[a-z-]{0,40}$/i.test(value);
+   if(name==='aria-labelledby')return false;
+   return /^(?:-?\d+(?:\.\d+)?|true|false|mixed|open|closed|active|inactive|on|off|checked|unchecked|disabled|button|range|menu|listbox|option|menuitem(?:radio|checkbox)?|slider|group|radio|dialog|presentation|none|separator|switch|checkbox|tab|toolbar|combobox)?$/i.test(value);
+  };
+  const omit='[data-message-author-role],nav,aside,[contenteditable],textarea,iframe,script,style,input:not([type="range"])';
+  function snapshot(stage,state,target){
+   if(!document.documentElement)return;
+   const nodes=[],seen=new Set();
+   function visit(node,parent,depth){
+    if(!node?.tagName||seen.has(node)||nodes.length>=80||depth>12||node.closest(omit))return;
+    seen.add(node);
+    const entry={id:id(node),parent,tag:node.tagName,attrs:diagnosticAttributes(node,safe)};
+    if(!visible(node))entry.hidden=true;
+    if(node===document.activeElement)entry.focus=true;
+    if(node===target)entry.target=true;
+    if(node===state.button)entry.trigger=true;
+    if(node===state.header)entry.header=true;
+    if(state.targets?.includes(node))entry.effortTarget=true;
+    if(state.items?.some(row=>row.node===node))entry.option=true;
+    const text=normalized([...node.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' '));
+    if(label.test(text))entry.text=text.slice(0,80);
+    const step=text.match(/^(instant|light|medium|high|extra high|thinking|pro),\s*(\d+) of (\d+)\./i);
+    if(step)entry.power=step.slice(1);
+    if(node.matches('input[type="range"]')&&Number.isFinite(node.valueAsNumber))entry.range=node.valueAsNumber;
+    nodes.push(entry);
+    if(node.tagName==='svg'||node.tagName==='SVG')return;
+    for(const child of node.children){if(nodes.length>=80)break;visit(child,entry.id,depth+1);}
+   }
+   const roots=new Set();
+   const add=node=>{if(node?.tagName&&!node.closest(omit))roots.add(node);};
+   add(state.button);
+   add(state.menu);
+   if(target&&!state.menu?.contains(target))add(target);
+   if(!state.menu){
+    // Include a popup the resolver failed to classify, only with picker evidence.
+    for(const popup of document.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"],[data-state="open"]')){
+     if(!visible(popup)||popup.closest(omit)||popup.querySelector('[contenteditable],textarea,[data-message-author-role]'))continue;
+     if(popup.querySelector('[role="slider"],input[type="range"],[aria-label="Select model" i]')||
+        /\b(?:select model|older models|adjust power|GPT-\d)/i.test(popup.innerText||''))add(popup);
+    }
+   }
+   if(!state.button&&!state.menu){
+    const box=composer(),region=box?.closest(composerRegion)||box?.parentElement;
+    for(const chip of document.querySelectorAll('[aria-label="Select effort" i],[aria-label="Select model" i]'))add(chip);
+    for(const chip of region?.querySelectorAll('button,[role="button"],[aria-haspopup]')||[])add(chip);
+   }
+   for(const root of roots){
+    visit(root,undefined,0);
+    const entry=nodes.find(row=>row.id===ids.get(root));
+    if(entry){
+     entry.parents=[];
+     for(let p=root.parentElement;p&&entry.parents.length<5;p=p.parentElement)entry.parents.push(p.tagName);
+    }
+   }
+   const frame={stage,ms:Date.now()-start,nodes};
+   if(state.effort){
+    const {value,min,max,label:name}=state.effort;
+    frame.effort={value,min,max,label:label.test(name)?name:undefined};
+   }
+   if(nodes.length>=80)frame.limited=true;
+   frames.push(frame);
+   if(frames.length>5)frames.splice(1,1);
+  }
+  return {
+   capture(stage,state,target){try{snapshot(stage,state,target);}catch{/* Diagnostics cannot block the native operation. */}},
+   result(){
+    if(!frames.length)return;
+    let data=JSON.stringify(frames);
+    while(data.length>32000&&frames.length>1){frames.splice(frames.length>2?1:0,1);data=JSON.stringify(frames);}
+    return data.length<=32000?data:undefined;
+   }
+  };
+ }
+ async function operatePicker(message,trace){
   const {read,trigger,menus,triggers,triggerReport}=nativePicker();
   const attempts=[];
   const wait=async (stage,predicate)=>{
@@ -3571,6 +3660,7 @@
    }
    const state=read();
    if(predicate(state))return state;
+   trace.capture('timeout',state);
    const details={stage,lookup:stage==='resolving composer model button'?triggerReport():undefined,attempts,triggerCount:triggers().length,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
    throw Error('ChatGPT picker timed out '+JSON.stringify(details));
   };
@@ -3591,12 +3681,14 @@
    return wait('opening native popup',s=>s.menu);
   };
   let state=read();
+  trace.capture('before',state);
   if(message.action==='read'){
    // Hydrate the range once. Leave any already open picker untouched.
    const button=trigger();
    if(!state.menu&&button&&(state.current||/^select effort$/i.test(button.getAttribute('aria-label')))&&!generating()&&!menus().length){
     const previous=document.activeElement;
     state=await ensure();
+    trace.capture('effort',state);
     if(state.menu.contains(document.activeElement)||[previous,button,document.body].includes(document.activeElement)){
      dismiss(state);
      if(previous?.isConnected&&document.activeElement===document.body)previous.focus({preventScroll:true});
@@ -3610,6 +3702,7 @@
    if(!state.items){
     const {header}=await wait('finding model button',s=>s.header||s.items);
     if(header){
+     trace.capture('model-button',read(),header);
      await activate(header);
      if(!read().items&&header.isConnected){
       header.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
@@ -3618,11 +3711,13 @@
     }
     state=await wait('reading model options',s=>s.items);
    }
+   trace.capture('options',state);
    return {current:state.current||current,effort,items:state.items.map(row=>row.name)};
   }
   if(message.action==='choose'){
    const item=one(state.items?.filter(row=>row.name===message.label)||[]);
    if(!item)throw Error('ChatGPT model menu changed. Reopen the picker.');
+   trace.capture('choose',state,item.node);
    await activate(item.node);
    if(/^older models$/i.test(item.name)){
     item.node.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
@@ -3634,6 +3729,7 @@
    state=await wait('closing model list',s=>!s.items);
    const expected=item.name.replace(/^GPT-/i,'');
    if(/^\d+\.\d+ [\w.-]+$/i.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
+   trace.capture('selected',state);
    return {current:state.current||item.name,effort:state.effort};
   }
   if(state.items){dismiss(state);await wait('closing model list',s=>!s.items);}
@@ -3647,6 +3743,7 @@
    if(!state.targets.length)throw Error('ChatGPT effort has no identifiable keyboard control.');
    for(const node of state.targets){
     if(node.isConnected===false)continue;
+    trace.capture(key,state,node);
     if(node.matches('input[type="range"]')){
      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,String(target));
      node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
@@ -3664,6 +3761,7 @@
    state=await wait('adjusting effort',s=>s.effort&&s.effort.value!==previous);
   }
   if(state.effort.value!==target)throw Error('ChatGPT did not confirm effort.');
+  trace.capture('adjusted',state);
   return {current:state.current,effort:state.effort};
  }
  const receive=(message,sender,respond)=>{
@@ -3719,7 +3817,9 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
-   void operatePicker(message).then(result=>respond({accepted:true,items:[],...result}),error=>respond({accepted:false,error:error.message,items:[]}));return true;
+   const trace=pickerDomTrace();
+   void operatePicker(message,trace).then(result=>respond({accepted:true,items:[],...result,pickerDom:trace.result()}),
+    error=>respond({accepted:false,error:error.message,items:[],pickerDom:trace.result()}));return true;
   }
   if(message?.type==='omnium-start-voice'){
    void (async()=>{

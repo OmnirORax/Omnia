@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v48';
+const BRIDGE_REVISION='shared-turn-session-20270101-v49';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -313,7 +313,7 @@ function connectSync(port){
    return;
   }
   if(message?.type==='model-picker'){
-   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['read','open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
+   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['read','open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',pickerDom:reply?.pickerDom,items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
   }
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;

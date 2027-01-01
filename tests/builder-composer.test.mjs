@@ -202,3 +202,21 @@ test('missing trigger diagnostics distinguish disabled and excluded controls wit
  assert.match(result.error,/"disabled":1/);
  assert.doesNotMatch(result.error,/private text/);
 });
+
+test('picker DOM retains the targeted control tree but drops draft, URL and free-form labels',()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const helpers=source.slice(source.indexOf(' function diagnosticAttributes('),source.indexOf(' async function operatePicker('));
+ const element=(tag,attrs,text,children=[])=>({tagName:tag,children,childNodes:[{nodeType:3,textContent:text}],
+  getAttribute:k=>attrs[k]??null,closest:s=>tag==='TEXTAREA'&&s.includes('textarea')?{}:null,
+  contains:n=>children.includes(n),matches:()=>false});
+ const slider=element('DIV',{role:'slider','aria-valuenow':'2','aria-label':'secret file','aria-valuetext':'Medium',value:'secret input'},'Medium');
+ const menu=element('DIV',{role:'menu',href:'secret url'},'secret text',[slider,element('TEXTAREA',{},'secret draft')]);
+ const trace=runInNewContext(helpers+'\npickerDomTrace()',{
+  document:{documentElement:{},activeElement:slider},normalized:s=>s.trim(),visible:()=>true});
+ trace.capture('ArrowRight',{menu,targets:[slider]},slider);
+ const raw=trace.result();
+ assert.doesNotMatch(raw,/secret|TEXTAREA/);
+ const [root,node]=JSON.parse(raw)[0].nodes;
+ assert.equal(node.parent,root.id);assert.equal(node.attrs['aria-valuenow'],'2');
+ assert.equal(node.text,'Medium');assert.ok(node.focus&&node.target&&node.effortTarget);
+});
