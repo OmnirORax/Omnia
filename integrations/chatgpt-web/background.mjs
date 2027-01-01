@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20261231-v29';
+const BRIDGE_REVISION='shared-turn-session-20270101-v30';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -298,8 +298,9 @@ chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
  if(change.status==='loading'||change.status==='complete'||change.url)await syncDesiredPairing();
 });
 function historyImportEvent(reply,scope){
- const turns=(Array.isArray(reply.history)?reply.history:[]).filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
- return {type:'history-import',scope,turns,partial:reply.historyPartial===true,diagnostic:JSON.stringify({scope,received:turns.length,...reply.historyDiagnostic}).slice(0,2000)};
+ const raw=Array.isArray(reply.history)?reply.history:[];
+ const turns=raw.filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
+ return {type:'history-import',scope,turns,partial:reply.historyPartial===true||turns.length!==raw.length,diagnostic:JSON.stringify({scope,received:turns.length,...reply.historyDiagnostic}).slice(0,2000)};
 }
 function connectSync(port){
  let link,closed=false,used=false,creatingTab=false;
@@ -315,7 +316,9 @@ function connectSync(port){
   }
   if(message?.type==='history-import'){
    const scope=message.importScope;
-   if(!link||!currentBinding(link)||!link.ready||link.suspended||link.importing)return;
+   if(!link||!currentBinding(link)||!link.ready||link.suspended||link.importing){
+    notify(port,{type:'history-import',scope,turns:[],partial:true,diagnostic:'History import unavailable while reconnecting or importing.'});return;
+   }
    if(scope!=='all'&&!(Number.isSafeInteger(scope)&&scope>=1&&scope<=1000))return;
    link.importing=true;link.initialReports=[];link.initialPath=link.path;
    try{
@@ -695,6 +698,7 @@ function handleBoundReport(message,sender,link,mirror=false){
    return;
   }
   if(message.type==='progress'&&message.phase==='activity-clear'){manual.activityIds?.clear();notify(link.port,{type:'manual-activity-clear',id:manual.id});return;}
+  if(manual.completed)return; // Only activity controls remain live after completion.
   if(message.type==='progress'){
    if(!manual.identified&&message.phase==='identified'&&validPrompt(message.prompt)){
     manual.identified=true;notify(link.port,{type:'manual-submitted',id:manual.id,prompt:message.prompt,...(validPrompt(message.retryResponse)?{retryResponse:message.retryResponse}:{})});
@@ -717,20 +721,19 @@ function handleBoundReport(message,sender,link,mirror=false){
    }
    return;
   }
-  if(message.type==='complete'&&manual.completed)return;
   if(message.type==='complete'&&manual.identified&&validPrompt(message.text)){manual.completed=true;notify(link.port,{type:'manual-complete',id:manual.id,text:message.text});}
   else{link.job=undefined;notify(link.port,{type:'manual-error',id:manual.id,message:message.type==='error'?message.message:'Could not identify the manual Builder turn.'});}
   return;
 }
  // Keep the latest running snapshot for a new subscriber, not all deltas.
  function rememberLive(session,message,sender,mirror=false){
-  if(message.type==='progress'&&message.phase==='manual-start')session.live={id:message.id,start:{message,sender,mirror}};
+  if(message.type==='progress'&&message.phase==='manual-start'&&session.live?.id!==message.id)session.live={id:message.id,start:{message,sender,mirror}};
   const live=session.live;if(!live||live.id!==message.id)return;
   if(message.type==='progress'){
    if(message.phase==='identified'&&validPrompt(message.prompt))live.identified={message,sender,mirror};
    if(message.phase==='delta'&&validPrompt(message.text))live.delta={message,sender,mirror};
    if(message.phase==='activity-tree'||message.phase==='activity-clear')live.activity={message,sender,mirror};
-  }else session.live=undefined;
+  }else{session.lastFinishedId=live.id;session.live=undefined;}
  }
  function replayLive(link){
   const live=link.session.live;if(!live)return;
@@ -738,6 +741,8 @@ function handleBoundReport(message,sender,link,mirror=false){
   for(const entry of [live.start,live.identified,live.delta,live.activity])if(entry)handleBoundReport(entry.message,entry.sender,link,entry.mirror);
  }
  function relayShared(session,message,sender,mirror=false,origin){
+  // A repeated start must neither reset a running snapshot nor reopen a finished turn.
+  if(message.type==='progress'&&message.phase==='manual-start'&&(session.live?.id===message.id||session.lastFinishedId===message.id))return;
   rememberLive(session,message,sender,mirror);
   for(const link of session.links)if(!origin||!ownsJob(link,origin)||origin.detached)handleBoundReport(message,sender,link,mirror);
  }

@@ -46,26 +46,38 @@ function historyResponseIdentity(response:string){
 }
 function matchHistory(existing:readonly BuilderResponseRange[],turns:readonly HistoryTurn[]){
  const matched=new Map<number,number>();
- const keys=existing.map(turn=>[turn.prompt,historyResponseIdentity(turn.response)]);
- let cursor=existing.length-1;
+ // Index occurrences once. Each position can be consumed or skipped only
+ // once as the right-to-left cursor advances, including repeated replies.
+ const positions=new Map<string,Map<string,number[]>>();
+ existing.forEach((turn,index)=>{
+  let replies=positions.get(turn.prompt);
+  if(!replies){replies=new Map();positions.set(turn.prompt,replies);}
+  const key=historyResponseIdentity(turn.response),indices=replies.get(key);
+  if(indices)indices.push(index);else replies.set(key,[index]);
+ });
+ let cursor=existing.length;
  for(let i=turns.length-1;i>=0;i--){
-  const prompt=turns[i].prompt.trim(),response=historyResponseIdentity(turns[i].response);
-  for(let j=cursor;j>=0;j--)if(keys[j][0]===prompt&&keys[j][1]===response){matched.set(i,j);cursor=j-1;break;}
+  const turn=turns[i],indices=positions.get(turn.prompt.trim())?.get(historyResponseIdentity(turn.response));
+  if(!indices)continue;
+  while(indices.length&&indices[indices.length-1]>=cursor)indices.pop();
+  if(indices.length){cursor=indices.pop()!;matched.set(i,cursor);}
  }
  return matched;
 }
 export function builderHistoryInsertions(source:string,turns:readonly HistoryTurn[]){
- const existing=builderResponseRanges(source),matched=matchHistory(existing,turns);
+ return historyInsertions(source,turns,builderResponseRanges(source));
+}
+function historyInsertions(source:string,turns:readonly HistoryTurn[],existing:BuilderResponseRange[],matched=matchHistory(existing,turns)){
  const pending=new Map<number,string[]>();
  let at=source.length;
  for(let i=turns.length-1;i>=0;i--){
   const index=matched.get(i);
   if(index!==undefined){at=existing[index].promptFrom;continue;}
   const turn=turns[i],group=pending.get(at)||[];
-  group.unshift('**You**\n'+turn.prompt.trim()+'\n\n**Builder**\n'+turn.response.trim()+'\n\n');
+  group.push('**You**\n'+turn.prompt.trim()+'\n\n**Builder**\n'+turn.response.trim()+'\n\n');
   pending.set(at,group);
  }
- return [...pending.entries()].sort(([a],[b])=>a-b).map(([from,group])=>({from,insert:(from&&!source.slice(0,from).endsWith('\n\n')?(source[from-1]==='\n'?'\n':'\n\n'):'')+group.join('')}));
+ return [...pending.entries()].sort(([a],[b])=>a-b).map(([from,group])=>({from,insert:(from&&!source.slice(0,from).endsWith('\n\n')?(source[from-1]==='\n'?'\n':'\n\n'):'')+group.reverse().join('')}));
 }
 
 // Compact local provenance: never store a second copy of the conversation.
@@ -99,7 +111,7 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
   const match=sameSource?matches.find(candidate=>candidate.from===mark.from):matches.length===1?matches[0]:undefined;
   if(match)owned.add(match.index);
  }
- const changes:HistoryChange[]=builderHistoryInsertions(source,turns);
+ const changes:HistoryChange[]=historyInsertions(source,turns,existing,matched);
  // Rebind matched widgets to the current page's IDs without appending another
  // copy of the response. Do not overwrite locally edited prose or drop a
  // previously captured activity disclosure when the current snapshot lacks it.
@@ -119,7 +131,8 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
  let cursor=0;const parts:string[]=[];
  for(const change of changes){parts.push(source.slice(cursor,change.from),change.insert||'');cursor=change.to??change.from;}
  parts.push(source.slice(cursor));const result=parts.join('');
- const ranges=builderResponseRanges(result),nextSelected=new Set(matchHistory(ranges,turns).values());
+ const ranges=changes.length?builderResponseRanges(result):existing;
+ const nextSelected=changes.length?new Set(matchHistory(ranges,turns).values()):selected;
  const nextAll=ranges.map(range=>({from:range.promptFrom,signature:historyFingerprint(result.slice(range.promptFrom,range.to))}));
  const nextMarks=nextAll.filter((_,index)=>nextSelected.has(index));
  // Incomplete imports cannot authorize deletion. Carry forward only

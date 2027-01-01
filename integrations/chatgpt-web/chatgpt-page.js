@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20261231-v29';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v30';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2817,6 +2817,7 @@
   return node&&node.scrollHeight>node.clientHeight+8?node:undefined;
  }
  async function loadHistory(scope,initial,scroller,binding){
+  const selected=history=>scope==='all'?history:history.slice(-scope);
   const original=scroller.scrollTop,started=Date.now(),path=conversation();
   const valid=()=>sync?.id===binding&&conversation()===path&&!active&&!generating();
   const timedOut=()=>Date.now()-started>20000;
@@ -2827,9 +2828,9 @@
    // collect the newest N even when the conversation is heavily virtualized.
    scroller.scrollTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
    await pause(180);
-   if(!valid())return {history:initial,partial:true};
+   if(!valid())return {history:selected(initial),partial:true};
    accumulated=importConversation('all',false);partial=Boolean(initial.incomplete||accumulated.incomplete);
-   if(!accumulated.length)accumulated=initial;
+   if(!accumulated.length){partial=true;accumulated=initial;}
    while(!enough(accumulated)){
     if(!valid()||timedOut()){partial=true;break;}
     const before=scroller.scrollTop,height=scroller.scrollHeight,atTop=before<=2;
@@ -2837,7 +2838,7 @@
     scroller.scrollTop=Math.max(0,before-Math.max(100,scroller.clientHeight*.85));
     await pause(atTop?250:100);
     if(!valid()){partial=true;break;}
-    const window=importConversation('all',false);partial=partial||Boolean(window.incomplete);
+    const window=importConversation('all',false);partial=partial||!window.length||Boolean(window.incomplete);
     accumulated=mergeHistoryWindows(window,accumulated);
     // The top can lazily prepend older messages and shift scrollTop.
     // Require repeated stable samples rather than trusting one unchanged DOM.
@@ -2846,7 +2847,10 @@
     }else stableTop=0;
     if(!atTop&&scroller.scrollTop>=before&&height===scroller.scrollHeight){partial=true;break;}
    }
-   return {history:scope==='all'?accumulated:accumulated.slice(-scope),partial};
+   return {history:selected(accumulated),partial};
+  }catch{
+   // A remount can invalidate a DOM read after several successful windows.
+   return {history:selected(accumulated.length?accumulated:initial),partial:true};
   }finally{if(scroller.isConnected!==false&&sync?.id===binding&&conversation()===path&&!active&&!generating())scroller.scrollTop=original;}
  }
  function adoptInFlightTurn(){
@@ -3035,7 +3039,7 @@
     }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
     return true;
    }
-   deliver(history,historyPartial||busy&&(scope==='all'||Number.isSafeInteger(scope)&&history.length<Math.max(0,scope-1)));return;
+   deliver(history,historyPartial||busy||Boolean(active));return;
   }
   if(message?.type==='omnium-resume-turn'){
    if(sync?.id!==message.binding||conversation()!==message.path){respond({accepted:false});return;}

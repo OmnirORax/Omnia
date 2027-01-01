@@ -1517,6 +1517,7 @@ test('document import scope and native Stop use the existing document link port'
   fake.receive({type:'history-import',turns:[{prompt:'old',response:'old answer'},{prompt:'invalid'}],partial:false,diagnostic:'count=1'});
   fake.receive({type:'manual-start',id:'native'});
   assert.equal(events.find(e=>e.type==='history-import').turns.length,1);
+  assert.equal(events.find(e=>e.type==='history-import').partial,true);
   assert.equal(stopBuilderManual('doc','native'),true);
   assert.deepEqual(fake.sent.at(-1),{type:'manual-stop',id:'native'});
   fake.receive({type:'native-state',busy:true,idle:false,usage:{fiveHour:49,weekly:33}});
@@ -1549,7 +1550,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
      await handlers.report({id:'adopted',binding:pageBinding,type:'progress',phase:'identified',prompt:'current',path:'/'},{url:targetTab.url,tab:{id:2}});
      return {accepted:true,history:[{prompt:'older',response:'answer'}]};
     }
-    if(message.type==='omnium-history-import'){assert.equal(message.id,pageBinding);return {accepted:true,history:[{prompt:'explicit',response:'imported'}],historyDiagnostic:{users:1}};}
+    if(message.type==='omnium-history-import'){assert.equal(message.id,pageBinding);return {accepted:true,history:[{prompt:'explicit',response:'imported'},null],historyDiagnostic:{users:1}};}
     if(message.type==='omnium-native-state'||message.type==='omnium-native-stop'){
      assert.equal(message.binding,pageBinding);return {accepted:true,busy:message.type==='omnium-native-state',idle:message.type==='omnium-native-stop',usage:{fiveHour:49,weekly:33}};
     }
@@ -1571,7 +1572,7 @@ test('first outbound turn survives either order of SPA navigation and live repor
   await handlers.bind({type:'native-stop'});
   assert.equal(linkMessages.at(-1).busy,false);
   assert.equal(linkMessages.at(-1).idle,true);
-  await handlers.bind({type:'history-import',importScope:1});assert.equal(linkMessages.at(-1).turns[0].response,'imported');assert.match(linkMessages.at(-1).diagnostic,/received/);
+  await handlers.bind({type:'history-import',importScope:1});assert.equal(linkMessages.at(-1).turns[0].response,'imported');assert.match(linkMessages.at(-1).diagnostic,/received/);assert.equal(linkMessages.at(-1).partial,true);
   assert.ok(!tabMessages.some(m=>m.type==='omnium-sync-stop'));
   assert.equal(tabMessages.find(m=>m.type==='omnium-sync-start').adoptRunning,true);
   const start=async(key)=>{
@@ -2244,12 +2245,18 @@ test('two document links and outbound tasks remain isolated across selected Chat
  a.disconnect();const frozen=a.messages.length;
  assert.equal(sent.at(-1).message.type,'omnium-sync-detach');
  report(2,{type:'progress',phase:'delta',binding:soleBinding,id:'native-detach',text:'after unlink'});
+ report(2,{type:'progress',phase:'manual-start',binding:soleBinding,id:'native-detach'});
  assert.equal(a.messages.length,frozen);
  const resumed=port(SYNC_PORT_NAME);await resumed.onMessage.fire({type:'bind',documentId:'node-a',chooseCurrent:true});
  assert.equal(resumed.messages.find(m=>m.type==='manual-delta')?.text,'after unlink');
  assert.equal(sent.filter(entry=>entry.id===2&&entry.message.type==='omnium-sync-start').length,1);
  report(2,{type:'complete',binding:soleBinding,id:'native-detach',text:'final native'});
  assert.equal(resumed.messages.find(m=>m.type==='manual-complete')?.text,'final native');
+ const terminalCount=resumed.messages.length;
+ report(2,{type:'progress',phase:'manual-start',binding:soleBinding,id:'native-detach'});
+ report(2,{type:'progress',phase:'delta',binding:soleBinding,id:'native-detach',text:'stale'});
+ report(2,{type:'error',binding:soleBinding,id:'native-detach',message:'late error'});
+ assert.equal(resumed.messages.length,terminalCount);
  const detachedTask=port(PORT_NAME);await detachedTask.onMessage.fire({type:'send',prompt:'outbound detach',documentId:'node-a'});
  await detachedTask.onMessage.fire({type:'attachment-finish'});await new Promise(setImmediate);
  const detachedId=sent.filter(entry=>entry.id===2&&entry.message.type==='omnium-send-start').at(-1).message.id;

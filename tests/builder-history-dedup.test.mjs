@@ -50,3 +50,28 @@ test('virtualized overlapping history windows use widget structure, retaining tr
  assert.equal(merge([a],[b]).length,2);
  assert.equal(merge([a],[current]).length,1);
 });
+test('interrupted virtual history respects Last N and keeps successful windows on a remount',async()=>{
+ const page=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+ const loader=page.slice(page.indexOf(' async function loadHistory('),page.indexOf(' function adoptInFlightTurn('));
+ const context={sync:{id:'link'},conversation:()=>'/c/a',active:true,generating:()=>false,pause:async()=>{}};
+ const load=runInNewContext(loader+'\nloadHistory',context);
+ const scroll={scrollTop:35,scrollHeight:1000,clientHeight:100};
+ const interrupted=await load(1,['old','new'],scroll,'link');
+ assert.equal(interrupted.partial,true);assert.deepEqual([...interrupted.history],['new']);
+ context.active=false;
+ const windows=[['new'],['middle']];
+ context.importConversation=()=>{if(!windows.length)throw Error('remounted');return windows.shift();};
+ context.mergeHistoryWindows=(a,b)=>a.concat(b);
+ scroll.scrollTop=35;
+ const result=await load('all',['old'],scroll,'link');
+ assert.equal(result.partial,true);assert.deepEqual([...result.history],['middle','new']);assert.equal(scroll.scrollTop,35);
+});
+test('unmatched gaps and repeated turns preserve the newest ordered matches',()=>{
+ const turns=[original,tail,original,tail],initial=builderHistoryReconciliation('',turns);
+ const source=apply('',initial.changes);
+ const incoming=[original,{prompt:'missing',response:'inserted'},tail,original,tail];
+ const merged=builderHistoryReconciliation(source,incoming,initial.ownership);
+ const result=apply(source,merged.changes);
+ assert.deepEqual(builderResponseRanges(result).map(t=>t.prompt),incoming.map(t=>t.prompt));
+ assert.deepEqual(builderHistoryReconciliation(result,incoming,merged.ownership).changes,[]);
+});
