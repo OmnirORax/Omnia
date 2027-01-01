@@ -475,12 +475,13 @@ test('F5 on an older displayed SHA follows the PR; a typed edit pins it',async()
  assert.equal((await request(destination('navigate'))).headers.Location,'/?flag=test&fromPR=143&rev=aaaaaaa');
 });
 
-test('auto follow is opt-in, defers during edits, retries offline and navigates only on a changed tip',async()=>{
- let tick,requests=0,redirect,head=A;
+test('auto follow is opt-in, defers during edits, retries offline and requires confirmation for a changed tip',async()=>{
+ let tick,requests=0,redirect,head=A,accepted=false,prompts=0;
  const listeners={};
  const tab={
   location:{href:'http://127.0.0.1:5174/?pr=42',replace(url){redirect=url;}},
-  document:{},addEventListener(key,fn){listeners[key]=fn;},removeEventListener(){},
+  document:{},addEventListener(key,fn){listeners[key]=fn;},removeEventListener(key){delete listeners[key];},
+  confirm(){prompts++;return accepted;},
   setTimeout(fn,ms){assert.equal(ms,30000);tick=fn;},clearTimeout(){tick=null;},
   async fetch(url){
    requests++;
@@ -506,8 +507,20 @@ test('auto follow is opt-in, defers during edits, retries offline and navigates 
  await tick();
  assert.equal(requests,2);
  assert.equal(redirect,undefined);
+ assert.equal(prompts,0);
  head=B;
+ const original=tab.location.href;
  await tick();
+ assert.equal(prompts,1);
+ assert.equal(redirect,undefined);
+ assert.equal(tab.location.href,original);
+ assert.equal(tick,null);
+ assert.deepEqual(listeners,{});
+ // A manual reload boots a fresh watcher with the same URL.
+ accepted=true;
+ watchPull('/test/',A,tab);
+ await tick();
+ assert.equal(prompts,2);
  assert.equal(redirect,'http://127.0.0.1:5174/?pr=42&auto=1&worldac=exact#doc');
  listeners.pagehide();
  assert.equal(tick,null);

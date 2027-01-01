@@ -435,6 +435,10 @@ export function watchPull(prefix,revision,tab=window){
     if(response.ok){
      const data=await response.json();
      if(data.revision===revision&&data.head!==revision&&/^[a-f0-9]{40}$/.test(data.head)&&active()&&!busy()){
+      if(!tab.confirm('PR #'+pr+' has an update. Reload Omnium now?\n\nCancel pauses automatic updates in this tab until you reload manually.')){
+       stop();
+       return;
+      }
       // Re-enter the normal verified navigation and compatibility checks.
       const url=new URL(tab.location.href);
       url.searchParams.delete('sha');
@@ -448,11 +452,13 @@ export function watchPull(prefix,revision,tab=window){
   schedule();
  }
  for(const type of events)tab.addEventListener(type,input,{capture:true,passive:true});
- tab.addEventListener('pagehide',()=>{
+ function stop(){
   stopped=true;
+  tab.removeEventListener('pagehide',stop);
   tab.clearTimeout(timer);
   for(const type of events)tab.removeEventListener(type,input,true);
- },{once:true});
+ }
+ tab.addEventListener('pagehide',stop,{once:true});
  schedule();
 }
 function browserModule(group,token,revision){
