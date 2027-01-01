@@ -1,6 +1,6 @@
 import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
-import {activateSpatialValueDrag,getSpatialValueDrag} from './spatialValueDrag.ts';
+import {activateSpatialValueDrag,getSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {windowViewport} from './windowViewport.ts';
 type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;before:string;record:(before:string)=>void};
 const unavailable=({root}:Partner)=>!root.isConnected||root.hidden;
@@ -149,20 +149,13 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
    current.pulses=[root,...(partners??[]).map(peer=>peer.root)]
     .map(surface=>pulseWindow(surface,pulse)).filter((animation):animation is Animation=>!!animation);
    heading.style.cursor='inherit';
-   const read=()=>({value:current[current.axis],...limits(current.axis)});
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};
-   const accept=(text:string)=>{const value=Number(text);if(!text.trim()||!Number.isFinite(value))return false;write(value);return true;};
    current.releaseSlider=activateSpatialValueDrag({
     root,get adjusting(){return current.adjusting;},
     beginAdjustment:()=>{if(!current.adjusting){current.adjusting=true;position(current,current.x,current.y);}},
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,
-    adapter:{buttonStep:true,read,bounds:()=>limits(current.axis),actual:()=>current[current.axis],
-     input:write,subdivide:value=>{write(value);return true;},
-     increment:delta=>{write(current[current.axis]+delta);return read();},
-     scale:factor=>{write(current[current.axis]*factor);return read();},
-     text:{input:text=>{accept(text);},accept},
-     commit:()=>{},cancel:()=>{}}
+    adapter:spatialAxisAdapter(()=>current[current.axis],()=>limits(current.axis),write)
    });
   }
   cursorState()?.setAttribute('data-window-repositioning','');

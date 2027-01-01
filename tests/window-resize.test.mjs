@@ -1,3 +1,4 @@
+import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {windowDrag} from '../src/ui/windowDrag.ts';
@@ -25,7 +26,7 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   const root={scrollTop:0,style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
    addEventListener:(type,fn)=>handlers.set(type,fn),getAttribute:key=>attributes.get(key)??null,setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),
    setPointerCapture:id=>assert.equal(id,1),hasPointerCapture:()=>true,releasePointerCapture(){}};
-  windowResize(root,before=>records.push(before));
+  const dispose=windowResize(root,before=>records.push(before));
   const event={target:new Element(),button:0,buttons:1,pointerId:1,clientX:101,clientY:81,preventDefault(){},stopImmediatePropagation(){}};
   handlers.get('pointerdown')(event);
   fire('pointermove',{...event,clientX:131,clientY:101});
@@ -50,6 +51,7 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   fire('pointerout',{relatedTarget:new Element()});assert.equal(records.length,3);
   fire('pointerout',{relatedTarget:null});assert.deepEqual(records,['baseline','control','lower resized','lower left resized']);
   const placed=root.style.width;fire('pointermove',{...lowerLeft,clientX:200,buttons:0});assert.equal(root.style.width,placed);
+  dispose();
  }finally{Object.assign(globalThis,previous);}
 });
 
@@ -158,7 +160,7 @@ test('shared corners advertise and move all participants, preserving controls an
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });
 
-test('shared resize keeps outer edges fixed and clamps the whole junction on each axis',()=>{
+function withResizePanels(run){
  const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element{closest(){return null;}}
  const listeners=new Map(),records=[],cleanup=[];
@@ -178,9 +180,44 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
   cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
   return {root,hover:props=>handlers.pointermove({...event,...props}),cursor:()=>attrs.get("data-spatial-resize-cursor"),down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
  }
- try{
+ try{run(panel,fire,records);}finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
+}
+
+test('outward pulls at a bound fill only the free axis and reverse from pickup',()=>withResizePanels((panel,fire,records)=>{
+ const top=panel(100,0,200,{maxHeight:'584px'}),beside=panel(400,200);
+ top.down({clientX:200,clientY:5});
+ fire('pointermove',{clientX:200,clientY:0});
+ assert.deepEqual(top.rect(),[100,0,200,600]);
+ assert.equal(top.root.style.maxHeight,'none');
+ fire('pointermove',{clientX:200,clientY:15});
+ assert.deepEqual(top.rect(),[100,10,200,150]);
+ assert.equal(top.root.style.maxHeight,'');
+ fire('keydown',{key:'Escape'});
+ assert.deepEqual(top.rect(),[100,0,200,160]);
+ assert.equal(records.length,0);
+ const below=panel(150,450);
+ top.down({clientX:200,clientY:4});
+ fire('pointermove',{clientX:200,clientY:0});
+ fire('keydown',{key:'Enter'});
+ assert.deepEqual(top.rect(),[100,0,200,450]);
+ assert.deepEqual(below.rect(),[150,450,200,160]);
+ assert.equal(records.length,1);
+ beside.down({clientX:599,clientY:280});
+ fire('pointermove',{clientX:799,clientY:280});
+ assert.deepEqual(beside.rect(),[300,200,500,160]);
+ fire('pointercancel');
+ assert.deepEqual(beside.rect(),[400,200,200,160]);
+}));
+
+test('shared resize keeps outer edges fixed and clamps the whole junction on each axis',()=>withResizePanels((panel,fire,records)=>{
   const a=panel(100,50),b=panel(300,50,200,{minWidth:'150px'}),c=panel(100,210,200,{minHeight:'140px'}),d=panel(300,210);
   const rects=()=>[a,b,c,d].map(w=>w.rect()),before=rects();
+  a.down({clientX:298,clientY:120});
+  const slider=getSpatialValueDrag();
+  assert.deepEqual(slider.adapter.bounds(),{min:1,max:250});
+  slider.adapter.input(300);
+  assert.deepEqual(rects().slice(0,2),[[100,50,250,160],[350,50,150,160]]);
+  slider.finish(true);assert.deepEqual(rects(),before);assert.equal(getSpatialValueDrag(),undefined);
   const junction={clientX:298,clientY:208};
   a.hover(junction);assert.equal(a.cursor(),'group-4');
   fire('keydown',{key:'Shift',shiftKey:true});assert.equal(a.cursor(),'nwse');
@@ -213,8 +250,7 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
   fire('keydown',{key:'Enter'});
   assert.deepEqual([a.rect(),b.rect(),span.rect()],[[100,50,200,150],[300,50,200,150],[100,200,400,170]]);
   assert.equal(records.length,3);
- }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
-});
+}));
 
 test('window pulse fades continuously and preserves preview phase when retuned',async()=>{
  const {pulseWindow,validWindowPulse}=await import('../src/properties/windowPulse.ts');

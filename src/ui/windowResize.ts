@@ -1,3 +1,4 @@
+import {activateSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {windowPickup} from './windowDrag.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {fitWindowToViewport,windowViewport} from './windowViewport.ts';
@@ -149,16 +150,63 @@ export function resizeSymmetry(box:Rect,view:Rect,neighbors:Iterable<Rect>=[]){
 }
 function* visibleResizeNeighbors(root:HTMLElement){
  for(const other of resizable.keys()){
-  if(other===root||!other.isConnected||getComputedStyle(other).visibility==='hidden')continue;
+  if(other===root||!other.isConnected||other.hidden||getComputedStyle(other).visibility==='hidden')continue;
   yield other.getBoundingClientRect();
  }
 }
+// Snapshot the connected free span once at pickup. No layout reads during motion.
+function freeSpan(box:Rect,view:Rect,neighbors:Rect[],horizontal:boolean){
+ const start=horizontal?'left':'top',size=horizontal?'width':'height';
+ const cross=horizontal?'top':'left',span=horizontal?'height':'width';
+ let low=view[start],high=low+view[size];
+ for(const other of neighbors){
+  if(other.width<=0||other.height<=0||other[cross]>=box[cross]+box[span]||other[cross]+other[span]<=box[cross])continue;
+  if(other[start]>=box[start]+box[size])high=Math.min(high,other[start]);
+  if(other[start]+other[size]<=box[start])low=Math.max(low,other[start]+other[size]);
+ }
+ return {low,high};
+}
+
+function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:boolean,symmetric:boolean){
+ const forward=horizontal?'e':'s',backward=horizontal?'w':'n';
+ const ref=entries.find(e=>e.direction.includes(forward)||e.direction.includes(backward));
+ if(!ref)return;
+ const start=horizontal?'left':'top',size=horizontal?'width':'height',cap=horizontal?'maxWidth':'maxHeight';
+ const sign=ref.direction.includes(forward)?1:-1,origin=ref.box[start],initial=ref.box[size];
+ const shared=entries.length>1;
+ const {low,high}=shared?sharedLimits(entries,view,horizontal):freeSpan(ref.box,view,neighbors,horizontal);
+ const before=origin-low,after=high-origin-initial;
+ const style=ref.root.style,normalMax=ref.limits[cap],inline=style[cap]||'';
+ // Standard panels reserve a 16px viewport gutter until explicitly fitted.
+ const canFill=!inline&&Math.abs(normalMax-(view[size]-16))<0.5;
+ const max=shared?initial+(sign>0?high:-low):Math.min(high-low,canFill?view[size]:normalMax);
+ const min=shared?initial+(sign>0?low:-high):Math.min(initial,ref.limits[horizontal?'minWidth':'minHeight']);
+ const stop=symmetric?Math.min(before,after):sign>0?after:before;
+ let value=initial;
+ function set(next:number){
+  value=Math.max(min,Math.min(max,next));
+  if(!shared&&canFill)style[cap]=value>normalMax?'none':inline;
+ }
+ return {bounds:{min,max},actual:()=>value,set,
+  move(delta:number){
+   const growth=delta*sign;
+   set(!shared&&growth>0&&growth>=stop?max:initial+growth*(symmetric?2:1));
+  },
+  delta:()=>sign*(value-initial),
+  place(target:{left:number;top:number;width:number;height:number}){
+   const offset=(value-initial)*(symmetric?0.5:sign<0?1:0);
+   target[start]=Math.max(low,Math.min(high-value,origin-offset));
+   target[size]=value;
+  }};
+}
+
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
  resizable.set(root,record);
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
- let active:{entries:Participant[];bounds?:{x:Range;y:Range};symmetric:{x:boolean;y:boolean};x:number;y:number;released:boolean;pressedAt:number}|undefined;
+ type Active={entries:Participant[];move:(dx:number,dy:number)=>void;adjusting:boolean;releaseSlider?:()=>void;x:number;y:number;released:boolean;pressedAt:number};
+ let active:Active|undefined;
  const cursor=(corner?:ResizeDirection|number)=>{
   const value=typeof corner==='number'?'group-'+corner:corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
@@ -192,22 +240,40 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    entries=corner.length===1?seamParticipants(entry,corner as Edge):[entry];
   }
   const primary=entries[0];
-  const bounds=entries.length>1?{x:sharedLimits(entries,view,true),y:sharedLimits(entries,view,false)}:undefined;
   let symmetric={x:false,y:false};
-  if(!bounds){
+  const neighbors:Rect[]=[];
+  if(entries.length===1){
    const fitted=fitWindowToViewport(primary.box,view);
    if(fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height){
     primary.box=fitted;
     applyResize(root,fitted);
    }
-   symmetric=resizeSymmetry(primary.box,view,visibleResizeNeighbors(root));
-   const box=primary.box, x=box.left+box.width/2, y=box.top+box.height/2;
-   primary.limits.maxWidth=Math.min(primary.limits.maxWidth,symmetric.x?2*Math.min(x-view.left,view.left+view.width-x):corner.includes('w')?box.left+box.width-view.left:view.left+view.width-box.left);
-   primary.limits.maxHeight=Math.min(primary.limits.maxHeight,symmetric.y?2*Math.min(y-view.top,view.top+view.height-y):corner.includes('n')?box.top+box.height-view.top:view.top+view.height-box.top);
-   primary.limits.minWidth=Math.min(primary.limits.minWidth,primary.limits.maxWidth);
-   primary.limits.minHeight=Math.min(primary.limits.minHeight,primary.limits.maxHeight);
+   neighbors.push(...visibleResizeNeighbors(root));
+   symmetric=resizeSymmetry(primary.box,view,neighbors);
   }
-  active={released:false,pressedAt:performance.now(),entries,bounds,symmetric,x:event.clientX,y:event.clientY};
+  const axes={x:resizeAxis(entries,view,neighbors,true,symmetric.x),y:resizeAxis(entries,view,neighbors,false,symmetric.y)};
+  let selected=(axes.x??axes.y)!;
+  const render=()=>{
+   if(entries.length>1){
+    const dx=axes.x?.delta()??0,dy=axes.y?.delta()??0;
+    for(const entry of entries)applyResize(entry.root,resizeFromCorner(entry.box,entry.direction,dx,dy,entry.limits));
+   }else{
+    const {left,top,width,height}=primary.box,target={left,top,width,height};
+    axes.x?.place(target);axes.y?.place(target);
+    applyResize(root,target);
+   }
+  };
+  const current:Active={released:false,pressedAt:performance.now(),entries,adjusting:false,x:event.clientX,y:event.clientY,
+   move(dx,dy){axes.x?.move(dx);axes.y?.move(dy);render();}};
+  active=current;
+  current.releaseSlider=activateSpatialValueDrag({
+   root,finish,get adjusting(){return current.adjusting;},beginAdjustment:()=>{current.adjusting=true;},
+   selectAxis:axis=>{const next=axes[axis];if(!next||next===selected)return false;selected=next;return true;},
+   adapter:spatialAxisAdapter(()=>selected.actual(),()=>selected.bounds,value=>{
+    if(active!==current||!Number.isFinite(value))return;
+    current.adjusting=true;selected.set(value);render();
+   })
+  });
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
  },{capture:true,signal});
@@ -224,19 +290,14 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  window.addEventListener('keyup',modifier,{capture:true,signal});
  window.addEventListener('pointermove',event=>{
   if(!active)return;
-  const {entries,bounds,symmetric}=active;
-  if(entries.some(entry=>!entry.root.isConnected||entry.root.hidden)){finish(true);return;}
-  let dx=event.clientX-active.x,dy=event.clientY-active.y;
+  if(active.entries.some(entry=>!entry.root.isConnected||entry.root.hidden)){finish(true);return;}
+  if(active.adjusting)return;
   event.preventDefault();event.stopImmediatePropagation();
-  if(bounds){
-   dx=Math.max(bounds.x.low,Math.min(bounds.x.high,dx));
-   dy=Math.max(bounds.y.low,Math.min(bounds.y.high,dy));
-  }
-  for(const {root,box,direction,limits} of entries)applyResize(root,resizeFromCorner(box,direction,dx,dy,limits,symmetric));
+  active.move(event.clientX-active.x,event.clientY-active.y);
  },{capture:true,signal});
  function finish(cancel:boolean){
   if(!active)return;
-  const participants=active.entries;active=undefined;cursor();
+  const {entries:participants,releaseSlider}=active;active=undefined;releaseSlider?.();cursor();
   if(participants.some(entry=>!entry.root.isConnected||entry.root.hidden))cancel=true;
   if(cancel){
    for(const entry of participants)entry.root.style.cssText=entry.before;
@@ -247,9 +308,9 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   });
  }
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
- window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},{capture:true,signal});
- window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},{capture:true,signal});
- window.addEventListener('keydown',event=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
+ window.addEventListener('pointerup',event=>{if(active&&!active.adjusting&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},{capture:true,signal});
+ window.addEventListener('pointerdown',event=>{if(active&&!active.adjusting&&active.released&&event.button===0){consume(event);finish(false);}},{capture:true,signal});
+ window.addEventListener('keydown',event=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&!active.adjusting&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
  window.addEventListener('pointerout',event=>{if(active?.released&&event.relatedTarget===null)finish(false);},{capture:true,signal});
  window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
  window.addEventListener('blur',()=>{hover=undefined;finish(true);cursor();},{signal});

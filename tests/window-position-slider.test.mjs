@@ -1,3 +1,4 @@
+import {windowResize} from '../src/ui/windowResize.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {installValueDrag,registerValueDrag,sliderMetric} from '../src/ui/valueDrag.ts';
@@ -5,7 +6,7 @@ import {windowDrag} from '../src/ui/windowDrag.ts';
 import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
 
 test('picked-up window routes backdrop bounds, fraction setup and arithmetic through the shared slider',()=>{
- const keys=['window','document','Element','Node','HTMLInputElement','innerWidth','innerHeight'],saved=Object.fromEntries(keys.map(key=>[key,globalThis[key]]));
+ const keys=['getComputedStyle','window','document','Element','Node','HTMLInputElement','innerWidth','innerHeight'],saved=Object.fromEntries(keys.map(key=>[key,globalThis[key]]));
  const handlers=new Map(),doc=new EventTarget();
  class Element{
   isConnected=true;dataset={};children=[];style={cssText:'baseline',cursor:'',setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}};
@@ -41,6 +42,19 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   send('pointerout',{relatedTarget:null,buttons:0});assert.equal(getSpatialValueDrag(),undefined);
   const placed=root.style.left;send('pointermove',{clientX:300,buttons:0});assert.equal(root.style.left,placed);assert.deepEqual(records,['baseline','changed']);
   dispose();
+  // The same wheel and axis keys now operate on dimensions during resize.
+  const frame=new Element(),events={},savedSizes=[];
+  globalThis.getComputedStyle=()=>({minWidth:'40px',minHeight:'30px'});
+  Object.assign(frame,{addEventListener:(type,fn)=>events[type]=fn,getAttribute:()=>null,setAttribute(){},removeAttribute(){}});
+  const stop=windowResize(frame,before=>savedSizes.push(before));
+  events.pointerdown({button:0,target:frame,clientX:249,clientY:159,preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(getSpatialValueDrag().adapter.read().value,150);
+  wheel(-1);assert.equal(frame.style.width,'800px');
+  key('ArrowUp');wheel(1);assert.equal(frame.style.height,'30px');
+  send('pointermove',{clientX:240,clientY:120});assert.equal(frame.style.width,'800px');
+  frame.style.cssText='resized';key('Enter');
+  assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(savedSizes,['baseline']);
+  stop();
   // Ordinary numeric fields use the same persistent fractional steps.
   const field=new Element();let value=32;doc.elementFromPoint=()=>field;
   field.closest=selector=>selector==='[data-value-drag]'?field:null;
