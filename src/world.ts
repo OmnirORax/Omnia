@@ -6,7 +6,7 @@ import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
-import {pointCoveredByWindow} from './world/windowOcclusion.ts';
+import {pointCoveredByWindow,refreshOccludedNodes} from './world/windowOcclusion.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
 import {createRenderScheduler} from './world/renderScheduler.ts';
 import {hasOriginDirections} from './core/originDirections.ts';
@@ -305,6 +305,9 @@ export function createWorld(host: HTMLElement, input: Input) {
   const windowOccludedNodes=new Set<string>();
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
   function refreshWindowOcclusion(){
+    return refreshOccludedNodes(windowOccludedNodes,world?.settings?.hideNodesBehindWindows,collectOccludedNodes);
+  }
+  function collectOccludedNodes(){
     camera.updateMatrixWorld();
     const canvasRect=canvas.getBoundingClientRect();
     const windows=Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]')).flatMap(root=>{
@@ -319,9 +322,7 @@ export function createWorld(host: HTMLElement, input: Input) {
         if(pointCoveredByWindow(projected,viewport,windows))next.add(id);
       }
     }
-    if(next.size===windowOccludedNodes.size&&[...next].every(id=>windowOccludedNodes.has(id)))return false;
-    windowOccludedNodes.clear();for(const id of next)windowOccludedNodes.add(id);
-    return true;
+    return next;
   }
   function refreshWindowOcclusionAndPresent(){
     if(!worldReady||!refreshWindowOcclusion())return false;

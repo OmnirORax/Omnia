@@ -35,7 +35,7 @@ import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
 type Host = { exposeIntensity?:(origin?:Origin)=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
-export const SCENE_TABS=[['image','AC'],['font','Text'],['waves','Waves'],['ripples','Ripples'],['refraction','Refraction'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image'],['experiments','Experiments']]as const;
+export const SCENE_TABS=[['image','AC'],['font','Text'],['waves','Waves'],['ripples','Ripples'],['refraction','Refraction'],['world','World'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image'],['experiments','Experiments']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = initialTab==='prompt'||initialTab==='experiments'?host.selected()[0]:undefined;
@@ -75,6 +75,22 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     if(emitter)body.append(emitter.tail,emitter.header);
+  }
+  function worldControls(){
+    clear();
+    const label=document.createElement('label'),toggle=document.createElement('input');
+    toggle.type='checkbox';label.append('Hide nodes behind windows',toggle);body.append(label);
+    const sync=()=>{toggle.checked=host.read().settings?.hideNodesBehindWindows!==false;};
+    toggle.onchange=()=>attempt(()=>{
+      try{
+        host.change(world=>{
+          world.settings??={latticeScale:1,names:'expanded'};
+          if(toggle.checked)delete world.settings.hideNodesBehindWindows;
+          else world.settings.hideNodesBehindWindows=false;
+        });
+      }finally{sync();}
+    });
+    subscriptions.push(host.subscribe(sync));sync();
   }
   function experiments(){
     clear();if(!target&&host.selected().length)target=host.selected()[0];destination(experiments);
@@ -319,7 +335,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const statusUpdate = () => { output.textContent = sceneAudioSnapshot().status; };
     const unsubscribe = subscribeSceneAudio(() => { if (!output.isConnected) unsubscribe(); else statusUpdate(); }); subscriptions.push(unsubscribe); statusUpdate();
   }
-  const show=(tab:SceneTab)=>{currentTab=tab;view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')autoColors();else if(tab==='experiments')experiments();else if(tab==='prompt')attempt(images);else if(tab==='font')fonts();else if(tab==='audio')audio();else if(tab==='ripples')ripples();else if(tab==='refraction')ripples('movement','refraction');else controls(tab);};
+  const show=(tab:SceneTab)=>{currentTab=tab;view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')autoColors();else if(tab==='world')worldControls();else if(tab==='experiments')experiments();else if(tab==='prompt')attempt(images);else if(tab==='font')fonts();else if(tab==='audio')audio();else if(tab==='ripples')ripples();else if(tab==='refraction')ripples('movement','refraction');else controls(tab);};
   for(const [tab,label]of SCENE_TABS)button(label,()=>show(tab),navigation);
   show(initialTab);return view;
 }
