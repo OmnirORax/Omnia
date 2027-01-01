@@ -902,24 +902,24 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
   function diagnosticCopyButton(label:string,title:string,readText:()=>string){
-    const button=document.createElement('button');button.type='button';button.textContent=label;button.title=title;
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.title=title;button.setAttribute('aria-label',title);
     button.addEventListener('click',async()=>{
       const text=readText();
-      try{await navigator.clipboard.writeText(text);button.textContent='Copied';}
-      catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const copied=document.execCommand('copy');area.remove();button.textContent=copied?'Copied':'Select diagnostics to copy';}
+      try{await navigator.clipboard.writeText(text);button.textContent='✓';}
+      catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const copied=document.execCommand('copy');area.remove();button.textContent=copied?'✓':'!';if(!copied)feedback('Could not copy diagnostics.');}
       setTimeout(()=>{button.textContent=label;},1600);
     });
     builderDiagnosticsActions.append(button);
     return button;
   }
-  diagnosticCopyButton('Copy diagnostics','Copy the complete available Builder diagnostic trace',()=>[builderDiagnosticsSummary.textContent||'',diagnosticTrace()].join('\n'));
-  const copyPicker=diagnosticCopyButton('Copy picker DOM','Copy recent picker operations and filtered control structure',()=>
+  diagnosticCopyButton('Log','Copy diagnostics — complete Builder trace',()=>[builderDiagnosticsSummary.textContent||'',diagnosticTrace()].join('\n'));
+  const copyPicker=diagnosticCopyButton('DOM','Copy picker DOM — recent operations and filtered controls',()=>
     [BUILDER_BRIDGE_REVISION,...pickerTrace,...pickerSnapshots.values()].join('\n'));
-  copyPicker.hidden=true;
+  copyPicker.disabled=true;
   const builderDiagnosticsHistory=document.createElement('pre');builderDiagnosticsHistory.className='document-builder-diagnostics-history';
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
   builderDiagnostics.addEventListener('toggle',syncPairedTabTitle);
-  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
+  builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   // Picker interactions are independent of turns. Keep their bounded trace
   // across beginBuilderDiagnostic, which resets the message transcript.
@@ -1065,8 +1065,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Context',contextButton,cacheModeSelect,linkedControls);
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
-  category('Diagnostics',diagnosticPanel,builderDiagnostics);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderImportRoot,builderTabRoot]};
+  const diagnosticHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  const diagnosticTab=document.createElement('div');
+  diagnosticTab.className='document-diagnostics-tab';
+  diagnosticHeading.replaceWith(diagnosticTab);
+  diagnosticTab.append(diagnosticHeading,builderDiagnosticsActions);
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,builderImportRoot,builderTabRoot]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
@@ -1319,7 +1323,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let historyOwnership:BuilderHistoryOwnership|undefined,historyRequestPending=false,resumeHistoryImport=false;
   try{historyOwnership=readBuilderHistoryOwnership(sessionStorage.getItem(historyOwnershipKey));}catch{}
   function unlinkBuilder(announce=true,preserveIntent=false){
-    if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.hidden=true;}
+    if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.disabled=true;}
     if(!preserveIntent){builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=resumeHistoryImport=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
     // The subscribed native stream and the outbound task port are separate.
@@ -1422,7 +1426,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const completed=pickerQueue.complete();
       if(!completed||!builderLinked)return;
       if(event.pickerDom){
-        copyPicker.hidden=false;
+        copyPicker.disabled=false;
         const key=event.message?'failure-'+completed.action:completed.action;
         pickerSnapshots.set(key,'APP picker-dom '+Math.round(performance.now())+'ms '+completed.action+' '+(event.message?'failed':'ok')+' '+event.pickerDom);
       }
