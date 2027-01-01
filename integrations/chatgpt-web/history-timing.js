@@ -20,6 +20,7 @@
    if(value.pages!==undefined)original+=' · pages '+number(value.pages)+' · overlap '+number(value.overlap);
    if(value.count!==undefined)original+=' · '+number(value.count)+' entries';
    if(value.distinct!==undefined)original+=' · contributing pages '+number(value.distinct)+' · last added '+number(value.added);
+   if(value.overlapping)original+=' · concurrent '+number(value.overlapping);
    if(value.total!==undefined)original+=' · total '+number(value.total);
    if(value.ids!==undefined){
     original+=' · ids/links/roots/tips/gaps/duplicates '+[value.ids,value.links,value.roots,value.leaves,value.missing,value.duplicates].map(number).join('/');
@@ -59,7 +60,7 @@
   }
   void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original='unavailable';});
   globalThis.__omniumRefreshHistory=async (expected,current=()=>true)=>{
-   if(expected!==initial||chatId()!==initial||!original.includes('more pages'))return;
+   if(expected!==initial||chatId()!==initial||(original!=='listening'&&!original.includes('more pages')))return;
    try{
     const started=Date.now();
     let previousPages=0;
@@ -144,7 +145,7 @@
   const observed=[...reads.values()].slice(0,8).map(read=>read.label+' '+read.source+' @'+read.at+'ms');
   const report='fetch/exact/query/other '+format(now)+' · load '+(load?format(load):'n/a')+(full?' · buffer full':'')+
    (limited?' · additional reads skipped (8 limit)':'')+(samples.length?' · '+samples.join(' | '):'')+
-   (original==='listening'&&observed.length?' · observed '+observed.join(' | '):'');
+   (original&&observed.length?' · observed '+observed.join(' | '):'');
   const first=new Map(),rest=[];
   for(const read of reads.values()){
    if(first.has(read.route))rest.push(read);

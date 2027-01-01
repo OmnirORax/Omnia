@@ -13,7 +13,7 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v74');
+ const slot=Symbol.for('omnium.original.history.v75');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -21,8 +21,10 @@
  const native=window.fetch,limit=4*1024*1024;
  const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
  info.pending=new Promise(resolve=>{
-  let done=false,reading=false,reader,headId,pages=0,overlap=0,used=0;
+  let done=false,reading=false,headId,pages=0,overlap=0,used=0;
   let distinct=0,continuation,following=false,forwarded=0;
+  const waiting=[],activeReaders=new Set();
+  let reserved=0,overlapping=0;
   const visited=new Set(),starts=new Set();
   let boundary;
   const validCursor=value=>typeof value==='string'&&value.length>=4&&value.length<=1024;
@@ -35,13 +37,16 @@
   function finish(result){
    if(done)return;
    const current=location.pathname===path;
-   const summary=result&&current?{...result,started:info.started,early,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
+   const summary=result&&current?{...result,overlapping,started:info.started,early,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
    if(summary?.pages||!info.latest)info.latest=summary;
    else if(summary)info.latest.stop=summary.state;
    resolve(info.latest);
-   if(reader)void reader.cancel().catch(()=>{});
-   reader=undefined;reading=false;
-   if(summary?.pages&&summary.more&&!summary.stop&&pages<8&&used<limit)return;
+   reading=false;
+   if(summary?.pages&&summary.more&&!summary.stop&&pages<8&&used<limit){
+    drain();return;
+   }
+   for(const reader of activeReaders)void reader.cancel().catch(()=>{});
+   waiting.length=0;
    done=true;clearTimeout(timer);restore();merged.clear();visited.clear();starts.clear();boundary=continuation=undefined;delete info.advance;
   }
   // Normalize only structural data. Keep message bodies and identifiers local.
@@ -253,51 +258,82 @@
   function matches(value){
    if(!value)return false;
    const url=new URL(value);
-   if(url.origin!==location.origin||!['/backend-api/conversations/'+id,'/backend-api/conversation/'+id].includes(url.pathname))return false;
+   if(url.origin!==location.origin||url.username||url.password||url.hash)return false;
+   const route=/^\/(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/([a-z0-9_-]+)(?:\/(?:mapping|history|messages|turns|tree|nodes))?$/.exec(url.pathname);
+   if(route?.[1]!==id)return false;
    for(const field of fields)if(url.searchParams.has(field))queryFields.add(field);
    return true;
   }
-  function loaded(){
-   if(done||reading||location.pathname!==path||this.status!==200||!matches(this.responseURL))return;
-   info.via='xhr';reading=true;
+  // Read clones immediately, commit in response arrival order. Never let a
+  // slow first body cause a later page to be missed or block the page itself.
+  function enqueue(via,method,base,header,body){
+   if(reading)overlapping++;
+   waiting.push({via,method,base,header,body});
+   drain();
+  }
+  async function drain(){
+   if(done||reading||!waiting.length)return;
+   reading=true;
+   const item=waiting.shift();
+   info.via=item.via;info.method=item.method;
    try{
-    if(Number(this.getResponseHeader('content-length'))>limit-used)return finish({state:'large'});
-    if(this.responseType==='json')return finish(inspect(this.response));
-    if(this.responseType!==''&&this.responseType!=='text')return finish({state:'nonjson'});
-    const text=this.responseText;
-    if(text.length>limit-used)return finish({state:'large'});
-    const bytes=new TextEncoder().encode(text).length;
-    finish(bytes>limit-used?{state:'large'}:inspect(JSON.parse(text),bytes));
+    const part=await item.body;
+    if(done||location.pathname!==path)return finish();
+    if(part.state)return finish(part);
+    reserved-=part.bytes;
+    finish(inspect(JSON.parse(part.json),part.bytes,item.base,item.header));
    }catch{finish({state:'unreadable'});}
   }
+  function loaded(){
+   if(done||pages+waiting.length+Number(reading)>=8||location.pathname!==path||this.status!==200||!matches(this.responseURL))return;
+   try{
+    if(Number(this.getResponseHeader('content-length'))>limit-used-reserved)return enqueue('xhr',undefined,null,null,{state:'large'});
+    if(!['','text','json'].includes(this.responseType))return enqueue('xhr',undefined,null,null,{state:'nonjson'});
+    const json=this.responseType==='json'?JSON.stringify(this.response):this.responseText;
+    if(json.length>limit-used-reserved)return enqueue('xhr',undefined,null,null,{state:'large'});
+    const bytes=new TextEncoder().encode(json).length;
+    if(bytes>limit-used-reserved)return enqueue('xhr',undefined,null,null,{state:'large'});
+    reserved+=bytes;
+    enqueue('xhr',undefined,null,null,{json,bytes});
+   }catch{enqueue('xhr',undefined,null,null,{state:'unreadable'});}
+  }
   function observeXHR(...args){
-   if(!done&&!reading){info.xhrs++;this.addEventListener('loadend',loaded,{once:true});}
+   if(!done){info.xhrs++;this.addEventListener('loadend',loaded,{once:true});}
    return Reflect.apply(send,this,args);
   }
-  async function capture(response,args,direct=false){
-   if(done||reading||location.pathname!==path||response.status!==200||response.redirected)return;
-   if(!matches(response.url))return;
-   info.via='fetch';
-   const method=String(args[1]?.method??args[0]?.method??'GET').toUpperCase();
-   info.method=['GET','POST'].includes(method)?method:'other';
-   reading=true;
+  async function readBody(response,direct){
+   let reader;
    try{
-    if(!response.headers.get('content-type')?.includes('json'))return finish({state:'nonjson'});
-    if(Number(response.headers.get('content-length'))>limit-used)return finish({state:'large'});
+    if(!response.headers.get('content-type')?.includes('json'))return {state:'nonjson'};
+    if(Number(response.headers.get('content-length'))>limit-used-reserved)return {state:'large'};
     reader=(direct?response:response.clone()).body.getReader();
+    activeReaders.add(reader);
     const decoder=new TextDecoder();
     let bytes=0,json='';
     while(!done){
      const chunk=await reader.read();
-     if(done||location.pathname!==path)return finish();
      if(chunk.done)break;
+     if(done||location.pathname!==path)return {state:'changed'};
+     reserved+=chunk.value.byteLength;
      bytes+=chunk.value.byteLength;
-     if(bytes>limit-used)return finish({state:'large'});
+     if(reserved+used>limit)return {state:'large'};
      json+=decoder.decode(chunk.value,{stream:true});
     }
-    finish(inspect(JSON.parse(json+decoder.decode()),bytes,response.url,response.headers.get('link')));
-   }catch{finish({state:'unreadable'});}
+    return {json:json+decoder.decode(),bytes};
+   }catch{return {state:'unreadable'};}
+   finally{if(reader){activeReaders.delete(reader);void reader.cancel().catch(()=>{});}}
   }
+  function capture(response,args,direct=false){
+   if(done||pages+waiting.length+Number(reading)>=8||location.pathname!==path||response.status!==200||response.redirected)return;
+   if(!matches(response.url))return;
+   const method=String(args[1]?.method??args[0]?.method??'GET').toUpperCase();
+   enqueue('fetch',['GET','POST'].includes(method)?method:'other',response.url,response.headers.get('link'),readBody(response,direct));
+  }
+  info.snapshot=async()=>{
+   const started=Date.now();
+   while(!done&&reading&&Date.now()-started<1200)await new Promise(next=>setTimeout(next,25));
+   return location.pathname===path?info.latest:undefined;
+  };
   // Called on explicit Check only. The background verifies the frame and
   // active document link again before each hop. Keep the original capture budget.
   info.advance=async()=>{
@@ -310,14 +346,14 @@
     if(done||location.pathname!==path||pages!==before||reading||response.status!==200||response.url!==href||response.redirected){
      void response.body?.cancel().catch(()=>{});
      if(!done&&pages===before&&info.latest)info.latest.stop=response.status!==200?'HTTP '+response.status:'changed';
-    }else await capture(response,[],true);
+    }else{capture(response,[],true);await info.snapshot();}
    }catch{if(info.latest)info.latest.stop='read failed';}
    finally{following=false;}
    return location.pathname===path?info.latest:undefined;
   };
   function observe(...args){
    const pending=Reflect.apply(native,this,args);
-   if(!done&&!reading){info.fetches++;pending.then(response=>capture(response,args)).catch(()=>{});}
+   if(!done){info.fetches++;pending.then(response=>capture(response,args)).catch(()=>{});}
    return pending;
   }
   window.fetch=observe;

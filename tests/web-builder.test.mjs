@@ -3651,3 +3651,30 @@ test('older page learns only a verified native cursor transition and follows it 
   assert.doesNotMatch(JSON.stringify(info.latest)+report,/private|secret|token|https:/);
  }
 });
+
+test('overlapping native history reads keep arrival order and capture an older subroute while the first body streams',async()=>{
+ const hook=readFileSync(new URL('../integrations/chatgpt-web/history-original.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',location={origin,pathname:'/c/test'};
+ const entry=(id,parent)=>({id,parent,author:{role:'user'},content:{parts:['private']}});
+ const page=(messages,more)=>JSON.stringify({messages,current_node:'latest',page_info:{has_previous_page:more}});
+ let stream;
+ const slow=new ReadableStream({start(controller){stream=controller;}});
+ const url=origin+'/backend-api/conversations/test';
+ const native=async name=>Object.defineProperty(new Response(name===url?slow:page([entry('first',null)],false),
+  {headers:{'content-type':'application/json'}}),'url',{value:name});
+ const window={fetch:native};
+ const first=runInNewContext(hook,{window,location,URL,TextDecoder,setTimeout,clearTimeout});
+ const recent=await window.fetch(url);
+ await (await window.fetch(url+'-other/messages')).text();
+ const older=await window.fetch(url+'/messages?before=private');
+ assert.equal(await older.text(),page([entry('first',null)],false));
+ const info=window[Object.getOwnPropertySymbols(window)[0]];
+ const final=info.snapshot();
+ stream.enqueue(new TextEncoder().encode(page([entry('latest','first')],true)));stream.close();
+ assert.equal((await recent.json()).messages[0].id,'latest');
+ assert.equal((await first).pages,1);
+ const result=await final;
+ assert.equal(result.pages,2);assert.equal(result.overlapping,1);assert.equal(result.branch,'selected');
+ assert.equal(result.users,2);assert.equal(result.missing,0);assert.equal(window.fetch,native);
+ assert.doesNotMatch(JSON.stringify(result),/private|latest|https:/);
+});
