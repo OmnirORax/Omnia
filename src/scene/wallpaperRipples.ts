@@ -89,7 +89,11 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
  let inkKey='',patternKey='';
  let patternFrame:ReturnType<typeof acquireTextWallpaper>|undefined,patternTexture:T.Texture|undefined;
- let runtime:ReturnType<typeof createRuntime>|undefined;
+ let runtime:ReturnType<typeof createRuntime>|undefined,idleWarmup:number|undefined;
+ const cancelWarmup=()=>{
+  if(idleWarmup===undefined)return;
+  window.cancelIdleCallback(idleWarmup);idleWarmup=undefined;
+ };
  const syncPattern=()=>{
   const next=patternFrame?.colorTextures?.[0];
   if(next!==patternTexture){patternTexture=next;runtime?.configurePattern(next,!!patternFrame);}
@@ -170,17 +174,42 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
     if(distribution[k]!==p.distribution){distribution[k]=p.distribution;profileData.set(acTrailProfile(p.distribution,SAMPLES),k*SAMPLES);profile.needsUpdate=true;metrics.profileBuilds++;}
    }
   }
-  configure();
-  return {configure,draw(n:number,source:Float32Array){
-   const ac=Boolean(base.defines?.WORLD_AC);
+  const compositeHasAC=()=>Boolean(base.defines?.WORLD_AC);
+  let preparedFor:boolean|undefined;
+  function syncVariant(){
+   const ac=compositeHasAC();
    if(ac!==Boolean(material.defines.WORLD_AC)){material.defines=ac?{WALLPAPER_RIPPLE:1,WORLD_AC:1}:{WALLPAPER_RIPPLE:1};material.needsUpdate=true;}
    // World textures can be replaced by a real graph render, but are never rebuilt here.
    Object.assign(material.uniforms,base.uniforms);
-   instances.array=source;geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
+   return ac;
+  }
+  function drawScene(){
    const auto=renderer.autoClear;renderer.autoClear=false;
-   try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
+   try{renderer.render(scene,camera);}finally{renderer.autoClear=auto;}
+  }
+  configure();
+  return {configure,needsWarmup:()=>preparedFor!==compositeHasAC(),warmup(){
+   preparedFor=syncVariant();
+   // Set up the first draw's buffers and textures without emitting any pixels.
+   geometry.instanceCount=0;
+   drawScene();
+  },draw(n:number,source:Float32Array){
+   preparedFor=syncVariant();
+   instances.array=source;geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
+   drawScene();metrics.draws++;
   },configurePattern(texture:T.Texture|undefined,enabled:boolean){material.uniforms.ripplePattern.value=texture??base.uniforms.image.value;material.uniforms.ripplePatternEnabled.value=enabled;},
    dispose(){geometry.dispose();material.dispose();profile.dispose();}};
+ }
+ function scheduleWarmup(){
+  if(idleWarmup!==undefined||!active(settings.click)||reduced.matches||document.hidden||!window.requestIdleCallback)return;
+  if(runtime&&!runtime.needsWarmup())return;
+  // Use the variant selected by the wallpaper composite, after the current frame.
+  idleWarmup=window.requestIdleCallback(()=>{
+   idleWarmup=undefined;
+   if(closed||!active(settings.click)||reduced.matches||document.hidden||!base.uniforms.image.value||renderer.getRenderTarget()!==null||renderer.getContext().isContextLost())return;
+   runtime??=createRuntime();
+   if(runtime.needsWarmup())runtime.warmup();
+  });
  }
  return {
   configureInk(value:ReturnType<typeof ripplePaint>){
@@ -206,13 +235,15 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    const movementChanged=resetEditedRippleCarry(previous,next.movement,refractionSampling,nextMotion,carry);
    settings=next;refractionSampling=nextMotion;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(movementChanged)resetMotion();
    const enabled=active(settings.movement)||active(settings.click);
+   if(!active(settings.click))cancelWarmup();
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
   },
   resize(w:number,h:number){const nw=Math.max(1,w),nh=Math.max(1,h),changed=width!==nw||height!==nh;width=nw;height=nh;size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;if(changed)reset();syncPattern();},
   reset,
   render(){
-   if(!count||closed||!base.uniforms.image.value)return;
+   if(closed||!base.uniforms.image.value)return;
+   if(!count){scheduleWarmup();return;}
    const now=performance.now()/1000;let kept=0,offset=0,refractionOffset=0;
    for(let j=0;j<count;j++){
     const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2],ref=refractions[k],age=now-birth;
@@ -225,6 +256,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    const n=offset/INSTANCE_STRIDE,r=refractionOffset/INSTANCE_STRIDE;
    count=kept;metrics.activeEvents=count;metrics.activeWaves=n+r;
    if(n||r){
+    cancelWarmup();
     runtime??=createRuntime();syncPattern();
     // Refraction affects wallpaper only. Emission redraws its own undistorted
     // composite above every refraction band, including bands from other events.
@@ -234,7 +266,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(count)request();
   },
   metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
-  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;patternTexture=undefined;},
+  dispose(){if(closed)return;closed=true;cancelWarmup();listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;patternTexture=undefined;},
  };
 }
 
