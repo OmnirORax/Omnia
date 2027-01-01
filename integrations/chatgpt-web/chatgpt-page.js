@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v49';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v50';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -470,15 +470,23 @@
   if(['user-message','chat-message-user','message-user','conversation-user-message'].includes(testId))return 'user';
   if(['assistant-message','chat-message-assistant','message-assistant','conversation-assistant-message'].includes(testId))return 'assistant';
  }
+ // Screen-reader headings can include a second display name after the
+ // spoken label. Only accept that same author, never arbitrary trailing prose.
+ function headingRole(value){
+  const label=normalized(value);
+  if(/^you said(?:\s*:\s*(?:you)?)?$/i.test(label))return 'user';
+  if(/^chatgpt said(?:\s*:\s*(?:chatgpt)?)?$/i.test(label))return 'assistant';
+ }
  function turnRole(node){
   const direct=explicitRole(node);if(direct)return direct;
   const roles=unique([...node.querySelectorAll(turnSelector)].map(explicitRole).filter(Boolean));
   if(roles.length===1)return roles[0];
   if(roles.length>1)return;
-  const heading=node.querySelector('h5,h6,[role="heading"]');
+  const heading=node.querySelector('h4,h5,h6,[role="heading"]');
   const label=normalized(node.getAttribute('aria-label')||heading?.textContent||heading?.innerText);
-  if(/^(you said|you|user|your message):?$/i.test(label))return 'user';
-  if(/^(chatgpt said|chatgpt|assistant|assistant response):?$/i.test(label))return 'assistant';
+  const author=headingRole(label);if(author)return author;
+  if(/^(you|user|your message):?$/i.test(label))return 'user';
+  if(/^(chatgpt|assistant|assistant response):?$/i.test(label))return 'assistant';
   if(node.querySelector('button[aria-label="Edit message"],button[data-testid="edit-message-button"]'))return 'user';
   if(node.querySelector('button[aria-label="Copy response"],button[data-testid="copy-turn-action-button"],button[aria-label="Good response"],button[aria-label="Bad response"]'))return 'assistant';
  }
@@ -1231,11 +1239,11 @@
   for(const id of markerSnapshots(text).keys())remoteWidgets.set(id,entry);
   while(remoteWidgets.size>300)remoteWidgets.delete(remoteWidgets.keys().next().value);
  }
- async function collectRemoteFrames(roots,seen=new WeakSet()){
+ async function collectRemoteFrames(roots,seen=new WeakSet(),historyRead){
   const frames=unique(roots.flatMap(root=>root?.matches?.('iframe')?[root]:[...(root?.querySelectorAll?.('iframe')||[])]))
    .map(visualizationFrame).filter(frame=>frame?.leaf&&!seen.has(frame.leaf)&&sandboxOrigin(frame.info.origin));
   if(!frames.length)return false;
-  await Promise.all(frames.slice(0,8).map(async frame=>{
+  const capture=async frame=>{
    const route=remoteRoute(frame);
    if(!route)return;
    const {node,leaf}=frame;
@@ -1251,7 +1259,20 @@
     entry.documentId=reply.documentId;entry.status='captured';entry.bound=reply.bound;
     storeRemoteText(entry,reply.text);
    }catch{entry.status='disconnected';}
-  }));
+  };
+  // Only explicit imports traverse multiple batches. Keep the live capture
+  // limit and stop between batches on navigation or the import deadline.
+  for(let i=0;i<frames.length;i+=8){
+   if(i&&!historyRead)break;
+   if(historyRead&&!historyRead.valid()){historyRead.partial=true;break;}
+   const batch=frames.slice(i,i+8);
+   await Promise.all(batch.map(capture));
+   if(historyRead)for(const {leaf} of batch){
+    historyRead.attempted++;
+    if(remoteFrames.get(leaf)?.text)historyRead.captured++;
+    else historyRead.partial=true;
+   }
+  }
   return true;
  }
  async function remoteOperation(entry,operation,payload){
@@ -1989,7 +2010,7 @@
      if(authorRole&&userToolbar(branch)===(authorRole==='user'))continue;
      return;
     }
-    if(branch.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')&&!branch.closest(contentSelector)&&(authorRole?/^(you said|chatgpt said):?$/i:/^you said:?$/i).test(normalized(textOf(branch))))return;
+    if(branch.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')&&!branch.closest(contentSelector)&&(authorRole?headingRole(textOf(branch)):headingRole(textOf(branch))==='user'))return;
     const competingRole=authorRole==='user'?'assistant':'user';
     if(composerBoundaryEditors(branch,!trustedHistory).length||branch.matches(roleSelector)&&explicitRole(branch)===competingRole||visibleMatches(branch,roleSelector).some(node=>explicitRole(node)===competingRole))return;
     if(!authorRole&&(turnCopyCandidate(branch)&&!innerCopies?.has(branch)||visibleMatches(branch,copySelector).some(copy=>turnCopyCandidate(copy)&&!innerCopies?.has(copy))))return;
@@ -2981,7 +3002,7 @@
  const historyBefore=(a,b)=>a!==b&&Boolean(a.compareDocumentPosition(b)&4);
  function historyHeadings(role='user'){
   const label=role==='user'?'You said:':'ChatGPT said:';
-  const matches=node=>normalized(textOf(node)).replace(/:$/,'').toLowerCase()===label.slice(0,-1).toLowerCase();
+  const matches=node=>headingRole(textOf(node))===role;
   const semantic=visibleMatches(document,'h1,h2,h3,h4,h5,h6,[role="heading"]').filter(matches);
   const nodes=unique([...semantic,...(role==='assistant'&&semantic.length?[]:plainPromptLeaves(label))]);
   return nodes.filter(node=>!node.closest(nonMessage)&&(!node.closest(contentSelector)||node.closest(roleSelector)&&explicitRole(node.closest(roleSelector))===role)&&!nodes.some(other=>other!==node&&node.contains(other))).sort((a,b)=>historyBefore(a,b)?-1:1);
@@ -3204,20 +3225,20 @@
   return [...earlier,...later];
  }
  function conversationScroller(){
-  const anchor=readTurns()[0]?.node||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];
+  const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];
   for(let node=anchor?.parentElement;node;node=node.parentElement){
    if(node.scrollHeight>node.clientHeight+8&&/auto|scroll|overlay/.test(getComputedStyle(node).overflowY||''))return node;
   }
   const node=document.scrollingElement;
   return node&&node.scrollHeight>node.clientHeight+8?node:undefined;
  }
- async function loadHistory(scope,initial,scroller,binding,seen=new WeakSet()){
+ async function loadHistory(scope,initial,scroller,binding,seen=new WeakSet(),historyRead){
   const readWindow=async()=>{
    const roots=[],history=importConversation('all',false,roots);
-   return roots.length&&await collectRemoteFrames(roots,seen)&&valid()?importConversation('all',false):history;
+   return roots.length&&await collectRemoteFrames(roots,seen,historyRead)&&valid()?importConversation('all',false):history;
   };
   const selected=history=>scope==='all'?history:history.slice(-scope);
-  const original=scroller.scrollTop,started=Date.now(),path=conversation();
+  const original=scroller.scrollTop,started=historyRead?.started??Date.now(),path=conversation();
   const valid=()=>sync?.id===binding&&conversation()===path&&!active&&!generating();
   const timedOut=()=>Date.now()-started>20000;
   const enough=history=>scope!=='all'&&history.length>=scope;
@@ -3785,15 +3806,17 @@
    const busy=generating(),scope=starting&&message.resumeJobId&&active?.id===message.resumeJobId?'live':message.importScope;
    let history=[],historyPartial=false,error='';
    const frameRoots=[],seen=new WeakSet();
+   const historyRead={started:Date.now(),attempted:0,captured:0,partial:false,
+    valid:()=>sync?.id===message.id&&conversation()===message.path&&Date.now()-historyRead.started<20000};
    try{history=importConversation(scope,busy,frameRoots);historyPartial=Boolean(history.incomplete);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
    const diagnostic=()=>{try{const records=readTurns();return {scope,busy,bridgeRevision:PAGE_BRIDGE_REVISION,...(history.stats||{users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length}),copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
-   const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:{...diagnostic(),selected:result.map(turn=>[turn.prompt.length,turn.response.length,(turn.response.match(/<omnium-widget:/g)||[]).length]).slice(-20)}});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
+   const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial||historyRead.partial,historyDiagnostic:{frames:historyRead.attempted,captured:historyRead.captured,framesPartial:historyRead.partial,...diagnostic(),selected:result.map(turn=>[turn.prompt.length,turn.response.length,(turn.response.match(/<omnium-widget:/g)||[]).length]).slice(-20)}});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
    const finishHistory=()=>{
     const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
     const scroller=candidateScroller&&(scope==='all'||history.length<scope||candidateScroller.scrollTop<candidateScroller.scrollHeight-candidateScroller.clientHeight-2)?candidateScroller:undefined;
     if(scroller){
      let original=history;try{if(scope!=='all')original=importConversation('all',false);}catch{historyPartial=true;}
-     void loadHistory(scope,original,scroller,message.id,seen).then(result=>{
+     void loadHistory(scope,original,scroller,message.id,seen,historyRead).then(result=>{
       if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
       deliver(result.history,result.partial||historyPartial);
      }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
@@ -3802,7 +3825,7 @@
     deliver(history,historyPartial||busy||Boolean(active));return;
    };
    if(!frameRoots.length)return finishHistory();
-   void collectRemoteFrames(frameRoots,seen).then(changed=>{
+   void collectRemoteFrames(frameRoots,seen,historyRead).then(changed=>{
     if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
     if(changed)history=importConversation(scope,busy);
     finishHistory();

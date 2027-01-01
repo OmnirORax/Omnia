@@ -526,6 +526,11 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const mainWindow={length:1};
+ if(widgets==='history-remote'){
+  const frames=root.querySelectorAll('iframe');
+  mainWindow.frames=Array.from(frames,frame=>frame.contentWindow={parent:mainWindow});
+  mainWindow.length=frames.length;
+ }
  const done=new Promise(resolve=>{
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    window:mainWindow,
@@ -2936,4 +2941,37 @@ test('sandbox refresh returns changed dependent text once and retains the baseli
  assert.equal((await call('refresh',{ids})).content,undefined);
  const result=await call('action',{action:'activate',widgetId:ids[0]});
  assert.equal(result.content.before,refresh.content.after);assert.match(result.content.after,/Runs 2/);
+});
+
+test('explicit All after clearing a linked document restores repeated H4 author labels and interactive turns once',async()=>{
+ const prior=[];
+ for(let i=0;i<3;i++){
+  const make=(tag,text)=>{const n=new FixtureNode(tag);n.innerText=text;return n;};
+  const field=new FixtureTextarea({'aria-label':'Playground input'});field.value='hello';
+  prior.push(new FixtureNode('div',{},[
+   new FixtureNode('div',{},[make('h4','You said:'),make('div','prompt '+i)]),
+   new FixtureNode('div',{},[make('h4','ChatGPT said:ChatGPT'),make('p','answer '+i),...(i===1?[new FixtureNode('form',{},[field]),make('p','end playground')]:[])])
+  ]));
+ }
+ const {history,diagnostic}=await pageFixture({fields:[new FixtureTextarea({id:'prompt-textarea'})],prior,manualMode:'import-on-link',importScope:'live'});
+ assert.equal(history.length,3,JSON.stringify(diagnostic));
+ const old=builderHistoryReconciliation('',history);
+ const restored=builderHistoryReconciliation('',history,old.ownership);
+ const source=restored.changes[0].insert;
+ assert.deepEqual(builderResponseRanges(source).map(t=>t.prompt),['prompt 0','prompt 1','prompt 2']);
+ assert.match(source,/answer 1.*omnium-widget:.*end playground/s);
+ assert.equal(builderHistoryReconciliation(source,history,restored.ownership).changes.length,0);
+});
+
+test('explicit history resolves more than one batch of sandbox outputs before returning',async()=>{
+ const {prior}=historicalFixture();
+ const body=prior[3].children[0];
+ for(let i=0;i<10;i++){
+  const frame=new FixtureNode('iframe',{src:'https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com/'});
+  const shell=new FixtureNode('div',{class:'visualize-paint-gutter'},[frame]);
+  shell.parent=body;body.children.push(shell);
+ }
+ const {history,reports}=await pageFixture({fields:[new FixtureTextarea()],prior,widgets:'history-remote',manualMode:'import-on-link',importScope:'live'});
+ assert.equal(reports.filter(m=>m.type==='omnium-visualization-request').length,10);
+ assert.equal(history.at(-1).response.match(/Remote playground/g)?.length,10);
 });
