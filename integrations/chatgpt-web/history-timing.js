@@ -30,7 +30,7 @@
     const restricted=url.search.length>2048||[...url.searchParams.keys()].some(key=>/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation/i.test(key));
     const reason=!history?'auxiliary or unknown':entry.responseStatus!==200?'unconfirmed':restricted?'restricted query':'';
     if(history&&reason){
-     if(!url.search&&entry.responseStatus===404)out.missing.add(route);
+     if(entry.responseStatus===404&&!restricted){if(!url.search)out.missing.add(route);}
      else out.blocked=true;
     }
     if(reason){

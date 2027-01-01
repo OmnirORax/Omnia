@@ -3387,13 +3387,17 @@ test('sandbox submit clicks keep validation and local submit handlers without na
 
 test('one explicit check combines both base reads with observed variants, skips previous misses and stops on denial',async()=>{
  const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
- for(const mode of ['empty','later','denied','restricted','late-read','plural404','prior403','singular404','both404','mixed','duplicate']){
+ for(const mode of ['empty','later','denied','restricted','late-read','plural404','prior403','singular404','both404','mixed','duplicate','replay404']){
   const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test',calls=[],entries=[];
   const add=search=>entries.push({name:url+search,initiatorType:'fetch',responseStatus:200});
   const singular=origin+'/backend-api/conversation/test';
   if(mode==='restricted')add('?token=private');
   if(mode==='mixed'){add('?limit=10');add('/messages');add('?limit=20');}
   if(mode==='duplicate'){add('');add('');}
+  if(mode==='replay404'){
+   add('?limit=10');
+   entries.push({...entries[0],responseStatus:404});
+  }
   if(['plural404','prior403','singular404'].includes(mode))entries.push({
    name:mode==='singular404'?singular:url,initiatorType:'fetch',responseStatus:mode==='prior403'?403:404
   });
@@ -3414,15 +3418,16 @@ test('one explicit check combines both base reads with observed variants, skips 
    },
    fetch:async(name,init)=>{
     calls.push(name);assert.equal(init.method,'GET');assert.equal(init.credentials,'same-origin');assert.equal(init.redirect,'error');
-    if(mode==='both404'||mode==='empty'&&name===singular)return new Response('',{status:404});
+    if(mode==='both404'||mode==='empty'&&name===singular||mode==='replay404'&&name.includes('?'))return new Response('',{status:404});
     return mode==='denied'?new Response('private',{status:401}):Response.json(complete);
    }};
   const {message}=await pageFixture({fields:[new FixtureTextarea()],prior:[script],historyCheck,manualMode:'import',importScope:'live'});
   const expected={restricted:[],prior403:[],denied:[singular],singular404:[url],plural404:[singular],
-   'late-read':[url+'?limit=10',singular,url],duplicate:[url,singular],
+   replay404:[url+'?limit=10',singular,url],'late-read':[url+'?limit=10',singular,url],duplicate:[url,singular],
    mixed:[url+'?limit=10',url+'/messages',singular,url,url+'?limit=20']};
   assert.deepEqual(calls,expected[mode]??[singular,url],mode);
   if(mode==='empty')assert.match(message,/HTTP 404 .*read 2 .*root reached/);
+  if(mode==='replay404')assert.match(message,/HTTP 404 .*read 2 .*root reached.*read 3 /);
   if(mode==='both404')assert.equal(message.match(/HTTP 404/g)?.length,2);
   if(mode==='plural404')assert.match(message,/conversation\/:chat \(no query\) → root reached.*conversations\/:chat 404/);
   assert.equal(disconnected,mode==='late-read');
