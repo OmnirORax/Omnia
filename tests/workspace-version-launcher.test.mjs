@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {bootPlugin,pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {watchPull,bootPlugin,pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -473,4 +473,58 @@ test('F5 on an older displayed SHA follows the PR; a typed edit pins it',async()
  assert.equal(destination('reload'),'/?pr=143&flag=test');
  assert.equal((await request(destination('reload'))).next,true);
  assert.equal((await request(destination('navigate'))).headers.Location,'/?flag=test&fromPR=143&rev=aaaaaaa');
+});
+
+test('auto follow is opt-in, defers during edits, retries offline and navigates only on a changed tip',async()=>{
+ let tick,requests=0,redirect,head=A;
+ const listeners={};
+ const tab={
+  location:{href:'http://127.0.0.1:5174/?pr=42',replace(url){redirect=url;}},
+  document:{},addEventListener(key,fn){listeners[key]=fn;},removeEventListener(){},
+  setTimeout(fn,ms){assert.equal(ms,30000);tick=fn;},clearTimeout(){tick=null;},
+  async fetch(url){
+   requests++;
+   assert.equal(url,'/test/head?pr=42');
+   if(requests===1)throw Error('offline');
+   return {ok:true,json:async()=>({revision:A,head})};
+  }
+ };
+ watchPull('/test/',A,tab);
+ tab.location.href='http://127.0.0.1:5174/?fromPR=42&rev=aaaaaaa&auto=1';
+ watchPull('/test/',A,tab);
+ assert.equal(tick,undefined);
+ tab.location.href='http://127.0.0.1:5174/?pr=42&auto=1&worldac=exact&sha=aaaaaaa&commit=4/4#doc';
+ watchPull('/test/',A,tab);
+ tab.document.hidden=true;
+ await tick();
+ tab.document.hidden=false;
+ tab.document.activeElement={isContentEditable:true};
+ await tick();
+ assert.equal(requests,0);
+ tab.document.activeElement=null;
+ await tick();
+ await tick();
+ assert.equal(requests,2);
+ assert.equal(redirect,undefined);
+ head=B;
+ await tick();
+ assert.equal(redirect,'http://127.0.0.1:5174/?pr=42&auto=1&worldac=exact#doc');
+ listeners.pagehide();
+ assert.equal(tick,null);
+});
+
+test('head probe verifies same origin and reports a change without switching the workspace',async()=>{
+ let middleware,calls=0;
+ launcherPlugin({},A,{},{revision:A,root:'.',resolvePull:async (_,pr)=>{
+  calls++;assert.equal(pr,'42');return B;
+ },onSwitch:()=>assert.fail()}).configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function probe(site){
+  const res={setHeader(){},end(data){this.data=JSON.parse(data);}};
+  await middleware({method:'GET',url:'/__omnium_workspace__/head?pr=42',headers:{host:'127.0.0.1:5174','sec-fetch-site':site}},res,()=>assert.fail());
+  return res;
+ }
+ assert.equal((await probe('cross-site')).statusCode,403);
+ assert.equal(calls,0);
+ assert.deepEqual((await probe('same-origin')).data,{revision:A,head:B});
+ assert.equal(calls,1);
 });

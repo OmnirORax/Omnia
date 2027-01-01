@@ -405,13 +405,63 @@ async function displayPosition(prefix,revision){
  if(data.revision===revision&&data.position&&['pr','fromPR','rev','sha'].every(key=>current.searchParams.get(key)===url.searchParams.get(key)))
   history.replaceState(history.state,'',revisionAddress(location.href,revision,data.position));
 }
+// Serialized into boot.mjs. Only the tab holding the workspace lock watches.
+export function watchPull(prefix,revision,tab=window){
+ const selection=()=>{
+  const params=new URL(tab.location.href).searchParams;
+  return params.get('auto')==='1'&&!params.has('rev')?params.get('pr'):null;
+ };
+ const pr=selection();
+ if(!pr)return;
+ const doc=tab.document;
+ let timer,stopped=false,held=false,lastInput=0;
+ const input=event=>{
+  if(event.type==='pointerdown')held=true;
+  if(['pointerup','pointercancel','blur'].includes(event.type))held=false;
+  lastInput=Date.now();
+ };
+ const events=['pointerdown','pointerup','pointercancel','keydown','input','wheel','blur'];
+ const busy=()=>doc.hidden||held||doc.pointerLockElement||Date.now()-lastInput<5000||
+  doc.activeElement?.isContentEditable||doc.activeElement?.matches('input,textarea,select');
+ const active=()=>!stopped&&selection()===pr;
+ function schedule(){
+  if(active())timer=tab.setTimeout(check,30000);
+ }
+ async function check(){
+  if(!active())return;
+  if(!busy()){
+   try{
+    const response=await tab.fetch(prefix+'head?pr='+encodeURIComponent(pr),{cache:'no-store'});
+    if(response.ok){
+     const data=await response.json();
+     if(data.revision===revision&&data.head!==revision&&/^[a-f0-9]{40}$/.test(data.head)&&active()&&!busy()){
+      // Re-enter the normal verified navigation and compatibility checks.
+      const url=new URL(tab.location.href);
+      url.searchParams.delete('sha');
+      url.searchParams.delete('commit');
+      tab.location.replace(url.href);
+      return;
+     }
+    }
+   }catch{/* Offline or restarting. Keep the current workspace open. */}
+  }
+  schedule();
+ }
+ for(const type of events)tab.addEventListener(type,input,{capture:true,passive:true});
+ tab.addEventListener('pagehide',()=>{
+  stopped=true;
+  tab.clearTimeout(timer);
+  for(const type of events)tab.removeEventListener(type,input,true);
+ },{once:true});
+ schedule();
+}
 function browserModule(group,token,revision){
  // The same pure transition implementation is tested in Node and executed in
  // the browser before the historical entry module is imported.
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),displayPosition.toString(),
+  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),displayPosition.toString(),watchPull.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
@@ -422,6 +472,7 @@ function browserModule(group,token,revision){
   "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
   "displayPosition("+JSON.stringify(PREFIX)+","+JSON.stringify(revision)+").catch(()=>{});",
   "await import('/src/main.ts');",
+  "watchPull("+JSON.stringify(PREFIX)+","+JSON.stringify(revision)+");",
   "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
  ].join('\n');
@@ -482,6 +533,15 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
     const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
+    if(url.pathname===PREFIX+'head'&&req.method==='GET'){
+     if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
+     if(switching){reply(409,{});return;}
+     try{
+      const head=await resolvePull(root,url.searchParams.get('pr'));
+      reply(200,{revision,head});
+     }catch{reply(503,{});}
+     return;
+    }
     if(url.pathname===PREFIX+'position'&&req.method==='GET'){
      if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
      const pr=url.searchParams.get('pr');
