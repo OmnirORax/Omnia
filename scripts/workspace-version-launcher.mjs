@@ -284,35 +284,69 @@ export async function resolvePullHead(root,number,run=gitAsync){
  }
  return sha;
 }
-export async function pullPosition(root,number,revision,fetcher=fetch){
+// GitHub's test merge records the actual base and PR head as its two
+// parents. This also works when the unauthenticated API quota is exhausted.
+export async function mergeInfo(root,number){
+ assert(/^[1-9][0-9]{0,9}$/.test(number),'Invalid PR.');
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ const ref='refs/pull/'+number+'/merge';
+ const {stdout}=await gitAsync('git',['ls-remote','--refs','origin',ref],options);
+ const merge=id(stdout.split('\t')[0]);
+ try{commit(root,merge);}catch{
+  await gitAsync('git',['fetch','--no-tags','--no-write-fetch-head','origin',ref],options);
+ }
+ const parents=git(root,'show','-s','--format=%P',merge).split(' ');
+ assert(parents.length===2,'PR merge history unavailable.');
+ const [base,head]=parents.map(id);
+ const total=Number(git(root,'rev-list','--count',base+'..'+head));
+ return {base,head,total};
+}
+async function pullInfo(root,number,fetcher){
  assert(/^[1-9][0-9]{0,9}$/.test(number),'Invalid PR.');
  const repo=githubRepository(git(root,'remote','get-url','origin'));
- if(!repo)return null;
- const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(5000)});
- if(!response.ok)return null;
- const pull=await response.json(),total=pull.commits,head=id(pull.head.sha);
- if(!Number.isSafeInteger(total)||total<1)return null;
- if(head===revision)return total+'/'+total;
- // Only report a historical position if local history accounts for the whole PR.
- const range=id(pull.base.sha)+'..'+head;
- const {stdout}=await gitAsync('git',['rev-list','--reverse','--topo-order',range],{cwd:root,timeout:5000});
- const commits=stdout.trim().split(/\s+/),index=commits.indexOf(revision);
- return commits.length===total&&index>=0?(index+1)+'/'+total:null;
+ if(repo)try{
+  const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(5000)});
+  if(response.ok){
+   const pull=await response.json(),total=pull.commits;
+   if(Number.isSafeInteger(total)&&total>0)return {total,head:id(pull.head.sha),base:id(pull.base.sha)};
+  }
+ }catch{/* Fall back to the Git remote. */}
+ return mergeInfo(root,number);
+}
+async function orderedCommits(root,{base,head,total}){
+ const {stdout}=await gitAsync('git',['rev-list','--reverse','--topo-order',base+'..'+head],{cwd:root,timeout:5000});
+ const commits=stdout.trim().split(/\s+/);
+ assert(commits.length===total&&commits.at(-1)===head,'Incomplete PR history. Refresh or enter a SHA.');
+ return commits;
+}
+export async function pullPosition(root,number,revision,fetcher=fetch){
+ const info=await pullInfo(root,number,fetcher);
+ if(info.head===revision)return info.total+'/'+info.total;
+ const index=(await orderedCommits(root,info)).indexOf(revision);
+ return index>=0?(index+1)+'/'+info.total:null;
+}
+export async function pullCommit(root,number,index,fetcher=fetch,resolve=resolvePullHead){
+ const info=await pullInfo(root,number,fetcher);
+ assert(Number.isSafeInteger(index)&&index>=1&&index<=info.total,'Choose a commit from 1 to '+info.total+'.');
+ assert(await resolve(root,number)===info.head,'The PR changed during lookup. Retry.');
+ // A SHA-only fetch may have omitted a newer base branch tip.
+ try{commit(root,info.base);}catch{fetchOrigin(root);}
+ return (await orderedCommits(root,info))[index-1];
 }
 export function revisionAddress(href,revision,position){
  const url=new URL(href);
  url.searchParams.delete('__omnium_loaded');
  url.searchParams.delete('sha');
  url.searchParams.delete('commit');
- if(position)url.searchParams.set('commit',position);
  if(url.searchParams.has('rev')||!url.searchParams.has('pr')){
   url.searchParams.delete('pr');
   url.searchParams.delete('rev');
   url.searchParams.set('rev',revision.slice(0,7));
  }else{
-  if(!position)url.searchParams.set('commit','latest');
+  position??='latest';
   url.searchParams.set('sha',revision.slice(0,7));
  }
+ if(position)url.searchParams.set('commit',position);
  return url.pathname+url.search.replace(/([?&]commit=\d+)%2F(\d+)/,'$1/$2')+url.hash;
 }
 export function requestedRevision(url){
@@ -324,7 +358,8 @@ async function displayPosition(prefix,revision){
  const response=await fetch(prefix+'position?pr='+encodeURIComponent(pr),{cache:'no-store'});
  if(!response.ok)return;
  const data=await response.json();
- if(data.revision===revision&&data.position&&location.href===url.href)
+ const current=new URL(location.href);
+ if(data.revision===revision&&data.position&&['pr','fromPR','rev','sha'].every(key=>current.searchParams.get(key)===url.searchParams.get(key)))
   history.replaceState(history.state,'',revisionAddress(location.href,revision,data.position));
 }
 function browserModule(group,token,revision){
@@ -375,11 +410,12 @@ export function switchPage(revision,instance,token){
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
  'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");url.searchParams.delete("sha");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");url.searchParams.delete("sha");url.searchParams.delete("commit");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
-export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,resolvePull=resolvePullHead}){
+export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,resolvePull=resolvePullHead,lookupCommit=pullCommit,lookupPosition=pullPosition}){
+ let displayed;
  const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
   transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
@@ -391,7 +427,11 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
     if(url.pathname===PREFIX+'position'&&req.method==='GET'){
      if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
-     const position=await pullPosition(root,url.searchParams.get('pr'),revision).catch(()=>null);
+     const pr=url.searchParams.get('pr');
+     const position=await lookupPosition(root,pr,revision).catch(error=>{
+      console.warn('PR #'+pr+' commit position unavailable: '+error.message);return null;
+     });
+     if(position)displayed=position;
      reply(200,{revision,position});return;
     }
     const requested=requestedRevision(url);
@@ -401,20 +441,36 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
       if(following&&!trusted){reply(403,{error:'Open the PR address directly in the historical workspace tab.'});return;}
-      // An unchanged display SHA belongs to the running server, even when
-      // the user edits the PR number. Canonicalize an edited SHA before the
-      // server changes so the new instance cannot mistake it for follow mode.
+      const params=url.searchParams;
+      const pr=following?requestedPull(url):params.get('fromPR');
+      const value=params.get('commit');
+      const redirect=()=>{
+       params.delete('commit');params.delete('sha');
+       res.statusCode=303;res.setHeader('Cache-Control','no-store');
+       res.setHeader('Location',url.pathname+url.search);res.end();
+      };
+      const pin=sha=>{
+       params.set('fromPR',pr);params.delete('pr');params.set('rev',sha);
+       redirect();
+      };
       if(following){
-       const sha=url.searchParams.get('sha')?.trim().toLowerCase();
+       const sha=params.get('sha')?.trim().toLowerCase();
        if(sha&&sha!==revision.slice(0,7)){
         assert(/^[a-f0-9]{4,40}$/.test(sha),'Expected a commit SHA of 4 to 40 hexadecimal characters.');
-        url.searchParams.set('fromPR',requestedPull(url));
-        url.searchParams.delete('commit');
-        url.searchParams.delete('pr');
-        url.searchParams.delete('sha');
-        url.searchParams.set('rev',sha);
-        res.statusCode=303;res.setHeader('Cache-Control','no-store');
-        res.setHeader('Location',url.pathname+url.search);res.end();return;
+        return pin(sha);
+       }
+      }
+      // Ignore the counter echoed by F5 or carried across a PR edit. A
+      // changed numerator is a one-shot request, then the resolved SHA pins it.
+      if(trusted&&pr&&value&&(following||requested===revision.slice(0,7))){
+       if(value==='latest'&&!following){
+        params.delete('rev');params.delete('fromPR');params.set('pr',pr);return redirect();
+       }
+       if(value!=='latest'&&value!==displayed){
+        const match=/^(\d+)(?:\/(\d+))?$/.exec(value);
+        assert(match,'Use a commit number, x/total or latest.');
+        const unchangedHead=following&&!displayed&&params.has('sha')&&match[1]===match[2];
+        if(!unchangedHead)return pin(await lookupCommit(root,pr,Number(match[1])));
        }
       }
       // A newer head may have landed during compatibility checks or server startup.

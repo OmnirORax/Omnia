@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -262,14 +262,14 @@ test('clock placement stays on the browser origin across workspace groups',async
 test('follow URLs preserve flags and hashes, and an explicit revision pins the tab',()=>{
  const url=path=>new URL(path,'http://127.0.0.1:5174');
  assert.equal(requestedPull(url('/?pr=143')),'143');
- assert.equal(revisionAddress(url('/?pr=42&commit=latest&sha=aaaaaaa'),B,'20/20'),'/?pr=42&commit=20/20&sha=bbbbbbb');
- assert.equal(revisionAddress(url('/?fromPR=42&rev=aaaaaaa'),A,'3/20'),'/?fromPR=42&commit=3/20&rev=aaaaaaa');
+ assert.equal(revisionAddress(url('/?pr=42&sha=aaaaaaa&commit=latest'),B,'20/20'),'/?pr=42&sha=bbbbbbb&commit=20/20');
+ assert.equal(revisionAddress(url('/?fromPR=42&rev=aaaaaaa'),A,'3/20'),'/?fromPR=42&rev=aaaaaaa&commit=3/20');
  assert.equal(requestedPull(url('/index.html?pr=8')),'8');
  assert.equal(requestedPull(url('/src/main.ts?pr=143')),null);
  assert.equal(requestedPull(url('/?pr=143&rev=aaaaaaa')),null);
  for(const value of ['','0','-1','1&pr=2','refs/heads/main','123abc'])assert.throws(()=>requestedPull(url('/?pr='+value)),/positive PR/);
- assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&commit=latest&sha=aaaaaaa#x');
- assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&commit=latest&sha=bbbbbbb');
+ assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&sha=aaaaaaa&commit=latest#x');
+ assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&sha=bbbbbbb&commit=latest');
  assert.equal(revisionAddress(url('/?pr=143&sha=aaaaaaa&rev=bbbbbbb#x'),B),'/?rev=bbbbbbb#x');
 });
 
@@ -297,9 +297,18 @@ test('PR refresh follows a moving origin head, fetches only missing objects and 
  assert.equal(await pullPosition(local,'42',first,metadata),'1/2');
  assert.equal(await pullPosition(local,'42',second,metadata),'2/2');
  assert.equal(await pullPosition(local,'42',base,metadata),null);
+ assert.equal(await pullCommit(local,'42',1,metadata,async()=>second),first);
+ assert.equal(await pullCommit(local,'42',2,metadata,async()=>second),second);
+ await assert.rejects(pullCommit(local,'42',3,metadata),/1 to 2/);
+ await assert.rejects(pullCommit(local,'42',1,metadata,async()=>first),/changed/);
  git(local,'remote','set-url','origin',origin);
  assert.equal(git(local,'status','--porcelain'),'');
  assert.equal(git(local,'branch','--list'),'');
+ // Simulate a PR merge ref with an unavailable GitHub API.
+ const merge=git(origin,'-c','user.name=Test','-c','user.email=test@example.com','commit-tree','HEAD^{tree}','-p',base,'-p',second,'-m','test merge');
+ git(origin,'update-ref','refs/pull/42/merge',merge);
+ assert.equal(await pullPosition(local,'42',second),'2/2');
+ assert.equal(await pullCommit(local,'42',1),first);
  git(origin,'update-ref','refs/pull/42/head',first);
  await assert.rejects(resolvePullHead(local,'42'),/branch tip/);
  await assert.rejects(resolvePullHead(local,'43'),/not found/);
@@ -354,4 +363,31 @@ test('launcher checks PR only for trusted entry navigation and returns through t
  const switched=await request('/?pr=77&sha=ccccccc');
  assert.ok(switched.body.includes(B));
  assert.ok(switched.body.includes('url.searchParams.delete("sha")'));
+});
+
+test('editing the last URL field pins an ordinal even with a stale total, and latest resumes following',async()=>{
+ let middleware,lookups=0;
+ const plugin=launcherPlugin({},A,{},{
+  revision:A,root:'.',onSwitch(){},resolvePull:async()=>A,lookupPosition:async()=>'365/365',
+  lookupCommit:async(_,pr,index)=>{lookups++;assert.equal(pr,'42');assert.equal(index,150);return B;}
+ });
+ plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function request(url){
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
+  await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':'same-origin'}},res,()=>{res.next=true;});
+  return res;
+ }
+ assert.equal((await request('/?pr=42')).next,true);
+ const counter=await request('/__omnium_workspace__/position?pr=42');
+ assert.equal(JSON.parse(counter.body).position,'365/365');
+ assert.equal(revisionAddress('http://127.0.0.1:5174/?pr=42',A,'365/365'),'/?pr=42&sha=aaaaaaa&commit=365/365');
+ assert.equal((await request('/?pr=42&sha=aaaaaaa&commit=365/365')).next,true);
+ assert.equal((await request('/?pr=43&sha=aaaaaaa&commit=365/365')).next,true);
+ assert.equal(lookups,0);
+ for(const prefix of ['pr=42&sha=aaaaaaa','fromPR=42&rev=aaaaaaa']){
+  assert.equal((await request('/?'+prefix+'&commit=150/360')).headers.Location,'/?fromPR=42&rev='+B);
+  assert.equal((await request('/?'+prefix+'&commit=invalid')).statusCode,409);
+ }
+ assert.equal(lookups,2);
+ assert.equal((await request('/?fromPR=42&rev=aaaaaaa&commit=latest')).headers.Location,'/?pr=42');
 });
