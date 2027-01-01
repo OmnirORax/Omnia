@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v75';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v76';
  let active,sync,activityJob,lastCompletedTurn;
  // One-use reload hint. No conversation identifier, messages or credentials.
  globalThis.window?.addEventListener?.('pagehide',()=>{
@@ -3501,10 +3501,12 @@
    return 'HTTP 200 · unsupported response';
   }catch{return signal.aborted?'timed out':'read failed';}
  }
- async function checkHistorySource(binding,path){
+ async function checkHistorySource(binding,path,fresh=false){
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
+  if(fresh)await globalThis.__omniumAwaitOriginal?.(id);
+  if(!current())return 'link changed';
   if(globalThis.__omniumRefreshHistory)await globalThis.__omniumRefreshHistory(id,current);
   if(!current())return 'link changed';
   let source=globalThis.__omniumHistoryTiming?.(id);
@@ -3529,7 +3531,7 @@
   const original=source?.original;
   if(original)results.push('original · '+original);
   const reads=source?.reads||[];
-  if(original&&original!=='unavailable'&&original!=='missed')results.push('replay skipped');
+  if(original&&!['unavailable','missed'].includes(source.originalState))results.push('replay skipped');
   else if(!reads.length)results.push('direct no eligible read');
   else{
    const budget={signal:AbortSignal.timeout(10000),left:16*1024*1024};
@@ -4213,8 +4215,22 @@
   if(message?.type==='omnium-history-check'){
    if(!sync||sync.id!==message.binding||sync.path!==message.path||sync.path!==conversation()){respond({message:'link changed'});return;}
    if(sync.checkingHistory){respond({message:'already checking'});return;}
+   if(message.mode==='reload'){
+    if(!/\/c\/[a-z0-9_-]+\/?$/i.test(message.path)||location.origin!=='https://chatgpt.com'){respond({message:'Open a saved ChatGPT conversation first.'});return;}
+    const box=composer();
+    if(active||generating()||voiceExit()||!box||!box.closest(composerRegion)||draftText(box).trim()||attachmentChipCount(box)||
+       [...document.querySelectorAll('input[type="file"]')].some(input=>input.files?.length)){
+     respond({message:'Reload skipped. Check for an active turn, voice, draft or attachment.'});return;
+    }
+    try{
+     sessionStorage.setItem('omnium-history-reload',String(Date.now()));
+     location.reload();
+     respond({reloading:true});
+    }catch{respond({message:'Could not reload the linked tab.'});}
+    return;
+   }
    const owner=sync;owner.checkingHistory=true;
-   void checkHistorySource(message.binding,message.path).catch(()=>'check unavailable')
+   void checkHistorySource(message.binding,message.path,message.mode==='fresh').catch(()=>'check unavailable')
     .finally(()=>{owner.checkingHistory=false;}).then(message=>respond({message}));
    return true;
   }

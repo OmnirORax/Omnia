@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v75';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v76';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -243,9 +243,9 @@ export function openVisualizationSettings(documentId:string){
  if(!port)return false;
  try{port.postMessage({type:'visualization-settings'});return true;}catch{return false;}
 }
-export function checkBuilderHistory(documentId:string):boolean{
+export function checkBuilderHistory(documentId:string,mode:'check'|'reload'|'fresh'='check'):boolean{
  const port=syncPorts.get(documentId);if(!port)return false;
- try{port.postMessage({type:'history-check'});return true;}catch{return false;}
+ try{port.postMessage({type:'history-check',...(mode==='check'?{}:{mode})});return true;}catch{return false;}
 }
 export function importBuilderHistory(documentId:string,importScope:BuilderImportScope):boolean{const port=syncPorts.get(documentId);if(!port||importScope==='live')return false;try{port.postMessage({type:'history-import',importScope});return true;}catch{return false;}}
 export function stopBuilderNative(documentId:string):boolean{const port=syncPorts.get(documentId)||taskPorts.get(documentId);if(!port)return false;try{port.postMessage({type:'native-stop'});return true;}catch{return false;}}

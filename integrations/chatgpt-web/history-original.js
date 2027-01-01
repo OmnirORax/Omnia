@@ -13,7 +13,7 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v75');
+ const slot=Symbol.for('omnium.original.history.v76');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};

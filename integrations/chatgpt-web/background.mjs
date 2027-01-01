@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v75';
+const BRIDGE_REVISION='shared-turn-session-20270101-v76';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -323,13 +323,17 @@ function connectSync(port){
    if(!link||!currentBinding(link)||!link.ready||link.suspended){result('link unavailable');return;}
    const path=link.path;
    try{
-    const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-history-check',binding:link.id,path},{frameId:0});
+    if(message.mode==='reload'&&(sessionBusy(link.target)||linksFor(link.target).some(item=>item.importing))){
+     result('ChatGPT is busy. Reload skipped.');return;
+    }
+    const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-history-check',binding:link.id,path,mode:message.mode},{frameId:0});
+    if(message.mode==='reload'&&reply?.reloading===true)return;
     let report=reply?.message;
     if(currentBinding(link)&&link.path===path&&typeof report==='string'&&report.startsWith('original · listening')){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v75')];
+       const info=window[Symbol.for('omnium.original.history.v76')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -840,7 +844,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v75')];
+   const source=window[Symbol.for('omnium.original.history.v76')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

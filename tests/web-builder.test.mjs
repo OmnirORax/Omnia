@@ -573,7 +573,7 @@ async function pageFixture({historyCheck,fields,form=true,sendAttrs={'data-testi
   if(transientStop)transientStop.click=()=>{stopped++;transientStop.hidden=true;};
   const reply=await new Promise(resolve=>listener({type:'omnium-sync-start',id:'binding',path:location.pathname,adoptRunning:true,importScope},{id:'bridge'},resolve));
   assert.equal(reply.accepted,true);const history=reply.history;
-  if(historyCheck)return new Promise(resolve=>listener({type:'omnium-history-check',binding:'binding',path:location.pathname},{id:'bridge'},resolve));
+  if(historyCheck)return new Promise(resolve=>listener({type:'omnium-history-check',mode:historyCheck.mode,binding:'binding',path:location.pathname},{id:'bridge'},resolve));
   if(widgets?.historyAction)return widgets.historyAction(history,mainWindow,message=>new Promise(resolve=>listener({type:'omnium-widget-action',binding:'binding',path:location.pathname,...message},{id:'bridge'},resolve)));
   if(manualMode==='import-detach'){
    const call=message=>{let response;listener(message,{id:'bridge'},value=>response=value);return response;};
@@ -3677,4 +3677,30 @@ test('overlapping native history reads keep arrival order and capture an older s
  assert.equal(result.pages,2);assert.equal(result.overlapping,1);assert.equal(result.branch,'selected');
  assert.equal(result.users,2);assert.equal(result.missing,0);assert.equal(window.fetch,native);
  assert.doesNotMatch(JSON.stringify(result),/private|latest|https:/);
+});
+
+test('fresh history reload is explicit, guarded and keeps the selected chat',async()=>{
+ for(const mode of ['idle','draft','busy','missing','attachment']){
+  let reloads=0,armed=false;
+  const fields=[new FixtureTextarea()];
+  if(mode==='attachment')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
+  const historyCheck={mode:'reload',location:{origin:'https://chatgpt.com',pathname:'/c/test',reload(){reloads++;}},
+   sessionStorage:{setItem(key){armed=key==='omnium-history-reload';}}};
+  const reply=await pageFixture({fields,form:mode!=='missing',existingDraft:mode==='draft'?'unsent':'',historyCheck,manualMode:mode==='busy'?'import-stop-unknown':'import',importScope:'live'});
+  assert.equal(reloads,mode==='idle'?1:0,mode);
+  assert.equal(armed,mode==='idle',mode);
+  if(mode==='idle')assert.equal(reply.reloading,true);
+  else assert.match(reply.message,/skipped/);
+ }
+});
+
+test('a missed capture with timing suffix remains eligible for direct reads',async()=>{
+ const timing={location:{origin:'https://chatgpt.com',pathname:'/c/test'},URL,setTimeout,clearTimeout,performance:{getEntriesByType:()=>[]},
+  chrome:{runtime:{sendMessage:async()=>({state:'missed',started:3285736,queryFields:[],pageFields:[]})}}};
+ runInNewContext(readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8'),timing);
+ await timing.__omniumAwaitOriginal('test');
+ let calls=0;
+ const historyCheck={__omniumHistoryTiming:timing.__omniumHistoryTiming,AbortSignal,TextDecoder,fetch:async()=>{calls++;return new Response('',{status:404});}};
+ const {message}=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+ assert.equal(calls,2);assert.match(message,/missed .*injected 3285736ms .*read 1/);assert.doesNotMatch(message,/replay skipped/);
 });

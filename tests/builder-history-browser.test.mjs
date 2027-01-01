@@ -18,13 +18,16 @@ test('clearing and reselecting Last 5 imports again on the same Builder link',{s
    import {BUILDER_BRIDGE_REVISION} from './src/text/webBuilder.ts';
    import {builderResponseRanges} from './src/text/builderResponseActions.ts';
    (async()=>{
-    let receive,requests=[],binds=0,interrupt=false,checks=0;
+    let receive,requests=[],binds=0,interrupt=false,checks=[];
     const ready=()=>receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION});
     window.chrome??={};
     window.chrome.runtime={connect(){return {onMessage:{addListener(cb){receive=cb}},onDisconnect:{addListener(){}},disconnect(){},
      postMessage(m){
       if(m.type==='bind'){binds++;queueMicrotask(ready);}
-      if(m.type==='history-check'){checks++;queueMicrotask(()=>receive({type:'history-check-result',message:'root reached'}));}
+      if(m.type==='history-check'&&m.mode==='reload'){
+       checks.push(m.mode);queueMicrotask(()=>{receive({type:'pending'});ready();});return;
+      }
+      if(m.type==='history-check'){checks.push(m.mode||'check');queueMicrotask(()=>receive({type:'history-check-result',message:'root reached'}));}
       if(m.type!=='history-import')return;
       requests.push(m.importScope);
       if(interrupt){interrupt=false;queueMicrotask(()=>receive({type:'pending'}));return;}
@@ -52,7 +55,7 @@ test('clearing and reselecting Last 5 imports again on the same Builder link',{s
     await choose();const repeated=count();
     clear();interrupt=true;await choose();ready();await Promise.resolve();
     const before=editor.state.doc;
-    await choose('Check direct history');
+    await choose('Check direct history');await choose('Reload ChatGPT & check');await Promise.resolve();
     const unchanged=before===editor.state.doc&&root.querySelector('select').value==='5';
     document.body.textContent=JSON.stringify({first,second,repeated,resumed:count(),binds,requests,checks,unchanged});
    })().catch(error=>document.body.textContent=JSON.stringify({error:String(error)}));
@@ -62,6 +65,6 @@ test('clearing and reselecting Last 5 imports again on the same Builder link',{s
   writeFileSync(join(folder,'test.js'),bundle.outputFiles[0].text);
   writeFileSync(html,'<!doctype html><body><script src="test.js"></script>');
   const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:60000});
-  assert.deepEqual(JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]),{first:5,second:5,repeated:5,resumed:5,binds:1,requests:[5,5,5,5,5],checks:1,unchanged:true});
+  assert.deepEqual(JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]),{first:5,second:5,repeated:5,resumed:5,binds:1,requests:[5,5,5,5,5],checks:['check','reload','fresh'],unchanged:true});
  }finally{rmSync(folder,{recursive:true,force:true});}
 });

@@ -4,15 +4,16 @@
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
- let original;
+ let original,originalState;
  if(initial&&globalThis.chrome?.runtime?.sendMessage){
-  original='listening';
+  original=originalState='listening';
   function formatOriginal(value){
    // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
    const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=4194304?n:'?';
    const state=value?.state;
-   original='unavailable';
+   original=originalState='unavailable';
    if(!['root','partial','turns','messages','items','nodes','unknown','large','timeout','missed','nonjson','unreadable'].includes(state))return;
+   originalState=state;
    original=state==='root'?'root reached':state;
    if(value.bytes!==undefined)original+=' · '+Math.ceil(number(value.bytes)/1024)+'KiB';
    if(value.nodes!==undefined)original+=' · '+number(value.nodes)+' nodes';
@@ -58,7 +59,13 @@
    if(['GET','POST','other'].includes(value.method))original+=' '+value.method;
    if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
   }
-  void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original='unavailable';});
+  const capture=chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original=originalState='unavailable';});
+  globalThis.__omniumAwaitOriginal=async expected=>{
+   if(expected!==initial||chatId()!==initial||originalState!=='listening')return;
+   let timer;
+   try{await Promise.race([capture,new Promise(resolve=>{timer=setTimeout(resolve,12000);})]);}
+   finally{clearTimeout(timer);}
+  };
   globalThis.__omniumRefreshHistory=async (expected,current=()=>true)=>{
    if(expected!==initial||chatId()!==initial||(original!=='listening'&&!original.includes('more pages')))return;
    try{
@@ -151,7 +158,7 @@
    if(first.has(read.route))rest.push(read);
    else first.set(read.route,read);
   }
-  return {report,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
+  return {report,originalState:id===initial?originalState:undefined,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};

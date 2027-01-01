@@ -190,17 +190,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderImportRoot=document.createElement('span'),builderImportChoice=document.createElement('span'),builderImportSelect=document.createElement('select'),builderImportCount=document.createElement('input');
   builderImportSelect.setAttribute('aria-label','ChatGPT import scope');
   builderImportSelect.title='Choose existing ChatGPT history to import';
-  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['check','Check direct history'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
+  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['check','Check direct history'],['reload-check','Reload ChatGPT & check'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
   builderImportSelect.value='1';
   builderImportChoice.append(builderImportSelect);builderImportRoot.append(builderImportChoice,builderImportCount);
   const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportButton.textContent='Import';builderImportButton.title='Import selected history from the currently linked ChatGPT conversation';builderImportRoot.append(builderImportButton);
   const builderImportDropdown=bindDropdown(builderImportChoice,builderImportSelect,undefined,{onReselect:requestHistoryImport});
   builderImportCount.type='number';builderImportCount.min='1';builderImportCount.max='1000';builderImportCount.step='1';builderImportCount.value='10';builderImportCount.style.width='4em';builderImportCount.hidden=true;builderImportCount.setAttribute('aria-label','Number of ChatGPT turns to import');
-  let lastImportChoice=builderImportSelect.value;
+  let lastImportChoice=builderImportSelect.value,reloadCheckUntil=0;
   builderImportSelect.onchange=()=>{
-   if(builderImportSelect.value==='check'){
+   if(builderImportSelect.value==='check'||builderImportSelect.value==='reload-check'){
+    const reload=builderImportSelect.value==='reload-check';
     builderImportSelect.value=lastImportChoice;builderImportDropdown.sync();
-    feedback(builderLinked&&checkBuilderHistory(builderDocumentId)?'Checking direct history…':'Link Builder first.');
+    if(reload&&(historyRequestPending||chatting||nativeBusy||voiceActive||voicePending)){feedback('Wait for ChatGPT to be idle before reloading.');return;}
+    if(!builderLinked||!checkBuilderHistory(builderDocumentId,reload?'reload':'check')){feedback('Link Builder first.');return;}
+    reloadCheckUntil=reload?Date.now()+45000:0;
+    feedback(reload?'Reloading linked ChatGPT tab for direct history…':'Checking direct history…');
     return;
    }
    if(builderImportSelect.value==='visualizations'){
@@ -1357,7 +1361,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   try{historyOwnership=readBuilderHistoryOwnership(sessionStorage.getItem(historyOwnershipKey));}catch{}
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.disabled=true;}
-    if(!preserveIntent){builderTitles.set(builderDocumentId,'');builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
+    if(!preserveIntent){reloadCheckUntil=0;builderTitles.set(builderDocumentId,'');builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=resumeHistoryImport=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
     // The subscribed native stream and the outbound task port are separate.
     // Explicit unlink detaches both immediately, retaining only received text.
@@ -1486,6 +1490,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='resume-complete'){completeInterruptedTurn(event.id,event.text,event.prompt);return;}
       if(event.type==='history-check-result'){
+        reloadCheckUntil=0;
         recordBuilderDiagnostic('APP direct-history '+event.message);
         feedback('Direct history · '+event.message);return;
       }
@@ -1515,6 +1520,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();return;}
       if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();if(announce&&!resumeHistoryImport&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');
+        if(reloadCheckUntil){
+          const valid=Date.now()<reloadCheckUntil;reloadCheckUntil=0;
+          if(valid&&checkBuilderHistory(builderDocumentId,'fresh'))feedback('Checking freshly loaded history…');
+          else feedback('ChatGPT reload check expired. Run Check direct history.');
+        }
         if(resumeHistoryImport){resumeHistoryImport=false;requestHistoryImport();}
         return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
