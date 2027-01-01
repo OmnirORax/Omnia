@@ -4,7 +4,7 @@
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
- const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false,historySeen:false});
+ const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false,historySeen:false,blocked:false,missing:new Set()});
  const known=new Set(('backend-api api f v1 v2 conversation conversations messages mapping history turns nodes tree data metadata '+
   'stream_status stream-status stream status title settings permissions attachments files share sharing shared sidebar limits state '+
   'canvas tools tasks projects project presence read receipts read_state latest bootstrap summaries summary async active branch branches').split(' '));
@@ -26,12 +26,13 @@
     const label=route+(url.search?'?':'')+' '+(entry.responseStatus||'-')+' '+(size?Math.ceil(size/1024)+'KiB':'size unknown');
     const history=/^(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/:chat(?:\/(?:mapping|history|messages|turns|tree|nodes))?$/.test(route)&&
      parts.length<=8&&parts.filter(p=>p===id).length===1;
-    // A previous v65 check can leave a plural 404 in resource timing.
-    // It says nothing about the singular route. Keep denials and restricted reads blocking.
-    const obsoleteMiss=route==='backend-api/conversations/:chat'&&!url.search&&entry.responseStatus===404;
-    if(history&&!obsoleteMiss)out.historySeen=true;
+    if(history)out.historySeen=true;
     const restricted=url.search.length>2048||[...url.searchParams.keys()].some(key=>/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation/i.test(key));
     const reason=!history?'auxiliary or unknown':entry.responseStatus!==200?'unconfirmed':restricted?'restricted query':'';
+    if(history&&reason){
+     if(!url.search&&entry.responseStatus===404)out.missing.add(route);
+     else out.blocked=true;
+    }
     if(reason){
      const sample=label+' skipped ('+reason+')';
      if(out.samples.length<8&&!out.samples.includes(sample))out.samples.push(sample);
@@ -60,7 +61,17 @@
   const format=c=>[c.requests,c.exact,c.query,c.other].join('/');
   const samples=[...new Set([...(load?.samples||[]),...now.samples])].slice(0,8);
   const reads=new Map([...now.reads,...(load?.reads||[])]);
-  const limited=reads.size>8||now.overflow||load?.overflow;
+  // Check both known base URLs alongside real page reads. Never synthesize
+  // query values or retry a recorded miss. Keep observed routes first.
+  const bases=[];
+  if(!now.blocked&&!load?.blocked){
+   for(const route of ['backend-api/conversation/:chat','backend-api/conversations/:chat']){
+    if(now.missing.has(route)||load?.missing.has(route))continue;
+    if([...reads.values()].some(read=>read.route===route&&!read.search))continue;
+    bases.push({route,search:'',label:route+' (no query)'});
+   }
+  }
+  const limited=reads.size+bases.length>8||now.overflow||load?.overflow;
   const report='fetch/exact/query/other '+format(now)+' · load '+(load?format(load):'n/a')+(full?' · buffer full':'')+
    (limited?' · additional reads skipped (8 limit)':'')+(samples.length?' · '+samples.join(' | '):'');
   const first=new Map(),rest=[];
@@ -68,7 +79,7 @@
    if(first.has(read.route))rest.push(read);
    else first.set(read.route,read);
   }
-  return {report,reads:[...first.values(),...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
+  return {report,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};
