@@ -1,9 +1,9 @@
-// Use the linked UI for actions. The explicit history check can also read a verified history resource.
+// Use the linked UI for actions. The explicit history check can also read the linked conversation.
 (()=>{
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v64';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v65';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3371,7 +3371,11 @@
  function summarizeHistorySource(data,id,get=(value,key)=>value&&Object.hasOwn(value,key)?value[key]:undefined){
   const nodes=get(data,'mapping');
   let key=get(data,'current_node'),users=0,answers=0,other=0;
-  if((get(data,'conversation_id')??get(data,'id'))!==id||!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof key!=='string')return 'unsupported response';
+  if((get(data,'conversation_id')??get(data,'id'))!==id)return 'unsupported response';
+  if(!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof key!=='string'){
+   const shape=value=>value===null?'null':Array.isArray(value)?'array('+value.length+')':typeof value==='object'?'object('+Object.keys(value).length+')':typeof value;
+   return 'mapping='+shape(nodes)+' current_node='+shape(key);
+  }
   const seen=new Set();
   while(key!==null){
    const node=get(nodes,key);
@@ -3409,12 +3413,19 @@
   // Deferred records share indices with the first table. Keep references
   // as numbers and inspect only the fields needed to count this branch.
   const table=[];
-  let lines=0;
+  let lines=0,partial;
+  const inspect=(item,get)=>{
+   const summary=summarizeHistorySource(item,id,get);
+   if(summary.startsWith('root reached'))return {detail,summary};
+   if(!partial||summary==='incomplete branch')partial={detail,summary};
+  };
   for(const match of stream.matchAll(/[^\r\n]+/g)){
    if(++lines>512)return {detail:detail+' · record limit'};
    let record;
    try{record=JSON.parse(match[0].replace(/^[PE]\d+:/,''));}catch{return {detail:detail+' · unsupported encoding'};}
-   if(record?.mapping&&(record.conversation_id??record.id)===id)return {detail,summary:summarizeHistorySource(record,id)};
+   if(record&&Object.hasOwn(record,'mapping')&&(record.conversation_id??record.id)===id){
+    const found=inspect(record);if(found)return found;
+   }
    if(!Array.isArray(record))continue;
    if(table.length+record.length>250000)return {detail:detail+' · index limit'};
    for(const item of record)table.push(item);
@@ -3440,9 +3451,9 @@
   if(mappingKeys.size)for(const item of table){
    if(!item||typeof item!=='object'||Array.isArray(item)||!Object.keys(item).some(key=>mappingKeys.has(key)))continue;
    if((get(item,'conversation_id')??get(item,'id'))!==id)continue;
-   return {detail,summary:summarizeHistorySource(item,id,get)};
+   const found=inspect(item,get);if(found)return found;
   }
-  return {detail:detail+' · no linked mapping'};
+  return partial||{detail:detail+' · no linked mapping'};
  }
  // Share one deadline and decoded byte budget across distinct observed reads.
  async function checkObservedHistory({route,search},id,current,budget){
@@ -3471,8 +3482,10 @@
    const data=JSON.parse(json+decoder.decode());
    for(const body of [data,data?.conversation,data?.data,data?.data?.conversation]){
     if(!body||typeof body!=='object')continue;
-    const summary=summarizeHistorySource(body,id);
-    if(summary!=='unsupported response')return summary;
+    if(Object.hasOwn(body,'mapping')){
+     const summary=summarizeHistorySource(body,id);
+     if(summary!=='unsupported response')return summary;
+    }
     if((body.conversation_id??body.id??id)!==id)continue;
     for(const key of ['turns','messages','items']){
      if(Array.isArray(body[key]))return 'HTTP 200 · '+body[key].length+' '+key+' · '+(body.has_more===true||body.next_cursor?'more pages':'coverage unknown');
@@ -3485,10 +3498,32 @@
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
-  const source=globalThis.__omniumHistoryTiming?.(),timing=source?.report||'timing unavailable';
+  let source=globalThis.__omniumHistoryTiming?.(id);
+  // During startup give the native request priority. Relinking an already
+  // loaded tab must not restart this grace period.
+  const remaining=15000-(globalThis.performance?.now?.()??15000);
+  if(source?.historySeen===false&&remaining>0&&typeof PerformanceObserver==='function'){
+   await new Promise(resolve=>{
+    const observer=new PerformanceObserver(list=>{
+     if(!current()||list.getEntries().some(entry=>entry.name.includes(id)))finish();
+    });
+    const timer=setTimeout(finish,remaining);
+    function finish(){clearTimeout(timer);observer.disconnect();resolve();}
+    observer.observe({type:'resource'});
+   });
+   if(!current())return 'link changed';
+   source=globalThis.__omniumHistoryTiming?.(id);
+  }
+  const timing=source?.report||'timing unavailable';
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
   const results=[];
-  const reads=source?.reads||[];
+  const reads=source?.reads?.slice()||[];
+  // The plural conversation route was observed on earlier loads. If this
+  // page supplied no history request, check its base path once, without
+  // inferring pagination values or overriding a rejected/restricted read.
+  if(!reads.length&&source?.historySeen===false){
+   reads.push({route:'backend-api/conversations/:chat',search:'',label:'linked conversation (no query)'});
+  }
   if(!reads.length)results.push('direct no eligible read');
   else{
    const budget={signal:AbortSignal.timeout(10000),left:16*1024*1024};

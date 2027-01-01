@@ -3384,3 +3384,37 @@ test('sandbox submit clicks keep validation and local submit handlers without na
  cancel=true;await run();assert.equal(submits,1);
  assert.equal(clicks,3);assert.equal(validations,2);
 });
+
+test('explicit check with no observed history tries only the linked plural conversation once and reports empty stream fields',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ for(const mode of ['empty','later','denied','restricted','late-read']){
+  const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test',calls=[],entries=[];
+  const add=search=>entries.push({name:url+search,initiatorType:'fetch',responseStatus:200});
+  if(mode==='restricted')add('?token=private');
+  const context={location:{origin,pathname:'/c/test'},URL,performance:{getEntriesByType:()=>entries}};
+  runInNewContext(source,context);
+  const placeholder={conversation_id:'test',mapping:{},current_node:null};
+  const complete={conversation_id:'test',mapping:{root:{parent:null}},current_node:'root'};
+  const script=new FixtureNode('script');
+  const records=[placeholder];if(mode==='later')records.push(complete);
+  script.innerText='window.__reactRouterContext.streamController.enqueue('+JSON.stringify(records.map(item=>JSON.stringify(item)).join('\n'))+');';
+  let disconnected=false;
+  const historyCheck={__omniumHistoryTiming:context.__omniumHistoryTiming,AbortSignal,TextDecoder,
+   performance:{now:()=>mode==='late-read'?2000:50000},
+   PerformanceObserver:class{
+    constructor(cb){this.cb=cb;}
+    observe(){add('?limit=10');this.cb({getEntries:()=>entries});}
+    disconnect(){disconnected=true;}
+   },
+   fetch:async(name,init)=>{
+    calls.push(name);assert.equal(init.method,'GET');assert.equal(init.credentials,'same-origin');assert.equal(init.redirect,'error');
+    return mode==='denied'?new Response('private',{status:401}):Response.json(complete);
+   }};
+  const {message}=await pageFixture({fields:[new FixtureTextarea()],prior:[script],historyCheck,manualMode:'import',importScope:'live'});
+  assert.deepEqual(calls,mode==='restricted'?[]:[mode==='late-read'?url+'?limit=10':url]);
+  assert.equal(disconnected,mode==='late-read');
+  assert.match(message,mode==='later'?/page stream · root reached/:/mapping=object\(0\) current_node=null/);
+  if(mode==='denied')assert.match(message,/HTTP 401/);
+  assert.doesNotMatch(message,/private|limit=10|\/test/);
+ }
+});
