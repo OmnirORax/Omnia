@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v80';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v81';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -222,6 +222,11 @@ export function builderPickerQueue(send:(request:PickerRequest)=>boolean,onDisco
  };
 }
 export function requestBuilderPicker(action:PickerRequest['action'],label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
+export function renameBuilderChat(documentId:string,title:string){
+ const port=syncPorts.get(documentId);
+ if(!port||!title.trim()||title.length>200)return false;
+ try{port.postMessage({type:'rename-chat',title});return true;}catch{return false;}
+}
 export function startBuilderVoice(end=false,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'start-voice',end});return true;}catch{return false;}}
 export function readBuilderAloud(documentId='',target?:{prompt:string;response:string}):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud',...target});return true;}catch{return false;}}
 export function branchBuilderResponse(documentId:string,target:{prompt:string;response:string}):boolean{
@@ -258,6 +263,7 @@ export type BuilderSyncEvent=
  | {type:'widget-content';before:string;after:string}
  | {type:'widget-action-diagnostic';message:string}
  | {type:'picker-result';pickerDom?:string;items:string[];current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string}
+ | {type:'rename-result';message:string}
  | {type:'start-voice-result';message:string;active?:boolean}
  | {type:'read-aloud-result';message:string}
  | {type:'branch-response-result';accepted:boolean;message:string}
@@ -348,6 +354,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
      return;
     }
     if(event.type==='picker-result'){const data=value as {pickerDom?:unknown;items?:unknown;current?:string;effort?:{min:number;max:number;value:number;label:string};message?:string};onEvent({type:'picker-result',pickerDom:typeof data.pickerDom==='string'&&data.pickerDom.length<=32000?data.pickerDom:undefined,items:Array.isArray(data.items)?data.items.filter((item):item is string=>typeof item==='string'):[],current:data.current,effort:data.effort,message:data.message});return;}
+    if(event.type==='rename-result'){onEvent({type:'rename-result',message:event.message||''});return;}
     if(event.type==='start-voice-result'){onEvent({type:'start-voice-result',message:event.message||'',active:(value as {active?:boolean}).active});return;}
     if(event.type==='branch-response-result'){onEvent({type:'branch-response-result',accepted:(value as {accepted?:boolean}).accepted===true,message:event.message||'ChatGPT branch unavailable.'});return;}
     if(event.type==='read-aloud-result'){onEvent({type:'read-aloud-result',message:event.message||'Read aloud unavailable.'});return;}

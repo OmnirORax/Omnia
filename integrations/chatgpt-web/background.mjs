@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v80';
+const BRIDGE_REVISION='shared-turn-session-20270101-v81';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -312,6 +312,22 @@ function connectSync(port){
    if(link&&currentBinding(link))await chrome.runtime.openOptionsPage();
    return;
   }
+  if(message?.type==='rename-chat'){
+   try{
+    if(!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');
+    const {path,id,target}=link,title=message.title;
+    if(typeof title!=='string'||!title.trim()||title.length>200)throw Error('Invalid chat title.');
+    const reply=await sendToChatGPT(target,{type:'omnium-rename-chat',binding:id,path,title});
+    if(!currentBinding(link)||link.path!==path)return;
+    if(!reply?.accepted)throw Error(reply?.error||'ChatGPT rename unavailable.');
+    for(const peer of linksFor(target)){
+     if(!currentBinding(peer)||peer.path!==path||!peer.ready||peer.suspended)continue;
+     peer.conversationTitle=title;
+     notify(peer.port,{type:'link-info',...connectionInfo(peer)});
+    }
+   }catch(error){notify(port,{type:'rename-result',message:error.message});}
+   return;
+  }
   if(message?.type==='model-picker'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['read','open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',pickerDom:reply?.pickerDom,items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
   }
@@ -333,7 +349,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v80')];
+       const info=window[Symbol.for('omnium.original.history.v81')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -846,7 +862,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v80')];
+   const source=window[Symbol.for('omnium.original.history.v81')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

@@ -5,7 +5,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChanges} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -155,6 +155,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let creatingBuilderTab=false,builderNewTabPending=false,branchPending=false;
   const chatSubtitle=document.createElement('span');chatSubtitle.className='document-chat-subtitle';chatSubtitle.dir='auto';
   let documentName=actual.label?.trim()||'';
+  function renamePairedChat(event:MouseEvent){
+    if(!builderLinked||!builderConversationTitle)return;
+    event.preventDefault();event.stopPropagation();
+    const title=window.prompt('Rename ChatGPT chat',builderConversationTitle)?.trim();
+    if(!title||title===builderConversationTitle)return;
+    if(title.length>200){feedback('Chat titles can contain up to 200 characters.');return;}
+    if(!renameBuilderChat(builderDocumentId,title))feedback('Reconnect the ChatGPT tab to rename it.');
+  }
   function syncDocumentHeading(){
     const chatName=builderTitles.title(builderDocumentId);
     view.setTitle(documentName||chatName||'Document');
@@ -1121,7 +1129,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
   view.body.append(activityOutput);
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
-  if(localChat){view.root.querySelector(':scope > .panel-edge')!.append(chatSubtitle);view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
+  if(localChat){
+    const edge=view.root.querySelector(':scope > .panel-edge')!;
+    edge.append(chatSubtitle);
+    edge.addEventListener('contextmenu',event=>{
+      const target=documentName?chatSubtitle:edge.querySelector('span');
+      if(event.target===target)renamePairedChat(event as MouseEvent);
+    });
+    view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){if(!isBuilder())stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning)stopCurrentGeneration();};
@@ -1470,6 +1485,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       return;
     }
+    if(event.type==='rename-result'){if(event.message)feedback(event.message);return;}
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
     if(event.type==='branch-response-result'){branchPending=false;updateControls();recordBuilderDiagnostic('APP branch '+(event.accepted?'requested':'failed')+': '+event.message);feedback(event.message);return;}
     if(event.type==='read-aloud-result'){feedback(event.message);return;}

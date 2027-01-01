@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v80';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v81';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -2329,6 +2329,59 @@
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const conversation=()=>location.pathname;
+ let renamingChat=false;
+ async function renameChat({binding,path,title}){
+  if(renamingChat)throw Error('A chat rename is already in progress.');
+  if(!conversationIdPath(path))throw Error('Save a conversation before renaming it.');
+  const check=()=>{
+   if(!sync||sync.id!==binding||sync.path!==path||conversation()!==path)throw Error('ChatGPT conversation changed during rename.');
+  };
+  check();
+  const wait=async read=>{
+   for(let i=0;i<24;i++){check();const result=read();if(result)return result;await pause(75);}
+  };
+  const id=path.replace(/\/$/,'').split('/').pop();
+  const row=()=>one(visibleMatches(document,'nav a[href*="/c/"],aside a[href*="/c/"],[role="navigation"] a[href*="/c/"]').filter(a=>{
+   const url=new URL(a.href);
+   return url.origin===location.origin&&url.pathname.replace(/\/$/,'').endsWith('/c/'+id);
+  }));
+  const menus=()=>visibleMatches(document,'[role="menu"]');
+  if(menus().length)throw Error('Close the open ChatGPT menu and retry.');
+  renamingChat=true;
+  try{
+   const link=row(),container=link?.closest('li')||link;
+   const priorTitles=[document.title,link?.innerText?.trim(),link?.textContent?.trim()].filter(Boolean);
+   const trigger=(container&&one(visibleMatches(container,'button[aria-haspopup="menu"],button[data-testid$="-options"],button[aria-label*="conversation options" i]')))||
+    one(visibleMatches(document,':is(header,#page-header) button:is([data-testid="conversation-options-button"],[aria-label="Open conversation options" i],[aria-label="Chat options" i])'));
+   const fields='input:not([type]),input[type="text"]';
+   const old=new Set(document.querySelectorAll(fields));
+   if(trigger){
+    trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
+    await pause(100);check();
+    if(!menus().length&&trigger.getAttribute('aria-expanded')!=='true')trigger.click();
+    const menu=await wait(()=>one(menus()));
+    const action=menu&&one(visibleMatches(menu,'[role="menuitem"],button').filter(item=>/^rename(?: chat| conversation)?$/i.test(item.textContent.trim())));
+    if(!action){
+     menu?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+     throw Error('ChatGPT Rename unavailable. Show the chat in the sidebar and retry.');
+    }
+    action.click();
+   }else if(link)link.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));
+   else throw Error('Show the linked chat in the ChatGPT sidebar and retry.');
+   const input=await wait(()=>one(visibleMatches(document,fields).filter(node=>!old.has(node)&&!node.disabled&&!node.readOnly&&
+    (container?.contains(node)||priorTitles.includes(node.value)&&node.closest('[role="dialog"],header,#page-header,nav,aside,[role="navigation"]'))&&
+    !node.closest('[data-message-author-role],form[data-type="unified-composer"],[role="search"]'))));
+   if(!input)throw Error('Could not identify the ChatGPT title editor.');
+   check();
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,title);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   await pause(40);check();
+   if(!input.isConnected||input.value!==title)throw Error('ChatGPT did not accept the title.');
+   input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));
+   if(!await wait(()=>!visible(input)&&(document.title===title||row()?.innerText?.trim()===title||row()?.textContent.trim()===title)))
+    throw Error('Could not confirm the rename. Check the linked ChatGPT tab.');
+  }finally{renamingChat=false;}
+ }
  const conversationIdPath=path=>typeof path==='string'&&/\/c\/[^/]+\/?$/.test(path);
  function followFirstTurn(job){
   const path=conversation();
@@ -4325,6 +4378,10 @@
    respond({accepted:false});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
+  if(message?.type==='omnium-rename-chat'){
+   void renameChat(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error.message}));
+   return true;
+  }
   if(message?.type==='omnium-model-picker'){
    const trace=pickerDomTrace();
    void operatePicker(message,trace).then(result=>respond({accepted:true,items:[],...result,pickerDom:trace.result()}),
