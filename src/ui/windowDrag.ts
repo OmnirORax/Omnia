@@ -1,6 +1,6 @@
 import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
-import {activateSpatialValueDrag,getSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
+import {activateSpatialValueDrag,getWindowGesture,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {otherWindowBounds} from './windowExpansion.ts';
 import {windowViewport,freeSpan} from './windowViewport.ts';
 type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;before:string;record:(before:string)=>void};
@@ -35,7 +35,7 @@ export function clearWindowSelection(root:HTMLElement){
 }
 export function selectHoveredWindow(root:HTMLElement,pointer:PointerEvent,key:KeyboardEvent){
  const item=selectable.get(root);
- if(!item||selection||getSpatialValueDrag()||key.repeat||key.altKey||key.metaKey||key.defaultPrevented)return;
+ if(!item||selection||getWindowGesture()||key.repeat||key.altKey||key.metaKey||key.defaultPrevented)return;
  const target=pointer.target;
  if(!(target instanceof Element)||windowAt(target)!==root)return;
  const plan=selectionOperation.get(root)?.(pointer,key.shiftKey);
@@ -81,7 +81,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:Selec
   stop();
   if(resize)resize(point,members);
   else selectable.get(first)!.lift(point,partners);
-  movingGroup={members,cancel:()=>getSpatialValueDrag()?.finish(true)};
+  movingGroup={members,cancel:()=>getWindowGesture()?.finish(true)};
  }
  selection={members,cancel};
  add(first);peers?.forEach(add);
@@ -160,9 +160,9 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  function begin(event:PointerEvent,partners?:Partner[]){
   if(active||event.button!==0||!partners&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role="button"]')&&!(options&&event.target===heading))return;
   event.preventDefault();if(options)event.stopPropagation();
-  lift({x:event.clientX,y:event.clientY},partners,false);
+  lift({x:event.clientX,y:event.clientY},partners,false,event.shiftKey);
  }
- function lift(start:Point,partners:Partner[]|undefined,released:boolean){
+ function lift(start:Point,partners:Partner[]|undefined,released:boolean,shift=false){
   const box=root.getBoundingClientRect();
   const current:Active={partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
   // Scaled dial handles retain their existing placement while their own numeric
@@ -176,13 +176,13 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};
    current.releaseSlider=activateSpatialValueDrag({
     root,get adjusting(){return current.adjusting;},
-    beginAdjustment:()=>{if(!current.adjusting){current.adjusting=true;position(current,current.x,current.y);}},
+    beginAdjustment:()=>{current.adjusting=true;cursorState()?.removeAttribute('data-window-repositioning');},
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,
     adapter:spatialAxisAdapter(()=>current[current.axis],()=>limits(current.axis,current,true),write)
-   });
+   },shift);
   }
-  cursorState()?.setAttribute('data-window-repositioning','');
+  if(!current.adjusting)cursorState()?.setAttribute('data-window-repositioning','');
  }
  heading.onpointerdown=event=>begin(event);
  if(!options){
@@ -201,7 +201,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(event.button!==0)return;
   if(active?.released&&!active.adjusting){consume(event);finish(false);return;}
   if(selection){consume(event);return;}
-  if(options||!event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||active||getSpatialValueDrag()||event.defaultPrevented)return;
+  if(options||!event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||active||getWindowGesture()||event.defaultPrevented)return;
   if(event.target instanceof Element&&windowAt(event.target)===root){
    const plan=selectionOperation.get(root)?.(event,event.shiftKey);
    if(!plan&&!blank(event.target,root,heading))return;

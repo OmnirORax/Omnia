@@ -242,10 +242,11 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    const entry:Participant={...pickup(root,record),direction:corner};
    entries=corner.length===1?seamParticipants(entry,corner as Edge):[entry];
   }
-  begin([entries],corner,event.clientX,event.clientY,false);
+  // Shift on a shared junction already selects resize instead of group movement.
+  begin([entries],corner,event.clientX,event.clientY,false,event.shiftKey&&!group?.inner);
   event.preventDefault();event.stopImmediatePropagation();
  },{capture:true,signal});
- function begin(groups:Participant[][],corner:ResizeDirection,x:number,y:number,released:boolean){
+ function begin(groups:Participant[][],corner:ResizeDirection,x:number,y:number,released:boolean,shift=false){
   const view=windowViewport();
   // A sweep applies the same gesture to each window using its own contact
   // geometry. A linked divider or junction instead shares one boundary.
@@ -283,7 +284,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    move(dx,dy){for(const axis of axes){axis.x?.move(dx);axis.y?.move(dy);}render();}};
   active=current;
   current.releaseSlider=activateSpatialValueDrag({
-   root,finish,get adjusting(){return current.adjusting;},beginAdjustment:()=>{current.adjusting=true;},
+   root,finish,get adjusting(){return current.adjusting;},beginAdjustment:()=>{current.adjusting=true;cursor();},
    selectAxis:axis=>{const next=first[axis];if(!next||next===selected)return false;selected=next;return true;},
    adapter:spatialAxisAdapter(()=>selected.actual(),()=>selected.bounds,value=>{
     if(active!==current||!Number.isFinite(value))return;
@@ -292,8 +293,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
     for(let i=1;i<axes.length;i++)axes[i][key]?.move(selected.pointerDelta());
     render();
    })
-  });
-  cursor(corner);
+  },shift);
+  if(!current.adjusting)cursor(corner);
  }
  root.addEventListener('pointermove',event=>{
   if(active)return;

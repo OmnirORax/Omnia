@@ -11,12 +11,25 @@ export type SpatialValueDrag={
 };
 let current:SpatialValueDrag|undefined;
 let changed:((previous?:SpatialValueDrag)=>void)|undefined;
-export const getSpatialValueDrag=()=>current;
+export const getWindowGesture=()=>current;
+export const getSpatialValueDrag=()=>current?.adjusting?current:undefined;
 export function observeSpatialValueDrag(listener:(previous?:SpatialValueDrag)=>void){changed=listener;}
-export function activateSpatialValueDrag(owner:SpatialValueDrag){
+export function activateSpatialValueDrag(owner:SpatialValueDrag,shift=false){
  current?.finish(false);
- current=owner;changed?.();
- return()=>{if(current===owner){current=undefined;changed?.(owner);}};
+ current=owner;
+ // Shift hands the existing pickup to the slider once, preserving its undo baseline.
+ const enable=(event:KeyboardEvent)=>{
+  if(event.key!=='Shift'||event.repeat||current!==owner||owner.adjusting)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  owner.beginAdjustment();changed?.();
+ };
+ if(shift)owner.beginAdjustment();
+ window.addEventListener('keydown',enable,true);
+ changed?.();
+ return()=>{
+  window.removeEventListener('keydown',enable,true);
+  if(current===owner){current=undefined;changed?.(owner.adjusting?owner:undefined);}
+ };
 }
 
 /** One numeric editing contract for window position and size. */

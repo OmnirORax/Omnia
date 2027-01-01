@@ -21,8 +21,19 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
  try{
   installValueDrag();const dispose=windowDrag(root,heading,before=>records.push(before));
   const key=(key,extra={})=>{send('keydown',{key,...extra});send('keyup',{key,...extra});};
+  send('pointerdown',{target:heading});
+  send('pointermove',{clientX:190,clientY:120,buttons:1});
+  assert.equal(getSpatialValueDrag(),undefined);
+  send('wheel',{deltaY:-1});assert.equal(root.style.left,'140px');
+  key('Shift',{shiftKey:true});
+  assert.equal(getSpatialValueDrag().adapter.actual(),140);
+  send('pointermove',{clientX:210,clientY:140,buttons:1});
+  send('pointerup',{target:heading,buttons:0});
+  assert.equal(root.style.left,'140px');assert.equal(root.style.top,'100px');
+  send('wheel',{deltaY:-1});assert.equal(root.style.left,'650px');
+  key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,[]);
   const click=button=>{send('pointerdown',{button,buttons:[1,4,2,8,16][button]});send('pointerup',{button,buttons:0});};
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
+  send('pointerdown',{target:heading,shiftKey:true});send('pointerup',{target:heading,buttons:0});
   const wheel=deltaY=>send('wheel',{deltaY});
   assert.ok(getSpatialValueDrag());wheel(-1);assert.equal(root.style.left,'650px');
   key('ArrowUp');wheel(1);assert.equal(root.style.top,'0px');assert.equal(root.style.left,'650px');
@@ -34,18 +45,18 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   click(4);click(1);assert.equal(Number.parseFloat(root.style.top),0,'MB3 reflects within the configured bounds');
   key('ArrowLeft');wheel(1);assert.equal(root.style.left,'0px');assert.equal(root.style.top,'0px');
   root.style.cssText='changed';key('Enter');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(3);click(3);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
+  send('pointerdown',{target:heading,shiftKey:true});send('pointerup',{target:heading,buttons:0});click(3);click(3);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
+  send('pointerdown',{target:heading,shiftKey:true});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
   send('pointermove',{clientX:180,clientY:120,buttons:0});root.style.cssText='moved';
-  send('pointerout',{relatedTarget:backdrop,buttons:0});assert.ok(getSpatialValueDrag());
+  send('pointerout',{relatedTarget:backdrop,buttons:0});assert.equal(getSpatialValueDrag(),undefined);
   send('pointerout',{relatedTarget:null,buttons:0});assert.equal(getSpatialValueDrag(),undefined);
   const placed=root.style.left;send('pointermove',{clientX:300,buttons:0});assert.equal(root.style.left,placed);assert.deepEqual(records,['baseline','changed']);
   // Actual wheel events use the nearest visible sibling intersecting the travel lane.
   const obstacle=(left,top,width,height)=>Object.assign(new Element(),{getBoundingClientRect:()=>({left,top,width,height})});
   globalThis.getComputedStyle=()=>({});
   doc.querySelectorAll=()=>[root,obstacle(0,90,60,10),obstacle(470,140,20,20),obstacle(300,160,10,10),obstacle(350,0,10,45),obstacle(390,360,10,10)];
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
+  send('pointerdown',{target:heading,shiftKey:true});send('pointerup',{target:heading,buttons:0});
   wheel(1);assert.equal(root.style.left,'60px');
   wheel(-1);assert.equal(root.style.left,'320px');
   key('ArrowUp');wheel(1);assert.equal(root.style.top,'45px');
@@ -58,6 +69,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   Object.assign(frame,{addEventListener:(type,fn)=>events[type]=fn,getAttribute:()=>null,setAttribute(){},removeAttribute(){}});
   const stop=windowResize(frame,before=>savedSizes.push(before));
   events.pointerdown({button:0,target:frame,clientX:249,clientY:159,preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(getSpatialValueDrag(),undefined);key('Shift',{shiftKey:true});
   assert.equal(getSpatialValueDrag().adapter.read().value,150);
   wheel(-1);assert.equal(frame.style.width,'800px');
   key('ArrowUp');wheel(1);assert.equal(frame.style.height,'30px');

@@ -52,6 +52,7 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   const dispose=windowDrag(root,heading,before=>records.push(before));
   const pickup=()=>heading.onpointerdown({button:0,target:new Element(),clientX:150,clientY:100,preventDefault(){}});
   pickup();fire('pointerup');fire('pointermove',{clientX:200,clientY:140});
+  assert.equal(getSpatialValueDrag(),undefined);fire('keydown',{key:'Shift'});
   const owner=getSpatialValueDrag(),adapter=owner.adapter;
   assert.equal(adapter.actual(),150);assert.deepEqual(adapter.bounds(),{min:0,max:760});
   owner.beginAdjustment();adapter.subdivide(380);assert.equal(root.style.left,'380px');assert.equal(root.style.top,'120px');
@@ -60,7 +61,7 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   fire('pointermove',{clientX:0,clientY:0});assert.equal(root.style.top,'570px','position is retained while adjusting');
   adapter.input(0);assert.equal(root.style.top,'0px');
   root.style.cssText='changed';owner.finish(false);assert.deepEqual(records,['baseline']);assert.equal(getSpatialValueDrag(),undefined);
-  pickup();getSpatialValueDrag().adapter.input(10000);getSpatialValueDrag().finish(true);assert.equal(root.style.cssText,'changed');assert.deepEqual(records,['baseline']);
+  pickup();fire('keydown',{key:'Shift'});getSpatialValueDrag().adapter.input(10000);getSpatialValueDrag().finish(true);assert.equal(root.style.cssText,'changed');assert.deepEqual(records,['baseline']);
   dispose();
  }finally{getSpatialValueDrag()?.finish(true);Object.assign(globalThis,previous);}
 });
@@ -116,7 +117,7 @@ test('position slider intersects the available travel of every picked-up window'
  Object.assign(globalThis,{innerWidth:800,innerHeight:600,window:{addEventListener(){},removeEventListener(){}},document:{querySelectorAll:()=>windows},getComputedStyle:()=>({})});
  const dispose=windowDrag(a,{style:{}});
  try{
-  windowPickup(a)({button:0,clientX:130,clientY:100,preventDefault(){}},[{root:b,box:b.getBoundingClientRect(),before:'',record(){}}]);
+  windowPickup(a)({button:0,shiftKey:true,clientX:130,clientY:100,preventDefault(){}},[{root:b,box:b.getBoundingClientRect(),before:'',record(){}}]);
   const slider=getSpatialValueDrag();
   assert.deepEqual(slider.adapter.bounds(),{min:30,max:160});
   slider.beginAdjustment();slider.adapter.input(800);

@@ -12,7 +12,7 @@ import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {PAGE_INPUT_SUSPEND} from '../composer/runtime/ui/pageInputBoundary.ts';
 import {createOperationNumber} from './operationNumber.ts';
 import {reportSystemMessage} from './systemMessage.ts';
-import {getSpatialValueDrag,observeSpatialValueDrag} from './spatialValueDrag.ts';
+import {getWindowGesture,getSpatialValueDrag,observeSpatialValueDrag} from './spatialValueDrag.ts';
 import {mathematicalValueRejection} from '../properties/mathematicalDial.ts';
 export type NumberDrag = {value:number;min?:number;max?:number;incrementMaximum?:number;step?:number;pixelsPerStep?:number;axis?:{x:number;y:number};activation?:'click'|'drag'};
 export function defaultValueIncrement(config:Partial<NumberDrag>){
@@ -155,6 +155,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const rootFor=(target:EventTarget|null,field?:HTMLInputElement)=>{
     const spatial=spatialForInput();
     if(spatial&&!amountDial&&!speedReadout)return spatial.root;
+    if(getWindowGesture()&&!getSpatialValueDrag())return;
     const root=(shortcutRoot&&!speedReadout&&!amountDial&&!drag?.configuring?shortcutRoot:undefined)??(target instanceof Element?target.closest<HTMLElement>('[data-value-drag]'):undefined)??field;
     if(root&&restoreSliderState(root))adapters.get(root)?.refreshDisplay?.();
     return root;
@@ -721,6 +722,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
   function handleSliderKey(event:KeyboardEvent){
+   if(getWindowGesture()&&!getSpatialValueDrag())return;
    if(event.key!=='Shift')pendingSettingShift=false;
    const shortcut=({pause:'e',insert:'a',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
    // The open setting owns keyboard text before hover/grid shortcuts.

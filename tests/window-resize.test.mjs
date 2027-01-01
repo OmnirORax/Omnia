@@ -215,6 +215,7 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
   const a=panel(100,50),b=panel(300,50,200,{minWidth:'150px'}),c=panel(100,210,200,{minHeight:'140px'}),d=panel(300,210);
   const rects=()=>[a,b,c,d].map(w=>w.rect()),before=rects();
   a.down({clientX:298,clientY:120});
+  assert.equal(getSpatialValueDrag(),undefined);fire('keydown',{key:'Shift'});
   const slider=getSpatialValueDrag();
   assert.deepEqual(slider.adapter.bounds(),{min:1,max:250});
   slider.adapter.input(300);
@@ -294,6 +295,7 @@ test('Ctrl over a bar or edge locks the operation before sweeping across other w
  assert.deepEqual(a.rect(),[50,90,200,180]);
  assert.deepEqual(b.rect(),[400,90,200,170]);
  assert.deepEqual(neighbor.rect(),[400,260,200,160]);
+ fire('keydown',{key:'Shift'});
  getSpatialValueDrag().adapter.input(200);
  assert.deepEqual(a.rect(),[50,80,200,200]);assert.deepEqual(b.rect(),[400,80,200,180]);
  getSpatialValueDrag().finish(false);
