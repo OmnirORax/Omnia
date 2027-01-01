@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v55';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v56';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -161,10 +161,10 @@ function finishWidgetRequest(id:string,error?:Error,states:ResponseWidget[]=[]){
 export function selectBuilderWidget(widgetId:string,checked:boolean,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'select',checked},documentId);}
 export function setBuilderWidgetValue(widgetId:string,value:number,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'set-value',value},documentId);}
 export function openBuilderWidgetOptions(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'open-options'},documentId);}
-export function chooseBuilderWidgetOption(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'choose-option',value},documentId);}
+export function chooseBuilderWidgetOption(widgetId:string,value:string,documentId='',checked?:boolean):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'choose-option',value,checked},documentId);}
 export function activateBuilderWidget(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'activate'},documentId);}
 export function editBuilderWidget(widgetId:string,value:string,documentId='',contentSink?:ContentSink):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'edit-text',value},documentId,contentSink);}
-function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string}|{action:'activate'}|{action:'edit-text';value:string},documentId:string,contentSink?:ContentSink):Promise<ResponseWidget[]>{
+function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string;checked?:boolean}|{action:'activate'}|{action:'edit-text';value:string},documentId:string,contentSink?:ContentSink):Promise<ResponseWidget[]>{
  const port=syncPorts.get(documentId);
  if(!port||taskPorts.has(documentId)||widgetBusy(port))return Promise.reject(Error('Link the original ChatGPT reply and wait until generation finishes.'));
  return new Promise((resolve,reject)=>{

@@ -32,3 +32,10 @@ test('measure exact widget text ranges alongside prose and omit clipped controls
  mirror.parentElement.scrollHeight=36;dropdown.scrollWidth=80;
  assert.deepEqual(painter.read(view).runs.map(run=>run.element),[prose]);
 });
+
+test('date ink respects the browser locale and keeps the selected calendar day',()=>{
+ const date=new Date('2027-01-02T00:00:00Z'),field={type:'date',valueAsDate:date,matches:()=>false};
+ assert.equal(widgetDisplayText(field),date.toLocaleDateString(undefined,{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}));
+ field.matches=()=>true;
+ assert.equal(widgetDisplayText(field),'');
+});

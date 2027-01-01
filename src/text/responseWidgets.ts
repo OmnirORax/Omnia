@@ -5,7 +5,7 @@ type Option={label:string;value:string;selected:boolean;disabled:boolean};
 export type ResponseWidget=WidgetBase&(
  {kind:'choice';variant:'checkbox'|'radio'|'switch';checked:boolean|'mixed'}|
  {kind:'slider';min:number;max:number;value:number;step?:number;valueText?:string}|
- {kind:'dropdown';value:string;options:Option[];optionsKnown:boolean}|
+ {kind:'dropdown';multiple?:true;value:string;options:Option[];optionsKnown:boolean}|
  {kind:'action';tooltip?:string;variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
  {kind:'input';readOnly?:boolean;variant:'text'|'textarea'|'number'|'password'|'search'|'email'|'url'|'tel'|'date'|'time'|'datetime-local'|'month'|'week';value:string;placeholder:string;required:boolean;invalid:boolean;min?:string;max?:string;step?:string}
 );
@@ -28,7 +28,7 @@ export function parseResponseWidget(destination:string,title:string):ResponseWid
    return {...base,kind:'slider',min:w.min,max:w.max,value:w.value,...(w.step!==undefined?{step:w.step}:{}),...(w.valueText!==undefined?{valueText:w.valueText}:{})};
   if(w.kind==='dropdown'&&short(w.value)&&typeof w.optionsKnown==='boolean'&&Array.isArray(w.options)&&w.options.length<=40&&
    w.options.every((o:Option)=>o&&short(o.label)&&short(o.value)&&typeof o.selected==='boolean'&&typeof o.disabled==='boolean'))
-   return {...base,kind:'dropdown',value:w.value,options:w.options.map((o:Option)=>({label:o.label,value:o.value,selected:o.selected,disabled:o.disabled})),optionsKnown:w.optionsKnown};
+   return {...base,kind:'dropdown',...(w.multiple===true?{multiple:true as const}:{}),value:w.value,options:w.options.map((o:Option)=>({label:o.label,value:o.value,selected:o.selected,disabled:o.disabled})),optionsKnown:w.optionsKnown};
   if(w.kind==='action'&&['button','disclosure','tab','toggle'].includes(w.variant)&&typeof w.busy==='boolean'&&
    (w.selected===undefined||typeof w.selected==='boolean'))
    return {...base,kind:'action',...(short(w.tooltip)&&w.tooltip?{tooltip:w.tooltip}:{}),variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
@@ -115,7 +115,12 @@ export function responseWidgetContentChange(source:string,before:string,after:st
 // Browser-owned editors retain the caret, selection, masked secrets and localized date parts.
 export function widgetDisplayText(field:HTMLInputElement|HTMLTextAreaElement){
  if(field.type==='button')return field.value;
- if(field.matches(':focus')||['date','time','datetime-local','month','week'].includes(field.type))return '';
+ if(field.matches(':focus'))return '';
+ if(field.type==='date'){
+  const date=(field as HTMLInputElement).valueAsDate;
+  return date?date.toLocaleDateString(undefined,{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}):'';
+ }
+ if(['time','datetime-local','month','week'].includes(field.type))return '';
  if(field.type==='password')return field.value?'':field.placeholder;
  return field.value||field.placeholder;
 }

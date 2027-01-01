@@ -233,7 +233,7 @@ class DocumentResponseWidget extends WidgetType {
   if(interactive){span.contentEditable='false';span.dataset.inputOwner='';span.dataset.uiControl='';}
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
-  if(w.kind==='action'||w.kind==='input'){
+  if(w.kind==='action'||w.kind==='input'||w.kind==='dropdown'&&w.multiple){
    const status=widgetInk();status.setAttribute('aria-live','polite');
    let pending=false,releaseRefresh:(()=>void)|undefined;
    const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
@@ -250,7 +250,22 @@ class DocumentResponseWidget extends WidgetType {
     }catch(error){status.textContent=' · failed';span.title=reportWidgetError(view,w.id,action,error);return false;}
     finally{pending=false;release();}
    };
-   if(w.kind==='action'){
+   if(w.kind==='dropdown'){
+    const group=document.createElement('span');group.style.display='inline-grid';
+    group.setAttribute('role','group');group.setAttribute('aria-label',w.label);
+    for(const option of w.options){
+     const item=document.createElement('button');item.type='button';item.disabled=w.disabled||option.disabled;
+     item.setAttribute('aria-pressed',String(option.selected));item.style.textAlign='start';
+     item.append(widgetLabel((option.selected?'✓ ':'')+option.label));
+     item.addEventListener('mousedown',event=>event.stopPropagation());
+     item.addEventListener('click',event=>{
+      event.stopPropagation();
+      void run('choose-option',()=>chooseBuilderWidgetOption(w.id,option.value,builderDocumentId(view),!option.selected));
+     });
+     group.append(item);
+    }
+    span.append(group,status);
+   }else if(w.kind==='action'){
     const button=document.createElement('button');button.type='button';button.disabled=w.disabled||w.busy;
     button.className='document-widget-action';button.style.cssText='font:inherit;color:inherit;border:1px solid currentColor;border-radius:0.35em;padding:0.12em 0.45em;background:transparent;cursor:pointer;opacity:'+(button.disabled?'0.5':'1');
     if(w.variant==='tab'){button.setAttribute('role','tab');button.setAttribute('aria-selected',String(w.selected));}

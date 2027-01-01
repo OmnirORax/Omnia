@@ -1767,6 +1767,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   ];
   const effectiveBindings=documentHistoryBindings(bindings,direction=>{travelGlobalHistory(direction);});
   const shortcutMap=new Compartment();
+  // Keep prose ink inside formatting and outside replacement widgets, whose glyphs enroll independently.
+  const documentInk=Prec.high(documentPalette);
   const documentEditing=[
     history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
@@ -1796,7 +1798,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   ]));
   function createDraftState(){
     return EditorState.create({doc:draftHint?'Prompt...':'',extensions:[
-      ...documentEditing,documentTablePresentation(read),glyphField,documentPalette,
+      ...documentEditing,documentTablePresentation(read),glyphField,documentInk,
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftShortcuts.of(draftBindings()),
       EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
@@ -1829,7 +1831,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
-    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentPalette,
+    ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentInk,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
     EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),

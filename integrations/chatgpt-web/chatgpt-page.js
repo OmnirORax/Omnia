@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v55';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v56';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1008,9 +1008,13 @@
    const row=rows.find(item=>item.option.value===message.value);
    if(!row||row.option.disabled)return fail('The requested dropdown option is unavailable.');
    if(native){
-    if(!row.option.selected){
-     const setter=typeof HTMLSelectElement!=='undefined'&&Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set;
-     if(setter)setter.call(entry.node,row.option.value);else entry.node.value=row.option.value;
+    if(before.multiple&&typeof message.checked!=='boolean')return fail('Missing option selection state.');
+    if(before.multiple?row.option.selected!==message.checked:!row.option.selected){
+     if(before.multiple)row.node.selected=message.checked;
+     else{
+      const setter=typeof HTMLSelectElement!=='undefined'&&Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set;
+      if(setter)setter.call(entry.node,row.option.value);else entry.node.value=row.option.value;
+     }
      entry.node.dispatchEvent(new Event('input',{bubbles:true}));entry.node.dispatchEvent(new Event('change',{bubbles:true}));
     }
    }else if(before.value!==row.option.label){
@@ -1022,7 +1026,9 @@
    let confirmations=0;
    for(let i=0;i<16&&stillCurrent();i++){
     const current=liveWidgetState(id,entry);
-    const correct=current?.kind==='dropdown'&&current.value===row.option.label;
+    const correct=current?.kind==='dropdown'&&(before.multiple?
+     current.multiple&&current.options.find(option=>option.value===message.value)?.selected===message.checked:
+     current.value===row.option.label);
     confirmations=correct?confirmations+1:0;
     if(confirmations>=2){
      const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
@@ -1158,13 +1164,17 @@
    return {min,max,value,...(step!==undefined&&step>0?{step}:{}),...(node.getAttribute('aria-valuetext')?{valueText:widgetString(node.getAttribute('aria-valuetext'))}:{})};
   }},
   {kind:'dropdown',selector:popupWidgetSelector+',select,[role="combobox"],button[aria-haspopup="listbox"]',read(node){
-   if(node.multiple||node.getAttribute('aria-multiselectable')==='true'||node.matches('input,textarea,[contenteditable="true"]'))return;
-   const native=node.tagName==='SELECT';
+   const native=node.tagName==='SELECT',multiple=native&&node.multiple;
+   if(!native&&node.getAttribute('aria-multiselectable')==='true'||node.matches('input,textarea,[contenteditable="true"]'))return;
    const options=[...node.querySelectorAll(native?'option':'[role="option"]')].filter(option=>native||visible(option)).slice(0,40).map(option=>({
     label:widgetString(option.textContent),value:widgetString(option.value??option.getAttribute('value')??option.getAttribute('data-value')??option.textContent),
     selected:typeof option.selected==='boolean'?option.selected:option.getAttribute('aria-selected')==='true'||option.getAttribute('selected')!==null,
     disabled:option.disabled===true||option.getAttribute('disabled')!==null||option.getAttribute('aria-disabled')==='true'
    }));
+   if(multiple){
+    if(!options.length||node.querySelectorAll('option').length>40||new Set(options.map(o=>o.value)).size!==options.length)return;
+    return {multiple:true,value:widgetString(options.filter(o=>o.selected).map(o=>o.label).join(', ')),options,optionsKnown:true};
+   }
    const selected=options.find(option=>option.selected)||(native?options.find(option=>option.value===node.value):undefined);
    const value=widgetString(selected?.label??(native?node.value:node.getAttribute('aria-valuetext')||node.textContent));
    return {value,options,optionsKnown:native&&node.querySelectorAll('option').length<=40};
@@ -1434,7 +1444,7 @@
   if(!view||!result.accepted||widgetActionRunning)return result;
   const changed=result.states?.some(state=>{
    const prev=view.states.get(state.id);
-   return !prev||prev.value!==state.value||prev.checked!==state.checked||prev.selected!==state.selected||prev.label!==state.label;
+   return !prev||state.multiple&&state.options.some((option,i)=>option.selected!==prev.options?.[i]?.selected)||prev.value!==state.value||prev.checked!==state.checked||prev.selected!==state.selected||prev.label!==state.label;
   });
   if(!force&&!view.dirty&&!changed)return result;
   if(view.roots.some(root=>!root.isConnected||!sandboxAttached(root)))return result;

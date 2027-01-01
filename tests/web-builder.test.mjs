@@ -3139,3 +3139,25 @@ test('older mounted playground actions remain available after 300 later control 
  };
  await pageFixture({fields:[new FixtureTextarea()],prior,widgets,manualMode:'import',importScope:'all'});
 });
+
+test('multi-select exposes separate options and changes only the requested selection',async()=>{
+ const options=['Red','Green','Blue'].map((name,i)=>{
+  const item=new FixtureNode('option',{value:name.toLowerCase()});item.innerText=name;item.selected=i===0;return item;
+ });
+ const select=new FixtureNode('select',{'aria-label':'Colors'},options);select.multiple=true;
+ const root=new FixtureNode('div',{},[select]),events=[];select.onDispatch=e=>events.push(e.type);
+ const context={location:{pathname:'/c/test'},chrome:{runtime:{onMessage:{addListener(){}}}},document:{querySelectorAll:s=>root.querySelectorAll(s)},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,Event,setTimeout,clearTimeout};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'globalThis.controlsTest={replyContentText,rememberReplyWidgets,activateResponseWidget,link:()=>{sync={id:"link",path:"/c/test"};}};})();'),context);
+ const api=context.controlsTest;api.link();
+ const text=api.replyContentText(root),[id]=responseWidgetIds(text);assert.ok(id,text);
+ api.rememberReplyWidgets({id:'job'},text,[root]);
+ const action={binding:'link',path:'/c/test',widgetId:id,action:'choose-option',value:'green'};
+ for(const checked of [true,true,false]){
+  const result=await api.activateResponseWidget({...action,checked});
+  assert.equal(result.accepted,true,result.error);
+  const state=result.states[0],parsed=parseResponseWidget('omnium-widget:'+id,'omnium-widget:'+encodeURIComponent(JSON.stringify(state)));
+  assert.equal(parsed.multiple,true);
+  assert.deepEqual(parsed.options.map(o=>o.selected),[true,checked,false]);
+ }
+ assert.deepEqual(events,['input','change','input','change']);
+});
