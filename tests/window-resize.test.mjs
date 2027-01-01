@@ -216,11 +216,24 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });
 
-test('window pulse uses the configured peak and full cycle frequency, including off',async()=>{
+test('window pulse fades continuously and preserves preview phase when retuned',async()=>{
  const {pulseWindow,validWindowPulse}=await import('../src/properties/windowPulse.ts');
- const surface={animate:(frames,timing)=>[frames[1].filter,timing.duration]};
- assert.deepEqual(pulseWindow(surface),['brightness(1.75)',400]);
- assert.deepEqual(pulseWindow(surface,{strength:150,speed:.5}),['brightness(2.5)',1000]);
- assert.equal(pulseWindow(surface,{strength:0,speed:1}),undefined);
+ let frames,cancelled=false;
+ const surface={animate(keys,timing){
+  frames=keys;
+  assert.equal(timing.duration,1000);
+  assert.equal(timing.iterations,Infinity);
+  assert.equal(timing.easing,'linear');
+  return {effect:{getKeyframes:()=>frames,setKeyframes:keys=>{frames=keys;}},
+   updatePlaybackRate(n){this.playbackRate=n;},cancel(){cancelled=true;}};
+ }};
+ const pulse=pulseWindow(surface);
+ assert.deepEqual(frames,[{opacity:1},{opacity:.4},{opacity:1}]);
+ assert.equal(pulse.playbackRate,1.25);
+ assert.equal(pulseWindow(surface,{strength:200,speed:.5},pulse),pulse);
+ assert.deepEqual(frames,[{opacity:1},{opacity:.2},{opacity:1}]);
+ assert.equal(pulse.playbackRate,.5);
+ assert.equal(pulseWindow(surface,{strength:0,speed:1},pulse),undefined);
+ assert.equal(cancelled,true);
  assert.equal(validWindowPulse({strength:40,speed:0}),false);
 });

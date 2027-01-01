@@ -175,10 +175,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
           world.settings??={latticeScale:1,names:'expanded'};
           world.settings.windowPulse={...(world.settings.windowPulse??defaultWindowPulse),[key]:n};
         }),{step,preferenceId:'windows:pulse:'+key,preview:n=>{
-          const phase=sample?.currentTime;
-          sample?.cancel();
-          sample=n===undefined?undefined:pulseWindow(view.root,{...read(),[key]:n});
-          if(sample&&typeof phase==='number')sample.currentTime=phase;
+          if(n===undefined){sample?.cancel();sample=undefined;return;}
+          sample=pulseWindow(view.root,{...read(),[key]:n},sample);
         }});
       }
     }
