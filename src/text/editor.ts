@@ -1592,7 +1592,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!data)throw Error('Could not prepare attachment '+file.name+' for Builder upload.');
         return {name:file.name,data};
       }));
-      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},jobId=>{transcript.submit(jobId);submitted=true;captureSubmitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');if(draftText()===draft)clearDraft();attachments=[];renderAttachments();},text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
+      const reply=await sendBuilder(prompt,controller.signal,message=>{if(view.root.isConnected&&!showBuilderDiagnostic(message))feedback(message);},jobId=>{
+        submitted=true;captureSubmitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');
+        try{transcript.submit(jobId);}
+        catch(error){throw Error('ChatGPT already received the prompt. Check the paired tab before retrying. '+(error instanceof Error?error.message:String(error)));}
+        if(draftText()===draft)clearDraft();attachments=[];renderAttachments();
+      },text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
          if(!view.root.isConnected)return;
          if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
          else if(event.type==='activity-tree'){presentBuilderActivityTree(event.tree,event.label,'outbound');recordBuilderDiagnostic('APP native activity tree received; label='+event.label+'; source=omnium');}

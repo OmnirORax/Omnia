@@ -527,7 +527,9 @@ class TableWidget extends WidgetType {
 export function documentTablePresentation(read:()=>World){
   let world:World|undefined;
   let nodes=new Map<string,Structure>(),assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
-  let cache=new Map<number,{from:number;to:number;html?:string}>();
+  // A transaction filter can evaluate a candidate state without committing
+  // it. Only map table offsets owned by this transaction's starting state.
+  type TableCache=Map<number,{readonly from:number;readonly to:number;readonly html?:string}>;
   const getWorld=():World=>{
     if(world===undefined){world=read();nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
     return world!;
@@ -543,40 +545,41 @@ export function documentTablePresentation(read:()=>World){
       return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
     },0,true);
   };
-  const scan=(state:import('@codemirror/state').EditorState,from=0,to=state.doc.length)=>{
+  const scan=(cache:TableCache,state:import('@codemirror/state').EditorState,from=0,to=state.doc.length)=>{
     syntaxTree(state).iterate({from,to,enter:node=>{
       if(node.name!=='Table'||node.to<=node.from)return;
       for(const [key,entry] of cache)if(key!==node.from&&entry.from<node.to&&node.from<entry.to)cache.delete(key);
-      const cached=cache.get(node.from);
-      if(cached?.to===node.to){
-        if(cached.html===undefined&&!editing(state,node.from,node.to))cached.html=render(state,node.from,node.to);
-        return false;
-      }
-      const entry:{from:number;to:number;html?:string}={from:node.from,to:node.to};
-      if(!editing(state,node.from,node.to))entry.html=render(state,node.from,node.to);
-      cache.set(node.from,entry);
+      if(cache.get(node.from)?.to!==node.to)cache.set(node.from,{from:node.from,to:node.to});
       return false;
     }});
   };
-  const renderMissing=(state:import('@codemirror/state').EditorState)=>{
-    for(const entry of cache.values())if(entry.html===undefined&&!editing(state,entry.from,entry.to))entry.html=render(state,entry.from,entry.to);
-  };
-  const decorations=(state:import('@codemirror/state').EditorState)=>{
+  const present=(state:import('@codemirror/state').EditorState,cache:TableCache,shared=false)=>{
     const ranges:import('@codemirror/state').Range<Decoration>[]=[];
-    for(const entry of cache.values())if(entry.html!==undefined&&!editing(state,entry.from,entry.to)&&!documentRangeIsCollapsed(state,entry.from,entry.to))
-      ranges.push(Decoration.replace({widget:new TableWidget(entry.from,entry.html),block:true}).range(entry.from,entry.to));
-    return Decoration.set(ranges,true);
+    for(const entry of cache.values()){
+      const {from,to,html}=entry;
+      if(editing(state,from,to))continue;
+      const rendered=html??render(state,from,to);
+      if(html===undefined){
+        if(shared){cache=new Map(cache);shared=false;}
+        cache.set(from,{from,to,html:rendered});
+      }
+      if(!documentRangeIsCollapsed(state,entry.from,entry.to))
+        ranges.push(Decoration.replace({widget:new TableWidget(from,rendered),block:true}).range(from,to));
+    }
+    return {cache,decorations:Decoration.set(ranges,true)};
   };
-  const field=StateField.define<DecorationSet>({
+  const field=StateField.define<{cache:TableCache;decorations:DecorationSet}>({
     create(state){
-      scan(state);renderMissing(state);return decorations(state);
+      const cache:TableCache=new Map();
+      scan(cache,state);return present(state,cache);
     },
     update(value,tr){
       const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)),collapseChanged=tr.effects.some(effect=>effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed)),syntaxChanged=syntaxTree(tr.startState)!==syntaxTree(tr.state);
+      let cache=value.cache;
       if(refresh){
-        world=undefined;nodes.clear();assets.clear();cache.clear();scan(tr.state);
+        world=undefined;nodes.clear();assets.clear();cache=new Map();scan(cache,tr.state);
       }else if(tr.docChanged){
-        const next=new Map<number,{from:number;to:number;html?:string}>();
+        const next:TableCache=new Map();
         for(const entry of cache.values()){
           if(tr.changes.touchesRange(entry.from,entry.to))continue;
           const from=tr.changes.mapPos(entry.from,1),to=tr.changes.mapPos(entry.to,-1);
@@ -586,14 +589,14 @@ export function documentTablePresentation(read:()=>World){
         tr.changes.iterChangedRanges((_fromA,_toA,fromB,toB)=>{
           const doc=tr.state.doc,start=doc.lineAt(Math.min(fromB,doc.length)),end=doc.lineAt(Math.min(toB,doc.length));
           const scanFrom=start.number>1?doc.line(start.number-1).from:start.from;
-          scan(tr.state,scanFrom,Math.min(doc.length,end.to+2));
+          scan(cache,tr.state,scanFrom,Math.min(doc.length,end.to+2));
         });
-      }else if(syntaxChanged)scan(tr.state);
-      if(refresh||collapseChanged||tr.docChanged||tr.selection!==tr.startState.selection||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
+      }else if(syntaxChanged){cache=new Map(cache);scan(cache,tr.state);}
+      if(refresh||collapseChanged||tr.docChanged||tr.selection!==tr.startState.selection||syntaxChanged)return present(tr.state,cache,cache===value.cache);
       return value;
     }
   });
-  return [field,EditorView.decorations.from(field)];
+  return [field,EditorView.decorations.from(field,value=>value.decorations)];
 }
 
 export function documentPresentation(read: () => World) {
