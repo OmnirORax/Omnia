@@ -900,7 +900,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     await addAttachmentFiles(files);
   };
 
-  composer.append(attach,picker,draftHost,send,nativeStopButton,builderButton,builderImportRoot,builderTabRoot);
+  // Keep the draft and send action together when the history controls need another line.
+  const promptRow=document.createElement('div');promptRow.className='document-prompt-row';
+  const historyRow=document.createElement('div');historyRow.className='document-history-row';
+  promptRow.append(attach,picker,draftHost,send);
+  historyRow.append(builderImportRoot,builderTabRoot);
+  composer.append(promptRow,historyRow);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -1076,7 +1081,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}syncPairedTabTitle();};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(modeButton,messageCollapseToggle,builderUsage,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
+  controls.replaceChildren(modeButton,messageCollapseToggle,builderUsage,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,nativeStopButton,builderButton);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
@@ -1089,7 +1094,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   diagnosticTab.className='document-diagnostics-tab';
   diagnosticHeading.replaceWith(diagnosticTab);
   diagnosticTab.append(diagnosticHeading,builderDiagnosticsActions);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,builderImportRoot,builderTabRoot]};
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,historyRow]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){

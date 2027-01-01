@@ -325,7 +325,12 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 :root[data-window-pointer-bypass] [data-registered-window],
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
 
-.document-chat-composer { align-items:stretch; gap:8px; padding:8px 10px; }
+.document-chat-composer { flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; }
+.document-prompt-row, .document-history-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.document-prompt-row { flex:1 1 calc(8ch + 84px); }
+.document-history-row { margin-left:auto; max-width:100%; }
+.document-history-row > span:first-child { display:flex; align-items:center; min-width:0; flex-wrap:wrap; }
+.document-history-row > .omnium-dropdown { flex:none; }
 .document-chat-composer .document-chat-draft:has(.cm-editor) { flex:1; min-width:0; min-height:0; border:1px solid transparent; border-radius:4px; padding:2px 4px; box-sizing:border-box; min-height:30px; display:flex; flex-direction:column; justify-content:center; box-shadow:var(--visual-text-border-shadow,none) !important; }
 .document-chat-draft .cm-editor { max-height:25vh; }
 .document-chat-draft .cm-content { padding-block:0; }
