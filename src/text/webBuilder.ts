@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v60';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v61';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -336,7 +336,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
      return;
     }
     if(event.type==='history-check-result'){
-     if(ready&&typeof event.message==='string')onEvent({type:'history-check-result',message:event.message.slice(0,200)});
+     if(ready&&typeof event.message==='string')onEvent({type:'history-check-result',message:event.message.slice(0,768)});
      return;
     }
     if(event.type==='history-import'){

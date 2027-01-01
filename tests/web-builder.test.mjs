@@ -1763,7 +1763,7 @@ test('worker relays exactly one manual prompt, excludes other tabs/conversations
    if(message.type==='omnium-sync-stop')activePageBinding=undefined;
    return {accepted:true};
   }},
-  scripting:{executeScript:async({target,files})=>{assert.equal(target.tabId,2);assert.equal(target.frameIds[0],0);assert.equal(files[0],'chatgpt-page.js');injections++;if(injectionFails)throw Error('Script unavailable');receiver=true;}},
+  scripting:{executeScript:async({target,files})=>{assert.equal(target.tabId,2);assert.equal(target.frameIds[0],0);assert.equal(files.join(','),'history-timing.js,chatgpt-page.js');injections++;if(injectionFails)throw Error('Script unavailable');receiver=true;}},
   runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
  }});
  // Loaded tabs with no live receiver must remain hollow. Retry recovery
@@ -3239,7 +3239,7 @@ test('direct history check counts only linked inert JSON on the selected branch 
   const script=new FixtureNode('script',{type:mode==='executable'?'text/javascript':'application/json',...(mode==='external'?{src:'/external'}:{})});
   script.innerText=JSON.stringify({wrapper:[{conversation_id:mode==='other'?'different':'test',current_node:'last',mapping}]});
   let calls=0;
-  const historyCheck={fetch(){calls++;},__omniumHistoryTiming:()=> 'timing sample'};
+  const historyCheck={fetch(){calls++;},__omniumHistoryTiming:()=>({report:'timing sample'})};
   const result=await pageFixture({fields:[new FixtureTextarea()],prior:mode==='absent'?[]:[script],historyCheck,manualMode:'import',importScope:'live'});
   assert.equal(calls,0);
   assert.doesNotMatch(JSON.stringify(result),/private text|sensitive|https:/);
@@ -3259,7 +3259,44 @@ test('early history timing preserves counts after buffer eviction without leakin
   setTimeout(callback,delay){assert.equal(delay,30000);stop=callback;}};
  runInNewContext(source,context);
  observe({getEntries:()=>entries});full();stop();assert.ok(disconnected);
- assert.equal(context.__omniumHistoryTiming(),'fetch/exact/query/other 1/0/0/0 · load 4/1/1/1 · buffer full');
+ const sample=context.__omniumHistoryTiming();
+ assert.ok(sample.report.startsWith('fetch/exact/query/other 1/0/0/0 · load 4/1/1/1 · buffer full'));
+ assert.match(sample.report,/:chat\/messages/);
+ assert.doesNotMatch(JSON.stringify(sample),/abc|hidden|secret|https:/);
+ assert.equal(sample.route,undefined);
  context.location.pathname='/c/xyz';
- assert.match(context.__omniumHistoryTiming(),/load n\/a/);
+ assert.match(context.__omniumHistoryTiming().report,/load n\/a/);
+});
+
+test('explicit history check reads one previously successful same-chat history route and never retries denial',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',url=origin+'/backend-api/f/conversation/test';
+ for(const mode of ['branch','denied','paged','wrong','auxiliary','changed']){
+  const entries=[url+'/metadata',url+'/secret-path',url+'?sensitive=value',url+'-other',url.replace('chatgpt.com','other.example')];
+  if(mode!=='auxiliary')entries.push(url);
+  let observe;
+  const context={location:{origin,pathname:'/c/test'},URL,performance:{getEntriesByType:()=>[],addEventListener(){}},
+   PerformanceObserver:class{constructor(cb){observe=cb;}observe(){}},setTimeout(){}};
+  runInNewContext(source,context);
+  observe({getEntries:()=>entries.map(name=>({name,responseStatus:200,decodedBodySize:2048,initiatorType:'fetch'}))});
+  if(mode==='changed')context.location.pathname='/c/changed';
+  const calls=[];
+  const historyCheck={__omniumHistoryTiming:context.__omniumHistoryTiming,AbortSignal,TextDecoder,fetch:async(name,init)=>{
+   calls.push({name,init});
+   if(mode==='denied')return new Response('private text',{status:401});
+   if(mode==='paged')return Response.json({turns:['private text'],has_more:true});
+   return Response.json({conversation_id:mode==='wrong'?'other':'test',current_node:'u',mapping:{
+    root:{parent:null},u:{parent:'root',message:{author:{role:'user'},content:{parts:['private text']}}}}});
+  }};
+  const result=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+  assert.equal(calls.length,['auxiliary','changed'].includes(mode)?0:1);
+  if(calls.length){
+   assert.equal(calls[0].name,url);
+   assert.equal(calls[0].init.method,'GET');assert.equal(calls[0].init.redirect,'error');
+   assert.equal(calls[0].init.mode,'same-origin');assert.equal(calls[0].init.headers,undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(result),/secret-path|sensitive|private text|https:|conversation\/test/);
+  if(mode!=='changed')assert.match(result.message,/:chat\/metadata 200 2KiB/);
+  assert.match(result.message,({branch:/root reached/,denied:/HTTP 401/,paged:/1 turns · more pages/,wrong:/unsupported response/,auxiliary:/no eligible read/,changed:/no eligible read/})[mode]);
+ }
 });

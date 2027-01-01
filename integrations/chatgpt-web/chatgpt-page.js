@@ -1,9 +1,9 @@
-// Operate only the visible public ChatGPT interface, never cookies or private endpoints.
+// Use the linked UI for actions. The explicit history check can also read a verified history resource.
 (()=>{
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v60';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v61';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3365,11 +3365,42 @@
   }
   return 'root reached · '+users+' prompts · '+answers+' replies · '+other+' other nodes';
  }
+ // Only the explicit check may repeat one observed history read. Never
+ // synthesize authorization headers, follow redirects or retry a denial.
+ async function checkObservedHistory(route,id,current){
+  if(!route)return 'no eligible read';
+  const signal=AbortSignal.timeout(10000);
+  try{
+   const url=new URL('/'+route.replace(':chat',id),location.origin);
+   if(!current()||url.origin!==location.origin)return 'link changed';
+   const response=await fetch(url.href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal});
+   if(!current())return 'link changed';
+   if(!response.ok)return 'HTTP '+response.status;
+   if(!response.headers.get('content-type')?.includes('application/json')||!response.body)return 'non-JSON response';
+   const reader=response.body.getReader(),decoder=new TextDecoder();
+   let size=0,json='';
+   for(;;){
+    const {value,done}=await reader.read();
+    if(done)break;
+    size+=value.byteLength;
+    if(!current()||size>16*1024*1024){await reader.cancel();return current()?'over 16 MiB limit':'link changed';}
+    json+=decoder.decode(value,{stream:true});
+   }
+   if(!current())return 'link changed';
+   const data=JSON.parse(json+decoder.decode());
+   const summary=summarizeHistorySource(data?.conversation??data,id);
+   if(summary!=='unsupported response')return summary;
+   for(const key of ['turns','messages','items']){
+    if(Array.isArray(data?.[key]))return 'HTTP 200 · '+data[key].length+' '+key+' · '+(data.has_more===true?'more pages':'coverage unknown');
+   }
+   return 'HTTP 200 · unsupported response';
+  }catch{return signal.aborted?'timed out':'read failed';}
+ }
  async function checkHistorySource(binding,path){
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
-  const timing=globalThis.__omniumHistoryTiming?.()||'timing unavailable';
+  const source=globalThis.__omniumHistoryTiming?.(),timing=source?.report||'timing unavailable';
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
   const scripts=document.querySelectorAll('script[type="application/json"]:not([src])');
   let budget=4*1024*1024,remaining=10000,checked=0,limited=false;
@@ -3396,7 +3427,8 @@
    }
    if(limited)break;
   }
-  return 'no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+timing;
+  const direct=await checkObservedHistory(source?.route,id,current);
+  return 'direct '+direct+' · no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+timing;
  }
  function conversationScroller(){
   const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];

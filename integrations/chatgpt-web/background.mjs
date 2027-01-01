@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v60';
+const BRIDGE_REVISION='shared-turn-session-20270101-v61';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -154,7 +154,7 @@ async function ensurePageBridge(tabId){
    lastRecovery.set(tabId,Date.now());
    const current=await pairing(),target=await chrome.tabs.get(tabId);
    if(!authorizedTarget(tabId,current)||!conversationPath(target.url)||target.status!=='complete')throw Error('ChatGPT pairing changed before page recovery.');
-   await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:['chatgpt-page.js']});
+   await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:['history-timing.js','chatgpt-page.js']});
    return probePage(tabId);
   }
  })();
@@ -324,7 +324,7 @@ function connectSync(port){
    const path=link.path;
    try{
     const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-history-check',binding:link.id,path},{frameId:0});
-    if(currentBinding(link))result(link.path===path&&typeof reply?.message==='string'?reply.message.slice(0,200):'check unavailable');
+    if(currentBinding(link))result(link.path===path&&typeof reply?.message==='string'?reply.message.slice(0,768):'check unavailable');
    }catch{if(currentBinding(link))result('check unavailable');}
    return;
   }
