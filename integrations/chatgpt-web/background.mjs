@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v84';
+const BRIDGE_REVISION='shared-turn-session-20270101-v85';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -61,7 +61,10 @@ const linkedTab=id=>allLinks().find(link=>link.target===id||link.source===id);
 const documentIdOf=message=>typeof message.documentId==='string'&&message.documentId.length<=2000?message.documentId:'';
 const assignmentKey=(source,documentId)=>'builder-document-target:'+docKey(source,documentId);
 const saveAssignment=async({source,documentId,target,path})=>{if(documentId)await chrome.storage.local.set({[assignmentKey(source,documentId)]:{target,path}});};
-async function resolveDestination(sender,documentId,chooseCurrent=false,selectedTarget){
+// Reconnect a document by saved chat identity only. A send cannot independently
+// switch tabs, and a temporary root has no identity to recover elsewhere.
+const savedChatId=path=>/^\/(?:g\/[^/]+\/)?c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
+async function resolveDestination(sender,documentId,restoring=false,selectedTarget){
  const source=sender?.tab?.id;
  if(!isPairedSource(sender,{source}))throw Error('Invalid Omnium document source.');
  const existing=linkedDocument(source,documentId);
@@ -75,11 +78,27 @@ async function resolveDestination(sender,documentId,chooseCurrent=false,selected
   const key=assignmentKey(source,documentId),saved=(await chrome.storage.local.get(key))[key];
   if(saved&&Number.isInteger(saved.target)){
    const tab=await chrome.tabs.get(saved.target).catch(()=>undefined);
-   const path=conversationPath(tab?.url);
    const disabled=await chrome.storage.local.get(['builder-disabled:'+source,'builder-disabled:'+saved.target]);
    if(disabled['builder-disabled:'+source]||disabled['builder-disabled:'+saved.target])throw Error('Pairing was disabled. Enable the intended tabs again.');
-   if(!path||(path!==saved.path&&saved.path!=='/'))throw Error('The saved ChatGPT conversation is unavailable. Unlink and explicitly link the intended tab again.');
-   return {source,target:saved.target,path};
+   const sameProfile=item=>item&&Boolean(item.incognito)===Boolean(sender.tab.incognito);
+   const path=sameProfile(tab)?conversationPath(tab.url):undefined;
+   if(path&&(path===saved.path||saved.path==='/'))return {source,target:saved.target,path};
+   const id=savedChatId(saved.path);
+   if(restoring&&id){
+    const matches=item=>sameProfile(item)&&savedChatId(conversationPath(item.url))===id;
+    if(matches(tab))return {source,target:saved.target,path};
+    if(sameProfile(tab)&&tab.status==='loading'&&(!tab.url||tab.url==='about:blank'||isChatGPT(tab.url))&&
+       (!tab.pendingUrl||savedChatId(conversationPath(tab.pendingUrl))===id)){
+     const ready=await readyChatGPTTab(saved.target,15000,true);
+     if(matches(ready.tab))return {source,target:saved.target,path:ready.path};
+    }
+    const candidates=(await chrome.tabs.query({url:'https://chatgpt.com/*'})).filter(matches);
+    if(candidates.length===1){
+     const candidate=candidates[0],key='builder-disabled:'+candidate.id;
+     if(!(await chrome.storage.local.get(key))[key])return {source,target:candidate.id,path:conversationPath(candidate.url)};
+    }
+   }
+   throw Error('The saved ChatGPT conversation is unavailable. Right-click the link icon and select the intended ChatGPT tab.');
   }
  }
  const pair=await pairing();
@@ -360,7 +379,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v84')];
+       const info=window[Symbol.for('omnium.original.history.v85')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -518,7 +537,7 @@ function connectSync(port){
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
   try{
-   const documentId=documentIdOf(message),destination=await resolveDestination(port.sender,documentId,message.chooseCurrent===true,message.targetId);
+   const documentId=documentIdOf(message),destination=await resolveDestination(port.sender,documentId,true,message.targetId);
    if(closed)return;
    const {path,tab}=await readyChatGPTTab(destination.target);
    if(closed)return;
@@ -874,7 +893,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v84')];
+   const source=window[Symbol.for('omnium.original.history.v85')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

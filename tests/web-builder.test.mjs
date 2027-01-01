@@ -2554,6 +2554,26 @@ test('two document links and outbound tasks remain isolated across selected Chat
  assert.ok(listed.some(tab=>tab.id===4&&!tab.otherWindow));assert.ok(!listed.some(tab=>tab.id===10));
  assert.ok(listed.some(tab=>tab.id===11&&tab.otherWindow));assert.ok(listed.some(tab=>tab.id===12&&tab.otherWindow));
  assert.ok(!listed.some(tab=>tab.id===13));assert.ok(listed.some(tab=>tab.id===5)&&listed.some(tab=>tab.id===6));
+ // Recover a saved project chat after Chrome changes tab IDs or canonicalizes the URL.
+ const key='builder-document-target:1:restored';
+ const restore=async(target,path)=>{
+  storage[key]={target,path};
+  const link=port(SYNC_PORT_NAME);
+  await link.onMessage.fire({type:'bind',documentId:'restored'});
+  const result=link.messages.at(-1);link.disconnect();return result;
+ };
+ for(const path of ['/c/third','/c/private','/c/absent','/']){
+  assert.equal((await restore(99,path)).type,'error',path);
+ }
+ storage['builder-disabled:11']=true;
+ assert.equal((await restore(99,'/c/another')).type,'error');
+ delete storage['builder-disabled:11'];
+ assert.equal((await restore(99,'/g/project/c/another/')).type,'ready');
+ assert.equal(storage[key].target,11);assert.equal(storage[key].path,'/c/another');
+ assert.equal((await restore(4,'/c/another')).type,'ready');assert.equal(storage[key].target,11);
+ tabs.set(15,{id:15,url:'https://chatgpt.com/',status:'loading',pendingUrl:'https://chatgpt.com/c/restoring'});
+ setTimeout(()=>Object.assign(tabs.get(15),{url:tabs.get(15).pendingUrl,status:'complete'}),10);
+ assert.equal((await restore(15,'/c/restoring')).type,'ready');assert.equal(storage[key].target,15);
 });
 
 test('dropdown options are discovered from the linked popup and selection is confirmed on the original trigger',async()=>{
