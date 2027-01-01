@@ -22,6 +22,8 @@ import {documentWordCounter} from './wordCount.ts';
 import {documentFoldBindings} from './folding.ts';
 import {compactDocumentPaste} from './clipboard.ts';
 import {documentBlockPresentation} from './codeBlockControls.ts';
+import {documentUnderline} from './underline.ts';
+import {documentAutocorrect} from './autocorrect.ts';
 import {documentMathSyntax} from './mathSyntax.ts';
 import {documentMathPresentation} from './mathPresentation.ts';
 import {bindFileDrop} from './attachmentDrop.ts';
@@ -44,7 +46,7 @@ import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import { readPaint } from '../core/appearance.ts';
 import { nativeDocumentTextPaint,setDOMTextPaint } from '../ui/appearance.ts';
-import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
+import { documentBoldStroke } from '../properties/embolden.ts';
 import { isImportedFont } from '../properties/importedFont.ts';
 import { panel, placeDocumentPanel, revealDocumentPanel, scheduleWindowPlacement} from '../ui/panel.ts';
 import { TEXT_CLIPBOARD } from './dom.ts';
@@ -1787,7 +1789,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   const editingBindings: import('@codemirror/view').KeyBinding[] = [
       ...documentFoldBindings,
-      { key:'Mod-b',run:wrap('**') }, { key:'Mod-i',run:wrap('*') },
+      { key:'Mod-b',run:wrap('**') }, { key:'Mod-u',run:wrap('<u>','</u>') }, { key:'Mod-i',run:wrap('*') },
       { key:'Mod-ArrowUp',run:moveLines(-1) }, { key:'Mod-ArrowDown',run:moveLines(1) },
       { key:'Alt-Delete',run:deleteLines }, { key:'Mod-Delete',run:heading(0) },
       ...[1,2,3,4,5,6].map(n => ({ key:`Mod-F${n}`,run:heading(n) })), { key:'Mod-F7',run:chooseHeading },
@@ -1807,15 +1809,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Keep prose ink inside formatting and outside replacement widgets, whose glyphs enroll independently.
   const documentInk=Prec.high(documentPalette);
   const documentEditing=[
-    history(),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
+    history(),documentAutocorrect,compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
-    markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax],addKeymap:false}),
+    markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax,documentUnderline],addKeymap:false}),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
-      { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
+      { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
-      { tag:tags.heading1,fontSize:'calc(1.7em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading2,fontSize:'calc(1.5em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
-      { tag:tags.heading3,fontSize:'calc(1.3em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'calc(1.15em * var(--document-run-bold-scale, 1))',fontWeight:'var(--document-run-bold-weight, bold)' },
+      { tag:tags.heading1,fontSize:'1.7em',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading2,fontSize:'1.5em',fontWeight:'var(--document-run-bold-weight, bold)' },
+      { tag:tags.heading3,fontSize:'1.3em',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'1.15em',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading5,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading6,fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.processingInstruction,color:'var(--document-text-color)',textShadow:'var(--document-text-shadow)' },
     ])),
     EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0'},'.cm-builder-response-actions':{display:'flex',gap:'2px',alignItems:'center'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
@@ -1838,7 +1840,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       ...documentEditing,documentTablePresentation(read),glyphField,documentInk,
       EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
       draftShortcuts.of(draftBindings()),
-      EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true'}),
+      EditorView.contentAttributes.of({'aria-label':'Prompt',spellcheck:'true',autocorrect:'off'}),
       EditorView.domEventHandlers({
         focus:(_event,v)=>{
           if(draftHint&&!v.state.readOnly){draftHint=false;v.dispatch({changes:{from:0,to:v.state.doc.length},annotations:Transaction.addToHistory.of(false)});}
@@ -1871,7 +1873,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     ...documentEditing, documentTablePresentation(read), documentBlockPresentation, documentMathPresentation, documentDisclosure(toggleBuilderProgress), scrollPastEnd(), documentWordCounter(view.setTitleDetail),documentInk,
     shortcutMap.of(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings)))),
 
-    EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true' }),
+    EditorView.contentAttributes.of({ 'aria-label':'Node document',spellcheck:'true',autocorrect:'off' }),
     EditorView.domEventHandlers({
       keydown: event => { event.stopPropagation(); return false; },
       copy:event => copy(event,false), cut:event => copy(event,true),
@@ -1945,9 +1947,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       surface.style.setProperty('--document-math-color',nativeMathColor);
       surface.style.setProperty('--document-math-shadow',nativeMathShadow);
       const singleFace=!!paint.font&&isImportedFont(paint.font);
-      surface.style.setProperty('--document-bold-scale',String(documentBoldScale(paint.embolden,singleFace)));
       surface.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
-      const stroke=documentBoldStroke(paint.embolden);
+      const stroke=documentBoldStroke(paint.embolden,singleFace);
       surface.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
       surface.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
     }
@@ -2014,7 +2015,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,show(){const wasPending=closePending;closePending=false;view.show();if(wasPending){editor?.requestMeasure();refreshAppearance();}},refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
-const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
+const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-u':'Underline','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
 export function documentShortcutCatalog(){
  const custom=Object.entries(DOCUMENT_SHORTCUT_LABELS).map(([key,label])=>({key,run:Object.assign(()=>true,{shortcutLabel:label})}));
  const headings=[1,2,3,4,5,6].map(n=>({key:`Mod-F${n}`,run:Object.assign(()=>true,{shortcutLabel:`Heading ${n}`})}));

@@ -66,3 +66,14 @@ test('checkbox rings and fills, fractional progress and wrapped link dots share 
   assert.equal(sameGlyphMask(layout,read()),false);
  }finally{globalThis.getComputedStyle=old;}
 });
+
+test('wrapped underline uses solid ink on each fragment',()=>{
+ const old=globalThis.getComputedStyle;
+ globalThis.getComputedStyle=()=>({fontSize:'20px'});
+ try{
+  const underline={tagName:'SPAN',classList:{contains:name=>name==='document-underline'},getClientRects:()=>[
+   {left:15,bottom:40,width:100,height:20},{left:10,bottom:60,width:42,height:20}]};
+  const shapes=readDocumentDecorations({querySelectorAll:()=>[underline]},10,20);
+  assert.deepEqual(shapes.map(s=>[s.dots,s.x,s.y,s.width,s.height]),[[false,5,18.7,100,1.3],[false,0,38.7,42,1.3]]);
+ }finally{globalThis.getComputedStyle=old;}
+});

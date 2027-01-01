@@ -28,6 +28,7 @@ const CORE_FEATURE_ACTIONS = [
   {id:'world.navigatorDepthDown',owner:'worldNavigator',scope:'world',held:true,category:'World navigator',label:'Navigator backward (depth +)',defaultKey:'ArrowDown',description:'Move the active world navigator backward, one cell along camera-relative positive Z. Does not move selected knowledge unless explicitly controlling a node.'},
 
   {id:'document.bold',owner:'nodeDocument',scope:'contentEditing',allowTyping:true,category:'Node document',label:'Bold',defaultKey:'Ctrl+B',description:'Toggle bold in the active node document using its native editing transaction.'},
+  {id:'document.underline',owner:'nodeDocument',scope:'contentEditing',allowTyping:true,category:'Node document',label:'Underline',defaultKey:'Ctrl+U',description:'Toggle underline in the active node document using its native editing transaction.'},
   {id:'document.italic',owner:'nodeDocument',scope:'contentEditing',allowTyping:true,category:'Node document',label:'Italic',defaultKey:'Ctrl+I',description:'Toggle italic in the active node document using its native editing transaction.'},
   {id:'document.orderedList',owner:'nodeDocument',scope:'contentEditing',allowTyping:true,category:'Node document',label:'Numbered list',defaultKey:'',description:'Toggle a native numbered list in the active node document.'},
   {id:'document.bulletList',owner:'nodeDocument',scope:'contentEditing',allowTyping:true,category:'Node document',label:'Bullet list',defaultKey:'',description:'Toggle a native bullet list in the active node document.'},

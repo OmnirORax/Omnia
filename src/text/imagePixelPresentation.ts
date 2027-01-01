@@ -37,11 +37,12 @@ export function readDocumentTableBorders(root:ParentNode,left:number,top:number)
 // Keep native hit targets and semantics. Only their visible geometry joins the ink mask.
 export function readDocumentDecorations(root:ParentNode,left:number,top:number){
  const shapes:DocumentPaintShape[]=[];
- for(const element of root.querySelectorAll<HTMLElement>('.document-choice-indicator, .document-response-progress, a.document-external-link:not(.document-file-artifact), a.document-file-inline')){
-  if(element.tagName==='A'){
-   const diameter=Math.max(1,parseFloat(getComputedStyle(element).fontSize)*.1);
+ for(const element of root.querySelectorAll<HTMLElement>('.document-underline, .document-choice-indicator, .document-response-progress, a.document-external-link:not(.document-file-artifact), a.document-file-inline')){
+  const dots=element.tagName==='A';
+  if(dots||element.classList?.contains('document-underline')){
+   const diameter=Math.max(1,parseFloat(getComputedStyle(element).fontSize)*(dots ? .1 : .065));
    for(const rect of element.getClientRects()){
-    if(rect.width>=diameter&&rect.height>0)shapes.push({elements:[element],dots:true,x:rect.left-left,y:rect.bottom-top,width:rect.width,height:diameter});
+    if(rect.width>=(dots?diameter:1)&&rect.height>0)shapes.push({elements:[element],dots,x:rect.left-left,y:rect.bottom-top-(dots?0:diameter),width:rect.width,height:diameter});
    }
    continue;
   }

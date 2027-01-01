@@ -75,7 +75,7 @@ export function areAllDocumentMessagesCollapsed(view:EditorView){
  const collapsed=view.state.field(documentMessageCollapseState,false)??new Set<number>();
  return positions.length>0&&positions.every(position=>collapsed.has(position));
 }
-const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
+const formattingMarker=/^(EmphasisMark|UnderlineMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 
 function documentLink(doc:Text,node:SyntaxNode){
@@ -909,6 +909,8 @@ export function documentPresentation(read: () => World) {
               }
             }
           }
+          if(node.name==='Underline'&&node.to-node.from>7)
+            ranges.push(Decoration.mark({class:'document-underline'}).range(node.from+3,node.to-4));
           if(roleLines.some(line=>node.from>=line.from&&node.to<=line.to)||!formattingMarker.test(node.name)||node.to<=node.from)return;
           const active=selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
           if (!active) {

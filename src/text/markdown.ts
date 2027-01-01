@@ -74,6 +74,13 @@ export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>
     }
    }
    if(source[i]==='\\'&&i+1<end&&/[\\`*_~|]/.test(source[i+1])){html+=literal(plain,i)+wrap('span','\\','',literal(i+1,i+2));i+=2;plain=i;continue;}
+   if(source.startsWith('<u>',i)){
+    const close=find('</u>',i+3,end);
+    if(close>=0&&close+4<=end){
+     html+=literal(plain,i)+wrap('u','<u>','</u>',inline(i+3,close,depth+1),' class="document-underline"');
+     i=close+4;plain=i;continue;
+    }
+   }
    const marker=source.startsWith('***',i)?'***':source.startsWith('___',i)?'___':source.startsWith('**',i)?'**':source.startsWith('__',i)?'__':source.startsWith('~~',i)?'~~':source[i]==='*'?'*':source[i]==='_'?'_':source[i]==='`'?/^`+/.exec(source.slice(i,end))![0]:undefined;
    if(!marker||source[i+marker.length]?.match(/\s/)){i++;continue;}
    if(marker==='_'&&/[\p{L}\p{N}]/u.test(source[i-1]??'')){i++;continue;}

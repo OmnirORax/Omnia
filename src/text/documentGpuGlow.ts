@@ -22,7 +22,7 @@ import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
-import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,documentBoldStroke} from '../properties/embolden.ts';
+import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,uiBoldStroke} from '../properties/embolden.ts';
 
 import {glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,type GlyphBounds} from './glyphRasterLayout.ts';
 
@@ -92,14 +92,14 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
  if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
- const documentBold=!!style.getPropertyValue('--document-run-bold-scale');
+ const documentBold=!!style.getPropertyValue('--document-run-bold-weight');
  const strokeOpacity=documentBold
   ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY
   : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
  const fontSize=parseFloat(style.fontSize);
  // UI's global bold control uses the same soft coverage as an authored document
  // bold run, without changing its layout or actual font weight.
- const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?documentBoldStroke(uiEmbolden):undefined;
+ const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?uiBoldStroke(uiEmbolden):undefined;
  const softStroke=documentBold||!!uiBold;
  const opacity=uiBold?uiBold.opacity*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY:strokeOpacity;
  const contourWeight=documentBold?700:Number(style.fontWeight);
