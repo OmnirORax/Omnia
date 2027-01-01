@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v42';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v43';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3365,18 +3365,23 @@
   function surface(menu){
    const rows=controls(menu,actions).filter(node=>!node.closest?.(menuSelector)||node.closest(menuSelector)===menu);
    const standard=controls(menu,'[role="slider"],input[type="range"]');
-   const description=[menu.innerText,menu.textContent,menu.getAttribute?.('aria-label')].map(text=>normalized(text).match(power)).find(Boolean);
+   const description=[menu.innerText??menu.textContent,menu.getAttribute?.('aria-label')].map(text=>normalized(text).match(power)).find(Boolean);
    const slider=one(standard);
-   const match=slider&&names(slider).map(name=>name.match(power)).find(Boolean)||description;
-   // “Select model” labels both a navigation button and the list heading.
-   // A slider owns the effort surface. Otherwise resolve actual options first.
-   if(!match&&!standard.length){
-    const items=options(menu);
-    const models=new Set(items.filter(row=>model.test(row.name)).map(row=>row.name.toLowerCase()));
-    if(models.size>1||models.size&&items.some(row=>/^GPT-|^Older models$|^Default$/i.test(row.name))){
-     const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
-     return {menu,items,current:selected&&modelOf(selected.node)};
-    }
+   const match=slider&&names(slider).map(name=>name.match(power)).find(Boolean)||description||
+    rows.map(row=>normalized(row.getAttribute('aria-label')).match(power)).find(Boolean);
+   // The sliding panels share a menu. The effort control can stay mounted
+   // behind the model list, and its description may survive in textContent.
+   const candidates=options(menu);
+   // The outgoing summary can still show the short form of the selected model.
+   // When the catalog uses GPT-prefixed labels, drop that duplicate header.
+   const prefixed=new Set(candidates.filter(row=>/^GPT-/i.test(row.name)).map(row=>row.name.slice(4).toLowerCase()));
+   const items=candidates.filter(row=>!prefixed.has(row.name.toLowerCase()));
+   const models=items.filter(row=>model.test(row.name));
+   const distinct=new Set(models.map(row=>row.name.replace(/^GPT-/i,'').toLowerCase()));
+   const catalog=items.some(row=>/^older models$/i.test(row.name));
+   if(distinct.size>1||distinct.size&&(catalog||!match&&!standard.length&&items.some(row=>/^GPT-|^Default$/i.test(row.name)))){
+    const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
+    return {menu,items,current:selected&&modelOf(selected.node)};
    }
    const explicit=controls(menu,actions+',[aria-label],[title]').filter(node=>node.closest(menuSelector)===menu&&names(node).some(name=>/^select model$/i.test(name)));
    if(match||standard.length||explicit.length){
@@ -3398,7 +3403,23 @@
     }
     const hiddenPower=match&&!slider?controls(menu,'*').filter(node=>names(node).some(name=>power.test(name))):[];
     const leaf=one(hiddenPower.filter(node=>!hiddenPower.some(other=>other!==node&&node.contains(other))));
-    return {menu,header,current,effort,slider:slider||leaf?.closest('[tabindex],button,[role="slider"]')||leaf,rows};
+    const control=slider||leaf||one(rows.filter(row=>names(row).some(name=>power.test(name))));
+    // The accessible description and key listener can live on siblings.
+    // Prefer a real range or focusable slider. Never probe arbitrary menu buttons.
+    const targets=[];
+    const add=node=>{if(node&&node!==menu&&visible(node)&&!targets.includes(node))targets.push(node);};
+    if(control){
+     const focusable='[role="slider"],input[type="range"],[tabindex]:not(button):not([role="button"]):not([role^="menuitem"])';
+     const owner=control.closest(focusable+',button,[role="button"]');
+     if(owner&&owner!==menu&&menu.contains(owner))add(owner);
+     else add(control);
+     for(let group=control.parentElement;group;group=group.parentElement){
+      const neighbors=controls(group,focusable).filter(node=>node!==control&&node!==header&&!node.contains(control)&&!header?.contains(node)&&!node.contains(header??null));
+      if(neighbors.length===1){add(neighbors[0]);break;}
+      if(group===menu||neighbors.length)break;
+     }
+    }
+    return {menu,header,current,effort,slider:control,targets,optionCount:items.length};
    }
   }
   function read(){
@@ -3412,14 +3433,14 @@
    const summary=button&&current&&names(button).find(name=>name.includes(current+' '));
    return {...active,current,effortLabel:summary?.split(current+' ').pop()};
   }
-  return {read,trigger,menus,power,names};
+  return {read,trigger,menus};
  }
  function pickerSnapshot(){
   const {current,effort,effortLabel}=nativePicker().read();
   return current?{current,effort,effortLabel}:undefined;
  }
  async function operatePicker(message){
-  const {read,trigger,menus,power,names}=nativePicker();
+  const {read,trigger,menus}=nativePicker();
   const wait=async (stage,predicate)=>{
    const deadline=Date.now()+2500;
    for(let i=0;i<100&&Date.now()<deadline;i++){
@@ -3429,7 +3450,7 @@
    }
    const state=read();
    if(predicate(state))return state;
-   const details={stage,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0};
+   const details={stage,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
    throw Error('ChatGPT picker timed out '+JSON.stringify(details));
   };
   const activate=async node=>{
@@ -3501,13 +3522,21 @@
   for(let i=0;i<20&&state.effort.value!==target;i++){
    const previous=state.effort.value;
    const key=target>previous?'ArrowRight':'ArrowLeft';
-   const node=state.slider||one(state.rows.filter(row=>names(row).some(name=>power.test(name))))||state.menu;
-   if(node.matches('input[type="range"]')){
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,String(target));
-    node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
-   }else{
+   if(!state.targets.length)throw Error('ChatGPT effort has no identifiable keyboard control.');
+   for(const node of state.targets){
+    if(node.isConnected===false)continue;
+    if(node.matches('input[type="range"]')){
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,String(target));
+     node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
+     break;
+    }
     node.focus();
-    for(const type of ['keydown','keyup'])node.dispatchEvent(new KeyboardEvent(type,{key,code:key,bubbles:true,cancelable:true}));
+    const handled=!node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
+    node.dispatchEvent(new KeyboardEvent('keyup',{key,code:key,bubbles:true,cancelable:true}));
+    if(handled||node===state.targets.at(-1))break;
+    await pause(250);
+    const observed=read();
+    if(observed.effort?.value!==previous||observed.menu!==state.menu)break;
    }
    state=await wait('adjusting effort',s=>s.effort&&s.effort.value!==previous);
   }

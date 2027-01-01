@@ -123,3 +123,35 @@ test('picker failure identifies transition without exposing unrelated menu conte
  assert.match(result.error,/opening native popup/);
  assert.doesNotMatch(result.error,/private text/);
 });
+
+test('one menu may retain its effort slider while model choices are visible',async()=>{
+ let list=false,selected;
+ const row=(name,action)=>({innerText:name,textContent:name,getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false,click:action,dispatchEvent(){}});
+ const slider=row('Medium, 2 of 5. Use Left and Right arrow keys to adjust power');
+ const header=row('6.3 Astra',()=>{list=true;});
+ const menu={innerText:slider.innerText,querySelectorAll:s=>s.includes('slider')?[slider]:list?
+  [row('6.3 Astra'),row('Default'),row('GPT-6.3 Astra'),row('GPT-6.2 Sol',()=>{selected='6.2 Sol';header.innerText=selected;list=false;}),row('Older models')]:[header,slider]};
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[menu]:[row('6.3 Astra Medium')]});
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ for(let i=0;i<2;i++){
+  const result=await send('open');
+  assert.deepEqual([...result.items],['Default','GPT-6.3 Astra','GPT-6.2 Sol','Older models'],result.error);
+ }
+ const result=await send('choose','GPT-6.2 Sol');
+ assert.equal(result.current,'6.2 Sol',result.error);assert.equal(selected,'6.2 Sol');
+});
+
+test('effort label and keyboard input may be siblings',async()=>{
+ let changes=0;
+ const row=()=>({getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false,matches:()=>false,focus(){},dispatchEvent(){return true;}});
+ const slider={...row(),innerText:'Medium, 2 of 5. Use Left and Right arrow keys to adjust power'};
+ const handle={...row(),dispatchEvent(e){
+  if(e.type==='keydown'&&e.key==='ArrowLeft'){changes++;slider.innerText='Instant, 1 of 5. Use Left and Right arrow keys to adjust power';}
+  return true;
+ }};
+ const menu={innerText:'',querySelectorAll:s=>s.includes('slider')?[slider]:[slider,handle]};
+ slider.parentElement={querySelectorAll:()=>[slider,handle]};
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[menu]:[row()]});
+ const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'effort',label:'1'},resolve));
+ assert.equal(result.effort?.label,'Instant',result.error);assert.equal(changes,1);
+});
