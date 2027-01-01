@@ -13,7 +13,7 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v73');
+ const slot=Symbol.for('omnium.original.history.v74');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -23,10 +23,12 @@
  info.pending=new Promise(resolve=>{
   let done=false,reading=false,reader,headId,pages=0,overlap=0,used=0;
   let distinct=0,continuation,following=false,forwarded=0;
-  const visited=new Set();
+  const visited=new Set(),starts=new Set();
+  let boundary;
+  const validCursor=value=>typeof value==='string'&&value.length>=4&&value.length<=1024;
   const merged=new Map(),queryFields=new Set(),pageFields=new Set();
   const validId=value=>typeof value==='string'&&value.length>0&&value.length<=200;
-  const fields=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id'];
+  const fields=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id','first','last','turns','message_limit','turn_limit','before_cursor','after_cursor','messages_before','messages_after','pagination_cursor'];
   const timer=setTimeout(()=>finish({state:reading?'timeout':pages?'expired':'missed'}),60000);
   timer?.unref?.();
   function restore(){if(window.fetch===observe)window.fetch=native;if(xhr&&xhr.send===observeXHR)xhr.send=send;}
@@ -40,7 +42,7 @@
    if(reader)void reader.cancel().catch(()=>{});
    reader=undefined;reading=false;
    if(summary?.pages&&summary.more&&!summary.stop&&pages<8&&used<limit)return;
-   done=true;clearTimeout(timer);restore();merged.clear();visited.clear();continuation=undefined;delete info.advance;
+   done=true;clearTimeout(timer);restore();merged.clear();visited.clear();starts.clear();boundary=continuation=undefined;delete info.advance;
   }
   // Normalize only structural data. Keep message bodies and identifiers local.
   function row(entry,key){
@@ -118,8 +120,36 @@
    }
    return result;
   }
-  // Only use URLs supplied as pagination links. Cursors by themselves are
-  // opaque and never become a URL. Never replay a request's headers or body.
+  // Prefer a supplied link. Otherwise require a successful native GET that
+  // used the preceding start cursor and actually returned older messages.
+  function previousPage(base,result,cursor,older){
+   if(!base||info.method!=='GET'||base.length>4096)return;
+   const url=new URL(base);
+   const prior=boundary;
+   if(!prior){
+    if(result.previous===true&&validCursor(cursor)){
+     boundary={path:url.pathname,cursor};starts.add(cursor);
+     result.transition='waiting';
+    }
+    return;
+   }
+   if(!older){result.transition=result.added?'no earlier timestamp':'repeat';return;}
+   if(url.pathname!==prior.path||url.username||url.password||url.hash)return;
+   const pairs=[...url.searchParams];
+   const matching=pairs.filter(([,value])=>value===prior.cursor);
+   if(matching.length!==1){result.transition='no unique match';return;}
+   const name=matching[0][0];
+   if(!/^(?:before|cursor|start|end|before_cursor|start_cursor|end_cursor|previous_cursor|prev_cursor|pagination_cursor|messages_before|before_id)$/.test(name)||
+      pairs.some(([key])=>!fields.includes(key)||url.searchParams.getAll(key).length!==1)){
+    result.transition='restricted query';return;
+   }
+   result.transition='matched';result.cursorField=name;
+   if(result.previous!==true||!validCursor(cursor)||starts.has(cursor))return;
+   starts.add(cursor);boundary={path:url.pathname,cursor};
+   url.searchParams.set(name,cursor);
+   if(url.href.length>4096||visited.has(url.href))return;
+   return {href:url.href,relation:'previous'};
+  }
   function adjacent(base,header,body,result){
    if(!base||info.method!=='GET')return;
    const source=new URL(base);
@@ -147,7 +177,9 @@
     return {href:url.href,relation:previous?'previous':'next'};
    }
   }
+  let earliest=Infinity;
   function inspect(data,bytes,base,header){
+   let cursor;
    const result={state:'unknown',bytes,more:false};
    for(const body of [data,data?.conversation,data?.data,data?.data?.conversation,data?.result]){
     if(!body||typeof body!=='object')continue;
@@ -161,7 +193,7 @@
      const next=page.has_next_page??page.hasNextPage;
      if(typeof previous==='boolean')result.previous=previous;
      if(typeof next==='boolean')result.next=next;
-     if(page.start_cursor)result.startCursor=true;
+     if(page.start_cursor){result.startCursor=true;cursor=page.start_cursor;}
      if(page.end_cursor)result.endCursor=true;
      if(page.has_previous===false||page.has_previous_page===false||page.hasPreviousPage===false)result.noPrevious=true;
      const total=page.total_count??page.total;
@@ -189,22 +221,27 @@
       return analyze(result,rows,head);
      if(merged.size+rows.length>20000)return {state:'large'};
      if(!pages&&validId(head))headId=head;
-     const before=merged.size;
+     const before=merged.size,priorTime=earliest;
      for(const item of rows){
       if(merged.has(item.id)){overlap++;continue;}
       merged.set(item.id,item);
+      if(item.time!==undefined)earliest=Math.min(earliest,item.time);
      }
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
      Object.assign(result,{distinct,added,forwarded});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
-     continuation=adjacent(base,header,body,result);
+     const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
+     const supplied=adjacent(base,header,body,result);
+     // A repeat of the newest page cannot undo a verified older boundary.
+     continuation=supplied??learned??(!added&&!following?continuation:undefined);
      if(continuation){
       result.relation=continuation.relation;
       result.more=true;
      }
      if(following&&!added){result.stop='no growth';continuation=undefined;delete result.relation;}
+     if(result.previous===false&&result.transition==='matched'&&!supplied)result.oldest=true;
      used+=bytes??limit;
      Object.assign(result,{pages,overlap,count:merged.size,bytes:bytes===undefined?undefined:used});
      if(result.more&&(pages>=8||used>=limit))result.stop='limit';

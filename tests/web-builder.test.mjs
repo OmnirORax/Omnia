@@ -3612,3 +3612,42 @@ test('explicit linked history follows only supplied pagination links and stops o
   if(calls.length===3)assert.match(summary,/3 entries.*root reached.*previous\/next no\/no.*followed 2/);
  }
 });
+
+test('older page learns only a verified native cursor transition and follows it on explicit check',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['follow','denied','repeat','different','ambiguous','restricted','wrong-direction','cursor-cycle','changed']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
+  const calls=[];
+  const native=async(url,options)=>{
+   calls.push(url);
+   const step=calls.length;
+   if(options){
+    assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.headers,undefined);
+    assert.equal(url,base+'?before=private%2Btwo&last=5');
+   }
+   const time=step===1||mode==='repeat'?3:mode==='wrong-direction'?4:4-step;
+   const cursor=step===1||mode==='cursor-cycle'?'private+one':'private+two';
+   const page={messages:[{id:String(time),create_time:time,parent:time===1?null:String(time-1),author:{role:'user'},content:{parts:['private']}}],
+    current_node:'3',page_info:{start_cursor:cursor,has_previous_page:step<3,has_next_page:step>1}};
+   const response=new Response(JSON.stringify(page),{status:options&&mode==='denied'?403:200,headers:{'content-type':'application/json'}});
+   return Object.defineProperty(response,'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
+  const first=runInNewContext(read('history-original'),env);
+  const info=window[Object.getOwnPropertySymbols(window)[0]];
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>
+   !request.snapshot?first:request.advance&&info.advance?info.advance():info.latest}}};
+  runInNewContext(read('history-timing'),timing);
+  await window.fetch(base+'?last=5');await first;
+  const query=mode==='different'?'before=different':mode==='restricted'?'before=private%2Bone&token=secret':mode==='ambiguous'?'before=private%2Bone&cursor=private%2Bone':'before=private%2Bone&last=5';
+  await window.fetch(base+'?'+query);
+  for(let i=0;i<100&&info.latest.pages!==2;i++)await new Promise(setImmediate);
+  assert.equal(info.latest.pages,2);assert.equal(calls.length,2);
+  await timing.__omniumRefreshHistory('test',()=>mode!=='changed');
+  const report=timing.__omniumHistoryTiming('test').original;
+  assert.equal(calls.length,['follow','denied'].includes(mode)?3:2,mode);
+  if(mode==='follow')assert.match(report,/3 entries.*root reached.*followed 1.*older request matched \(before\).*oldest page reported/);
+  if(mode==='denied')assert.match(report,/HTTP 403/);
+  assert.doesNotMatch(JSON.stringify(info.latest)+report,/private|secret|token|https:/);
+ }
+});
