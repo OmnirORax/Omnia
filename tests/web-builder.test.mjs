@@ -432,6 +432,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     answer.children.splice(4,0,el('button','Run'),el('button','Tab A',{role:'tab','aria-selected':'true'}),field,secret);
    }
    for(const child of answer.children)child.parent=answer;
+   if(turnLayout==='plainBoundary'&&publicActivity==='splitWork'){
+    const work=el('button','Worked for 11s',{'aria-expanded':'false'});
+    const progress=el('div','',{},[work]);
+    user.children.splice(1,0,progress);progress.parent=user;
+    publicActivity=false;
+   }
   }
   if(formWidgets){
    const answer=['plainBoundary','plainBoundaryStreaming'].includes(turnLayout)?user.children[1]:turn.children[0];
@@ -916,10 +922,19 @@ test('prompt-anchored plain text without response completion evidence is not fin
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');assert.match(result.result.message,/could not associate/);
 });
 
+test('completed work disclosure and separate visualization belong to one Copy interval',async()=>{
+ for(const widgets of ['frame-readable','frame-unavailable']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',publicActivity:'splitWork',widgets});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  assert.match(result.text,/Worked for 11s.*Before.*(?:Playground|visualization unavailable).*After/s);
+  assert.ok(reports.some(r=>r.message?.includes('plain-final')&&r.message.includes('IFRAME')));
+ }
+});
+
 test('two empty action rows refuse multiple distinct content bodies between Copy controls',async()=>{
  const result=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundaryExtra'});
  assert.equal(result.sent,1);assert.equal(result.result.type,'error');
- assert.match(result.result.message,/between: 2/);
+ assert.match(result.result.message,/between: 2, promptGap: ok, parts: text\(4\)\+text\(\d+\), frames: none/);
 });
 
 test('linked native click and Enter use the same response correlation without echo or second send',async()=>{

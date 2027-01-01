@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v32';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v33';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1781,9 +1781,13 @@
   if(!parts?.length)return;
   return {node:nativeTurnToolbar(target),copy:target,promptBoundary:start,text:replyBody(joinResponseBlocks(parts)),mediaRoots:roots};
  }
+ // A standalone native work-duration disclosure precedes the answer in
+ // some layouts. Keep its widget, but do not count it as competing prose.
+ const workDisclosurePart=part=>part?.startsWith('[Worked for ')&&part.length<4096&&
+  historyResponseIdentity(part)==='\u0000native-work-duration\u0000';
  const singleReplyParts=parts=>{
   if(!parts?.length)return false;
-  const nonMedia=parts.filter(part=>!mediaOnlyPart(part));
+  const nonMedia=parts.filter((part,i)=>!mediaOnlyPart(part)&&!(i===0&&parts.length>1&&workDisclosurePart(part)));
   return nonMedia.length<=1||nonMedia.slice(1).every(fileOnlyPart);
  };
  // Rich fragments are continuations only inside a historical action-bounded
@@ -1791,7 +1795,7 @@
  const richReplyParts=parts=>Boolean(parts?.length)&&parts.some(part=>part.includes('<omnium-widget:'));
  function replyBody(text){return text.replace(/^ChatGPT said:[ \t]*(?:\r?\n|$)/,'').trim();}
  function adjacentReply(promptLeaf,beforeCopies,historical=false){
-  const candidates=[],emptyActions=[];let between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
+  const candidates=[],emptyActions=[];let interval='',between=0,newCopies=0,adjacentRows=0,gapBlocked=0,tailBlocked=0,multipleBlocked=0,emptyRows=0,scopeBlocked=0,editableBlocked=0,layoutBlocked=0;
   const eligibleCopies=visibleMatches(document,copySelector).filter(turnCopyCandidate);
   const copiesAfter=historical?eligibleCopies.filter(copy=>!beforeCopies.has(copy)&&Boolean(promptLeaf.compareDocumentPosition(copy)&4)).slice(0,2):eligibleCopies.slice(-24);
   for(const copy of copiesAfter){
@@ -1859,8 +1863,16 @@
    const userText=part=>normalized(part).replace(/^(you said|your message):\s*/i,'');
    const promptOnlyGap=before===undefined?(promptLeaf.contains(first)||first.contains(promptLeaf)||(()=>{const owner=promptAtCopy(first);return owner&&(owner.leaf===promptLeaf||owner.row.contains(promptLeaf))&&normalized(owner.prompt)===promptText;})()):Array.isArray(before)&&before.every(part=>!userText(part)||userText(part)===promptText);
    if(promptOnlyGap&&(singleReplyParts(body)||historical&&richReplyParts(body)))candidates.push({node:second.parentElement,copy:second,promptBoundary:first,text:body.join('\n\n'),mediaRoots});
+   else if(!historical){
+    // Describe rejected boundaries without logging prompt or reply text.
+    const kinds=body?.slice(0,6).map(part=>(workDisclosurePart(part)?'work':mediaOnlyPart(part)?'media':
+     fileOnlyPart(part)?'file':part.includes('<omnium-widget:')?'widget':'text')+'('+part.length+')');
+    const frames=mediaRoots.slice(0,8).map(root=>root.matches('iframe')?root:root.querySelector('iframe')).filter(Boolean);
+    interval=', promptGap: '+(promptOnlyGap?'ok':'mismatch')+', parts: '+(kinds?.join('+')||'none')+
+     ', frames: '+(frames.map(frame=>visualizationFrame(frame)?.info.access||'other').join('+')||'none');
+   }
   }
-  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between};
+  return {answer:one(candidates),newCopies,adjacentRows,readable:candidates.length,gapBlocked,tailBlocked,multipleBlocked,emptyRows,scopeBlocked,editableBlocked,layoutBlocked,between,interval};
  }
  // The response toolbar is not yet present while plain-layout text streams.
  // Anchor the preview to the unique new prompt action, and inspect only its
@@ -2512,7 +2524,7 @@
      const replySnapshot=result||preview;
      publishWidgetDiagnostics(job,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode],replySnapshot,match.answer?'plain-final':'plain-stream');
      if(replySnapshot&&replySnapshot!==streamed){streamed=replySnapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:replySnapshot});}
-     const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+', generating: '+(busy?'yes':'no');
+     const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+(match.interval||'')+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
      // Report changed counts immediately. If multiple new Copy controls have
      // appeared and nothing is generating or readable, fail quickly once the
