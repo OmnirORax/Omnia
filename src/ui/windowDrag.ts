@@ -30,6 +30,7 @@ type SelectionPlan={peers?:HTMLElement[];resize?:ResizeSelection};
 export const selectionOperation=new WeakMap<HTMLElement,(event:PointerEvent,shift:boolean)=>SelectionPlan|undefined>();
 export function clearWindowSelection(root:HTMLElement){
  if(!movingGroup?.members.has(root))return;
+ window.removeEventListener('keydown',swapSelected,true);
  for(const member of movingGroup.members)member.removeAttribute('data-window-selected');
  movingGroup=undefined;
 }
@@ -42,6 +43,26 @@ export function selectHoveredWindow(root:HTMLElement,pointer:PointerEvent,key:Ke
  if(!plan&&(!item.heading.contains(target)||target.closest('button,input,select,textarea,a,[role=button],[contenteditable]')))return;
  key.preventDefault();key.stopImmediatePropagation();
  selectWindows(root,pointer,plan);
+}
+function swapSelected(event:KeyboardEvent){
+ const group=selection??movingGroup;
+ if(group?.members.size!==2||event.defaultPrevented||event.isComposing||event.altKey||event.metaKey||event.ctrlKey||event.shiftKey||event.key.toLowerCase()!=='s')return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(event.repeat)return;
+ const [a,b]=group.members;
+ // Roll back any uncommitted move or resize before exchanging positions.
+ group.cancel();
+ const first=selectable.get(a),second=selectable.get(b);
+ if(!first||!second||!a.isConnected||!b.isConnected||a.hidden||b.hidden||!a.getClientRects().length||!b.getClientRects().length)return;
+ const left=a.getBoundingClientRect(),right=b.getBoundingClientRect();
+ if(left.left===right.left&&left.top===right.top)return;
+ const beforeA=a.style.cssText,beforeB=b.style.cssText;
+ universalHistory.transaction(()=>{
+  place(a,right.left,right.top);
+  place(b,left.left,left.top);
+  first.record(beforeA);
+  second.record(beforeB);
+ });
 }
 function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:SelectionPlan={}){
  const members=new Set<HTMLElement>();
@@ -63,6 +84,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:Selec
   window.removeEventListener('pointercancel',cancel,true);
  }
  function cancel(){
+  window.removeEventListener('keydown',swapSelected,true);
   stop();
   for(const root of members)root.removeAttribute('data-window-selected');
  }
@@ -84,6 +106,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:Selec
   movingGroup={members,cancel:()=>getWindowGesture()?.finish(true)};
  }
  selection={members,cancel};
+ window.addEventListener('keydown',swapSelected,true);
  add(first);peers?.forEach(add);
  document.documentElement.setAttribute('data-window-selecting','');
  window.addEventListener('pointermove',move,true);

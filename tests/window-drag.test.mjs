@@ -105,7 +105,26 @@ test('Ctrl sweep includes crossed windows once and picks up at the last pointer 
   select();fire('keydown',{key:'Control'});fire('pointermove',{clientX:240});fire('pointerdown');
   assert.deepEqual(records,['20px 20px','200px 20px','400px 20px']);
   assert([a,b,c].every(w=>!w.attrs.has(selected)));
-  select();fire('blur');assert(!a.attrs.has(selected));
+  select();fire('keydown',{key:'s'});assert(a.attrs.has(selected));assert.equal(records.length,3);
+  fire('blur');assert(!a.attrs.has(selected));
+  b.style.top='130px';
+  const pair=()=>{
+   fire('pointerdown',{target:a,ctrlKey:true});fire('pointerup');fire('keyup',{key:'Control'});
+   fire('keydown',{key:'s'});assert(a.attrs.has(selected));
+   fire('pointermove',{clientX:210});
+  };
+  pair();fire('keydown',{key:'s',ctrlKey:true});assert(b.attrs.has(selected));
+  fire('keydown',{key:'s'});
+  assert.deepEqual([a.style.cssText,b.style.cssText],['230px 130px','50px 20px']);
+  assert.deepEqual(records.slice(3),['50px 20px','230px 130px']);
+  assert(!a.attrs.has(selected)&&!b.attrs.has(selected));
+  pair();fire('keydown',{key:'Control'});fire('pointermove',{clientX:260,clientY:100});
+  fire('keydown',{key:'s'});
+  assert.deepEqual([a.style.cssText,b.style.cssText],['50px 20px','230px 130px']);
+  assert.deepEqual(records.slice(5),['230px 130px','50px 20px']);
+  assert(!a.attrs.has(selected)&&!b.attrs.has(selected));
+  assert.equal(listeners.get('keydown').size,4);
+
  }finally{cleanup.forEach(fn=>fn());Object.assign(globalThis,previous);}
 });
 
