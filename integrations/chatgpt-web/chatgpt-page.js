@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v35';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v36';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1186,6 +1186,21 @@
  const visualizationFrames=new WeakMap();
  function visualizationFrame(node){
   if(node.tagName!=='IFRAME'||!node.closest('[class*="visualize-paint-gutter"]'))return;
+  // Follow only unambiguous display shells. Keep the original outer node
+  // so action recovery verifies the entire chain after a frame remount.
+  const wrappers=[];
+  let frame=readVisualizationDocument(node);
+  while(frame.body&&wrappers.length<3){
+   const body=frame.body,child=body.querySelector('iframe');
+   if(!child||!visible(child)||body.querySelectorAll('iframe').length!==1||
+      body.querySelector(responseWidgetSelector)||(body.innerText||'').trim())break;
+   wrappers.push(frame.info);
+   frame=readVisualizationDocument(child,true);
+  }
+  if(wrappers.length)frame.info.wrappers=wrappers;
+  return {...frame,node};
+ }
+ function readVisualizationDocument(node,nested=false){
   const src=node.getAttribute('src')||'';
   const info={source:node.hasAttribute('srcdoc')?'srcdoc':src?(/^([a-z]+):/i.exec(src)?.[1]||'relative'):'blank',
    sandboxed:node.hasAttribute('sandbox'),allowSameOrigin:node.hasAttribute('sandbox')?
@@ -1194,10 +1209,14 @@
    if(/^https?:/i.test(src))info.origin=new URL(src).origin;
    const doc=node.contentDocument;
    if(!doc)return {info};
+   // A navigated site inside a visualization is not part of the playground.
+   if(nested&&doc.URL&&!/^(?:about:(?:blank|srcdoc)(?:[?#]|$)|blob:)/i.test(doc.URL)){
+    info.access='external';return {info};
+   }
    info.ready=doc.readyState;
    const body=doc.body;
    info.access=body?.childNodes.length?'readable':'empty';
-   return {info,body,node};
+   return {info,body};
   }catch{info.access='blocked';return {info};}
  }
  const framePlaceholder='(Interactive visualization)',frameLoading='(Interactive visualization loading)';

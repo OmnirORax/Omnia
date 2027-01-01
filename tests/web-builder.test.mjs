@@ -427,6 +427,16 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
      const mountAt=clock+550;
      frame.contentDocument={readyState:'complete',get body(){return widgets==='frame-late'&&clock>=mountAt?ready:shell;}};
     }
+    if(widgets.startsWith('frame-nested')){
+     const inner=el('iframe','',{sandbox:'allow-scripts',srcdoc:'private-source'});
+     const ready=el('body','',{},[el('p','Nested playground'),checkbox,slider,select]);
+     const mountAt=clock+550,shell=el('body','',{},[el('div')]);
+     if(widgets==='frame-nested-denied')Object.defineProperty(inner,'contentDocument',{get(){throw Error('denied');}});
+     else if(widgets!=='frame-nested-null')inner.contentDocument={URL:widgets==='frame-nested-site'?'https://example.org/private-source':'about:srcdoc',readyState:'complete',get body(){return widgets==='frame-nested-late'&&clock<mountAt?shell:ready;}};
+     const children=[inner];
+     if(widgets==='frame-nested-multiple')children.push(el('iframe'));
+     frame.contentDocument={readyState:'complete',body:el('body','',{},children)};
+    }
     if(widgets==='frame-empty')frame.contentDocument={readyState:'loading',body:el('body')};
     if(widgets==='frame-blocked')Object.defineProperty(frame,'contentDocument',{get(){throw new Error('denied');}});
     const wrapper=el('div','',{class:widgets==='frame-other'?'other':'isolate !-m-[var(--visualize-paint-gutter)]'},[el('div','',{role:'group'},[frame])]);
@@ -2066,11 +2076,33 @@ test('history import keeps visualization prose and blocked frames in reply order
   const {prior}=historicalFixture(plain),answer=prior[3].children[0];
   const frame=new FixtureNode('iframe'),blocked=new FixtureNode('iframe');
   const label=new FixtureNode('p');label.innerText='Inside playground';
-  frame.contentDocument={body:new FixtureNode('body',{},[label])};
+  const inner=new FixtureNode('iframe');
+  inner.contentDocument={body:new FixtureNode('body',{},[label])};
+  frame.contentDocument=plain?{body:new FixtureNode('body',{},[inner])}:inner.contentDocument;
   const wrapper=new FixtureNode('div',{class:'visualize-paint-gutter'},[frame,blocked]);
   answer.children.push(wrapper);wrapper.parent=answer;
   const {history}=await pageFixture({fields:[new FixtureTextarea()],prior,manualMode:'import',importScope:'all'});
   assert.match(history.at(-1).response,/second answer.*Inside playground.*visualization unavailable/s);
+ }
+});
+
+test('nested visualization resolves a single shell and preserves access boundaries',async()=>{
+ for(const mode of ['ready','late','denied','null','multiple','site']){
+  const {result,reports,sent}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',widgets:'frame-nested-'+mode});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  const diag=reports.filter(r=>r.message?.startsWith('LIVE DIAG widget-dom ')).map(r=>JSON.parse(r.message.slice('LIVE DIAG widget-dom '.length))).at(-1);
+  const frame=diag.controls.find(c=>c.tag==='IFRAME').frame;
+  assert.doesNotMatch(JSON.stringify(diag),/private-source/);
+  if(mode==='ready'||mode==='late'){
+   assert.match(result.text,/Before.*Nested playground.*After/s);
+   assert.equal(frame.innerControls,3);assert.equal(frame.wrappers.length,1);
+   assert.equal(diag.serialized,3);
+   assert.ok(reports.some(r=>r.message?.includes('widget-bind')&&r.message.includes('"bound":3')));
+  }else{
+   assert.doesNotMatch(result.text,/Nested playground/);assert.equal(diag.serialized,0);
+   if(mode==='multiple')assert.equal(frame.nestedFrames,2);
+   else assert.equal(frame.access,mode==='site'?'external':mode==='denied'?'blocked':'unavailable');
+  }
  }
 });
 
