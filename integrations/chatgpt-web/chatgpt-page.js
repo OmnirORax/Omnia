@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v54';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v55';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1254,7 +1254,7 @@
    const {node,leaf}=frame;
    seen.add(leaf);
    const old=remoteFrames.get(leaf);if(old)storeRemoteText(old,"");
-   const entry={node,leaf,...route,status:'unavailable'};
+   const entry={node,leaf,...route,status:'unavailable',owner:frameOwner(node)};
    remoteFrames.set(leaf,entry);
    try{
     const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',operation:'read',...route});
@@ -1263,6 +1263,7 @@
     if(!reply?.text||typeof reply.text!=='string'||reply.text.length>160000||!reply.documentId){entry.status=reply?.error||'empty';return;}
     entry.documentId=reply.documentId;entry.status='captured';entry.bound=reply.bound;
     storeRemoteText(entry,reply.text);
+    watchFrameLoad(entry);
    }catch{entry.status='disconnected';}
   };
   // Only explicit imports traverse multiple batches. Keep the live capture
@@ -1288,13 +1289,68 @@
   }
   return true;
  }
+ function frameOwner(node){
+  const turn=node.closest('[data-message-id],[data-turn-id]');
+  return turn?.getAttribute('data-message-id')||turn?.getAttribute('data-turn-id')||node.closest(actionWrapperSelector)||node.parentElement;
+ }
+ function markFrameReloaded(event){const entry=remoteFrames.get(event.currentTarget);if(entry)entry.reloaded=true;}
+ function watchFrameLoad(entry){
+  entry.leaf.addEventListener?.('load',markFrameReloaded,{once:true});
+ }
+ // Preserve the imported IDs in Omnium while the replacement sandbox uses
+ // its own session IDs. Only rewrite validated marker metadata, never prose.
+ function importedFrameText(text,aliases){
+  if(!aliases)return text;
+  return text.replace(/<omnium-widget:(widget-[a-z0-9-]+)> "omnium-widget:([^"]+)"/g,(marker,id,json)=>{
+   const original=aliases.get(id);if(!original)return marker;
+   const state=JSON.parse(decodeURIComponent(json));
+   if(state.id!==id)return marker;
+   state.id=original;
+   return '<omnium-widget:'+original+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(state))+'"';
+  });
+ }
+ async function recoverRemoteFrame(entry,payload){
+  if(!entry.owner||!entry.text||conversation()!==entry.path)return;
+  const candidates=[...document.querySelectorAll('iframe')].filter(node=>frameOwner(node)===entry.owner&&visible(node))
+   .map(visualizationFrame).filter(frame=>frame?.info.origin===entry.origin);
+  const frame=one(candidates),route=remoteRoute(frame);
+  if(!route)return;
+  const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',operation:'read',...route});
+  if(!reply?.documentId||typeof reply.text!=='string'||reply.text.length>160000||!reply.bound||
+     historyResponseIdentity(reply.text)!==historyResponseIdentity(entry.text))return;
+  const prior=[...markerSnapshots(entry.text).values()],fresh=[...markerSnapshots(reply.text).values()];
+  if(prior.length!==fresh.length||!prior.every((state,i)=>widgetIdentity(state)===widgetIdentity(fresh[i])))return;
+  const aliases=new Map(fresh.map((state,i)=>[state.id,prior[i].id]));
+  const verified=visualizationFrame(frame.node),current=remoteRoute(verified);
+  if(!current||verified.leaf!==frame.leaf||current.origin!==route.origin||current.path!==entry.path||String(current.indices)!==String(route.indices)||
+     frameOwner(frame.node)!==entry.owner||remoteWidgets.get(payload.widgetId)!==entry||
+     sync?.id!==payload.binding||active||generating())return;
+  if(entry.leaf!==frame.leaf)remoteFrames.delete(entry.leaf);
+  Object.assign(entry,current,{node:frame.node,leaf:frame.leaf,documentId:reply.documentId,reloaded:false,aliases,
+   targets:new Map([...aliases].map(([fresh,original])=>[original,fresh]))});
+  remoteFrames.set(frame.leaf,entry);
+  watchFrameLoad(entry);
+  return current;
+ }
  async function remoteOperation(entry,operation,payload){
   const stale={accepted:false,error:'The original interactive output is unavailable. Import it again.'};
-  const frame=visualizationFrame(entry.node),route=remoteRoute(frame);
-  if(!route||route.path!==entry.path||route.origin!==entry.origin||frame.leaf!==entry.leaf||remoteFrames.get(entry.leaf)!==entry)return stale;
   try{
-   const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',...route,operation,documentId:entry.documentId,payload});
-   if(!reply?.accepted||reply.documentId!==entry.documentId||conversation()!==entry.path)return stale;
+   const frame=visualizationFrame(entry.node);
+   let route=remoteRoute(frame);
+   if(!route||route.path!==entry.path||route.origin!==entry.origin||frame.leaf!==entry.leaf||remoteFrames.get(entry.leaf)!==entry||entry.reloaded){
+    // Reconnect only before an explicit action. Never replay a dispatched click.
+    if(operation!=='action'||!(route=await recoverRemoteFrame(entry,payload)))return stale;
+   }
+   const {aliases,targets,documentId}=entry;
+   if(targets)payload=operation==='action'?{...payload,widgetId:targets.get(payload.widgetId)||payload.widgetId}:
+    {ids:payload.ids.map(id=>targets.get(id)||id)};
+   const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',...route,operation,documentId,payload});
+   if(reply?.documentId!==documentId||entry.documentId!==documentId||conversation()!==entry.path)return stale;
+   if(!reply.accepted)return reply;
+   if(aliases){
+    if(reply.states)reply.states=reply.states.map(state=>({...state,id:aliases.get(state.id)||state.id}));
+    if(reply.content)reply.content={before:importedFrameText(reply.content.before,aliases),after:importedFrameText(reply.content.after,aliases)};
+   }
    if(reply.content?.before===entry.text&&reply.content.after)storeRemoteText(entry,reply.content.after);
    return reply;
   }catch{return stale;}
@@ -3997,11 +4053,21 @@
    respond({accepted:true,states:widgetStates(ids)});return;
   }
   if(message?.type==='omnium-widget-action'){
-   const remote=remoteWidgets.get(message.widgetId);
+   let remote=remoteWidgets.get(message.widgetId);
+   // Large imports may evict the oldest IDs from the bounded fast lookup.
+   // Consult only previously captured, mounted frames on a direct cache miss.
+   if(!remote&&!liveWidgets.has(message.widgetId)&&sync&&sync.id===message.binding&&sync.path===conversation()&&message.path===sync.path&&widgetIdPattern.test(message.widgetId)){
+    for(const node of document.querySelectorAll('iframe')){
+     const entry=remoteFrames.get(visualizationFrame(node)?.leaf);
+     if(entry?.path===sync.path&&entry.text?.includes('<omnium-widget:'+message.widgetId+'>')&&markerSnapshots(entry.text).has(message.widgetId)){
+      remote=entry;break;
+     }
+    }
+   }
    if(remote){
     if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning){respond({accepted:false});return;}
     widgetActionRunning=true;
-    void remoteOperation(remote,'action',message).then(respond).finally(()=>{widgetActionRunning=false;});return true;
+    void remoteOperation(remote,'action',message).finally(()=>{widgetActionRunning=false;}).then(respond);return true;
    }
    const started=Date.now();void activateResponseWidget(message).then(result=>respond(message.action==='open-options'||message.action==='choose-option'?{...result,diagnostic:{...result.diagnostic,elapsedMs:Date.now()-started}}:result),error=>respond({accepted:false,error:String(error)}));return true;
   }

@@ -526,7 +526,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const mainWindow={length:1};
- if(widgets==='history-remote'||widgets==='history-loading'){
+ if(widgets==='history-remote'||widgets==='history-loading'||widgets?.historyAction){
   const frames=root.querySelectorAll('iframe');
   mainWindow.frames=Array.from(frames,frame=>frame.contentWindow={parent:mainWindow});
   mainWindow.length=frames.length;
@@ -535,6 +535,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    window:mainWindow,
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);
+    if(message.type==='omnium-visualization-request'&&widgets?.historyAction)return Promise.resolve(widgets.relay(message));
     if(message.type==='omnium-visualization-request'&&widgets==='history-loading'&&reports.filter(m=>m.type===message.type).length===1)return Promise.resolve({error:'frame-missing'});
     if(message.type==='omnium-visualization-request')return Promise.resolve({documentId:'nested',text:'Remote playground',bound:0});
     if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
@@ -570,6 +571,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(transientStop)transientStop.click=()=>{stopped++;transientStop.hidden=true;};
   const reply=await new Promise(resolve=>listener({type:'omnium-sync-start',id:'binding',path:location.pathname,adoptRunning:true,importScope},{id:'bridge'},resolve));
   assert.equal(reply.accepted,true);const history=reply.history;
+  if(widgets?.historyAction)return widgets.historyAction(history,mainWindow,message=>new Promise(resolve=>listener({type:'omnium-widget-action',binding:'binding',path:location.pathname,...message},{id:'bridge'},resolve)));
   if(manualMode==='import-detach'){
    const call=message=>{let response;listener(message,{id:'bridge'},value=>response=value);return response;};
    const original=call({type:'omnium-page-ready'}).activeJobId;
@@ -3067,4 +3069,73 @@ test('repeating copy replaces the read-only fallback without rebinding a differe
   assert.match(decodeURIComponent(doc),/"readOnly":true/);
  }
  assert.equal(fields.size,3);assert.match(decodeURIComponent(doc),/Draft text/);
+});
+
+test('imported playground actions survive a remount only in the same reply with matching controls',async()=>{
+ for(const mode of ['same','different-turn','different-output','ambiguous']){
+  const {prior}=historicalFixture(),body=prior[1].children[0];
+  const create=()=>new FixtureNode('iframe',{src:'https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com/'});
+  const old=create();old.parent=body;body.children.push(old);
+  let reads=0,actions=0;
+  const state=id=>({version:1,id,kind:'action',variant:'button',label:'Run',disabled:false});
+  const marker=id=>'[Run](<omnium-widget:'+id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(state(id)))+'")';
+  const widgets={
+   relay(message){
+    if(message.operation==='read'){
+     reads++;
+     return {documentId:'doc'+reads,text:(reads>1&&mode==='different-output'?'Other':'Count 0')+' '+marker('widget-run-'+reads),bound:1};
+    }
+    actions++;
+    assert.equal(message.documentId,'doc2');assert.equal(message.payload.widgetId,'widget-run-2');
+    return {accepted:true,documentId:'doc2',states:[state('widget-run-2')],content:{before:'Count '+(actions-1)+' '+marker('widget-run-2'),after:'Count '+actions+' '+marker('widget-run-2')}};
+   },
+   async historyAction(history,win,call){
+    assert.match(history[0].response,/widget-run-1/);
+    old.isConnected=false;body.children=[];
+    const owner=mode==='different-turn'?prior[3].children[0]:body;
+    win.frames=[];
+    for(let i=0;i<(mode==='ambiguous'?2:1);i++){
+     const next=create();next.parent=owner;owner.children.push(next);
+     win.frames.push(next.contentWindow={parent:win});
+    }
+    win.length=win.frames.length;
+    const run=()=>call({widgetId:'widget-run-1',action:'activate'});
+    const result=await run();
+    if(mode!=='same'){assert.equal(result.accepted,false);assert.equal(actions,0);return;}
+    assert.equal(result.accepted,true,result.error);assert.equal(result.states[0].id,'widget-run-1');
+    assert.equal(result.content.after,'Count 1 '+marker('widget-run-1'));
+    assert.equal((await run()).accepted,true);assert.equal(actions,2);assert.equal(reads,2);
+   }
+  };
+  await pageFixture({fields:[new FixtureTextarea()],prior,widgets,manualMode:'import',importScope:'all'});
+ }
+});
+
+test('older mounted playground actions remain available after 300 later control IDs',async()=>{
+ const {prior}=historicalFixture();
+ for(const index of [1,3]){
+  const body=prior[index].children[0];
+  const frame=new FixtureNode('iframe',{src:'https://codex-inline-visualization-'+index+'.web-sandbox.oaiusercontent.com/'});
+  frame.parent=body;body.children.push(frame);
+ }
+ const widgets={
+  relay(message){
+   const index=message.indices[0],documentId='doc'+index;
+   if(message.operation==='read'){
+    const text=Array.from({length:index?300:1},(_,i)=>{
+     const id='widget-'+index+'-'+i;
+     return '[Go](<omnium-widget:'+id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify({version:1,id,kind:'action',label:'Go'}))+'")';
+    }).join(' ');
+    return {text,documentId,bound:index?300:1};
+   }
+   assert.equal(message.documentId,'doc0');
+   return {accepted:true,documentId,states:[{id:message.payload.widgetId}]};
+  },
+  async historyAction(history,win,call){
+   assert.match(history[1].response,/widget-1-299/);
+   const result=await call({widgetId:'widget-0-0',action:'activate'});
+   assert.equal(result.accepted,true,result.error);
+  }
+ };
+ await pageFixture({fields:[new FixtureTextarea()],prior,widgets,manualMode:'import',importScope:'all'});
 });
