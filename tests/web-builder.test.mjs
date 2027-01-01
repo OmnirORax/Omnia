@@ -3864,7 +3864,7 @@ test('reload distinguishes inline predictions from accepted text and mixed draft
 
 test('older history uses the installed page fetch once and retains later native evidence after a 404',async()=>{
  const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
- const comparisons={denied:['before=private1','same URL'],extra:['before=private1&secret=value','start cursor + extra fields'],
+ const comparisons={denied:['before=private1','same URL'],extra:['before=private1&secret=value','start cursor + extra fields · unrecognized 1'],
   end:['before=hidden','end cursor'],message:['before=b','message ID'],different:['before=unknown','other value'],
   ambiguous:['before=b&before=private1','missing or ambiguous before']};
  for(const mode of ['wrapped','replaced',...Object.keys(comparisons)]){
@@ -3906,5 +3906,44 @@ test('older history uses the installed page fetch once and retains later native 
   }
   assert.equal(info.latest.pages,2);assert.equal(info.latest.overlap,0);
   if(!comparisons[mode]||mode==='denied')assert.equal(info.latest.oldest,true);assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
+ }
+});
+
+test('older page sizes are bounded and a verified native next cursor can recover one failed check',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['bootstrap','learn','denied','unknown','oversized','duplicate','changed']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test',calls=[];
+  const native=async(url,options)=>{
+   if(options)calls.push(url);
+   const oldest=url.includes('before=second'),older=url.includes('/messages?');
+   const n=oldest?1:older?2:3;
+   const page={messages:[{id:String(n),create_time:n,parent:n===1?null:String(n-1),role:'user',content:'private'}],
+    current_node:'3',page_info:{start_cursor:['','last-page','second','first'][n],end_cursor:'hidden',has_previous_page:n>1,has_next_page:n<3}};
+   const status=options&&mode!=='bootstrap'&&(!oldest||mode==='denied')?404:200;
+   return Object.defineProperty(new Response(JSON.stringify(page),{status,headers:{'content-type':'application/json'}}),'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
+  const first=runInNewContext(read('history-original'),env),info=window[Object.getOwnPropertySymbols(window)[0]];
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>
+   !request.snapshot?first:request.advance&&info.advance?info.advance():info.snapshot()}}};
+  runInNewContext(read('history-timing'),timing);
+  const extra=({unknown:'&secret=private',oversized:'&num_turns=101',duplicate:'&num_turns=5&num_turns=6'})[mode]||'&num_turns=5';
+  await window.fetch(base+'?unknown=private'+(mode==='bootstrap'?extra:''));await first;
+  await timing.__omniumRefreshHistory('test');
+  const route=base+'/messages?before=';
+  assert.equal(calls[0],route+'first'+(mode==='bootstrap'?extra:''));
+  if(mode!=='bootstrap'){
+   assert.equal(calls.length,1);
+   await window.fetch(route+'first'+extra);await info.snapshot();
+   await timing.__omniumRefreshHistory('test',()=>mode!=='changed');
+  }
+  const eligible=['bootstrap','learn','denied'].includes(mode);
+  assert.equal(calls.length,eligible?2:1,mode);
+  if(eligible)assert.equal(calls[1],route+'second&num_turns=5');
+  const report=timing.__omniumHistoryTiming('test');
+  if(mode==='learn')assert.match(report.comparisonReport,/num_turns · next reads 1 · 3 entries · oldest page/);
+  if(mode==='denied')assert.match(report.comparisonReport,/next reads 1 · 2 entries · HTTP 404/);
+  if(mode==='bootstrap')assert.equal(info.latest.oldest,true);
+  assert.doesNotMatch(JSON.stringify(info.latest)+report.original,/private|secret|hidden|https:/);
  }
 });

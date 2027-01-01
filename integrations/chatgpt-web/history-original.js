@@ -19,7 +19,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v87');
+ const slot=Symbol.for('omnium.original.history.v88');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -32,7 +32,10 @@
   const waiting=[],activeReaders=new Set();
   let reserved=0,overlapping=0;
   const visited=new Set(),starts=new Set();
-  let boundary,failedPage,comparison,comparisonExtra=false;
+  let boundary,failedPage,comparison,comparisonExtra=false,extraFields,unknownFields=0,learnedAt;
+  // Only bounded page sizes can travel from the bootstrap URL to /messages.
+  const sizes=['num_turns','num_messages','turn_count','message_count','max_turns','max_messages','turns_per_page','messages_per_page','page_size','pageSize','limit','turn_limit','message_limit','last','turns'];
+  const pageSize=(key,value)=>sizes.includes(key)&&/^(?:[1-9]|[1-9][0-9]|100)$/.test(value);
   const validCursor=value=>typeof value==='string'&&value.length>=4&&value.length<=1024;
   const merged=new Map(),queryFields=new Set(),pageFields=new Set();
   const validId=value=>typeof value==='string'&&value.length>0&&value.length<=200;
@@ -133,7 +136,7 @@
   }
   // The initial conversation GET and older /messages pages use different paths.
   // Only propose the observed before route for a dated newest page. The
-  // explicit check authorizes each GET. Never carry the initial query along.
+  // explicit check authorizes each GET. Never copy arbitrary query strings.
   function previousPage(base,result,cursor,older){
    if(!base||info.method!=='GET'||base.length>4096)return;
    const url=new URL(base);
@@ -145,6 +148,11 @@
      if(url.pathname==='/backend-api/conversations/'+id&&result.next===false&&result.endCursor&&Number.isFinite(earliest)){
       const previous=new URL(url.pathname+'/messages',location.origin);
       previous.searchParams.set('before',cursor);
+      const sizesFound=[...url.searchParams].filter(([key,value])=>pageSize(key,value));
+      if(sizesFound.length===1&&url.searchParams.getAll(sizesFound[0][0]).length===1){
+       previous.searchParams.set(...sizesFound[0]);
+       result.pageSizeField=sizesFound[0][0];
+      }
       result.transition='proposed';result.cursorField='before';
       return {href:previous.href,relation:'previous'};
      }
@@ -159,7 +167,7 @@
    if(matching.length!==1){result.transition='no unique match';return;}
    const name=matching[0][0];
    if((subroute&&name!=='before')||!/^(?:before|cursor|start|end|before_cursor|start_cursor|end_cursor|previous_cursor|prev_cursor|pagination_cursor|messages_before|before_id)$/.test(name)||
-      pairs.some(([key])=>!fields.includes(key)||url.searchParams.getAll(key).length!==1)){
+      pairs.some(([key,value])=>(sizes.includes(key)?!pageSize(key,value):!fields.includes(key))||url.searchParams.getAll(key).length!==1)){
     result.transition='restricted query';return;
    }
    result.transition='matched';result.cursorField=name;
@@ -250,7 +258,17 @@
         values.length!==1?'missing or ambiguous before':
         value===failedPage.start?'start cursor':value===failedPage.end?'end cursor':
         merged.has(value)?'message ID':'other value';
-       if([...url.searchParams.keys()].some(key=>key!=='before'))comparisonExtra=true;
+       const extras=[...url.searchParams].filter(([key])=>key!=='before');
+       comparisonExtra=extras.length>0;
+       extraFields=extras.filter(([key,value])=>pageSize(key,value)).map(([key])=>key);
+       unknownFields=extras.length-extraFields.length;
+       // A verified, different native request can teach the next hop only.
+       // Never retry the failed URL or continue after a second denial.
+       if(!learnedAt&&comparison==='start cursor'&&extraFields.length===1&&!unknownFields&&
+          !failedPage.hadSize&&result.previous===true&&validCursor(cursor)&&!starts.has(cursor)){
+        learnedAt=forwarded;
+        failedStatus=undefined;
+       }
        failedPage=undefined;
       }
      }
@@ -263,7 +281,7 @@
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
-     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra});
+     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra,extraFields,unknownFields,learnedAt});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
      const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
      const supplied=adjacent(base,header,body,result);
@@ -387,7 +405,7 @@
     failedStatus=reason;
     const url=new URL(href);
     if(reason==='HTTP 404'&&url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.searchParams.has('before')){
-     failedPage={href,path:url.pathname,start:boundary?.cursor,end:boundary?.end};
+     failedPage={href,path:url.pathname,hadSize:[...url.searchParams.keys()].some(key=>sizes.includes(key)),start:boundary?.cursor,end:boundary?.end};
     }
     info.latest.stop=reason;
     delete info.latest.relation;

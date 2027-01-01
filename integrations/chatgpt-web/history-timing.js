@@ -50,8 +50,17 @@
     original+=' · older request '+value.transition;
     if(allowed.includes(value.cursorField))original+=' ('+value.cursorField+')';
    }
+   const sizes=['num_turns','num_messages','turn_count','message_count','max_turns','max_messages','turns_per_page','messages_per_page','page_size','pageSize','limit','turn_limit','message_limit','last','turns'];
+   if(sizes.includes(value.pageSizeField))original+=' · page size via '+value.pageSizeField;
    if(['same URL','missing or ambiguous before','start cursor','end cursor','message ID','other value'].includes(value.comparison)){
     comparisonReport='native 200 vs 404 · '+value.comparison+(value.comparisonExtra===true?' + extra fields':'');
+    if(Array.isArray(value.extraFields)){
+     const names=sizes.filter(name=>value.extraFields.includes(name));
+     if(names.length)comparisonReport+=' · '+names.join(',');
+     if(value.unknownFields)comparisonReport+=' · unrecognized '+number(value.unknownFields);
+    }
+    if(value.learnedAt)comparisonReport+=' · next reads '+number(value.forwarded-value.learnedAt)+' · '+number(value.count)+' entries'+
+     (typeof value.stop==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.stop)?' · '+value.stop:value.oldest===true?' · oldest page':value.more?' · more pages':'');
     original+=' · '+comparisonReport;
    }
    if(value.oldest===true)original+=' · oldest page reported';
