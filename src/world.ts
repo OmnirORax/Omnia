@@ -1,3 +1,4 @@
+import {builderUnread} from './text/builderUnread.ts';
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
 import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
@@ -224,8 +225,9 @@ export function createWorld(host: HTMLElement, input: Input) {
   function renderFrame(now:number){
       if(pendingAppearance){const next=pendingAppearance;pendingAppearance=undefined;applyAppearance(next);}
       if(gesture?.mode==='move'||drive.active||relocating.size)refreshWindowOcclusionAndPresent();
+      let visibleUnread=false;
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const marked=selectionMarked(id);if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
+      for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const unread=visual.group.visible&&builderUnread.has(id);visibleUnread||=unread;const marked=selectionMarked(id)||unread;if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
       for (const child of edges.children) if (child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
         const [a,b] = child.userData.ends as T.Vector3[], p = a.clone().project(camera), q = b.clone().project(camera);
         let angle = Math.atan2((q.x - p.x) * camera.aspect, q.y - p.y); const reversed = angle > Math.PI / 2 || angle < -Math.PI / 2;
@@ -239,13 +241,13 @@ export function createWorld(host: HTMLElement, input: Input) {
       for(const visual of visuals.values())if(visual.object?.userData.omnic&&visual.object.visible)visual.object.quaternion.identity();
       refreshContours();resolveContentPush();
       const outlinePulse=reduced.matches?.5:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);outline.material.opacity=1;}
+      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar((selectionMarked(id)||builderUnread.has(id))?1+outlinePulse*.1:1);outline.material.opacity=1;}
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
       const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
       if(!world.activeAxis)axisView.update(operationWorld(),scale);if(xrPanel?.active)xrPanel.drawWorld();else pipeline.render();
       if((animated||[...visuals.values()].some(v=>v.group.visible&&v.object?.visible&&v.object.userData.motion))&&!document.hidden)renderScheduler.request();
-      if ((selected.length||rangePreview?.size) && !reduced.matches && !document.hidden) renderScheduler.request();
+      if ((visibleUnread||selected.length||rangePreview?.size) && !reduced.matches && !document.hidden) renderScheduler.request();
   }
   const resizeWorld=()=>{const box=host.getBoundingClientRect();if(!xrPanel?.active)pipeline.resize(box.width,box.height);camera.aspect=box.width/Math.max(1,box.height);camera.updateProjectionMatrix();request();};
   const resize=new ResizeObserver(resizeWorld);resize.observe(host);
@@ -910,6 +912,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
+  builderUnread.subscribe(()=>renderScheduler.request());
   input.subscribeAIReviews?.(()=>{if(world)refreshAIStatus();});
   return { update,previewPaint,previewAppearance,documentChanged(next:World){
     const changed=new Set<string>(),nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));

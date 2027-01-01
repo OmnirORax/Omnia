@@ -521,3 +521,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  -webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;
 }
 .cm-line.document-response-card{border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:.5em;padding:.45em .7em;background:color-mix(in srgb,currentColor 5%,transparent)}
+
+.document-chat-toggle.builder-unread { outline: 1px solid currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .document-chat-toggle.builder-unread { animation: builder-unread 1.333s ease-in-out infinite; }
+}
+@keyframes builder-unread { 50% { opacity: .4; } }
