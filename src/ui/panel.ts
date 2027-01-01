@@ -109,7 +109,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   maximize.onclick=toggleExpansion;
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
-    const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
+    const actions=document.createElement('div');actions.className='panel-window-actions';actions.append(maximize,close);heading.append(actions);
   }else{
     maximize.className='panel-edge-expand';heading.append(maximize);
   }
