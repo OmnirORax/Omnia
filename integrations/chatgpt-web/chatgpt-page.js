@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v82';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v83';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -2769,6 +2769,46 @@
    await waitForReply(job,prompt,snapshot);
   }catch(error){fail(job,error instanceof Error?error.message:String(error));}
  }
+ async function sendFollowUp({id,binding,path,prompt}){
+  const job=active,box=composer();
+  const current=()=>job&&active===job&&conversation()===path&&
+   (binding?sync?.id===binding&&sync.path===path&&job.binding===binding:id&&job.id===id);
+  if(!current()||!generating()||job.sendingFollowUp||job.stopRequested)throw Error('ChatGPT is no longer working on this turn.');
+  if(!box||draftText(box).trim()||attachmentChipCount(box))throw Error('Clear the ChatGPT draft or attachments before sending a follow-up.');
+  job.sendingFollowUp=true;
+  try{
+   await putPrompt(job,box,prompt);
+   const exact=()=>current()&&composer()===box&&draftKey(draftText(box))===draftKey(prompt)&&!attachmentChipCount(box);
+   const region=box.closest(composerRegion);
+   const controls=()=>region?visibleMatches(region,'button').filter(node=>!isComposerStop(node)&&
+    (sendAction.test(sendLabel(node))||/^(steer|send now|send follow[- ]?up|send message now|send to (?:agent|chatgpt))$/i.test(sendLabel(node))||
+     !sendLabel(node)&&node.matches(sendSelector))):[];
+   let button;
+   for(let i=0;i<12;i++){
+    await pause(60);
+    if(!exact())throw Error('ChatGPT draft or conversation changed. Follow-up not sent.');
+    const candidates=controls();
+    button=one(candidates.filter(node=>!sendDisabled(node)));
+    if(button)break;
+    if(i===11&&candidates.length)throw Error('No unique enabled follow-up control. Check the ChatGPT draft.');
+   }
+   const snapshot=beforeTurn(prompt);
+   if(!exact()||button&&(!button.isConnected||isComposerStop(button)||sendDisabled(button)))throw Error('Follow-up changed before submission.');
+   // Some working composers only expose Stop and handle Enter in the editor.
+   if(button)button.click();
+   else box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));
+   for(let i=0;i<40&&current();i++){
+    await pause(75);
+    if(!current())break;
+    const live=composer();
+    if(live&&!draftText(live).trim()){
+     job.followUp={prompt,snapshot,until:Date.now()+5000,nextScan:0};
+     return;
+    }
+   }
+   throw Error('Follow-up unconfirmed. Check ChatGPT before retrying.');
+  }finally{job.sendingFollowUp=false;}
+ }
  async function run(job,prompt,attachments=[]){
   try{
    job.path??=conversation();
@@ -2957,12 +2997,29 @@
     const path=followFirstTurn(job);
     if(job.path&&path!==job.path)throw Error('Paired ChatGPT conversation changed. Sync stopped.');
     if(job.binding&&(!sync||sync.id!==job.binding||path!==sync.path))throw Error('Paired ChatGPT conversation changed. Sync stopped.');
+    // Typing can temporarily replace Stop with Send. Hold completion until
+    // this single submission resolves, then follow only its exact new row.
+    if(job.sendingFollowUp){await pause(50);continue;}
+    if(job.followUp&&Date.now()>job.followUp.until)job.followUp=undefined;
+    const messages=readTurns(job.followUp?.prompt||prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
+    if(job.followUp){
+     const {prompt:text,snapshot:prior}=job.followUp;
+     const user=lastUser;
+     const fresh=user&&!prior.beforeNodes.has(user.node)&&(user.id?!prior.ids.has(user.id):true)&&matchesPrompt(user,text);
+     const scan=!fresh&&!ourUser&&Date.now()>=job.followUp.nextScan;
+     if(scan)job.followUp.nextScan=Date.now()+500;
+     const leaf=scan&&one(plainPromptLeaves(text).filter(node=>!prior.plainBeforeNodes.has(node)));
+     if(fresh||leaf){
+      ourUser=fresh?user:undefined;plainUser=leaf||undefined;plainEvidenceAt=Date.now();
+      prompt=text;attachments=[];job.followUp=undefined;plainStreamNode=null;
+      beforeCopies.clear();for(const copy of prior.beforeCopies)beforeCopies.add(copy);
+     }
+    }
     observedStops=composerStops();const now=Date.now(),busy=observedStops.length>0;
     if(busy){sawGenerating=true;idleSince=0;}
     else if(sawGenerating){idleSince||=now;}
     else idleSince=0;
     if(busy){previewRoot=undefined;previewSince=0;}
-    const messages=readTurns(prompt),users=messages.filter(r=>r.role==='user'),lastUser=users.at(-1);
     if(snapshot.adoptedLeaf&&plainUser&&lastUser&&(lastUser.node===plainUser||lastUser.node.contains(plainUser))&&matchesPrompt(lastUser,prompt,attachments)){ourUser=lastUser;plainUser=undefined;}
     if(!ourUser&&lastUser&&!beforeNodes.has(lastUser.node)&&
      (lastUser.id?!ids.has(lastUser.id):users.length>before.length)&&matchesPrompt(lastUser,prompt,attachments)){
@@ -4378,6 +4435,10 @@
    respond({accepted:false});return;
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
+  if(message?.type==='omnium-follow-up'){
+   void sendFollowUp(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error.message}));
+   return true;
+  }
   if(message?.type==='omnium-rename-chat'){
    void renameChat(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error.message}));
    return true;

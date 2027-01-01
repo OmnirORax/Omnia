@@ -5,7 +5,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChanges} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -148,6 +148,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   const send=document.createElement('button');send.type='button';
   const nativeStopButton=document.createElement('button');nativeStopButton.type='button';nativeStopButton.hidden=true;
+  let followUpPending=false;
   let nativeBusy=false,captureSawNative=false,captureSubmitted=false,nativeIdleSince=0;
   const resetNativeCapture=()=>{captureSawNative=nativeBusy;captureSubmitted=false;nativeIdleSince=0;};
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
@@ -379,7 +380,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
-    send.disabled=voicePending||(isBuilder()?creatingBuilderTab||builderNewTabPending||chatting||nativeBusy||(!voiceActive&&(loading||(!builderLinked&&!draftText().trim()&&!attachments.length))):!chatting&&(loading||!model.value));
+    send.disabled=voicePending||(isBuilder()?creatingBuilderTab||builderNewTabPending||followUpPending||
+      ((chatting||nativeBusy)&&(!draftText().trim()||attachments.length>0||!builderRunning||!captureSubmitted))||(!voiceActive&&(loading||(!builderLinked&&!draftText().trim()&&!attachments.length))):!chatting&&(loading||!model.value));
     builderButton.style.display=isBuilder()&&builderRunning?'':'none';
     builderButton.disabled=!builderRunning;
     setIcon(builderButton,'Cancel capture','Cancel Omnium capture (ChatGPT continues)');
@@ -1138,7 +1140,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     });
     view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
-  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){if(!isBuilder())stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
+  send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting&&!isBuilder()){stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning)stopCurrentGeneration();};
   nativeStopButton.onclick=()=>{if(nativeBusy&&!stopBuilderNative(builderDocumentId))feedback('Native ChatGPT Stop is unavailable. Check the linked tab.');};
   builderSyncButton.onclick=()=>{builderTabDropdown.close();if(builderLinkWanted)unlinkBuilder();else linkBuilder();};
@@ -1295,6 +1297,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview,range);
         recorded=true;preview.begin(prefix+responseText);
+      },
+      followUp(text:string){
+        if(!recorded||invalidated||!preview||completionPending||!currentDocumentMatches())return;
+        const insert='\n\n**You**\n'+text;
+        const at=responseFrom-'\n\n**Builder**\n'.length;
+        preview.replace(at,at,insert);
+        prefix=prefix.slice(0,-'\n\n**Builder**\n'.length)+insert+'\n\n**Builder**\n';
+        responseFrom+=insert.length;
+        if(hasActivity)disclosure(responseFrom-1);
       },
       update(reply:string){
         if(!recorded||invalidated||!currentDocumentMatches()){
@@ -1563,7 +1574,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
              else if(matches.length>1){feedback('Multiple identical responses in this document; linked Retry remains in ChatGPT.');finishManual();return;}
            }
            if(!manual.replacement){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);lastBuilderTranscript=manual.transcript;manual.transcript.submit(event.id);manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));}
-           recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');
+           updateControls();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');
          }
         else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};builderActivity={...manual.activity,type:'activity',source:'manual'};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
         else if(event.type==='manual-activity-tree'){
@@ -1667,8 +1678,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
 
   async function buildWithWeb(){
     const draft=draftText(),prompt=draft.trim();
-    if(!editor||chatting||nativeBusy||loading||creatingBuilderTab||builderNewTabPending||(!prompt&&!attachments.length)||builderButton.hidden)return;
+    if(!editor||followUpPending||loading||creatingBuilderTab||builderNewTabPending||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
+    if(chatting||nativeBusy){
+      if(!builderRunning||!captureSubmitted||!prompt||attachments.length)return;
+      const transcript=lastBuilderTranscript,controller=chatAbort;
+      followUpPending=true;updateControls();
+      try{
+        await sendBuilderFollowUp(builderDocumentId,prompt);
+        if(draftText()===draft)clearDraft();
+        if(controller===chatAbort&&transcript===lastBuilderTranscript)transcript?.followUp(prompt);
+        feedback('Follow-up sent to ChatGPT.');
+      }catch(error){feedback(error instanceof Error?error.message:String(error));}
+      finally{followUpPending=false;updateControls();}
+      return;
+    }
     const transcript=builderTranscript(editor,builderSentText(prompt,attachments),setBuilderDisclosure);lastBuilderTranscript=transcript;
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
@@ -1688,7 +1712,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         submitted=true;captureSubmitted=true;recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');
         try{transcript.submit(jobId);}
         catch(error){throw Error('ChatGPT already received the prompt. Check the paired tab before retrying. '+(error instanceof Error?error.message:String(error)));}
-        if(draftText()===draft)clearDraft();attachments=[];renderAttachments();
+        if(draftText()===draft)clearDraft();attachments=[];renderAttachments();updateControls();
       },text=>{const first=receivedChars===0;receivedChars=text.length;const updated=transcript.update(text);if(first||!updated)recordBuilderDiagnostic('APP delta received cumulativeChars='+receivedChars+'; transcriptUpdate='+(updated?'ok':'failed'));},builderFiles,event=>{
          if(!view.root.isConnected)return;
          if(event.type==='activity'){builderActivity={...event,source:'outbound'};transcript.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; source=omnium');}
@@ -1876,7 +1900,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   ];
   const draftShortcuts=new Compartment();
   const draftBindings=()=>Prec.highest(keymap.of([
-    {key:'Mod-Enter',run:()=>{if(!chatting&&(draftText().trim()||attachments.length)){if(isBuilder())void buildWithWeb();else void sendChat();}return true;}},
+    {key:'Mod-Enter',run:()=>{if((isBuilder()||!chatting)&&(draftText().trim()||attachments.length))send.click();return true;}},
     {key:'Escape',run:v=>{if(headingMenu){headingMenu.remove();headingMenu=undefined;return true;}return closeSearchPanel(v)||singleCursor(v);}},
     ...remapDocumentBindings(editingBindings.map(binding=>{
       const route=(run:typeof binding.run):typeof binding.run=>run===undo||run===redo?v=>{

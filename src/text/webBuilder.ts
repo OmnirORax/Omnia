@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v82';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v83';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -73,6 +73,28 @@ export function createBuilderTab(documentId:string,mode:BuilderChatMode='regular
 }
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 const taskPorts=new Map<string,BridgePort>(),syncPorts=new Map<string,BridgePort>();
+const followUps=new WeakMap<BridgePort,{id:string;finish:(error?:string)=>void}>();
+export function sendBuilderFollowUp(documentId:string,prompt:string){
+ return new Promise<void>((resolve,reject)=>{
+  const port=taskPorts.get(documentId)??syncPorts.get(documentId);
+  if(!port||followUps.has(port)||!prompt.trim()||prompt.length>200000){reject(Error('Follow-up unavailable or too long.'));return;}
+  const id=crypto.randomUUID();
+  const timer=setTimeout(()=>finish('Follow-up unconfirmed. Check ChatGPT before retrying.'),15000);
+  function finish(error?:string){
+   clearTimeout(timer);followUps.delete(port!);
+   if(error)reject(Error(error));else resolve();
+  }
+  followUps.set(port,{id,finish});
+  try{port.postMessage({type:'follow-up',requestId:id,prompt});}catch{finish('ChatGPT disconnected.');}
+ });
+}
+function receiveFollowUp(port:BridgePort|undefined,value:unknown){
+ const result=value as {type?:string;requestId?:string;accepted?:boolean;message?:string};
+ if(result?.type!=='follow-up-result')return false;
+ const pending=port&&followUps.get(port);
+ if(pending&&pending.id===result.requestId)pending.finish(result.accepted===true?undefined:result.message||'Follow-up unavailable.');
+ return true;
+}
 export function toggleBuilderTaskActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId),builderTaskPort=taskPorts.get(documentId);if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}
 export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:string)=>void,onSubmitted:(jobId?:string)=>void=()=>{},onDelta:(text:string)=>void=()=>{},attachments:BuilderAttachment[]=[],onActivity:(event:BuilderActivityEvent)=>void=()=>{},retry=false,documentId='',response?:string,onNativeState?:(busy:boolean|undefined,message?:string,idle?:boolean)=>void):Promise<string>{
  if((!prompt.trim()&&!attachments.length)||prompt.length>200000)return Promise.reject(Error('Builder requires text or at least one attachment (maximum 200,000 prompt characters).'));
@@ -85,7 +107,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
   let nativePoll:ReturnType<typeof setInterval>|undefined;
   let port:BridgePort|undefined,done=false,turnTimer:ReturnType<typeof setTimeout>|undefined,versionTimer:ReturnType<typeof setTimeout>|undefined,lastStatus='',submitted=false,chunkAck:(()=>void)|undefined,awaitingVersion=Boolean(documentId);
   const acknowledgeSubmission=(id?:string)=>{if(!submitted){submitted=true;onSubmitted(id);}};
-  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;clearInterval(nativePoll);if(taskPorts.get(documentId)===port)taskPorts.delete(documentId);chunkAck?.();chunkAck=undefined;clearTimeout(timer);clearTimeout(versionTimer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
+  const finish=(error?:Error,text?:string)=>{if(done)return;done=true;if(port)followUps.get(port)?.finish('Capture ended. Check ChatGPT before retrying.');clearInterval(nativePoll);if(taskPorts.get(documentId)===port)taskPorts.delete(documentId);chunkAck?.();chunkAck=undefined;clearTimeout(timer);clearTimeout(versionTimer);if(turnTimer!==undefined)clearTimeout(turnTimer);signal.removeEventListener('abort',abort);globalThis.removeEventListener?.('pagehide',abort);try{port?.disconnect();}catch{}if(error)reject(error);else resolve(text!);};
   const abort=()=>finish(Error('Stopped waiting. The ChatGPT task may still be running; check the paired tab before retrying.'));
   const timer=setTimeout(()=>finish(Error('Builder timed out. Check the paired ChatGPT tab before retrying.')),21*60_000);
   if(signal.aborted){abort();return;}
@@ -101,6 +123,7 @@ export function sendBuilder(prompt:string,signal:AbortSignal,onStatus:(message:s
      if(message?.type!=='bridge-info'||message.bridgeRevision!==BUILDER_BRIDGE_REVISION){finish(Error(bridgeUpdateMessage));return;}
      awaitingVersion=false;clearTimeout(versionTimer);onStatus('LIVE DIAG widget-bridge '+JSON.stringify({revision:message.bridgeRevision,extension:message.extensionVersion}));startTransfer();return;
     }
+    if(receiveFollowUp(port,value))return;
     if(message?.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean};onNativeState?.(typeof info.busy==='boolean'?info.busy:undefined,info.message,info.idle===true);return;}
     if(message?.type==='chunk-ack'){chunkAck?.();chunkAck=undefined;return;}
     if(message?.type==='activity'&&typeof message.activityId==='string'&&typeof message.label==='string'&&typeof message.expanded==='boolean'){onActivity({type:'activity',activityId:message.activityId,label:message.label,expanded:message.expanded,toggleable:message.toggleable===true});return;}
@@ -299,7 +322,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
   const requestId='refresh-'+(++widgetSequence);refresh={id:requestId,epoch:widgetEpoch(port),sentAt:Date.now()};
   try{port.postMessage({type:'widget-refresh',requestId,ids});}catch{refresh=undefined;}
  };
- const close=()=>{if(closed)return;closed=true;clearInterval(heartbeat);clearInterval(widgetPoll);clearInterval(nativePoll);clearTimeout(deadline);if(syncPorts.get(documentId)===port)syncPorts.delete(documentId);for(const [id,pending] of widgetRequests)if(pending.port===port)finishWidgetRequest(id,Error('Builder link disconnected.'));try{port?.disconnect();}catch{}};
+ const close=()=>{if(closed)return;closed=true;if(port)followUps.get(port)?.finish('Capture ended. Check ChatGPT before retrying.');clearInterval(heartbeat);clearInterval(widgetPoll);clearInterval(nativePoll);clearTimeout(deadline);if(syncPorts.get(documentId)===port)syncPorts.delete(documentId);for(const [id,pending] of widgetRequests)if(pending.port===port)finishWidgetRequest(id,Error('Builder link disconnected.'));try{port?.disconnect();}catch{}};
  const fail=(message:string)=>{if(closed)return;close();onEvent({type:'error',message});};
  // Report startup errors asynchronously so callers can retain the disposer.
  queueMicrotask(()=>{
@@ -311,6 +334,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
    port.onMessage.addListener(value=>{
     if(closed||!value||typeof value!=='object')return;
     const event=value as {type?:string;id?:string;prompt?:string;retryResponse?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
+    if(receiveFollowUp(port,value))return;
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
     if(event.type==='widget-refresh-result'){
      const reply=value as {requestId?:string;states?:unknown;contents?:unknown};

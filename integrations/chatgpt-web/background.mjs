@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v82';
+const BRIDGE_REVISION='shared-turn-session-20270101-v83';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -302,6 +302,16 @@ function historyImportEvent(reply,scope){
  const turns=raw.filter(turn=>validPrompt(turn?.prompt)&&validPrompt(turn?.response)).map(({prompt,response})=>({prompt,response}));
  return {type:'history-import',scope,turns,partial:reply.historyPartial===true||turns.length!==raw.length,diagnostic:JSON.stringify({scope,received:turns.length,...reply.historyDiagnostic}).slice(0,2000)};
 }
+async function forwardFollowUp(port,message,owner,binding){
+ const result={type:'follow-up-result',requestId:message.requestId};
+ try{
+  if(!owner||!validPrompt(message.prompt))throw Error('No active ChatGPT capture for this message.');
+  // Never replay a submission on a replacement page.
+  const reply=await chrome.tabs.sendMessage(owner.target,{type:'omnium-follow-up',path:owner.path,
+   ...(binding?{binding:owner.id}:{id:owner.id}),prompt:message.prompt},{frameId:0});
+  notify(port,{...result,accepted:reply?.accepted===true,message:reply?.error});
+ }catch(error){notify(port,{...result,accepted:false,message:error.message});}
+}
 function connectSync(port){
  let link,closed=false,used=false,creatingTab=false;
  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;closed=true;if(link)stopBinding(link);});
@@ -312,6 +322,7 @@ function connectSync(port){
    if(link&&currentBinding(link))await chrome.runtime.openOptionsPage();
    return;
   }
+  if(message?.type==='follow-up')return forwardFollowUp(port,message,currentBinding(link)&&link.ready&&!link.suspended?link:null,true);
   if(message?.type==='rename-chat'){
    try{
     if(!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');
@@ -349,7 +360,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v82')];
+       const info=window[Symbol.for('omnium.original.history.v83')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -730,6 +741,7 @@ chrome.runtime.onConnectExternal.addListener(port=>{
    })().catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Builder connection failed.'});release(job,true);}throw error;});job.ready.catch(()=>{});return;
   }
   if(!job||!currentJob(job))return;
+  if(message?.type==='follow-up')return forwardFollowUp(port,message,job,false);
   if(message?.type==='attachment-chunk'&&Number.isInteger(message.index)&&typeof message.chunk==='string'&&message.chunk.length>0&&message.chunk.length<=256*1024){job.transfer=job.transfer.then(async()=>{await job.ready;if(!currentJob(job))return;await sendToChatGPT(job.target,{type:'omnium-attachment-chunk',id:job.id,index:message.index,chunk:message.chunk});notify(port,{type:'chunk-ack'});}).catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
   if(message?.type==='attachment-finish'){job.transfer=job.transfer.then(async()=>{await job.ready;if(!currentJob(job))return;job.started=true;const reply=await sendToChatGPT(job.target,{type:'omnium-send-finish',id:job.id});if(reply?.accepted!==true)throw Error(reply?.error||'ChatGPT rejected the attachments.');job.started=true;}).catch(error=>{if(currentJob(job)){notify(port,{type:'error',message:error instanceof Error?error.message:'Attachment transfer failed.'});release(job,true);}});return;}
   if(message?.type==='native-state'||message?.type==='native-stop'){
@@ -862,7 +874,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v82')];
+   const source=window[Symbol.for('omnium.original.history.v83')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

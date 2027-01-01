@@ -3789,3 +3789,34 @@ test('linked check moves from conversation to older messages without scrolling o
   assert.doesNotMatch(report+JSON.stringify(info.latest),/secret|opaque|hidden|private|https:/);
  }
 });
+
+test('working Builder sends a follow-up once, keeps capture and never clicks Stop or replaces a web draft',async()=>{
+ const box=new FixtureTextarea({id:'prompt-textarea'});
+ const stop=new FixtureNode('button',{'aria-label':'Stop generating'});
+ const send=new FixtureNode('button',{'aria-label':'Steer'});
+ const form=new FixtureNode('form',{},[box,stop,send]);
+ const body=new FixtureNode('body',{},[form]),path='/c/task';
+ const job={id:'active',path};
+ const sent=[];
+ stop.click=()=>assert.fail('stopped original task');
+ send.click=()=>{sent.push(box.value);box.value='';};
+ const context={chrome:{runtime:{onMessage:{addListener(){}}}},location:{pathname:path},URL,Event,
+  document:{body,getElementById:()=>null,querySelectorAll:s=>body.querySelectorAll(s),createTreeWalker:()=>({nextNode:()=>null})},
+  getComputedStyle:()=>({}),setTimeout:queueMicrotask,HTMLTextAreaElement:FixtureTextarea,job};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'active=job;globalThis.follow=sendFollowUp;globalThis.current=()=>active;})();'),context);
+ const request={id:job.id,path,prompt:'Also cover the second case'};
+ await assert.rejects(context.follow({...request,id:'wrong'}),/no longer/);
+ box.value='Unsent web draft';
+ await assert.rejects(context.follow(request),/draft/);
+ assert.equal(box.value,'Unsent web draft');
+ box.value='';
+ const first=context.follow(request);
+ await assert.rejects(context.follow(request),/no longer/);
+ await first;
+ assert.equal(context.current(),job);
+ assert.equal(job.followUp.prompt,request.prompt);
+ assert.deepEqual(sent,[request.prompt]);
+ send.click=()=>{};
+ await assert.rejects(context.follow({...request,prompt:'Unconfirmed'}),/unconfirmed/);
+ assert.equal(box.value,'Unconfirmed');
+});
