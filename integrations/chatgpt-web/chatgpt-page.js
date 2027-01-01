@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v79';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v80';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -96,10 +96,10 @@
    ', scope='+detail.scope+', matches='+detail.matches+', enabled='+detail.enabled+', buttons='+buttons.length+', controls='+JSON.stringify(controls);
  }
  // One native Stop resolver owns both state and activation.
+ const isComposerStop=button=>button.matches(stopSelector)||/^(stop|stop generating|stop streaming)$/i.test(sendLabel(button));
  function composerStops(){
   const box=composer(),region=box?.closest(composerRegion);
-  const local=region?visibleMatches(region,'button').filter(button=>
-   button.matches(stopSelector)||/^(stop|stop generating|stop streaming)$/i.test((button.getAttribute('aria-label')||button.getAttribute('title')||'').trim())):[];
+  const local=region?visibleMatches(region,'button').filter(isComposerStop):[];
   return local.length?local:visibleMatches(document,stopSelector).filter(node=>!node.closest(contentSelector+','+wrapperSelector));
  }
  const generating=()=>composerStops().length>0;
@@ -2421,8 +2421,11 @@
   return !/uploading|upload in progress|processing upload/i.test(labels)&&files.every(file=>normalized(labels).includes(normalized(file.name)));
  }
  function attachmentChipCount(box){
-  const region=box.closest(composerRegion)||box.closest('form')||document.body;
-  return region.querySelectorAll('button[aria-label*="Remove"],button[title*="Remove"]').length;
+  const region=box.closest(composerRegion);
+  const buttons=(region||document.body).querySelectorAll('button[aria-label*="Remove"],button[title*="Remove"]');
+  // Without a form, chips can be siblings of the editor wrapper. Keep
+  // those guards while excluding unrelated controls inside past turns.
+  return region?buttons.length:[...buttons].filter(node=>!node.closest(turnSelector)).length;
  }
  async function uploadAttachments(box,files,job){
   if(!files.length)return;
@@ -4227,7 +4230,12 @@
     const send=sendButton(box);
     let region=box.parentElement;
     for(let i=0;i<8&&region&&!region.matches('main,body,html,[role="main"]');i++,region=region.parentElement){
-     if((send&&region.contains(send))||visibleMatches(region,'button').some(node=>startVoiceLabel.test(sendLabel(node)))){
+     const buttons=visibleMatches(region,'button').filter(node=>!node.closest(turnSelector));
+     if(buttons.some(isComposerStop)){
+      if(!blockers.includes('Stop control visible'))blockers.push('Stop control visible');
+      verified=true;break;
+     }
+     if((send&&region.contains(send))||buttons.some(node=>startVoiceLabel.test(sendLabel(node)))){
       verified=true;break;
      }
     }

@@ -3682,20 +3682,24 @@ test('overlapping native history reads keep arrival order and capture an older s
 });
 
 test('fresh history reload is explicit, guarded and keeps the selected chat',async()=>{
- const blocked={draft:'unsent draft',busy:'Stop control visible',missing:'composer controls unverified',
+ const blocked={namedStop:'Stop control visible',namedAttachment:'Remove control detected',draft:'unsent draft',busy:'Stop control visible',missing:'composer controls unverified',
   attachment:'Remove control detected',unverified:'composer controls unverified',file:'file selected',voice:'voice session active',
   both:'unsent draft · Remove control detected',ambiguous:'composer missing or ambiguous'};
- for(const mode of ['idle','named','namedVoice',...Object.keys(blocked)]){
+ for(const mode of ['idle','named','namedVoice','namedHistory',...Object.keys(blocked)]){
   let reloads=0,armed=false;
-  const named=['named','namedVoice','unverified'].includes(mode);
+  const named=['named','namedVoice','namedHistory','namedStop','namedAttachment','unverified'].includes(mode);
   const fields=[new FixtureTextarea(named?{id:'prompt-textarea'}:{})];
   if(mode==='ambiguous')fields.push(new FixtureTextarea());
-  if(mode==='attachment'||mode==='both')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
+  const prior=mode==='namedHistory'?[new FixtureNode('article',{'data-message-author-role':'assistant'},[
+   new FixtureNode('button',{title:'Remove item'}),new FixtureNode('button',{title:'Stop streaming'})
+  ])]:[];
+  if(mode==='namedStop')fields.push(new FixtureNode('button',{title:'Stop streaming'}));
+  if(mode==='namedAttachment'||mode==='attachment'||mode==='both')fields.push(new FixtureNode('button',{'aria-label':'Remove attachment'}));
   if(mode==='voice')fields.push(new FixtureNode('button',{'aria-label':'End voice'}));
   if(mode==='file')fields.push(Object.assign(new FixtureNode('input',{type:'file'}),{files:[{name:'private'}]}));
   const historyCheck={mode:'reload',location:{origin:'https://chatgpt.com',pathname:'/c/test',reload(){reloads++;}},
    sessionStorage:{setItem(key,value){armed=key==='omnium-history-reload'&&JSON.parse(value).path==='/c/test';}}};
-  const reply=await pageFixture({fields,form:!named&&mode!=='missing',existingDraft:['draft','both'].includes(mode)?'private':'',
+  const reply=await pageFixture({fields,prior,form:!named&&mode!=='missing',existingDraft:['draft','both'].includes(mode)?'private':'',
    sendAttrs:mode==='unverified'?{}:mode==='namedVoice'?{'aria-label':'Start voice mode'}:undefined,
    historyCheck,manualMode:mode==='busy'?'import-stop-unknown':'import',importScope:'live'});
   assert.equal(reloads,blocked[mode]?0:1,mode);
