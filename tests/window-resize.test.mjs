@@ -169,11 +169,19 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
    addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
   const record=before=>records.push(before);
   cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
-  return {root,down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
+  return {root,hover:props=>handlers.pointermove({...event,...props}),cursor:()=>attrs.get("data-spatial-resize-cursor"),down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
  }
  try{
   const a=panel(100,50),b=panel(300,50,200,{minWidth:'150px'}),c=panel(100,210,200,{minHeight:'140px'}),d=panel(300,210);
   const rects=()=>[a,b,c,d].map(w=>w.rect()),before=rects();
+  const junction={clientX:298,clientY:208};
+  a.hover(junction);assert.equal(a.cursor(),'group-4');
+  fire('keydown',{key:'Shift',shiftKey:true});assert.equal(a.cursor(),'nwse');
+  fire('keyup',{key:'Shift',shiftKey:false});assert.equal(a.cursor(),'group-4');
+  a.down({...junction,shiftKey:true});fire('keyup',{key:'Shift',shiftKey:false});
+  fire('pointermove',{clientX:318,clientY:218});
+  assert.deepEqual(rects(),[[100,50,220,170],[320,50,180,170],[100,220,220,150],[320,220,180,150]]);
+  fire('pointercancel');assert.deepEqual(rects(),before);
   a.down();fire('pointermove',{clientX:385,clientY:295});
   assert.deepEqual(rects(),[[100,50,250,180],[350,50,150,180],[100,230,250,140],[350,230,150,140]]);
   fire('keydown',{key:'Escape'});assert.deepEqual(rects(),before);assert.equal(records.length,0);
@@ -184,7 +192,13 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
   assert.deepEqual(rects(),[[100,50,220,160],[320,50,180,160],before[2],before[3]]);
   fire('pointercancel');
   c.root.hidden=d.root.hidden=true;
+  b.down({clientX:302,clientY:52,shiftKey:true});fire('pointermove',{clientX:312,clientY:62});
+  assert.deepEqual([a.rect(),b.rect()],[[100,60,210,150],[310,60,190,150]]);
+  fire('pointercancel');
   const span=panel(100,210,400);
+  span.down({clientX:300,clientY:212,shiftKey:true});fire('pointermove',{clientX:320,clientY:222});
+  assert.deepEqual([a.rect(),b.rect(),span.rect()],[[100,50,220,170],[320,50,180,170],[100,220,400,150]]);
+  fire('pointercancel');
   a.down();fire('pointermove',{clientX:305,clientY:205});
   assert.deepEqual([a.rect(),b.rect(),span.rect()],[[100,50,220,170],[320,50,180,170],[100,220,400,150]]);
   fire('pointercancel');

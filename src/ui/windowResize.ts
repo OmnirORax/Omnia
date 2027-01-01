@@ -120,14 +120,14 @@ function sharedCorner(root:HTMLElement,box:Rect,event:PointerEvent){
    peers.push(entry);
   }
   if(corners<2)continue;
-  if(distance>10){
-   const directions:Record<number,ResizeDirection>={1:'se',2:'sw',4:'ne',8:'nw',3:'s',12:'n',5:'e',10:'w'};
-   return {resize:()=>[nearby[0],...peers].map(entry=>({
-    ...pickup(entry.root,entry.record),direction:directions[quadrants(entry.box,cx,cy)]
-   }))};
-  }
+  const directions:Record<number,ResizeDirection>={1:'se',2:'sw',4:'ne',8:'nw',3:'s',12:'n',5:'e',10:'w'};
+  // The spanning side of a T also controls the perpendicular split on Shift.
+  const diagonal=[nearby[0],...peers].map(entry=>directions[quadrants(entry.box,cx,cy)]).find(dir=>dir.length===2)!;
   return {
-   count:peers.length+1,
+   inner:distance<=10,count:peers.length+1,diagonal,
+   resize:()=>[nearby[0],...peers].map(entry=>({
+    ...pickup(entry.root,entry.record),direction:directions[quadrants(entry.box,cx,cy)]
+   })),
    start:()=>begin(event,peers.map(peer=>({...peer,before:peer.root.style.cssText})))
   };
  }
@@ -165,7 +165,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if(value)root.setAttribute('data-spatial-resize-cursor',value);
   else root.removeAttribute('data-spatial-resize-cursor');
  };
- type Hit={count:number;start:()=>void}|{corner:ResizeDirection;resize?:(()=>Participant[])|undefined};
+ type Hit={corner:ResizeDirection;group?:ReturnType<typeof sharedCorner>};
+ let hover:{count:number;diagonal:ResizeDirection}|undefined;
  const hit=(event:PointerEvent):Hit|undefined=>{
   const box=root.getBoundingClientRect(),contour=visibleContour(box,windowViewport());
   const corner=resizeEdge(contour,event.clientX,event.clientY);
@@ -173,18 +174,19 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   // The lower frame corners retain their reserved resize area even over
   // scrolled content. Title-bar controls take precedence at upper corners.
   if((corner.length===1||corner.startsWith('n'))&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
-  const group=sharedCorner(root,box,event);
-  if(group?.start)return {count:group.count,start:group.start};
-  return {corner,resize:corner.length===2?group?.resize:undefined};
+  return {corner,group:sharedCorner(root,box,event)};
  };
  root.addEventListener('pointerdown',event=>{
   if(active||event.button!==0)return;
+  hover=undefined;
   const target=hit(event);if(!target)return;
-  if('start' in target){
-   cursor();target.start();event.stopImmediatePropagation();return;
+  const {group}=target;
+  if(group?.inner&&!event.shiftKey){
+   cursor();group.start();event.stopImmediatePropagation();return;
   }
-  const {corner,resize}=target,view=windowViewport();
-  let entries=resize?.();
+  // Choose once at pickup. Releasing Shift during a resize cannot turn it into a move.
+  const corner=group?.inner?group.diagonal:target.corner,view=windowViewport();
+  let entries=corner.length===2?group?.resize():undefined;
   if(!entries){
    const entry:Participant={...pickup(root,record),direction:corner};
    entries=corner.length===1?seamParticipants(entry,corner as Edge):[entry];
@@ -209,7 +211,17 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
  },{capture:true,signal});
- root.addEventListener('pointermove',event=>{if(active)return;const target=event.buttons?undefined:hit(event);cursor(target&&('start' in target?target.count:target.corner));},{capture:true,signal});
+ root.addEventListener('pointermove',event=>{
+  if(active)return;
+  const target=event.buttons?undefined:hit(event),group=target?.group;
+  hover=group?.inner?{count:group.count,diagonal:group.diagonal}:undefined;
+  cursor(hover?(event.shiftKey?hover.diagonal:hover.count):target?.corner);
+ },{capture:true,signal});
+ const modifier=(event:KeyboardEvent)=>{
+  if(hover&&event.key==='Shift'&&!event.repeat)cursor(event.shiftKey?hover.diagonal:hover.count);
+ };
+ window.addEventListener('keydown',modifier,{capture:true,signal});
+ window.addEventListener('keyup',modifier,{capture:true,signal});
  window.addEventListener('pointermove',event=>{
   if(!active)return;
   const {entries,bounds,symmetric}=active;
@@ -240,7 +252,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  window.addEventListener('keydown',event=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
  window.addEventListener('pointerout',event=>{if(active?.released&&event.relatedTarget===null)finish(false);},{capture:true,signal});
  window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
- window.addEventListener('blur',()=>finish(true),{signal});
- root.addEventListener('pointerleave',()=>{if(!active)cursor();},{signal});
+ window.addEventListener('blur',()=>{hover=undefined;finish(true);cursor();},{signal});
+ root.addEventListener('pointerleave',()=>{hover=undefined;if(!active)cursor();},{signal});
  return()=>{finish(true);resizable.delete(root);controller.abort();cursor();};
 }
