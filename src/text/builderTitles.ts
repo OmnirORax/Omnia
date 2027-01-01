@@ -10,6 +10,7 @@ export function createBuilderTitles(){
   }
   return {
     set,
+    title:(id:string)=>titles.get(id)??'',
     caption(id:string,name:string){
       const title=titles.get(id);
       return title?(name.trim()?name+'\n'+title:title):name;

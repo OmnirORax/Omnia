@@ -183,6 +183,9 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
 .panel.edge-panel > header .panel-edge-expand { position:absolute; top:0; right:3px; width:16px; height:15px; padding:0; line-height:15px; font-size:calc(12px * var(--visual-text-scale, 1)); }
 .panel-edge > span { position:absolute; top:0; left:50%; transform:translateX(-50%); max-width:min(80%,calc(100% - 40px)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(12px * var(--visual-text-scale, 1)); line-height:14px; }
 .node-document-panel.edge-panel > .panel-body { padding-top:16px; }
+.panel-edge > .document-chat-subtitle { top:14px; }
+.document-chat-subtitle:empty { display:none; }
+.node-document-panel.edge-panel > .panel-edge:has(> .document-chat-subtitle:not(:empty)) + .panel-body { padding-top:30px; }
 .node-document-panel > .panel-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
 /* Quest's trigger is delivered by Android as touch as well as native hover.
    Own the document drag before pointerdown; cancelling pointerdown alone
@@ -346,8 +349,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-panel { flex:0 1 auto; min-height:0; overflow:auto; padding-bottom:36px; }
 .document-chat-panel[hidden] { display:none; }
 .node-document-panel .document-chat-toggle { position:absolute; right:8px; bottom:8px; z-index:5; width:32px; height:32px; display:grid; place-items:center; padding:4px; border:1px solid currentColor; border-radius:50%; color:inherit; background:var(--panel-bg, #222); cursor:pointer; }
-.document-chat-toggle-title { position:absolute; right:46px; bottom:12px; z-index:5; max-width:calc(100% - 56px); box-sizing:border-box; line-height:24px; padding:0 5px; border-radius:4px; background:var(--panel-bg, #222); pointer-events:none; }
-.document-chat-toggle[hidden] + .document-chat-toggle-title { display:none; }
 .document-chat-toggle svg { width:100%; height:100%; }
 .document-chat-toggle[aria-expanded="true"] { box-shadow:0 0 0 1px currentColor; }
 

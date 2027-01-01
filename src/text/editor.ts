@@ -154,10 +154,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   let creatingBuilderTab=false,builderNewTabPending=false,branchPending=false;
   const pairedTabTitle=document.createElement('div');pairedTabTitle.className='document-paired-tab-title';
-  const chatToggleTitle=document.createElement('span');chatToggleTitle.className='document-paired-tab-title document-chat-toggle-title';chatToggleTitle.dir='auto';
+  const chatSubtitle=document.createElement('span');chatSubtitle.className='document-chat-subtitle';chatSubtitle.dir='auto';
+  let documentName=actual.label?.trim()||'';
+  function syncDocumentHeading(){
+    const chatName=builderTitles.title(builderDocumentId);
+    view.setTitle(documentName||chatName||'Document');
+    const subtitle=documentName?chatName:'';
+    if(chatSubtitle.textContent!==subtitle)chatSubtitle.textContent=subtitle;
+  }
   function syncPairedTabTitle(){
+    syncDocumentHeading();
     const title=builderLinked&&isBuilder()?builderConversationTitle:'';
-    if(pairedTabTitle.textContent!==title)pairedTabTitle.textContent=pairedTabTitle.title=chatToggleTitle.textContent=title;
+    if(pairedTabTitle.textContent!==title)pairedTabTitle.textContent=pairedTabTitle.title=title;
     if(!title)return;
     // Share the collapsed diagnostics row when visible, otherwise sit directly above the link controls.
     const row=builderDiagnostics.parentElement;
@@ -1122,7 +1130,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
   view.body.append(activityOutput);
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
-  if(localChat){view.body.append(chatPanel,chatToggle,chatToggleTitle);chatToggle.hidden=managedDelta;}
+  if(localChat){view.root.querySelector(':scope > .panel-edge')!.append(chatSubtitle);view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){if(!isBuilder())stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning)stopCurrentGeneration();};
@@ -1933,7 +1941,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false);}}
     if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
-      if(latest)view.setTitle(latest.label||'Document');
+      if(latest){documentName=latest.label?.trim()||'';syncDocumentHeading();}
       const current=savedDocument(editor.state);
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
         queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
