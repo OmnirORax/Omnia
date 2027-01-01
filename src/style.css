@@ -476,6 +476,10 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px; padding:2px 7px; }
 .document-chat-category { min-width:0; }
+.document-paired-tab-title { min-width:0; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.document-paired-tab-title:empty { display:none; }
+.document-chat-panel > .document-paired-tab-title { padding:0 10px; }
+.document-chat-controls > .document-paired-tab-title { flex:1 1 9em; }
 
 .document-chat-category { cursor:pointer; padding:3px 5px; text-align:left; }
 .document-chat-category-bodies > .document-chat-controls { padding:4px 7px; }

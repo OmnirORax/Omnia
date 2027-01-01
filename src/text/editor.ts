@@ -147,6 +147,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderButton=document.createElement('button');builderButton.type='button';builderButton.textContent='Builder';builderButton.title='Send using the model selected in the paired ChatGPT Web tab';builderButton.hidden=location.origin!=='http://127.0.0.1:5174';
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   let creatingBuilderTab=false,builderNewTabPending=false,branchPending=false;
+  const pairedTabTitle=document.createElement('div');pairedTabTitle.className='document-paired-tab-title';
+  function syncPairedTabTitle(){
+    const title=builderLinked&&isBuilder()?builderConversationTitle:'';
+    if(pairedTabTitle.textContent!==title)pairedTabTitle.textContent=pairedTabTitle.title=title;
+    if(!title)return;
+    // Share the collapsed diagnostics row when visible, otherwise sit directly above the link controls.
+    const row=builderDiagnostics.parentElement;
+    if(row&&!row.hidden&&!builderDiagnostics.open){
+      if(pairedTabTitle.parentElement!==row)builderDiagnostics.after(pairedTabTitle);
+    }else if(pairedTabTitle.parentElement!==chatPanel)composer.before(pairedTabTitle);
+  }
   const builderTabRoot=document.createElement('span'),builderTabSelect=document.createElement('select');builderTabRoot.append(builderSyncButton,builderTabSelect);
   const builderTabDropdown=bindDropdown(builderTabRoot,builderTabSelect,builderSyncButton,{renderGroup:group=>{
     if(group.label!=='Create chat')return;
@@ -359,6 +370,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     setIcon(nativeStopButton,'Stop','Stop generation in ChatGPT');
     builderSyncButton.disabled=managedDelta||creatingBuilderTab;builderImportSelect.disabled=builderImportCount.disabled=busy||managedDelta;builderImportDropdown.sync();builderImportButton.disabled=busy||managedDelta||builderImportSelect.value==='live';
     setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
+    syncPairedTabTitle();
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
     const linkIcon=builderSyncButton.querySelector('svg');
     if(linkIcon&&builderLinked&&builderConnectionLabel){
@@ -900,6 +912,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   copyPicker.hidden=true;
   const builderDiagnosticsHistory=document.createElement('pre');builderDiagnosticsHistory.className='document-builder-diagnostics-history';
   builderDiagnosticsHistory.style.whiteSpace='pre-wrap';builderDiagnosticsHistory.style.maxHeight='180px';builderDiagnosticsHistory.style.overflow='auto';builderDiagnosticsHistory.style.margin='6px 0 0';
+  builderDiagnostics.addEventListener('toggle',syncPairedTabTitle);
   builderDiagnostics.append(builderDiagnosticsSummary,builderDiagnosticsActions,builderDiagnosticsLatest,builderDiagnosticsHistory);
   let builderDiagnosticSamples:string[]=[];
   // Picker interactions are independent of turns. Keep their bounded trace
@@ -1037,7 +1050,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     setIcon(heading,name==='Accounts'?'Account':name,name);heading.append(document.createTextNode(name));
     heading.classList.add('document-chat-category');heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
     categoryTabs.push({heading,body,name});
-    heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
+    heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}syncPairedTabTitle();};return heading;
   }
   accountPanel.hidden=false;
   controls.replaceChildren(modeButton,messageCollapseToggle,builderUsage,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel);
