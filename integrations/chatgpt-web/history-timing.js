@@ -41,7 +41,9 @@
     original+=' · cursors '+(cursors.join('+')||'none')+' · page link '+
      (['previous','next'].includes(value.relation)?value.relation:'none eligible');
    }
-   if(value.forwarded)original+=' · followed '+number(value.forwarded);
+   if(value.forwarded)original+=' · '+(value.stop||value.failedStatus?'attempted ':'followed ')+number(value.forwarded);
+   if(['page','browser'].includes(value.transport))original+=' · '+value.transport+' fetch';
+   if(typeof value.failedStatus==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.failedStatus))original+=' · prior '+value.failedStatus;
    const allowed=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id','first','last','turns','message_limit','turn_limit','before_cursor','after_cursor','messages_before','messages_after','pagination_cursor'];
    if(['waiting','proposed','no earlier timestamp','repeat','no unique match','restricted query','matched'].includes(value.transition)){
     original+=' · older request '+value.transition;

@@ -19,7 +19,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v85');
+ const slot=Symbol.for('omnium.original.history.v86');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -28,7 +28,7 @@
  const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
  info.pending=new Promise(resolve=>{
   let done=false,reading=false,headId,pages=0,overlap=0,used=0;
-  let distinct=0,continuation,following=false,forwarded=0;
+  let distinct=0,continuation,following=false,forwarded=0,transport,failedStatus;
   const waiting=[],activeReaders=new Set();
   let reserved=0,overlapping=0;
   const visited=new Set(),starts=new Set();
@@ -249,13 +249,14 @@
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
-     Object.assign(result,{distinct,added,forwarded});
+     Object.assign(result,{distinct,added,forwarded,transport,failedStatus});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
      const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
      const supplied=adjacent(base,header,body,result);
      if(supplied&&result.transition==='proposed'){result.transition='waiting';delete result.cursorField;}
      // A repeat of the newest page cannot undo a verified older boundary.
      continuation=supplied??learned??(!added&&!following?continuation:undefined);
+     if(failedStatus)continuation=undefined;
      if(continuation){
       result.relation=continuation.relation;
       result.more=true;
@@ -341,9 +342,13 @@
    }catch{return {state:'unreadable'};}
    finally{if(reader){activeReaders.delete(reader);void reader.cancel().catch(()=>{});}}
   }
+  // A page wrapper can call our observer and return the very same Response.
+  // Read it once, leaving the page's copy available to its own consumers.
+  const captured=new WeakSet();
   function capture(response,args,direct=false){
    if(done||pages+waiting.length+Number(reading)>=8||location.pathname!==path||response.status!==200||response.redirected)return;
-   if(!matches(response.url))return;
+   if(captured.has(response)||!matches(response.url))return;
+   captured.add(response);
    const method=String(args[1]?.method??args[0]?.method??'GET').toUpperCase();
    enqueue('fetch',['GET','POST'].includes(method)?method:'other',response.url,response.headers.get('link'),readBody(response,direct));
   }
@@ -355,17 +360,30 @@
   // Called on explicit Check only. The background verifies the frame and
   // active document link again before each hop. Keep the original capture budget.
   info.advance=async()=>{
-   if(done||following||reading||!continuation||location.pathname!==path)return info.latest;
+   if(done||following||reading||failedStatus||!continuation||location.pathname!==path)return info.latest;
    const {href}=continuation;
    continuation=undefined;following=true;forwarded++;
    const before=pages;
+   const request=window.fetch===observe?native:window.fetch;
+   transport=request===native?'browser':'page';
+   Object.assign(info.latest,{transport,forwarded});
+   function stop(reason){
+    if(done||location.pathname!==path||pages!==before||!info.latest)return;
+    failedStatus=reason;
+    info.latest.stop=reason;
+    delete info.latest.relation;
+   }
    try{
-    const response=await native.call(window,href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3000)});
-    if(done||location.pathname!==path||pages!==before||reading||response.status!==200||response.url!==href||response.redirected){
+    const response=await request.call(window,href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if(response.status!==200||response.url!==href||response.redirected){
      void response.body?.cancel().catch(()=>{});
-     if(!done&&pages===before&&info.latest)info.latest.stop=response.status!==200?'HTTP '+response.status:'changed';
-    }else{capture(response,[],true);await info.snapshot();}
-   }catch{if(info.latest)info.latest.stop='read failed';}
+     stop(response.status!==200?'HTTP '+response.status:'changed');
+    }else if(!done&&location.pathname===path){
+     if(!captured.has(response)&&pages===before&&!reading)capture(response,[],true);
+     else void response.body?.cancel().catch(()=>{});
+     await info.snapshot();
+    }
+   }catch{stop('read failed');}
    finally{following=false;}
    return location.pathname===path?info.latest:undefined;
   };

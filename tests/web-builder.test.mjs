@@ -3861,3 +3861,41 @@ test('reload distinguishes inline predictions from accepted text and mixed draft
   if(!safe){assert.match(reply.message,/unsent draft/);assert.doesNotMatch(reply.message,/private/);}
  }
 });
+
+test('older history uses the installed page fetch once and retains later native evidence after a 404',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['wrapped','replaced','denied']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
+  let reads=0,wrapped=0;
+  const native=async(url,options)=>{
+   reads++;
+   const older=url!==base;
+   const page={messages:[{id:older?'a':'b',create_time:older?1:2,parent:older?null:'a',author:{role:'user'},content:{parts:['private']}}],
+    current_node:'b',page_info:{start_cursor:older?'private2':'private1',end_cursor:'hidden',has_previous_page:!older,has_next_page:older}};
+   return Object.defineProperty(new Response(JSON.stringify(page),{status:options&&mode==='denied'?404:200,headers:{'content-type':'application/json'}}),'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
+  const first=runInNewContext(read('history-original'),env),observe=window.fetch;
+  const info=window[Object.getOwnPropertySymbols(window)[0]];
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>
+   !request.snapshot?first:request.advance&&info.advance?info.advance():info.snapshot()}}};
+  runInNewContext(read('history-timing'),timing);
+  await observe(base);await first;
+  window.fetch=(url,options)=>{
+   wrapped++;
+   assert.equal(url,base+'/messages?before=private1');assert.equal(options.headers,undefined);
+   return (mode==='replaced'?native:observe)(url,options);
+  };
+  await timing.__omniumRefreshHistory('test');
+  assert.equal(wrapped,1);assert.equal(reads,2);
+  if(mode==='denied'){
+   assert.match(timing.__omniumHistoryTiming('test').original,/attempted 1 · page fetch.*HTTP 404/);
+   await observe(base+'/messages?before=private1');await info.snapshot();
+   await timing.__omniumRefreshHistory('test');
+   assert.equal(reads,3);assert.equal(wrapped,1);
+   assert.match(timing.__omniumHistoryTiming('test').original,/prior HTTP 404.*older request matched/);
+  }
+  assert.equal(info.latest.pages,2);assert.equal(info.latest.overlap,0);
+  assert.equal(info.latest.oldest,true);assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
+ }
+});
