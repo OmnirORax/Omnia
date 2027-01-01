@@ -215,3 +215,12 @@ test('shared resize keeps outer edges fixed and clamps the whole junction on eac
   assert.equal(records.length,3);
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });
+
+test('window pulse uses the configured peak and full cycle frequency, including off',async()=>{
+ const {pulseWindow,validWindowPulse}=await import('../src/properties/windowPulse.ts');
+ const surface={animate:(frames,timing)=>[frames[1].filter,timing.duration]};
+ assert.deepEqual(pulseWindow(surface),['brightness(1.75)',400]);
+ assert.deepEqual(pulseWindow(surface,{strength:150,speed:.5}),['brightness(2.5)',1000]);
+ assert.equal(pulseWindow(surface,{strength:0,speed:1}),undefined);
+ assert.equal(validWindowPulse({strength:40,speed:0}),false);
+});

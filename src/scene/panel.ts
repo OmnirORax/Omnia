@@ -1,3 +1,4 @@
+import {defaultWindowPulse,windowPulseControls,pulseWindow} from '../properties/windowPulse.ts';
 import {autocorrectEnabled,correctLastSelection,setAutocorrect} from '../text/autocorrect.ts';
 import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
@@ -165,6 +166,22 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const form = document.createElement('form'), values: { key: string; get: () => Value; input: HTMLInputElement|HTMLSelectElement }[] = [];
     const syncs:(()=>void)[]=[];
     const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    if(group==='pulse'){
+      const read=()=>host.read().settings?.windowPulse??defaultWindowPulse;
+      let sample:Animation|undefined;
+      subscriptions.push(()=>sample?.cancel());
+      for(const {key,label,min,max,step} of windowPulseControls){
+        slider(label,min,max,()=>read()[key],n=>host.change(world=>{
+          world.settings??={latticeScale:1,names:'expanded'};
+          world.settings.windowPulse={...(world.settings.windowPulse??defaultWindowPulse),[key]:n};
+        }),{step,preferenceId:'windows:pulse:'+key,preview:n=>{
+          const phase=sample?.currentTime;
+          sample?.cancel();
+          sample=n===undefined?undefined:pulseWindow(view.root,{...read(),[key]:n});
+          if(sample&&typeof phase==='number')sample.currentTime=phase;
+        }});
+      }
+    }
     const readScene=()=>host.read().scene??defaultScene();
     const addNumeric=(p:Property,read:()=>number,edit:(settings:SceneSettings,n:number)=>void,livePreview:boolean)=>{
       if(p.kind!=='number'||p.min===undefined||p.max===undefined)return false;

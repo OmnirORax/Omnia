@@ -1,3 +1,4 @@
+import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {activateSpatialValueDrag} from './spatialValueDrag.ts';
 import {windowViewport} from './windowViewport.ts';
@@ -5,6 +6,9 @@ type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;b
 const unavailable=({root}:Partner)=>!root.isConnected||root.hidden;
 const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>void>();
 export const windowPickup=(root:HTMLElement)=>pickups.get(root);
+
+let readPulse:()=>WindowPulse|undefined=()=>undefined;
+export function bindWindowPulse(read:typeof readPulse){readPulse=read;}
 
 function place(root:HTMLElement,x:number,y:number){
  root.style.left=`${x}px`;root.style.top=`${y}px`;root.style.right='auto';
@@ -69,13 +73,9 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   // editor owns input; ordinary floating windows lend their position axes.
   if(!options){
    // Animate the rendered surface without changing the saved geometry or paint settings.
-   if(typeof root.animate==='function'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-    const surfaces=[root,...(partners??[]).map(peer=>peer.root)];
-    current.pulses=surfaces.map(surface=>surface.animate(
-     [{filter:'brightness(1)'},{filter:'brightness(1.25)'}],
-     {duration:600,direction:'alternate',iterations:Infinity,easing:'ease-in-out',composite:'add'}
-    ));
-   }
+   const pulse=readPulse();
+   current.pulses=[root,...(partners??[]).map(peer=>peer.root)]
+    .map(surface=>pulseWindow(surface,pulse)).filter((animation):animation is Animation=>!!animation);
    heading.style.cursor='inherit';
    const read=()=>({value:current[current.axis],...limits(current.axis)});
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};

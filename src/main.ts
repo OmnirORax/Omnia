@@ -55,7 +55,7 @@ import {viewHistory,VIEW_CLOSE,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
 import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
-import {windowDrag} from './ui/windowDrag';
+import {windowDrag,bindWindowPulse} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
 import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
@@ -233,6 +233,7 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value),removeItem:(key:string)=>localStorage.removeItem(key) };
 const store = createStore(storage,universalHistory,newWebsiteWorld);
+bindWindowPulse(()=>store.presentationWorld.settings?.windowPulse);
 const connectedChatSession=createConnectedChatSession(storage,item=>
  connectedChat(store.world,item.owner)?.sources.some(({node})=>JSON.stringify(node.origin)===item.proposal.node)??false
 );
