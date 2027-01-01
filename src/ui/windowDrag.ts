@@ -13,12 +13,13 @@ function place(root:HTMLElement,x:number,y:number){
 /** Shared floating-surface pickup: click to move, click to place. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
- type Active={partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
+ type Active={pulses?:Animation[];partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
  let active:Active|undefined;
  const cursorState=()=>globalThis.document?.documentElement;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
   const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
+  current.pulses?.forEach(pulse=>pulse.cancel());
   const peers=current.partners;
   if(peers){
    if(cancel||!root.isConnected||peers.some(unavailable)){
@@ -67,6 +68,14 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   // Scaled dial handles retain their existing placement while their own numeric
   // editor owns input; ordinary floating windows lend their position axes.
   if(!options){
+   // Animate the rendered surface without changing the saved geometry or paint settings.
+   if(typeof root.animate==='function'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+    const surfaces=[root,...(partners??[]).map(peer=>peer.root)];
+    current.pulses=surfaces.map(surface=>surface.animate(
+     [{filter:'brightness(1)'},{filter:'brightness(1.25)'}],
+     {duration:600,direction:'alternate',iterations:Infinity,easing:'ease-in-out',composite:'add'}
+    ));
+   }
    heading.style.cursor='inherit';
    const read=()=>({value:current[current.axis],...limits(current.axis)});
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};

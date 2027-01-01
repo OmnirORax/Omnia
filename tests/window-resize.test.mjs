@@ -96,9 +96,13 @@ test('shared corners advertise and move all participants, preserving controls an
  const fire=(type,props)=>{for(const fn of listeners.get(type)??[])fn({...event,...props});};
  Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,getComputedStyle:()=>({}),document:undefined,
   window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}}});
+ const pulsing=new Set();
  function panel(left,top=50,width=200){
   const handlers={},attrs=new Map(),style={left:left+'px',top:top+'px',get cssText(){return this.left+' '+this.top;},set cssText(s){[this.left,this.top]=s.split(' ');}};
-  const root={style,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width,height:160}),
+  const root={style,isConnected:true,animate(){
+   assert.equal(pulsing.has(style),false);
+   pulsing.add(style);return {cancel:()=>pulsing.delete(style)};
+  },getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width,height:160}),
    addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
   const record=before=>records.push(before);
   cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
@@ -131,11 +135,13 @@ test('shared corners advertise and move all participants, preserving controls an
     const hit=hits[index],before=positions();
     assert.equal(entry.hover(hit),'group-'+count);
     entry.handlers.pointerdown({...event,...hit});
+    assert.deepEqual(pulsing,new Set(windows.map(w=>w.style)));
     fire('pointermove',{clientX:hit.clientX+30,clientY:hit.clientY+15});
     assert.deepEqual(positions(),['150px 85px','350px 85px','150px 245px','350px 245px'].slice(0,count));
     assert.equal(unrelated.style.cssText,'520px 230px');
     fire('keydown',{key:'Escape'});
     assert.deepEqual(positions(),before);
+    assert.equal(pulsing.size,0);
    }
   }
   assert.equal(c.hover({clientX:122,clientY:232}),'group-2');
@@ -148,6 +154,7 @@ test('shared corners advertise and move all participants, preserving controls an
   assert.deepEqual(positions(),['0px 0px','200px 0px','0px 160px','200px 160px']);
   fire('keydown',{key:'Enter'});
   assert.equal(records.length,6);
+  assert.equal(pulsing.size,0);
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });
 
