@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
-import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
+import {canFollowUp,sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {builderResponseRanges,builderHistoryInsertions,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn} from '../src/text/builderResponseActions.ts';
 import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue,responseWidgetContentChange,responseWidgetContentChanges} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
@@ -3821,6 +3821,16 @@ test('linked check moves from conversation to older messages without scrolling o
  }
 });
 
+test('relink enables steering while the website prompt is still unidentified, without unlocking an outbound draft',()=>{
+ const state={running:false,submitted:false,linked:true,nativeBusy:true,manual:false,chatting:false};
+ assert.equal(canFollowUp(state),true);
+ assert.equal(canFollowUp({...state,linked:false}),false);
+ assert.equal(canFollowUp({...state,nativeBusy:false}),false);
+ const capturing={...state,running:true,chatting:true};
+ assert.equal(canFollowUp(capturing),false);
+ assert.equal(canFollowUp({...capturing,manual:true}),true);
+ assert.equal(canFollowUp({...capturing,submitted:true}),true);
+});
 test('working Builder sends a follow-up once, keeps capture and never clicks Stop or replaces a web draft',async()=>{
  const box=new FixtureTextarea({id:'prompt-textarea'});
  const stop=new FixtureNode('button',{'aria-label':'Stop generating'});
@@ -3834,7 +3844,7 @@ test('working Builder sends a follow-up once, keeps capture and never clicks Sto
  const context={chrome:{runtime:{onMessage:{addListener(){}}}},location:{pathname:path},URL,Event,
   document:{body,getElementById:()=>null,querySelectorAll:s=>body.querySelectorAll(s),createTreeWalker:()=>({nextNode:()=>null})},
   getComputedStyle:()=>({}),setTimeout:queueMicrotask,HTMLTextAreaElement:FixtureTextarea,job};
- runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'active=job;globalThis.follow=sendFollowUp;globalThis.current=()=>active;})();'),context);
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'active=job;sync={id:"linked",path:location.pathname};globalThis.follow=sendFollowUp;globalThis.current=()=>active;})();'),context);
  const request={id:job.id,path,prompt:'Also cover the second case'};
  await assert.rejects(context.follow({...request,id:'wrong'}),/no longer/);
  box.value='Unsent web draft';
@@ -3847,6 +3857,15 @@ test('working Builder sends a follow-up once, keeps capture and never clicks Sto
  assert.equal(context.current(),job);
  assert.equal(job.followUp.prompt,request.prompt);
  assert.deepEqual(sent,[request.prompt]);
+ const linked={binding:'linked',path,prompt:'Steer after relink'};
+ await assert.rejects(context.follow(linked),/no longer/);
+ assert.equal(await context.follow({...linked,id:job.id}),job.id);
+ job.binding='linked';
+ await assert.rejects(context.follow({...linked,id:'stale'}),/no longer/);
+ await assert.rejects(context.follow({...linked,binding:'other'}),/no longer/);
+ await context.follow({...linked,prompt:'Before identification'});
+ assert.deepEqual(sent,[request.prompt,linked.prompt,'Before identification']);
+ assert.equal(context.current(),job);
  send.click=()=>{};
  await assert.rejects(context.follow({...request,prompt:'Unconfirmed'}),/unconfirmed/);
  assert.equal(box.value,'Unconfirmed');

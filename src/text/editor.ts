@@ -7,7 +7,7 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {chatPanelSession} from './chatPanelSession.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,canFollowUp,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChanges} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -372,6 +372,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
   const supportsManualCache=()=>selectedAccount()?.provider==='api'&&models.some(m=>m.slug===model.value&&m.cacheBreakpoints===true);
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
+  function followUpAvailable(){
+    return !attachments.length&&canFollowUp({running:builderRunning,submitted:captureSubmitted,linked:builderLinked,nativeBusy,manual:!!manualBuilder,chatting});
+  }
   function updateControls(){
     const busy=chatting||loading||creatingBuilderTab||builderNewTabPending;
     const githubEligible=!!selectedAccount()?.connected&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
@@ -414,7 +417,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=voicePending||(isBuilder()?creatingBuilderTab||builderNewTabPending||followUpPending||
-      ((chatting||nativeBusy)&&(!draftText().trim()||attachments.length>0||!builderRunning||!captureSubmitted))||(!voiceActive&&(loading||(!builderLinked&&!draftText().trim()&&!attachments.length))):!chatting&&(loading||!model.value));
+      ((chatting||nativeBusy)&&(!draftText().trim()||!followUpAvailable()))||(!voiceActive&&(loading||(!builderLinked&&!draftText().trim()&&!attachments.length))):!chatting&&(loading||!model.value));
     builderButton.style.display=isBuilder()&&builderRunning?'':'none';
     builderButton.disabled=!builderRunning;
     setIcon(builderButton,'Cancel capture','Cancel Omnium capture (ChatGPT continues)');
@@ -1381,7 +1384,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
     };
   }
-  let manualBuilder:{id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;replacement?:{target:EditorView;source:string;range:BuilderResponseRange};draining?:boolean;completed?:boolean;activity?:{activityId:string;label:string;expanded:boolean;toggleable:boolean}}|undefined;
+  let manualBuilder:{identifiedPrompt?:string;earlyFollowUps?:string[];id:string;controller:AbortController;transcript?:ReturnType<typeof builderTranscript>;replacement?:{target:EditorView;source:string;range:BuilderResponseRange};draining?:boolean;completed?:boolean;activity?:{activityId:string;label:string;expanded:boolean;toggleable:boolean}}|undefined;
   let retainedManualActivityId:string|undefined;
   const pendingManualEvents:BuilderSyncEvent[]=[];
   function stopCurrentGeneration(){
@@ -1619,7 +1622,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
              if(matches.length===1){manual.replacement={target:editor,source,range:matches[0]};feedback('Regenerating linked response…');}
              else if(matches.length>1){feedback('Multiple identical responses in this document; linked Retry remains in ChatGPT.');finishManual();return;}
            }
-           if(!manual.replacement){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);lastBuilderTranscript=manual.transcript;manual.transcript.submit(event.id);manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));}
+           if(!manual.replacement){manual.transcript=builderTranscript(editor,event.prompt,setBuilderDisclosure);lastBuilderTranscript=manual.transcript;manual.transcript.submit(event.id);
+             manual.identifiedPrompt=event.prompt;
+             const early=manual.earlyFollowUps??[];
+             // ChatGPT may have exposed the follow-up itself as the first identifiable prompt.
+             for(const text of early.slice(early.lastIndexOf(event.prompt)+1))manual.transcript.followUp(text);
+             manual.earlyFollowUps=undefined;
+             manual.transcript.setActivityDisclosure(Boolean(manual.activity?.toggleable));}
            updateControls();recordBuilderDiagnostic('APP submission acknowledged; responseChars=0');
          }
         else if(event.type==='manual-activity'){manual.activity={activityId:event.activityId,label:event.label,expanded:event.expanded,toggleable:event.toggleable};builderActivity={...manual.activity,type:'activity',source:'manual'};manual.transcript?.setActivityDisclosure(event.toggleable);recordBuilderDiagnostic('APP activity control received label='+event.label+'; expanded='+event.expanded+'; toggleable='+event.toggleable);}
@@ -1727,13 +1736,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!editor||followUpPending||loading||creatingBuilderTab||builderNewTabPending||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
     if(chatting||nativeBusy){
-      if(!builderRunning||!captureSubmitted||!prompt||attachments.length)return;
-      const transcript=lastBuilderTranscript,controller=chatAbort;
+      if(!prompt||!followUpAvailable())return;
+      const controller=chatAbort,atSend=manualBuilder?.transcript;
       followUpPending=true;updateControls();
       try{
-        await sendBuilderFollowUp(builderDocumentId,prompt);
+        const jobId=await sendBuilderFollowUp(builderDocumentId,prompt);
         if(draftText()===draft)clearDraft();
-        if(controller===chatAbort&&transcript===lastBuilderTranscript)transcript?.followUp(prompt);
+        const manual=manualBuilder;
+        if(manual&&manual.id===jobId){
+          if(!manual.transcript&&!manual.replacement)(manual.earlyFollowUps??=[]).push(prompt);
+          else if(manual.identifiedPrompt!==prompt||manual.transcript===atSend)manual.transcript?.followUp(prompt);
+        }else if(!manual&&controller&&controller===chatAbort)lastBuilderTranscript?.followUp(prompt);
         feedback('Follow-up sent to ChatGPT.');
       }catch(error){feedback(error instanceof Error?error.message:String(error));}
       finally{followUpPending=false;updateControls();}

@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v94';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v95';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -2811,9 +2811,12 @@
   }catch(error){fail(job,error instanceof Error?error.message:String(error));}
  }
  async function sendFollowUp({id,binding,path,prompt}){
+  const linked=()=>binding&&sync?.id===binding&&!sync.detached&&sync.path===path&&conversation()===path;
+  // Recover a missed website start on explicit send, using the existing capture.
+  if(!active&&!id&&linked()&&generating())adoptInFlightTurn(true);
   const job=active,box=composer();
   const current=()=>job&&active===job&&conversation()===path&&
-   (binding?sync?.id===binding&&sync.path===path&&job.binding===binding:id&&job.id===id);
+   (binding?linked()&&(!id||job.id===id)&&(job.binding===binding||(!job.binding&&id===job.id)):id&&job.id===id);
   if(!current()||!generating()||job.sendingFollowUp||job.stopRequested)throw Error('ChatGPT is no longer working on this turn.');
   if(!box||draftText(box).trim()||attachmentChipCount(box))throw Error('Clear the ChatGPT draft or attachments before sending a follow-up.');
   job.sendingFollowUp=true;
@@ -2844,7 +2847,7 @@
     const live=composer();
     if(live&&!draftText(live).trim()){
      job.followUp={prompt,snapshot,until:Date.now()+5000,nextScan:0};
-     return;
+     return job.id;
     }
    }
    throw Error('Follow-up unconfirmed. Check ChatGPT before retrying.');
@@ -4504,7 +4507,7 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-follow-up'){
-   void sendFollowUp(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error.message}));
+   void sendFollowUp(message).then(jobId=>respond({accepted:true,jobId}),error=>respond({accepted:false,error:error.message}));
    return true;
   }
   if(message?.type==='omnium-rename-chat'){

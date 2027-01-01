@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v94';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v95';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -73,26 +73,30 @@ export function createBuilderTab(documentId:string,mode:BuilderChatMode='regular
 }
 export type BuilderActivityEvent={type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean}|{type:'activity-tree';activityId:string;label:string;tree:ActivityTreeNode}|{type:'activity-clear'};
 const taskPorts=new Map<string,BridgePort>(),syncPorts=new Map<string,BridgePort>();
-const followUps=new WeakMap<BridgePort,{id:string;finish:(error?:string)=>void}>();
+const followUps=new WeakMap<BridgePort,{id:string;finish:(error?:string,jobId?:string)=>void}>();
+// A relink can observe native generation before capture identifies the original prompt.
+export function canFollowUp(state:{running:boolean;submitted:boolean;linked:boolean;nativeBusy:boolean;manual:boolean;chatting:boolean}){
+ return state.running&&state.submitted||state.linked&&state.nativeBusy&&(!state.chatting||state.manual);
+}
 export function sendBuilderFollowUp(documentId:string,prompt:string){
- return new Promise<void>((resolve,reject)=>{
+ return new Promise<string|undefined>((resolve,reject)=>{
   const port=taskPorts.get(documentId)??syncPorts.get(documentId);
   if(!port||followUps.has(port)||!prompt.trim()||prompt.length>200000){reject(Error('Follow-up unavailable or too long.'));return;}
   const id=crypto.randomUUID();
   const timer=setTimeout(()=>finish('Follow-up unconfirmed. Check ChatGPT before retrying.'),15000);
-  function finish(error?:string){
+  function finish(error?:string,jobId?:string){
    clearTimeout(timer);followUps.delete(port!);
-   if(error)reject(Error(error));else resolve();
+   if(error)reject(Error(error));else resolve(jobId);
   }
   followUps.set(port,{id,finish});
   try{port.postMessage({type:'follow-up',requestId:id,prompt});}catch{finish('ChatGPT disconnected.');}
  });
 }
 function receiveFollowUp(port:BridgePort|undefined,value:unknown){
- const result=value as {type?:string;requestId?:string;accepted?:boolean;message?:string};
+ const result=value as {type?:string;requestId?:string;jobId?:string;accepted?:boolean;message?:string};
  if(result?.type!=='follow-up-result')return false;
  const pending=port&&followUps.get(port);
- if(pending&&pending.id===result.requestId)pending.finish(result.accepted===true?undefined:result.message||'Follow-up unavailable.');
+ if(pending&&pending.id===result.requestId)pending.finish(result.accepted===true?undefined:result.message||'Follow-up unavailable.',result.jobId);
  return true;
 }
 export function toggleBuilderTaskActivity(activityId:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId),builderTaskPort=taskPorts.get(documentId);if(!activityId)return false;try{if(builderSyncPort){builderSyncPort.postMessage({type:'activity-toggle',source:'outbound',activityId});return true;}if(builderTaskPort){builderTaskPort.postMessage({type:'activity-toggle',activityId});return true;}return false;}catch{return false;}}

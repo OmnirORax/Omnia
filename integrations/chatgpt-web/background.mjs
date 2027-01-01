@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v94';
+const BRIDGE_REVISION='shared-turn-session-20270101-v95';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -330,10 +330,13 @@ async function forwardFollowUp(port,message,owner,binding){
  const result={type:'follow-up-result',requestId:message.requestId};
  try{
   if(!owner||!validPrompt(message.prompt))throw Error('No active ChatGPT capture for this message.');
+  // A relinked document may be watching its original outbound job through the sync port.
+  const outbound=binding&&activeJobs.get(owner.target);
+  const task=outbound&&ownsJob(owner,outbound)&&outbound.path===owner.path?outbound:undefined;
   // Never replay a submission on a replacement page.
   const reply=await chrome.tabs.sendMessage(owner.target,{type:'omnium-follow-up',path:owner.path,
-   ...(binding?{binding:owner.id}:{id:owner.id}),prompt:message.prompt},{frameId:0});
-  notify(port,{...result,accepted:reply?.accepted===true,message:reply?.error});
+   ...(binding?{binding:owner.id,id:task?.id??owner.session.live?.id}:{id:owner.id}),prompt:message.prompt},{frameId:0});
+  notify(port,{...result,accepted:reply?.accepted===true,jobId:reply?.jobId,message:reply?.error});
  }catch(error){notify(port,{...result,accepted:false,message:error.message});}
 }
 function connectSync(port){
@@ -384,7 +387,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v94')];
+       const info=window[Symbol.for('omnium.original.history.v95')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -913,7 +916,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v94')];
+   const source=window[Symbol.for('omnium.original.history.v95')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})
