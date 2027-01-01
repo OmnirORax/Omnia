@@ -4066,3 +4066,34 @@ test('requested reload carries only same-chat successful page settings and uses 
   assert.doesNotMatch(summary,/private|fresh|stale|false|true/);
  }
 });
+
+test('linked history uses only a unique native older-message button and waits for distinct growth',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ for(const mode of ['follow','absent','ambiguous','disabled','busy','repeat','complete']){
+  let clicks=0,clock=0,reads=0,advances=0;
+  const button=()=>{
+   const node=new FixtureNode('button',{'aria-label':'Load older messages'});
+   node.click=()=>{clicks++;};node.disabled=mode==='disabled';return node;
+  };
+  const prior=[new FixtureNode('article',{'data-message-author-role':'assistant'},[button()])];
+  if(mode!=='absent')prior.unshift(button());
+  if(mode==='ambiguous')prior.push(button());
+  const stop=new FixtureNode('button',{'data-testid':'stop-button'});stop.hidden=true;prior.push(stop);
+  const timing={location:{origin:'https://chatgpt.com',pathname:'/c/test'},URL,performance:{getEntriesByType:()=>[]},
+   Date:{now:()=>clock},setTimeout(cb,ms){clock+=ms;queueMicrotask(cb);},
+   chrome:{runtime:{sendMessage:async request=>{
+    if(request.advance)advances++;if(mode==='busy'&&request.snapshot)stop.hidden=false;
+    const distinct=mode==='repeat'?1:1+clicks,previous=distinct<3&&mode!=='complete';
+    return {state:'messages',nativeMessages:true,more:previous,previous,relation:'previous',pages:++reads,distinct,
+     count:distinct*5,branch:'partial',oldest:!previous};
+   }}}};
+  runInNewContext(source,timing);
+  await new Promise(setImmediate);
+  const historyCheck={__omniumHistoryTiming:timing.__omniumHistoryTiming,__omniumRefreshHistory:timing.__omniumRefreshHistory};
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,historyCheck,manualMode:'import',importScope:'live'});
+  assert.equal(advances,0);assert.equal(clicks,mode==='follow'?2:mode==='repeat'?1:0,mode+' '+result.message);
+  assert.match(result.message,/branch unverified/);
+  if(mode==='follow')assert.match(result.message,/oldest page reported · 3 contributing pages · 15 entries/);
+  if(mode==='absent')assert.match(result.message,/no available older-message button/);
+ }
+});

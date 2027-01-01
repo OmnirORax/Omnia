@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v91';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v92';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -3631,9 +3631,19 @@
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
+  const loadEarlier=()=>{
+   if(!current()||active||generating()||voiceExit())return false;
+   const buttons=visibleMatches(document,'button').filter(node=>{
+    if(!node.closest('main,[role="main"]')||node.closest(turnSelector+','+contentSelector+',form,nav,aside,header,[role="dialog"],[role="menu"]')||
+       node.form||sendDisabled(node)||node.getAttribute('aria-busy')==='true')return false;
+    return /^(?:load|show) (?:older|earlier|previous) messages$/i.test(sendLabel(node)||textOf(node));
+   });
+   if(buttons.length!==1)return false;
+   buttons[0].click();return true;
+  };
   if(fresh)await globalThis.__omniumAwaitOriginal?.(id,current);
   if(!current())return 'link changed';
-  if(globalThis.__omniumRefreshHistory)await globalThis.__omniumRefreshHistory(id,current);
+  if(globalThis.__omniumRefreshHistory)await globalThis.__omniumRefreshHistory(id,current,loadEarlier);
   if(!current())return 'link changed';
   let source=globalThis.__omniumHistoryTiming?.(id);
   // During startup give the native request priority. Relinking an already
@@ -3650,7 +3660,7 @@
    });
    if(!current())return 'link changed';
    if(['unavailable','listening'].includes(source.originalState)){
-    await globalThis.__omniumRefreshHistory?.(id,current);
+    await globalThis.__omniumRefreshHistory?.(id,current,loadEarlier);
     if(!current())return 'link changed';
    }
    source=globalThis.__omniumHistoryTiming?.(id);

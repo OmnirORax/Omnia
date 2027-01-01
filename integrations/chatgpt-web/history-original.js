@@ -22,7 +22,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v91');
+ const slot=Symbol.for('omnium.original.history.v92');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -308,6 +308,10 @@
        unknownFields=extras.length-extraFields.length;
        failedPage=undefined;
       }
+     }
+     if(base&&info.method==='GET'){
+      const route=new URL(base).pathname;
+      result.nativeMessages=route==='/backend-api/conversations/'+id||route==='/backend-api/conversations/'+id+'/messages';
      }
      const before=merged.size,priorTime=earliest;
      for(const item of rows){

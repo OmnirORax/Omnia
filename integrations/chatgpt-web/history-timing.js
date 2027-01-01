@@ -107,16 +107,40 @@
    }
    finally{clearTimeout(timer);}
   };
-  globalThis.__omniumRefreshHistory=async (expected,current=()=>true)=>{
-   if(expected!==initial||chatId()!==initial||(!['listening','unavailable'].includes(originalState)&&!original.includes('more pages')))return;
+  globalThis.__omniumRefreshHistory=async (expected,current=()=>true,loadEarlier)=>{
+   if(expected!==initial||chatId()!==initial||(!['listening','unavailable'].includes(originalState)&&!original.includes('more pages')&&!(loadEarlier&&originalState==='messages')))return;
    try{
     const started=Date.now();
-    let previousPages=0;
-    for(let i=0;i<8&&current()&&chatId()===initial&&Date.now()-started<7000;i++){
-     const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true,advance:i>0});
+    let previousPages=0,awaitingCount=0,clickedAt=0;
+    for(let i=0;i<32&&current()&&chatId()===initial&&Date.now()-started<7000;i++){
+     const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true,advance:previousPages>0&&!awaitingCount});
      if(!latest||!current()||chatId()!==initial)break;
      formatOriginal(latest);
-     if(!['previous','next'].includes(latest.relation)||latest.stop||!Number.isInteger(latest.pages)||latest.pages<=previousPages)break;
+     // A native request succeeded where the same /messages URL returned
+     // 404 to the bridge. Let ChatGPT load this route through its own UI.
+     if(loadEarlier&&originalState==='messages'&&latest.nativeMessages===true){
+      previousPages=0;
+      const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=20000;
+      if(!valid(latest.count)||!valid(latest.distinct))break;
+      const verified=['selected','single tip'].includes(latest.branch);
+      const summary=latest.distinct+' contributing pages · '+latest.count+' entries · '+
+       (verified?'root reached':'branch unverified');
+      const report=state=>{comparisonReport='native · '+state+' · '+summary;};
+      if(latest.oldest===true||latest.previous===false){report('oldest page reported');break;}
+      if(latest.stop||latest.previous!==true||!latest.count||latest.pages>=8){report('partial');break;}
+      if(awaitingCount&&latest.count<=awaitingCount){
+       report('waiting for older messages');
+       if(Date.now()-clickedAt>=2200)break;
+       await new Promise(resolve=>setTimeout(resolve,200));
+       continue;
+      }
+      if(!loadEarlier()){report('no available older-message button');break;}
+      awaitingCount=latest.count;clickedAt=Date.now();
+      report('waiting for older messages');
+      await new Promise(resolve=>setTimeout(resolve,200));
+      continue;
+     }
+     if(awaitingCount||i>=7||!['previous','next'].includes(latest.relation)||latest.stop||!Number.isInteger(latest.pages)||latest.pages<=previousPages)break;
      previousPages=latest.pages;
     }
    }catch{}
