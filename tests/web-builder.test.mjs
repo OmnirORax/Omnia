@@ -3704,3 +3704,30 @@ test('a missed capture with timing suffix remains eligible for direct reads',asy
  const {message}=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
  assert.equal(calls,2);assert.match(message,/missed .*injected 3285736ms .*read 1/);assert.doesNotMatch(message,/replay skipped/);
 });
+
+test('restored tabs recover the preload after binding without replaying history',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ for(const mode of ['fresh','manual','changed','disconnected']){
+  const requests=[];
+  const timing={location:{origin:'https://chatgpt.com',pathname:'/c/test'},URL,setTimeout,clearTimeout,performance:{getEntriesByType:()=>[]},
+   chrome:{runtime:{sendMessage:async request=>{
+    requests.push(request);
+    if(requests.length===1){if(mode==='disconnected')throw Error('port closed');return null;}
+    return {state:'messages',bytes:86016,count:43,early:true,started:10};
+   }}}};
+  runInNewContext(source,timing);
+  await new Promise(setImmediate);
+  assert.equal(timing.__omniumHistoryTiming('test').originalState,'unavailable');
+  const current=()=>mode!=='changed';
+  if(mode!=='manual')await timing.__omniumAwaitOriginal('test',current);
+  await timing.__omniumRefreshHistory('test',current);
+  if(!current()){assert.equal(requests.length,1);continue;}
+  assert.equal(requests.length,2);
+  assert.equal(!!requests[1].snapshot,mode==='manual');
+  let calls=0;
+  const historyCheck={__omniumHistoryTiming:timing.__omniumHistoryTiming,fetch(){calls++;}};
+  const {message}=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+  assert.match(message,/messages · 84KiB .*43 entries .*preload 10ms .*replay skipped/);
+  assert.equal(calls,0);
+ }
+});

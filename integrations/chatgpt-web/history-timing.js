@@ -6,7 +6,6 @@
  const initial=chatId();
  let original,originalState;
  if(initial&&globalThis.chrome?.runtime?.sendMessage){
-  original=originalState='listening';
   function formatOriginal(value){
    // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
    const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=4194304?n:'?';
@@ -59,15 +58,30 @@
    if(['GET','POST','other'].includes(value.method))original+=' '+value.method;
    if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
   }
-  const capture=chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original=originalState='unavailable';});
-  globalThis.__omniumAwaitOriginal=async expected=>{
-   if(expected!==initial||chatId()!==initial||originalState!=='listening')return;
+  function connect(){
+   original=originalState='listening';
+   return chrome.runtime.sendMessage({type:'omnium-original-history'}).then(value=>{
+    if(originalState==='listening')formatOriginal(value);
+   }).catch(()=>{if(originalState==='listening')original=originalState='unavailable';});
+  }
+  let capture=connect();
+  globalThis.__omniumAwaitOriginal=async (expected,current=()=>true)=>{
+   if(expected!==initial||chatId()!==initial||!current())return;
    let timer;
-   try{await Promise.race([capture,new Promise(resolve=>{timer=setTimeout(resolve,12000);})]);}
+   try{
+    const deadline=new Promise(resolve=>{timer=setTimeout(resolve,12000);});
+    await Promise.race([capture,deadline]);
+    // A restored tab can start before its document link exists. Reattach
+    // once after binding, reusing any response already held by the preload.
+    if(originalState==='unavailable'&&current()&&chatId()===initial){
+     capture=connect();
+     await Promise.race([capture,deadline]);
+    }
+   }
    finally{clearTimeout(timer);}
   };
   globalThis.__omniumRefreshHistory=async (expected,current=()=>true)=>{
-   if(expected!==initial||chatId()!==initial||(original!=='listening'&&!original.includes('more pages')))return;
+   if(expected!==initial||chatId()!==initial||(!['listening','unavailable'].includes(originalState)&&!original.includes('more pages')))return;
    try{
     const started=Date.now();
     let previousPages=0;
