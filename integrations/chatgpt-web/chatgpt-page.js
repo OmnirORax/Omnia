@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v50';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v51';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3434,8 +3434,21 @@
   const names=node=>[node.innerText,node.getAttribute('aria-label'),node.getAttribute('title'),node.textContent].map(normalized).filter(Boolean);
   // The model catalog varies by account. Strip only the effort suffix.
   const effortSuffix=/\s+(?:instant|light|medium|extra high|high|pro|thinking)$/i;
-  const model=/^(?:GPT-\d[\w.-]*|\d+\.\d+ [\w.-]+)(?: [\w.-]+){0,3}$/i;
-  const modelOf=node=>names(node).find(name=>model.test(name))?.replace(effortSuffix,'').replace(/^GPT-/i,'');
+  const model=/^(?:GPT-\d[\w.-]*|\d+(?:\.\d+)? [a-z][\w.-]*)(?: [\w.-]+){0,3}$/i;
+  // Adjacent spans have no text separator (e.g. "6 LunaLight"). Preserve
+  // their boundary before interpreting the aggregate accessible label.
+  function modelSummary(node){
+   if(node.childElementCount){
+    for(const span of node.querySelectorAll('span')){
+     const next=span.nextElementSibling;
+     if(!next||span.childElementCount||next.childElementCount)continue;
+     const name=normalized(span.textContent),level=normalized(next.textContent);
+     if(model.test(name)&&effortSuffix.exec(' '+level)?.index===0)return name+' '+level;
+    }
+   }
+   return names(node).find(name=>model.test(name));
+  }
+  const modelOf=node=>modelSummary(node)?.replace(effortSuffix,'').replace(/^GPT-/i,'');
   const power=/\b(Extra High|[a-z]+),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
   const choice=name=>/^(older models|default)$/i.test(name)||model.test(name)&&!effortSuffix.test(name);
   const controls=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
@@ -3446,7 +3459,12 @@
   const enabled=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true';
   const eligible=node=>enabled(node)&&!node.closest(excluded);
   const buttons='button,[role="button"]';
-  const identifiesModel=node=>modelOf(node)||names(node).some(name=>/^(select (?:model|effort)|gpt-.+)$/i.test(name));
+  const identifiesModel=node=>{
+   const name=modelSummary(node);
+   // Bare integers also occur on unrelated composer controls (e.g. "2 files").
+   return !!name&&(!/^\d+ /.test(name)||effortSuffix.test(name))||
+    names(node).some(text=>/^(select (?:model|effort)|gpt-.+)$/i.test(text));
+  };
   const effortOnly=node=>names(node).some(name=>/^(instant|thinking|light|medium|high|extra high|pro|auto|default)$/i.test(name));
   const triggers=()=>{
    const exact=controls(document,effortSelector).filter(eligible);
@@ -3466,7 +3484,7 @@
     const local=candidates.filter(node=>root.contains(node));
     if(local.length)return local;
    }
-   return candidates.filter(node=>exact.length||names(node).some(name=>/^select effort$/i.test(name)||model.test(name)&&effortSuffix.test(name)));
+   return candidates.filter(node=>exact.length||names(node).some(name=>/^select effort$/i.test(name))||effortSuffix.test(modelSummary(node)||''));
   };
   function triggerReport(){
    // Report only structure and classification. Never include conversation,
@@ -3519,7 +3537,8 @@
    const models=items.filter(row=>model.test(row.name));
    const distinct=new Set(models.map(row=>row.name.replace(/^GPT-/i,'').toLowerCase()));
    const catalog=items.some(row=>/^older models$/i.test(row.name));
-   if(distinct.size>1||distinct.size&&(catalog||!match&&!standard.length&&items.some(row=>/^GPT-|^Default$/i.test(row.name)))){
+   const modelList=catalog||prefixed.size||models.some(row=>/^\d+\.\d+ /.test(row.name))||/\bselect model\b/i.test(menu.innerText||'');
+   if(modelList&&(distinct.size>1||distinct.size&&(catalog||!match&&!standard.length&&items.some(row=>/^GPT-|^Default$/i.test(row.name))))){
     const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
     return {menu,items,current:selected&&modelOf(selected.node)};
    }
@@ -3570,10 +3589,10 @@
    const active=one(lists.filter(s=>!expanded(s)))||one(surfaces);
    const button=active?.current?undefined:trigger();
    const current=active?.current||(button&&modelOf(button));
-   const summary=button&&current&&names(button).find(name=>name.includes(current+' '));
-   return {...active,button,current,effortLabel:summary?.split(current+' ').pop()};
+   const summary=button&&modelSummary(button);
+   return {...active,button,current,effortLabel:summary?.match(effortSuffix)?.[0].trim()};
   }
-  return {read,trigger,menus,triggers,triggerReport};
+  return {read,trigger,menus,triggers,triggerReport,model};
  }
  function pickerSnapshot(){
   const {current,effort,effortLabel}=nativePicker().read();
@@ -3670,7 +3689,7 @@
   };
  }
  async function operatePicker(message,trace){
-  const {read,trigger,menus,triggers,triggerReport}=nativePicker();
+  const {read,trigger,menus,triggers,triggerReport,model}=nativePicker();
   const attempts=[];
   const wait=async (stage,predicate)=>{
    const deadline=Date.now()+2500;
@@ -3749,7 +3768,7 @@
    // without clicking a second time or reopening a just-closed native list.
    state=await wait('closing model list',s=>!s.items);
    const expected=item.name.replace(/^GPT-/i,'');
-   if(/^\d+\.\d+ [\w.-]+$/i.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
+   if(model.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
    trace.capture('selected',state);
    return {current:state.current||item.name,effort:state.effort};
   }

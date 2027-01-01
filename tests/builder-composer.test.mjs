@@ -94,7 +94,7 @@ test('model list heading cannot hide nested option labels and checkmarks',async(
  const nodes=[heading];
  for(const name of ['GPT-6.3 Astra','GPT-7 Example','Older models']){
   const owner=row(name+' ✓',()=>{
-   selected=name;
+   selected=name;trigger.innerText=name;
    const header=row('Select model',()=>{});
    menu={innerText:name,querySelectorAll:s=>s.includes('slider')?[]:[header]};
   });
@@ -219,4 +219,42 @@ test('picker DOM retains the targeted control tree but drops draft, URL and free
  const [root,node]=JSON.parse(raw)[0].nodes;
  assert.equal(node.parent,root.id);assert.equal(node.attrs['aria-valuenow'],'2');
  assert.equal(node.text,'Medium');assert.ok(node.focus&&node.target&&node.effortTarget);
+});
+
+test('captured Luna chip preserves sibling label boundaries, switches models and reopens',async()=>{
+ let menu,opens=0;
+ const row=(name,action)=>({innerText:name,textContent:name,getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false,dispatchEvent(){},click:action});
+ const levels={textContent:'Light'};
+ const model={textContent:'6 Luna',nextElementSibling:levels};
+ const chip=row('6 LunaLight',()=>{
+  opens++;
+  const rows=['Default','GPT-6.3 Astra','GPT-6 Luna','Older models'].map(name=>row(name,()=>{
+   menu=undefined;model.textContent=name.slice(4);
+   chip.innerText=chip.textContent=model.textContent+levels.textContent;
+  }));
+  menu={innerText:'Select model',querySelectorAll:s=>s.includes('slider')?[]:rows};
+ });
+ chip.childElementCount=1;
+ chip.querySelectorAll=()=>[...Array.from({length:9},()=>({childElementCount:1})),model,levels];
+ chip.getAttribute=k=>({'aria-haspopup':'menu','aria-expanded':'false','data-state':'closed',type:'button'})[k]??null;
+ const other=row('',()=>assert.fail('wrong composer control'));
+ const region={querySelectorAll:()=>[other,chip,other,other]};
+ const document={composer:{closest:()=>region},querySelectorAll:s=>s.includes('listbox')?menu?[menu]:[]:s.includes('aria-label')?[]:region.querySelectorAll()};
+ const request=pickerRequest(document);
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ for(const name of ['6 Luna','6.3 Astra','6 Luna']){
+  if(opens)assert.equal((await send('choose','GPT-'+name)).current,name);
+  const result=await send('open');
+  assert.equal(result.current,name,result.error);
+  assert.equal(result.items.length,4);
+ }
+ assert.equal(opens,3);
+});
+
+test('an unrelated integer count on a menu button cannot open the picker',async()=>{
+ const button={innerText:'2 files',getAttribute:key=>key==='aria-haspopup'?'menu':null,closest:()=>null,click:()=>assert.fail('attachment menu clicked')};
+ const region={querySelectorAll:()=>[button]};
+ const request=pickerRequest({composer:{closest:()=>region},querySelectorAll:s=>s.includes('listbox')||s.includes('aria-label')?[]:[button]});
+ const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
+ assert.match(result.error,/resolving composer model button/);
 });
