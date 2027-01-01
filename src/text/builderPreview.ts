@@ -27,10 +27,17 @@ export async function finishBuilderPreview(){
  if(!localPreview())return;
  // Only a local extension status check on ordinary launcher startup.
  const pending=await previewBridge({type:'pending'}).catch(()=>undefined);
- if(pending?.type!=='pending'||!pending.sha)return;
+ const manual=pending?.type==='idle'&&pending.bridgeRevision&&pending.bridgeRevision!==BUILDER_BRIDGE_REVISION;
+ if(!manual&&(pending?.type!=='pending'||!pending.sha))return;
  try{
   const sha=await launcherRevision();
-  if(sha!==pending.sha)throw Error('Launcher did not switch to the requested commit. Extension unchanged.');
+  if(manual){
+   // The launcher redirects a manual switch to / before restoring ?rev.
+   const requested=new URLSearchParams(location.search).get('rev');
+   if(requested&&(!/^[a-f0-9]{7,40}$/i.test(requested)||!sha.startsWith(requested.toLowerCase())))return;
+   const prepared=await previewBridge({type:'prepare',sha});
+   if(prepared.type!=='prepared'||prepared.sha!==sha)throw Error('Could not prepare Builder update.');
+  }else if(sha!==pending?.sha)throw Error('Launcher did not switch to the requested commit. Extension unchanged.');
   const result=await previewBridge({type:'apply',sha,revision:BUILDER_BRIDGE_REVISION});
   if(result.type==='current')return;
   if(result.type!=='reloading')throw Error('Builder update was not acknowledged.');

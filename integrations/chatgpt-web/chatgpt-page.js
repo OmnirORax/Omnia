@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v39';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v40';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -694,7 +694,7 @@
   capturedWidgets.clear();
   for(const [id,entry] of liveWidgets)if(entry.path!==conversation())liveWidgets.delete(id);
   while(liveWidgets.size>300)liveWidgets.delete(liveWidgets.keys().next().value);
-  return {serialized:snapshots.size,bound:[...snapshots.keys()].filter(id=>liveWidgets.has(id)).length,registry:liveWidgets.size,roots:records.length,session:responseWidgetSession,bridgeRevision:PAGE_BRIDGE_REVISION};
+  return {serialized:snapshots.size,bound:[...snapshots.keys()].filter(id=>liveWidgets.has(id)||remoteWidgets.has(id)).length,registry:liveWidgets.size,roots:records.length,session:responseWidgetSession,bridgeRevision:PAGE_BRIDGE_REVISION};
  }
  function sameWidgetKeys(widgets,keys){return widgets.length===keys.length&&widgets.every((widget,i)=>widget.key===keys[i]);}
  function recoverWidgetRoot(entry){
@@ -1200,22 +1200,108 @@
   return '['+label+'](<omnium-widget:'+widget.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(widget)).replace(/"/g,'%22')+'")';
  }
  // Only enter ChatGPT visualization frames, never arbitrary embedded pages.
+ // Only the isolated extension worker sees this request. No page messages
+ // or HTML cross the frame boundary.
+ const remoteFrames=new WeakMap(),remoteWidgets=new Map();
+ const sandboxOrigin=origin=>/^https:\/\/(?:codex?-)?inline-visualization-[a-z0-9-]+\.web-sandbox\.oaiusercontent\.com$/.test(origin);
+ function remoteRoute(frame){
+  if(!frame?.leaf||!sandboxOrigin(frame.info.origin)||!visible(frame.node)||!visible(frame.leaf))return;
+  try{
+   const indices=[];
+   let current=frame.leaf.contentWindow;
+   while(current&&current!==window&&indices.length<4){
+    const parent=current.parent;
+    let i=0;
+    while(i<parent.length&&i<1024&&parent.frames[i]!==current)i++;
+    if(i===parent.length||i>=1024)return;
+    indices.unshift(i);current=parent;
+   }
+   if(current===window&&indices.length)return {indices,origin:frame.info.origin,path:conversation()};
+  }catch{}
+ }
+ function storeRemoteText(entry,text){
+  entry.text=text;
+  for(const [id,value] of remoteWidgets)if(value===entry)remoteWidgets.delete(id);
+  for(const id of markerSnapshots(text).keys())remoteWidgets.set(id,entry);
+  while(remoteWidgets.size>300)remoteWidgets.delete(remoteWidgets.keys().next().value);
+ }
+ async function collectRemoteFrames(roots,seen=new WeakSet()){
+  const frames=unique(roots.flatMap(root=>root?.matches?.('iframe')?[root]:[...(root?.querySelectorAll?.('iframe')||[])]))
+   .map(visualizationFrame).filter(frame=>frame?.leaf&&!seen.has(frame.leaf)&&sandboxOrigin(frame.info.origin));
+  if(!frames.length)return false;
+  await Promise.all(frames.slice(0,8).map(async frame=>{
+   const route=remoteRoute(frame);
+   if(!route)return;
+   const {node,leaf}=frame;
+   seen.add(leaf);
+   const old=remoteFrames.get(leaf);if(old)storeRemoteText(old,"");
+   const entry={node,leaf,...route,status:'unavailable'};
+   remoteFrames.set(leaf,entry);
+   try{
+    const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',operation:'read',...route});
+    if(remoteFrames.get(leaf)!==entry||conversation()!==route.path||visualizationFrame(node)?.leaf!==leaf)return;
+    if(!reply?.text||typeof reply.text!=='string'||reply.text.length>160000||!reply.documentId){entry.status=reply?.error||'empty';return;}
+    entry.documentId=reply.documentId;entry.status='captured';entry.bound=reply.bound;
+    storeRemoteText(entry,reply.text);
+   }catch{entry.status='disconnected';}
+  }));
+  return true;
+ }
+ async function remoteOperation(entry,operation,payload){
+  const stale={accepted:false,error:'The original interactive output is unavailable. Import it again.'};
+  const frame=visualizationFrame(entry.node),route=remoteRoute(frame);
+  if(!route||route.path!==entry.path||route.origin!==entry.origin||frame.leaf!==entry.leaf||remoteFrames.get(entry.leaf)!==entry)return stale;
+  try{
+   const reply=await chrome.runtime.sendMessage({type:'omnium-visualization-request',...route,operation,documentId:entry.documentId,payload});
+   if(!reply?.accepted||reply.documentId!==entry.documentId||conversation()!==entry.path)return stale;
+   if(reply.content?.before===entry.text&&reply.content.after)storeRemoteText(entry,reply.content.after);
+   return reply;
+  }catch{return stale;}
+ }
+ function frameReceiver(message,sender,respond){
+  if(sender.id!==chrome.runtime.id||message?.type!=='omnium-visualization'||message.origin!==location.origin||!Array.isArray(message.indices))return;
+  let current=top;
+  for(const i of message.indices)current=current?.frames[i];
+  if(current!==window)return;
+  if(message.operation==='read'){
+   void (async()=>{
+    for(let i=0;i<20&&(!document.body||!document.body.innerText.trim()&&!document.body.querySelector(responseWidgetSelector));i++)await pause(100);
+    if(!document.body)return {error:'empty'};
+    const text=replyBody(replyContentText(document.body));
+    if(!text||text.length>160000)return {error:text?'oversize':'empty'};
+    sync={id:responseWidgetSession,path:conversation()};
+    const {bound}=rememberReplyWidgets({id:responseWidgetSession},text,[document.body]);
+    return {text,bound};
+   })().then(respond,()=>respond({error:'serialization'}));return true;
+  }
+  if(!sync||sync.path!==conversation())return;
+  const payload=message.payload;
+  if(message.operation==='refresh'&&Array.isArray(payload?.ids)){respond({accepted:true,states:widgetStates(payload.ids.slice(0,150))});return;}
+  if(message.operation==='action'){
+   void activateResponseWidget({...payload,binding:sync.id,path:sync.path}).then(respond,()=>respond({accepted:false}));return true;
+  }
+ }
  const visualizationFrames=new WeakMap();
  function visualizationFrame(node){
   if(node.tagName!=='IFRAME'||!node.closest('[class*="visualize-paint-gutter"]'))return;
   // Follow only unambiguous display shells. Keep the original outer node
   // so action recovery verifies the entire chain after a frame remount.
   const wrappers=[];
-  let frame=readVisualizationDocument(node);
+  let leaf=node,frame=readVisualizationDocument(node);
   while(frame.body&&wrappers.length<3){
    const body=frame.body,child=body.querySelector('iframe');
    if(!child||!visible(child)||body.querySelectorAll('iframe').length!==1||
       body.querySelector(responseWidgetSelector)||(body.innerText||'').trim())break;
    wrappers.push(frame.info);
-   frame=readVisualizationDocument(child,true);
+   leaf=child;frame=readVisualizationDocument(child,true);
   }
   if(wrappers.length)frame.info.wrappers=wrappers;
-  return {...frame,node};
+  const remote=remoteFrames.get(leaf);
+  if(remote&&remote.path===conversation()&&remote.origin===frame.info.origin){
+   frame.info.relay=remote.status;frame.info.bound=remote.bound;
+   if(remote.text)frame.text=remote.text;
+  }
+  return {...frame,node,leaf};
  }
  function readVisualizationDocument(node,nested=false){
   const src=node.getAttribute('src')||'';
@@ -1259,6 +1345,8 @@
    nestedFrames:body.querySelectorAll('iframe').length,renderedChars:(body.innerText||'').trim().length};
  }
  function visualizationMarkdown(frame){
+  if(frame.text)return frame.text;
+  if(frame.info.relay==='permission')return '(Interactive output off · Import → Interactive outputs…)';
   if(!frame.body||frame.info.access!=='readable')return frame.info.access==='empty'?
    frameLoading:'(Interactive visualization unavailable in Omnium)';
   const body=frame.body;
@@ -2436,7 +2524,7 @@
    job.publishActivityTree=publishActivityTree;
    // A loaded document can still be an empty shell. Poll only those frames,
    // then re-correlate the turn once so final text and bindings use live nodes.
-   let checkedFrames=false;
+   let checkedFrames=false,checkedRemote=false;
    const framePending=node=>{
     if(!node.isConnected)return false;
     const frame=visualizationFrame(node);
@@ -2445,6 +2533,10 @@
     return !layoutVisible(frame.body)||(!(frame.body.innerText||'').trim()&&!frame.body.querySelector(responseWidgetSelector));
    };
    const waitForFrames=async(result,roots)=>{
+    if(!job.stopRequested&&!checkedRemote&&result.includes('(Interactive visualization unavailable')){
+     checkedRemote=true;
+     if(await collectRemoteFrames(roots))return true;
+    }
     if(checkedFrames||job.stopRequested||!result.includes(framePlaceholder)&&!result.includes(frameLoading))return false;
     checkedFrames=true;
     const pending=unique(roots.flatMap(root=>root?.matches?.('iframe')?[root]:[...(root?.querySelectorAll?.('iframe')||[])]))
@@ -2848,7 +2940,7 @@
  }
  // Collect only completed, author/action-correlated turns. The live turn is
  // reserved separately, so a partially generated message never imports twice.
- function importConversation(scope,busy){
+ function importConversation(scope,busy,frameRoots){
   if(scope==='live'||scope===undefined)return [];
   const limit=scope==='all'?Infinity:Math.max(0,Number(scope)-(busy?1:0));
   if(!limit)return [];
@@ -2938,6 +3030,7 @@
    try{response=prepareFileOutput(pair.answers?joinResponseBlocks(pair.answers.map(answer=>turnText(answer,'assistant')).filter(Boolean)):pair.text||'');}catch{stats.serializationError++;out.incomplete=true;continue;}
    if(!prompt||!response.trim()){stats.empty++;out.incomplete=true;continue;}
    if(prompt.length>200000||response.length>200000){stats.oversize++;out.incomplete=true;continue;}
+   if(frameRoots)for(const root of pair.roots||[])if(root?.matches?.('iframe')||root?.querySelector?.('iframe'))frameRoots.push(root);
    try{rememberReplyWidgets({id:'import-'+crypto.randomUUID()},response,pair.roots);}catch{}
    out.push({prompt,response,...(pair.key?{key:pair.key}:{})});
   }
@@ -2979,7 +3072,11 @@
   const node=document.scrollingElement;
   return node&&node.scrollHeight>node.clientHeight+8?node:undefined;
  }
- async function loadHistory(scope,initial,scroller,binding){
+ async function loadHistory(scope,initial,scroller,binding,seen=new WeakSet()){
+  const readWindow=async()=>{
+   const roots=[],history=importConversation('all',false,roots);
+   return roots.length&&await collectRemoteFrames(roots,seen)&&valid()?importConversation('all',false):history;
+  };
   const selected=history=>scope==='all'?history:history.slice(-scope);
   const original=scroller.scrollTop,started=Date.now(),path=conversation();
   const valid=()=>sync?.id===binding&&conversation()===path&&!active&&!generating();
@@ -2992,7 +3089,7 @@
    scroller.scrollTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
    await pause(180);
    if(!valid())return {history:selected(initial),partial:true};
-   accumulated=importConversation('all',false);partial=Boolean(initial.incomplete||accumulated.incomplete);
+   accumulated=await readWindow();partial=Boolean(initial.incomplete||accumulated.incomplete);
    if(!accumulated.length){partial=true;accumulated=initial;}
    while(!enough(accumulated)){
     if(!valid()||timedOut()){partial=true;break;}
@@ -3001,7 +3098,7 @@
     scroller.scrollTop=Math.max(0,before-Math.max(100,scroller.clientHeight*.85));
     await pause(atTop?250:100);
     if(!valid()){partial=true;break;}
-    const window=importConversation('all',false);partial=partial||!window.length||Boolean(window.incomplete);
+    const window=await readWindow();partial=partial||!window.length||Boolean(window.incomplete);
     accumulated=mergeHistoryWindows(window,accumulated);
     // The top can lazily prepend older messages and shift scrollTop.
     // Require repeated stable samples rather than trusting one unchanged DOM.
@@ -3348,20 +3445,30 @@
    }
    const busy=generating(),scope=starting&&message.resumeJobId&&active?.id===message.resumeJobId?'live':message.importScope;
    let history=[],historyPartial=false,error='';
-   try{history=importConversation(scope,busy);historyPartial=Boolean(history.incomplete);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
+   const frameRoots=[],seen=new WeakSet();
+   try{history=importConversation(scope,busy,frameRoots);historyPartial=Boolean(history.incomplete);}catch(cause){historyPartial=true;error=String(cause?.message||cause).slice(0,200);}
    const diagnostic=()=>{try{const records=readTurns();return {scope,busy,bridgeRevision:PAGE_BRIDGE_REVISION,...(history.stats||{users:records.filter(turn=>turn.role==='user').length,assistants:records.filter(turn=>turn.role==='assistant').length}),copy:visibleMatches(document,copySelector).filter(turnCopyCandidate).length,edit:visibleMatches(document,editActionSelector).length,error};}catch(cause){return {scope,busy,error:String(cause?.message||cause).slice(0,200)};}};
    const deliver=(result,partial)=>{const nativeBusy=generating();respond({accepted:true,busy:nativeBusy,idle:!nativeBusy&&composerIdle(),history:result,historyPartial:partial,historyDiagnostic:{...diagnostic(),selected:result.map(turn=>[turn.prompt.length,turn.response.length,(turn.response.match(/<omnium-widget:/g)||[]).length]).slice(-20)}});if((!starting||message.adoptRunning===true)&&nativeBusy)adoptInFlightTurn();};
-   const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
-   const scroller=candidateScroller&&(scope==='all'||history.length<scope||candidateScroller.scrollTop<candidateScroller.scrollHeight-candidateScroller.clientHeight-2)?candidateScroller:undefined;
-   if(scroller){
-    let original=history;try{if(scope!=='all')original=importConversation('all',false);}catch{historyPartial=true;}
-    void loadHistory(scope,original,scroller,message.id).then(result=>{
-     if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
-     deliver(result.history,result.partial||historyPartial);
-    }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
-    return true;
-   }
-   deliver(history,historyPartial||busy||Boolean(active));return;
+   const finishHistory=()=>{
+    const candidateScroller=!busy&&!active&&(scope==='all'||Number.isSafeInteger(scope)&&scope>0)?conversationScroller():undefined;
+    const scroller=candidateScroller&&(scope==='all'||history.length<scope||candidateScroller.scrollTop<candidateScroller.scrollHeight-candidateScroller.clientHeight-2)?candidateScroller:undefined;
+    if(scroller){
+     let original=history;try{if(scope!=='all')original=importConversation('all',false);}catch{historyPartial=true;}
+     void loadHistory(scope,original,scroller,message.id,seen).then(result=>{
+      if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
+      deliver(result.history,result.partial||historyPartial);
+     }).catch(cause=>{if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}error=String(cause?.message||cause).slice(0,200);deliver(history,true);});
+     return true;
+    }
+    deliver(history,historyPartial||busy||Boolean(active));return;
+   };
+   if(!frameRoots.length)return finishHistory();
+   void collectRemoteFrames(frameRoots,seen).then(changed=>{
+    if(sync?.id!==message.id||conversation()!==sync.path){respond({accepted:false,error:'ChatGPT link changed during import.'});return;}
+    if(changed)history=importConversation(scope,busy);
+    finishHistory();
+   }).catch(()=>respond({accepted:false,error:'Could not import interactive outputs.'}));
+   return true;
   }
   if(message?.type==='omnium-resume-turn'){
    if(sync?.id!==message.binding||conversation()!==message.path){respond({accepted:false});return;}
@@ -3407,9 +3514,21 @@
   if(message?.type==='omnium-widget-refresh'){
    if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||widgetActionRunning||!Array.isArray(message.ids)||message.ids.length>150){respond({accepted:false});return;}
    const ids=message.ids.filter(id=>typeof id==='string'&&widgetIdPattern.test(id));
+   const remotes=unique(ids.map(id=>remoteWidgets.get(id)).filter(Boolean));
+   if(remotes.length){
+    void Promise.all(remotes.slice(0,8).map(entry=>remoteOperation(entry,'refresh',{ids:ids.filter(id=>remoteWidgets.get(id)===entry)})))
+     .then(results=>respond({accepted:true,states:widgetStates(ids).concat(results.flatMap(result=>result.states||[]))}));
+    return true;
+   }
    respond({accepted:true,states:widgetStates(ids)});return;
   }
   if(message?.type==='omnium-widget-action'){
+   const remote=remoteWidgets.get(message.widgetId);
+   if(remote){
+    if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning){respond({accepted:false});return;}
+    widgetActionRunning=true;
+    void remoteOperation(remote,'action',message).then(respond).finally(()=>{widgetActionRunning=false;});return true;
+   }
    const started=Date.now();void activateResponseWidget(message).then(result=>respond(message.action==='open-options'||message.action==='choose-option'?{...result,diagnostic:{...result.diagnostic,elapsedMs:Date.now()-started}}:result),error=>respond({accepted:false,error:String(error)}));return true;
   }
   if(message?.type==='omnium-file-action'){
@@ -3490,6 +3609,11 @@
    const job={id:message.id,path:conversation()};active=job;activityJob=job;respond({accepted:true});void run(job,message.prompt,attachments);
   }
  };
+ if(sandboxOrigin(globalThis.location?.origin)){
+  chrome.runtime.onMessage.addListener(frameReceiver);
+  globalThis.__omniumBuilderPageListener=frameReceiver;
+  return;
+ }
  chrome.runtime.onMessage.addListener(receive);
  globalThis.__omniumBuilderPageListener=receive;
 })();

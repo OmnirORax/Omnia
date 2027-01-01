@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v39';
+const BRIDGE_REVISION='shared-turn-session-20270101-v40';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -308,6 +308,10 @@ function connectSync(port){
  port.onMessage.addListener(async message=>{
   // A heartbeat is valid for the lifetime of the bound port. It must not be
   // consumed by the one-shot bind guard.
+  if(message?.type==='visualization-settings'){
+   if(link&&currentBinding(link))await chrome.runtime.openOptionsPage();
+   return;
+  }
   if(message?.type==='model-picker'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['read','open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
   }
@@ -779,7 +783,36 @@ function handleBoundReport(message,sender,link,mirror=false){
   rememberLive(session,message,sender,mirror);
   for(const link of session.links)if(!origin||!ownsJob(link,origin)||origin.detached)handleBoundReport(message,sender,link,mirror);
  }
- function handlePageReport(message,sender){
+// Address the precise frame selected by the linked main document. The
+// discovery probe touches only window identity, never unrelated frame bodies.
+async function visualizationRequest(message,sender){
+ const tabId=sender?.tab?.id,{origin,indices,path,operation,documentId}=message;
+ const linked=()=>sender?.frameId===0&&Number.isInteger(tabId)&&path&&reportPath(sender,message)===path&&
+  (bindings.get(tabId)?.path===path||activeJobs.get(tabId)?.path===path);
+ if(!linked()||typeof origin!=='string'||!/^https:\/\/(?:codex?-)?inline-visualization-[a-z0-9-]+\.web-sandbox\.oaiusercontent\.com$/.test(origin)||
+    !Array.isArray(indices)||indices.length<1||indices.length>4||!indices.every(i=>Number.isInteger(i)&&i>=0&&i<1024))return {error:'unlinked'};
+ if(!await chrome.permissions.contains({origins:[origin+'/*']}))return {error:'permission'};
+ let target=documentId;
+ if(operation==='read'){
+  const found=await chrome.scripting.executeScript({target:{tabId,allFrames:true},args:[origin,indices],func:(expected,route)=>{
+   if(location.origin!==expected||window===top)return false;
+   let current=top;
+   for(const i of route)current=current?.frames[i];
+   return current===window;
+  }});
+  const matches=found.filter(item=>item.frameId>0&&item.result===true&&item.documentId);
+  if(matches.length!==1||!linked())return {error:'frame-missing'};
+  target=matches[0].documentId;
+  await chrome.scripting.executeScript({target:{tabId,documentIds:[target]},files:['chatgpt-page.js']});
+ }else if(!['action','refresh'].includes(operation)||typeof target!=='string'||!target)return {error:'invalid'};
+ if(!linked())return {error:'unlinked'};
+ const result=await chrome.tabs.sendMessage(tabId,{type:'omnium-visualization',operation,origin,indices,payload:message.payload},{documentId:target});
+ return linked()&&result?{...result,documentId:target}:{error:'unlinked'};
+}
+ function handlePageReport(message,sender,respond){
+ if(message?.type==='omnium-visualization-request'){
+  void visualizationRequest(message,sender).then(respond,()=>respond({error:'frame-inaccessible'}));return true;
+ }
  const links=linksFor(sender?.tab?.id),active=activeJobs.get(sender?.tab?.id);
  const binding=active?links.find(link=>ownsJob(link,active)):links.find(link=>link.outboundActivityJob?.id===message?.id)||links[0];
  const owner=bindings.get(sender?.tab?.id),session=owner?.session;

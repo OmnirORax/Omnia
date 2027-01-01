@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {openVisualizationSettings,sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChange} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -164,13 +164,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderImportRoot=document.createElement('span'),builderImportChoice=document.createElement('span'),builderImportSelect=document.createElement('select'),builderImportCount=document.createElement('input');
   builderImportSelect.setAttribute('aria-label','ChatGPT import scope');
   builderImportSelect.title='Choose existing ChatGPT history to import';
-  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All']].map(([value,label])=>new Option(label,value)));
+  builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
   builderImportSelect.value='1';
   builderImportChoice.append(builderImportSelect);builderImportRoot.append(builderImportChoice,builderImportCount);
   const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportButton.textContent='Import';builderImportButton.title='Import selected history from the currently linked ChatGPT conversation';builderImportRoot.append(builderImportButton);
   const builderImportDropdown=bindDropdown(builderImportChoice,builderImportSelect);
   builderImportCount.type='number';builderImportCount.min='1';builderImportCount.max='1000';builderImportCount.step='1';builderImportCount.value='10';builderImportCount.style.width='4em';builderImportCount.hidden=true;builderImportCount.setAttribute('aria-label','Number of ChatGPT turns to import');
-  builderImportSelect.onchange=()=>{builderImportCount.hidden=builderImportSelect.value!=='custom';builderImportDropdown.sync();if(builderImportSelect.value!=='custom'&&builderLinked)requestHistoryImport();};
+  let lastImportChoice=builderImportSelect.value;
+  builderImportSelect.onchange=()=>{
+   if(builderImportSelect.value==='visualizations'){
+    builderImportSelect.value=lastImportChoice;builderImportDropdown.sync();
+    if(!builderLinked||!openVisualizationSettings(builderDocumentId))feedback('Link Builder first or open the Builder extension options.');
+    return;
+   }
+   lastImportChoice=builderImportSelect.value;
+   builderImportCount.hidden=builderImportSelect.value!=='custom';builderImportDropdown.sync();if(builderImportSelect.value!=='custom'&&builderLinked)requestHistoryImport();};
   builderImportCount.onchange=()=>{if(builderLinked)requestHistoryImport();};
   builderImportButton.onclick=()=>{if(builderLinked)requestHistoryImport();else linkBuilder();};
   const selectedImportScope=():BuilderImportScope=>{const value=builderImportSelect.value;if(value==='live'||value==='all')return value;return Math.max(1,Math.min(1000,Math.floor(Number(value==='custom'?builderImportCount.value:value)||1)));};

@@ -438,7 +438,12 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
      const inner=el('iframe','',{sandbox:'allow-scripts',srcdoc:'private-source'});
      const ready=el('body','',{},[el('p','Nested playground'),checkbox,slider,select]);
      const mountAt=clock+550,shell=el('body','',{},[el('div')]);
-     if(widgets==='frame-nested-denied')Object.defineProperty(inner,'contentDocument',{get(){throw Error('denied');}});
+     if(widgets==='frame-nested-remote'){
+      delete inner.attrs.srcdoc;
+      inner.attrs.src='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com/';
+      const outer={parent:mainWindow,length:1};
+      mainWindow.frames=[outer];inner.contentWindow={parent:outer};outer.frames=[inner.contentWindow];
+     }else if(widgets==='frame-nested-denied')Object.defineProperty(inner,'contentDocument',{get(){throw Error('denied');}});
      else if(widgets!=='frame-nested-null')inner.contentDocument={URL:widgets==='frame-nested-site'?'https://example.org/private-source':'about:srcdoc',readyState:'complete',get body(){return widgets==='frame-nested-late'&&clock<mountAt?shell:ready;}};
      const children=[inner];
      if(widgets==='frame-nested-multiple')children.push(el('iframe'));
@@ -509,9 +514,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   root.children.push(turn);turn.parent=root;
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
+ const mainWindow={length:1};
  const done=new Promise(resolve=>{
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
-   chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
+   window:mainWindow,
+   chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);
+    if(message.type==='omnium-visualization-request')return Promise.resolve({documentId:'nested',text:'Remote playground',bound:0});
+    if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,URL,crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
@@ -2755,4 +2764,27 @@ test('ambiguous identical historical response is rejected without clicking eithe
  prior[3].children[0].innerText='first answer';
  const result=await pageFixture({fields:[new FixtureTextarea()],prior,responseAction:{type:'read',prompt:'same prompt',response:'first answer'}});
  assert.equal(result.accepted,false);assert.deepEqual(clicks,[]);
+});
+test('sandbox receiver serializes controls and accepts actions only for the selected frame',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const button=new FixtureNode('button',{role:'checkbox','aria-label':'Enable','aria-checked':'false'});
+ button.click=()=>{button.attrs['aria-checked']='true';};
+ const body=new FixtureNode('body',{},[button]),window={},top={frames:[window]};
+ let receive;
+ const context={window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout};
+ runInNewContext(pageSource,context);
+ const msg={type:'omnium-visualization',operation:'read',origin,indices:[0]},sender={id:'bridge'};
+ assert.equal(receive({...msg,indices:[1]},sender,assert.fail),undefined);
+ assert.equal(receive(msg,{id:'wrong'},assert.fail),undefined);
+ const snapshot=await new Promise(resolve=>receive(msg,sender,resolve));
+ assert.equal(snapshot.bound,1,JSON.stringify(snapshot));
+ const widgetId=snapshot.text.match(/<omnium-widget:([^>]+)>/)[1];
+ const result=await new Promise(resolve=>receive({...msg,operation:'action',payload:{widgetId,action:'select',checked:true}},sender,resolve));
+ assert.equal(result.accepted,true,JSON.stringify(result));assert.equal(button.attrs['aria-checked'],'true');
+});
+test('live capture replaces only the correlated sandbox placeholder in order',async()=>{
+ const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',widgets:'frame-nested-remote'});
+ assert.match(result.text,/Before.*Remote playground.*After/s);
+ const requests=reports.filter(r=>r.type==='omnium-visualization-request');
+ assert.equal(requests.length,1);assert.equal(requests[0].indices.join(), '0,0');
 });

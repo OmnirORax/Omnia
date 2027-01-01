@@ -28,7 +28,7 @@ function bridge(version=BUILDER_BRIDGE_REVISION){
   void connected.fire({name:'omnium-preview-v1',sender:{url,frameId,tab:{id:tab}},onMessage,onDisconnect,postMessage:value=>queueMicrotask(()=>reply.fire(value)),disconnect});
   return {onMessage:reply,onDisconnect:close,postMessage:m=>onMessage.fire(m),disconnect};
  };
- return {runtime,connect,jobs:context.jobs};
+ return {runtime,connect,jobs:context.jobs,context};
 }
 test('only full standalone hashes in local Builder responses get update actions',t=>{
  globalThis.location={origin};t.after(()=>delete globalThis.location);
@@ -76,4 +76,42 @@ test('one switch uses the current tab and reloads once after the new worker repl
  await finishBuilderPreview();
  await finishBuilderPreview();
  assert.deepEqual(calls,['/?rev='+sha,'extension','app']);
+});
+test('manual preview verifies the launcher SHA and skips extra work when already matched',async t=>{
+ const oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;delete globalThis.location;delete globalThis.chrome;});
+ const calls=[];
+ let b=bridge('previous-release');
+ b.runtime.reload=()=>{calls.push('extension');b=bridge();};
+ globalThis.chrome={runtime:{connect:()=>b.connect()}};
+ globalThis.location={origin,search:'?rev='+'b'.repeat(40),reload:()=>calls.push('app')};
+ globalThis.fetch=async()=>{calls.push('verify');return {ok:true,json:async()=>({revision:sha})};};
+ await finishBuilderPreview();
+ assert.deepEqual(calls,['verify']);
+ globalThis.location.search='?rev='+sha;
+ await finishBuilderPreview();
+ assert.deepEqual(calls,['verify','verify','extension','app']);
+ await finishBuilderPreview();
+ assert.equal(calls.length,4);
+});
+test('sandbox relay requires a linked top frame and permission, then targets one exact document',async()=>{
+ const {context}=bridge(),calls=[];
+ runInNewContext("bindings.set(8,{path:'/c/test'})",context);
+ const sender={tab:{id:8},frameId:0,url:'https://chatgpt.com/c/test'};
+ const request={origin:'https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com',indices:[1,0],operation:'read',path:'/c/test'};
+ let granted=false;
+ context.chrome.permissions={contains:async()=>granted};
+ context.chrome.scripting={executeScript:async data=>{calls.push(data.target);return [{documentId:'right',frameId:3,result:true},{documentId:'wrong',frameId:2,result:false}];}};
+ context.chrome.tabs.sendMessage=async(id,message,target)=>{calls.push(target);return {text:'test'};};
+ const relay=context.visualizationRequest;
+ assert.equal((await relay(request,sender)).error,'permission');
+ granted=true;
+ assert.equal((await relay(request,{...sender,frameId:2})).error,'unlinked');
+ assert.equal((await relay({...request,origin:request.origin+'.example.com'},sender)).error,'unlinked');
+ assert.equal(calls.length,0);
+ assert.equal((await relay(request,sender)).text,'test');
+ assert.equal(calls[1].documentIds.join(),'right');assert.equal(calls[2].documentId,'right');
+ granted=false;
+ assert.equal((await relay({...request,operation:'action',documentId:'right'},sender)).error,'permission');
+ assert.equal(calls.length,3);
 });

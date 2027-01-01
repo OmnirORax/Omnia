@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interactive outputs · Omnium Builder</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui}main{margin:10vh auto;max-width:34rem;padding:1.5rem}h1{font-size:1.55rem}button{font:inherit;padding:.45rem 1rem;border-radius:.5rem;border:1px solid;cursor:pointer}small{opacity:.8}p{overflow-wrap:anywhere}
+</style>
+<main>
+<small>Omnium Builder Bridge</small>
+<h1>Interactive outputs</h1>
+<p>Allow Builder to read interactive replies and relay your control changes in linked ChatGPT tabs. Chrome grants access to subdomains of web-sandbox.oaiusercontent.com. Builder targets inline visualizations in those replies.</p>
+<p>Captured text and controls become part of your Omnium document. Turning access off stops new reads and actions. It leaves saved copies intact. Standard chat works either way.</p>
+<button disabled id="toggle">Checking access…</button>
+<p role="status" id="status"></p>
+</main><script src="visualizations.js"></script></html>
