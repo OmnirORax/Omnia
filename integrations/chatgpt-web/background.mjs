@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v92';
+const BRIDGE_REVISION='shared-turn-session-20270101-v93';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -64,7 +64,7 @@ const saveAssignment=async({source,documentId,target,path})=>{if(documentId)awai
 // Reconnect a document by saved chat identity only. A send cannot independently
 // switch tabs, and a temporary root has no identity to recover elsewhere.
 const savedChatId=path=>/^\/(?:g\/[^/]+\/)?c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
-async function resolveDestination(sender,documentId,restoring=false,selectedTarget){
+async function resolveDestination(sender,documentId,restoring=false,selectedTarget,waitForTab){
  const source=sender?.tab?.id;
  if(!isPairedSource(sender,{source}))throw Error('Invalid Omnium document source.');
  const existing=linkedDocument(source,documentId);
@@ -89,7 +89,7 @@ async function resolveDestination(sender,documentId,restoring=false,selectedTarg
     if(matches(tab))return {source,target:saved.target,path};
     if(sameProfile(tab)&&tab.status==='loading'&&(!tab.url||tab.url==='about:blank'||isChatGPT(tab.url))&&
        (!tab.pendingUrl||savedChatId(conversationPath(tab.pendingUrl))===id)){
-     const ready=await readyChatGPTTab(saved.target,15000,true);
+     const ready=await waitForTab(saved.target,true);
      if(matches(ready.tab))return {source,target:saved.target,path:ready.path};
     }
     const candidates=(await chrome.tabs.query({url:'https://chatgpt.com/*'})).filter(matches);
@@ -137,17 +137,22 @@ async function refreshPairState(state,detail,expected){
  }));
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function readyChatGPTTab(tabId,timeout=15000,creating=false){
- const until=Date.now()+timeout;
+async function readyChatGPTTab(tabId,timeout=15000,creating=false,binding){
+ const started=Date.now(),until=started+timeout;
  while(Date.now()<until){
+  if(binding?.closed())throw Error('Document connection cancelled.');
   const tab=await chrome.tabs.get(tabId);
-  if(creating&&(!tab.url||tab.url==='about:blank')&&(!tab.pendingUrl||isChatGPT(tab.pendingUrl))){await delay(250);continue;}
+  if(binding&&Date.now()-started>=10000&&!binding.pending){
+   binding.pending=true;binding.notify();
+  }
+  const interval=binding?.pending?1000:250;
+  if(creating&&(!tab.url||tab.url==='about:blank')&&(!tab.pendingUrl||isChatGPT(tab.pendingUrl))){await delay(interval);continue;}
   if(!isChatGPT(tab.url))throw Error('The paired destination is no longer on ChatGPT. Open chatgpt.com in the paired tab.');
   if(tab.status==='complete'){
    const path=conversationPath(tab.url);
    if(path)return {tab,path};
   }
-  await delay(250);
+  await delay(interval);
  }
  throw Error('ChatGPT tab is not ready yet. Wait for the conversation to finish loading, then link again.');
 }
@@ -379,7 +384,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v92')];
+       const info=window[Symbol.for('omnium.original.history.v93')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -537,9 +542,14 @@ function connectSync(port){
   if(used)return;used=true;
   if(message?.type!=='bind'){notify(port,{type:'error',message:'Invalid Builder link request.'});return;}
   try{
-   const documentId=documentIdOf(message),destination=await resolveDestination(port.sender,documentId,true,message.targetId);
+   // Both stages share the reload budget. Keep a slow tab pending on the
+   // original port instead of dropping the link before the check can resume.
+   const deadline=Date.now()+40000;
+   const binding={closed:()=>closed,notify:()=>notify(port,{type:'pending'})};
+   const waitForTab=(id,creating=false)=>readyChatGPTTab(id,deadline-Date.now(),creating,binding);
+   const documentId=documentIdOf(message),destination=await resolveDestination(port.sender,documentId,true,message.targetId,waitForTab);
    if(closed)return;
-   const {path,tab}=await readyChatGPTTab(destination.target);
+   const {path,tab}=await waitForTab(destination.target);
    if(closed)return;
    if(destination.path&&destination.path!==path&&destination.path!=='/')throw Error('ChatGPT conversation changed before linking.');
    const previous=linkedDocument(destination.source,documentId);
@@ -893,7 +903,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v92')];
+   const source=window[Symbol.for('omnium.original.history.v93')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

@@ -111,7 +111,7 @@
    if(expected!==initial||chatId()!==initial||(!['listening','unavailable'].includes(originalState)&&!original.includes('more pages')&&!(loadEarlier&&originalState==='messages')))return;
    try{
     const started=Date.now();
-    let previousPages=0,awaitingCount=0,clickedAt=0;
+    let previousPages=0,awaitingCount=0,clickedAt=0,clicks=0;
     for(let i=0;i<32&&current()&&chatId()===initial&&Date.now()-started<7000;i++){
      const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true,advance:previousPages>0&&!awaitingCount});
      if(!latest||!current()||chatId()!==initial)break;
@@ -125,7 +125,7 @@
       const verified=['selected','single tip'].includes(latest.branch);
       const summary=latest.distinct+' contributing pages · '+latest.count+' entries · '+
        (verified?'root reached':'branch unverified');
-      const report=state=>{comparisonReport='native · '+state+' · '+summary;};
+      const report=state=>{comparisonReport='native · '+state+' · '+summary+' · older-button clicks '+clicks;};
       if(latest.oldest===true||latest.previous===false){report('oldest page reported');break;}
       if(latest.stop||latest.previous!==true||!latest.count||latest.pages>=8){report('partial');break;}
       if(awaitingCount&&latest.count<=awaitingCount){
@@ -135,7 +135,7 @@
        continue;
       }
       if(!loadEarlier()){report('no available older-message button');break;}
-      awaitingCount=latest.count;clickedAt=Date.now();
+      clicks++;awaitingCount=latest.count;clickedAt=Date.now();
       report('waiting for older messages');
       await new Promise(resolve=>setTimeout(resolve,200));
       continue;

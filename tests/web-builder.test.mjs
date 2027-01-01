@@ -4093,7 +4093,22 @@ test('linked history uses only a unique native older-message button and waits fo
   const result=await pageFixture({fields:[new FixtureTextarea()],prior,historyCheck,manualMode:'import',importScope:'live'});
   assert.equal(advances,0);assert.equal(clicks,mode==='follow'?2:mode==='repeat'?1:0,mode+' '+result.message);
   assert.match(result.message,/branch unverified/);
+  assert.ok(result.message.endsWith('older-button clicks '+clicks));
   if(mode==='follow')assert.match(result.message,/oldest page reported · 3 contributing pages · 15 entries/);
   if(mode==='absent')assert.match(result.message,/no available older-message button/);
+ }
+});
+
+test('slow document reconnect remains pending past 15 seconds and stops when the port closes',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/background.mjs',import.meta.url),'utf8');
+ const ready=source.slice(source.indexOf('async function readyChatGPTTab('),source.indexOf('const bridgeProbes='));
+ for(const mode of ['ready','cancel','timeout']){
+  let clock=0,pending=0,reads=0;
+  const wait=runInNewContext(ready+'\nreadyChatGPTTab',{Date:{now:()=>clock},delay:async ms=>{clock+=ms;},conversationPath,isChatGPT,
+   chrome:{tabs:{get:async()=>{reads++;return {url:'https://chatgpt.com/c/test',status:mode==='ready'&&clock>=21000?'complete':'loading'};}}}});
+  const task=wait(2,40000,false,{closed:()=>mode==='cancel'&&clock>=16000,notify:()=>pending++});
+  if(mode==='ready')assert.equal((await task).path,'/c/test');
+  else await assert.rejects(task,mode==='cancel'?/cancelled/:/not ready/);
+  assert.equal(pending,1);assert.ok(reads<=70);assert.equal(clock,mode==='cancel'?16000:mode==='ready'?21000:40000);
  }
 });

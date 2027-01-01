@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v92';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v93';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -400,7 +400,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     else if((event.type==='manual-delta'||event.type==='manual-complete')&&typeof event.text==='string'&&event.text.length<=200000)onEvent({type:event.type,id,text:event.text});
     else if((event.type==='manual-error'||event.type==='manual-progress')&&typeof event.message==='string')onEvent({type:event.type,id,message:event.message});
    });
-   deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),importScope&&importScope!=='live'?40_000:25_000);
+   deadline=setTimeout(()=>fail('Builder link did not connect. Reload the paired tabs and try again.'),importScope&&importScope!=='live'?65_000:45_000);
    port.postMessage({type:'bind',...(documentId?{documentId,chooseCurrent,...(targetId!==undefined?{targetId}:{}),...(importScope!==undefined?{importScope}:{}),...(resumeJobId?{resumeJobId}:{})}:{})});
   }catch{fail('Could not link the Builder extension.');}
  });
