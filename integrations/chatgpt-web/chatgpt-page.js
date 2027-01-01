@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v65';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v66';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3518,11 +3518,10 @@
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
   const results=[];
   const reads=source?.reads?.slice()||[];
-  // The plural conversation route was observed on earlier loads. If this
-  // page supplied no history request, check its base path once, without
-  // inferring pagination values or overriding a rejected/restricted read.
+  // The plural path needs its observed query. Use the existing exact
+  // singular route for a linked chat with no native history request.
   if(!reads.length&&source?.historySeen===false){
-   reads.push({route:'backend-api/conversations/:chat',search:'',label:'linked conversation (no query)'});
+   reads.push({route:'backend-api/conversation/:chat',search:'',label:'backend-api/conversation/:chat (no query)'});
   }
   if(!reads.length)results.push('direct no eligible read');
   else{

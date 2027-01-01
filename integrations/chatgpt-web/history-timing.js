@@ -26,7 +26,10 @@
     const label=route+(url.search?'?':'')+' '+(entry.responseStatus||'-')+' '+(size?Math.ceil(size/1024)+'KiB':'size unknown');
     const history=/^(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/:chat(?:\/(?:mapping|history|messages|turns|tree|nodes))?$/.test(route)&&
      parts.length<=8&&parts.filter(p=>p===id).length===1;
-    if(history)out.historySeen=true;
+    // A previous v65 check can leave a plural 404 in resource timing.
+    // It says nothing about the singular route. Keep denials and restricted reads blocking.
+    const obsoleteMiss=route==='backend-api/conversations/:chat'&&!url.search&&entry.responseStatus===404;
+    if(history&&!obsoleteMiss)out.historySeen=true;
     const restricted=url.search.length>2048||[...url.searchParams.keys()].some(key=>/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation/i.test(key));
     const reason=!history?'auxiliary or unknown':entry.responseStatus!==200?'unconfirmed':restricted?'restricted query':'';
     if(reason){

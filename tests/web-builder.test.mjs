@@ -3385,12 +3385,16 @@ test('sandbox submit clicks keep validation and local submit handlers without na
  assert.equal(clicks,3);assert.equal(validations,2);
 });
 
-test('explicit check with no observed history tries only the linked plural conversation once and reports empty stream fields',async()=>{
+test('explicit check with no observed history tries only the linked singular conversation once and reports empty stream fields',async()=>{
  const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
- for(const mode of ['empty','later','denied','restricted','late-read']){
+ for(const mode of ['empty','later','denied','restricted','late-read','plural404','prior403','singular404']){
   const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test',calls=[],entries=[];
   const add=search=>entries.push({name:url+search,initiatorType:'fetch',responseStatus:200});
+  const singular=origin+'/backend-api/conversation/test';
   if(mode==='restricted')add('?token=private');
+  if(['plural404','prior403','singular404'].includes(mode))entries.push({
+   name:mode==='singular404'?singular:url,initiatorType:'fetch',responseStatus:mode==='prior403'?403:404
+  });
   const context={location:{origin,pathname:'/c/test'},URL,performance:{getEntriesByType:()=>entries}};
   runInNewContext(source,context);
   const placeholder={conversation_id:'test',mapping:{},current_node:null};
@@ -3411,7 +3415,8 @@ test('explicit check with no observed history tries only the linked plural conve
     return mode==='denied'?new Response('private',{status:401}):Response.json(complete);
    }};
   const {message}=await pageFixture({fields:[new FixtureTextarea()],prior:[script],historyCheck,manualMode:'import',importScope:'live'});
-  assert.deepEqual(calls,mode==='restricted'?[]:[mode==='late-read'?url+'?limit=10':url]);
+  assert.deepEqual(calls,['restricted','prior403','singular404'].includes(mode)?[]:[mode==='late-read'?url+'?limit=10':singular]);
+  if(mode==='plural404')assert.match(message,/conversation\/:chat \(no query\) → root reached.*conversations\/:chat 404/);
   assert.equal(disconnected,mode==='late-read');
   assert.match(message,mode==='later'?/page stream · root reached/:/mapping=object\(0\) current_node=null/);
   if(mode==='denied')assert.match(message,/HTTP 401/);
