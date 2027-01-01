@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v71';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v72';
  let active,sync,activityJob,lastCompletedTurn;
  // One-use reload hint. No conversation identifier, messages or credentials.
  globalThis.window?.addEventListener?.('pagehide',()=>{
@@ -3505,6 +3505,8 @@
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
+  if(globalThis.__omniumRefreshHistory)await globalThis.__omniumRefreshHistory(id);
+  if(!current())return 'link changed';
   let source=globalThis.__omniumHistoryTiming?.(id);
   // During startup give the native request priority. Relinking an already
   // loaded tab must not restart this grace period.

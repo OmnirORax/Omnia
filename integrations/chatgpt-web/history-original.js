@@ -13,22 +13,32 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v71');
+ const slot=Symbol.for('omnium.original.history.v72');
  if(preload&&!early)return;
- if(window[slot])return window[slot].pending;
+ if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
  Object.defineProperty(window,slot,{value:info,configurable:true});
  const native=window.fetch,limit=4*1024*1024;
  const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
  info.pending=new Promise(resolve=>{
-  let done=false,reading=false,reader;
-  const timer=setTimeout(()=>finish({state:reading?'timeout':'missed'}),60000);
+  let done=false,reading=false,reader,headId,pages=0,overlap=0,used=0;
+  const merged=new Map(),queryFields=new Set(),pageFields=new Set();
+  const validId=value=>typeof value==='string'&&value.length>0&&value.length<=200;
+  const fields=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id'];
+  const timer=setTimeout(()=>finish({state:reading?'timeout':pages?'expired':'missed'}),60000);
+  timer?.unref?.();
   function restore(){if(window.fetch===observe)window.fetch=native;if(xhr&&xhr.send===observeXHR)xhr.send=send;}
   function finish(result){
    if(done)return;
-   done=true;clearTimeout(timer);restore();
+   const current=location.pathname===path;
+   const summary=result&&current?{...result,started:info.started,early,via:info.via,method:info.method,queryFields:[...queryFields],pageFields:[...pageFields]}:undefined;
+   if(summary?.pages||!info.latest)info.latest=summary;
+   else if(summary)info.latest.stop=summary.state;
+   resolve(info.latest);
    if(reader)void reader.cancel().catch(()=>{});
-   resolve(result&&location.pathname===path?{...result,started:info.started,early,via:info.via}:undefined);
+   reader=undefined;reading=false;
+   if(summary?.pages&&summary.more&&pages<8&&used<limit)return;
+   done=true;clearTimeout(timer);restore();merged.clear();
   }
   // Normalize only structural data. Keep message bodies and identifiers local.
   function row(entry,key){
@@ -47,7 +57,7 @@
     }
     if(parent!==undefined)break;
    }
-   return {id:key??entry?.id??msg?.id??entry?.message_id,parent,user,reply,readable,time:msg?.create_time};
+   return {id:key??entry?.id??msg?.id??entry?.message_id,parent,user,reply,readable,time:Number.isFinite(msg?.create_time)?msg.create_time:undefined};
   }
   function analyze(result,rows,head){
    const index=new Map(),parents=new Set();
@@ -87,11 +97,13 @@
      }else result.branch=seen.has(key)?'cycle':'partial';
     }else if(head!=null)result.branch='missing tip';
    }
-   result.users=result.answers=result.readable=0;
+   result.users=result.answers=result.readable=result.textUsers=result.textAnswers=0;
    for(const item of selected){
     if(item.user)result.users++;
     if(item.reply)result.answers++;
     if((item.user||item.reply)&&item.readable)result.readable++;
+    if(item.readable&&item.user)result.textUsers++;
+    if(item.readable&&item.reply)result.textAnswers++;
    }
    result.selected=selected.length;
    if(result.branch==='selected'||result.branch==='single tip'){
@@ -111,6 +123,7 @@
     if((body.conversation_id??body.id??id)!==id)continue;
     for(const page of [body,body.pagination,body.page_info,body.pageInfo]){
      if(!page)continue;
+     for(const field of fields)if(Object.hasOwn(page,field)&&page[field]!=null)pageFields.add(field);
      if(page.has_more===true||page.has_previous===true||page.has_previous_page===true||page.has_next_page===true||
       page.hasNextPage===true||page.hasPreviousPage===true||page.next_cursor||page.previous_cursor)result.more=true;
      if(page.has_previous===false||page.has_previous_page===false||page.hasPreviousPage===false)result.noPrevious=true;
@@ -132,7 +145,22 @@
      result.count=list.length;
      if(list.length>20000)return {...result,state:'large'};
      result.state=field;
-     return analyze(result,list.map(item=>row(item)),head);
+     const rows=list.map(item=>row(item));
+     // Retain structural flags and short IDs only, within the original time/byte budget.
+     if(field!=='messages'||!rows.length||!rows.every(item=>validId(item.id)&&
+       (item.parent==null||validId(item.parent)))||new Set(rows.map(item=>item.id)).size!==rows.length)
+      return analyze(result,rows,head);
+     if(merged.size+rows.length>20000)return {state:'large'};
+     if(!pages&&validId(head))headId=head;
+     for(const item of rows){
+      if(merged.has(item.id)){overlap++;continue;}
+      merged.set(item.id,item);
+     }
+     pages++;
+     used+=bytes??limit;
+     Object.assign(result,{pages,overlap,count:merged.size,bytes:bytes===undefined?undefined:used});
+     if(result.more&&(pages>=8||used>=limit))result.stop='limit';
+     return analyze(result,[...merged.values()],headId);
     }
    }
    return result;
@@ -140,33 +168,37 @@
   function matches(value){
    if(!value)return false;
    const url=new URL(value);
-   return url.origin===location.origin&&['/backend-api/conversations/'+id,'/backend-api/conversation/'+id].includes(url.pathname);
+   if(url.origin!==location.origin||!['/backend-api/conversations/'+id,'/backend-api/conversation/'+id].includes(url.pathname))return false;
+   for(const field of fields)if(url.searchParams.has(field))queryFields.add(field);
+   return true;
   }
   function loaded(){
    if(done||reading||location.pathname!==path||this.status!==200||!matches(this.responseURL))return;
-   info.via='xhr';reading=true;restore();
+   info.via='xhr';reading=true;
    try{
-    if(Number(this.getResponseHeader('content-length'))>limit)return finish({state:'large'});
+    if(Number(this.getResponseHeader('content-length'))>limit-used)return finish({state:'large'});
     if(this.responseType==='json')return finish(inspect(this.response));
     if(this.responseType!==''&&this.responseType!=='text')return finish({state:'nonjson'});
     const text=this.responseText;
-    if(text.length>limit)return finish({state:'large'});
+    if(text.length>limit-used)return finish({state:'large'});
     const bytes=new TextEncoder().encode(text).length;
-    finish(bytes>limit?{state:'large'}:inspect(JSON.parse(text),bytes));
+    finish(bytes>limit-used?{state:'large'}:inspect(JSON.parse(text),bytes));
    }catch{finish({state:'unreadable'});}
   }
   function observeXHR(...args){
    if(!done&&!reading){info.xhrs++;this.addEventListener('loadend',loaded,{once:true});}
    return Reflect.apply(send,this,args);
   }
-  async function capture(response){
+  async function capture(response,args){
    if(done||reading||location.pathname!==path||response.status!==200||response.redirected)return;
    if(!matches(response.url))return;
    info.via='fetch';
-   reading=true;restore();
+   const method=String(args[1]?.method??args[0]?.method??'GET').toUpperCase();
+   info.method=['GET','POST'].includes(method)?method:'other';
+   reading=true;
    try{
     if(!response.headers.get('content-type')?.includes('json'))return finish({state:'nonjson'});
-    if(Number(response.headers.get('content-length'))>limit)return finish({state:'large'});
+    if(Number(response.headers.get('content-length'))>limit-used)return finish({state:'large'});
     reader=response.clone().body.getReader();
     const decoder=new TextDecoder();
     let bytes=0,json='';
@@ -175,7 +207,7 @@
      if(done||location.pathname!==path)return finish();
      if(chunk.done)break;
      bytes+=chunk.value.byteLength;
-     if(bytes>limit)return finish({state:'large'});
+     if(bytes>limit-used)return finish({state:'large'});
      json+=decoder.decode(chunk.value,{stream:true});
     }
     finish(inspect(JSON.parse(json+decoder.decode()),bytes));
@@ -183,7 +215,7 @@
   }
   function observe(...args){
    const pending=Reflect.apply(native,this,args);
-   if(!done&&!reading){info.fetches++;pending.then(capture).catch(()=>{});}
+   if(!done&&!reading){info.fetches++;pending.then(response=>capture(response,args)).catch(()=>{});}
    return pending;
   }
   window.fetch=observe;

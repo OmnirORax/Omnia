@@ -3542,3 +3542,31 @@ test('original messages distinguish the selected text pairs from tools, alternat
  assert.equal((await inspect({messages:[entry('0','1','user'),entry('1','0','assistant')],current_node:'1'})).branch,'cycle');
  assert.equal((await inspect({messages:[...messages,messages[0]],current_node:'42'})).duplicates,1);
 });
+
+test('native history joins overlapping pages on the original tip without logging IDs, queries or message bodies',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',location={origin,pathname:'/c/test'};
+ const entry=(id,parent,role)=>({id,parent,author:{role},content:{parts:['private']}});
+ const older=entry('old-id','root-id','user'),recent=entry('recent-id','old-id','assistant');
+ let calls=0;
+ const native=async data=>{
+  calls++;
+  const response=new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+  return Object.defineProperty(response,'url',{value:origin+'/backend-api/conversations/test?before=private&limit=5&secret=private'});
+ };
+ const window={fetch:native},env={window,location,URL,TextDecoder,setTimeout,clearTimeout};
+ const hook=read('history-original'),first=runInNewContext(hook,env);
+ const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>request.snapshot?runInNewContext(hook,env):first}}};
+ runInNewContext(read('history-timing'),timing);
+ await window.fetch({messages:[recent],current_node:'recent-id',has_more:true,next_cursor:'private'});
+ const page=await first;
+ assert.equal(page.missing,1);assert.equal(page.pages,1);assert.equal(page.textAnswers,1);
+ await window.fetch({messages:[entry('root-id',null,'system'),older,recent],current_node:'old-id',has_more:false});
+ for(let i=0;i<50&&window.fetch!==native;i++)await new Promise(setImmediate);
+ assert.equal(window.fetch,native);assert.equal(calls,2);
+ await timing.__omniumRefreshHistory('test');
+ const result=timing.__omniumHistoryTiming('test').original;
+ assert.match(result,/pages 2 · overlap 1 · 3 entries.*branch selected.*text prompts\/replies 1\/1.*1 text pairs/);
+ assert.match(result,/query fields before,limit .*page fields next_cursor,has_more/);
+ assert.doesNotMatch(result,/private|secret|recent-id|old-id|root-id|more pages/);
+});

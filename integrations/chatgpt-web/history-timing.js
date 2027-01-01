@@ -7,7 +7,7 @@
  let original;
  if(initial&&globalThis.chrome?.runtime?.sendMessage){
   original='listening';
-  void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(value=>{
+  function formatOriginal(value){
    // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
    const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=4194304?n:'?';
    const state=value?.state;
@@ -17,6 +17,7 @@
    if(value.bytes!==undefined)original+=' · '+Math.ceil(number(value.bytes)/1024)+'KiB';
    if(value.nodes!==undefined)original+=' · '+number(value.nodes)+' nodes';
 
+   if(value.pages!==undefined)original+=' · pages '+number(value.pages)+' · overlap '+number(value.overlap);
    if(value.count!==undefined)original+=' · '+number(value.count)+' entries';
    if(value.total!==undefined)original+=' · total '+number(value.total);
    if(value.ids!==undefined){
@@ -25,14 +26,31 @@
     if(['selected','single tip','partial','cycle','missing tip','unresolved'].includes(value.branch))original+=' · branch '+value.branch;
     original+=['selected','single tip'].includes(value.branch)?' · root reached ('+number(value.selected)+')':' · all entries';
     original+=' · '+number(value.users)+' prompts · '+number(value.answers)+' replies · '+number(value.readable)+' with text';
+    if(value.textUsers!==undefined)original+=' · text prompts/replies '+number(value.textUsers)+'/'+number(value.textAnswers);
     if(value.pairs!==undefined)original+=' · '+number(value.pairs)+' text pairs';
    }
    if(value.more===true)original+=' · more pages';
    else if(value.noPrevious===true)original+=' · no previous page';
    else if(value.bytes!==undefined||value.via==='xhr')original+=' · pagination unknown';
+   const allowed=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id'];
+   for(const [label,keys] of [['query',value.queryFields],['page',value.pageFields]]){
+    if(!Array.isArray(keys))continue;
+    const names=allowed.filter(key=>keys.slice(0,40).includes(key));
+    original+=' · '+label+' fields '+(names.join(',')||'none recognized');
+   }
+   if(['limit','large','timeout','expired','unreadable','nonjson','unknown'].includes(value.stop))original+=' · capture stopped ('+value.stop+')';
    if(value.via==='xhr'||value.via==='fetch')original+=' · '+value.via;
+   if(['GET','POST','other'].includes(value.method))original+=' '+value.method;
    if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
-  }).catch(()=>{original='unavailable';});
+  }
+  void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original='unavailable';});
+  globalThis.__omniumRefreshHistory=async expected=>{
+   if(expected!==initial||chatId()!==initial||!original.includes('more pages'))return;
+   try{
+    const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true});
+    if(latest&&chatId()===initial)formatOriginal(latest);
+   }catch{}
+  };
  }
  const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false,historySeen:false,blocked:false,missing:new Set()});
  const known=new Set(('backend-api api f v1 v2 conversation conversations messages mapping history turns nodes tree data metadata '+
