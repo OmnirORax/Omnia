@@ -346,7 +346,8 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
 .document-chat-controls select { flex:1 1 85px; min-width:0; }
 
-.document-chat-panel { flex:0 1 auto; min-height:0; overflow:auto; padding-bottom:36px; }
+.document-chat-panel::-webkit-scrollbar { display:none; }
+.document-chat-panel { flex:0 1 auto; min-height:0; overflow:auto; scrollbar-width:none; padding-bottom:36px; }
 .document-chat-panel[hidden] { display:none; }
 .node-document-panel .document-chat-toggle { position:absolute; right:8px; bottom:8px; z-index:5; width:32px; height:32px; display:grid; place-items:center; padding:4px; border:1px solid currentColor; border-radius:50%; color:inherit; background:var(--panel-bg, #222); cursor:pointer; }
 .document-chat-toggle svg { width:100%; height:100%; }
