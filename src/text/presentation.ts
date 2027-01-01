@@ -1,3 +1,4 @@
+import {createPathIcon} from '../ui/pathIcon.ts';
 import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts';
 import {documentPalette} from './palettePresentation.ts';
 import {documentPaintRuns} from './paintRuns.ts';
@@ -531,11 +532,15 @@ class ChatRoleWidget extends WidgetType {
   eq(other:ChatRoleWidget){return this.role===other.role&&this.collapsed===other.collapsed&&this.showArrow===other.showArrow&&this.from===other.from&&this.to===other.to;}
   toDOM(view:EditorView){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox',this.role==='ChatGPT'?'0 0 32 32':'0 0 24 24');svg.setAttribute('aria-hidden','true');
-    const paths=this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:this.role==='Builder'?[builderIconPath]:Array(6).fill('M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
-    paths.forEach((d,i)=>{const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);if(this.role==='ChatGPT')path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);});
-    span.append(svg);
+    if(this.role==='ChatGPT'){
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
+      for(let i=0;i<6;i++){
+        const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');
+        path.setAttribute('transform','rotate('+(i*60)+' 16 16)');svg.append(path);
+      }
+      span.append(svg);
+    }else span.append(createPathIcon(this.role==='You'?['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']:[builderIconPath]));
     if(this.role==='Builder'){
       const header=document.createElement('span');header.className='document-message-header-actions';header.style.cssText='display:inline-flex;align-items:center;vertical-align:middle;gap:.3em;white-space:nowrap';
       if(this.showArrow&&this.toggle){

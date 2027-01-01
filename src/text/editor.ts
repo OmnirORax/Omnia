@@ -1,3 +1,4 @@
+import {createPathIcon} from '../ui/pathIcon.ts';
 import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
@@ -261,9 +262,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function setIcon(button:HTMLButtonElement,label:string,accessibleLabel=label){
     if(button.getAttribute('aria-label')===accessibleLabel&&button.firstElementChild?.tagName.toLowerCase()==='svg')return;
     button.title=accessibleLabel;button.setAttribute('aria-label',accessibleLabel);button.classList.add('document-chat-icon','document-chat-role');
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-    for(const d of icons[label]??[]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);if(label==='Regenerate'&&d.endsWith('Z')){path.style.fill='currentColor';path.style.stroke='none';}svg.append(path);}
+    const svg=createPathIcon(icons[label]??[],label==='Regenerate',button.hasAttribute('data-response-action'));
     button.replaceChildren(svg);
   }
   type ResponseActionFeedback={label:string;success:boolean;expiresAt:number};

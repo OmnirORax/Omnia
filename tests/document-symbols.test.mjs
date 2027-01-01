@@ -26,3 +26,24 @@ test('role and nested action SVGs share discovery on mount, feedback swap and re
  assert.equal(collect(root)[2],feedback);
  assert.deepEqual(collect({nodeType:3}),[]);
 });
+
+import {createPathIcon,pathIconCoverage} from '../src/ui/pathIcon.ts';
+import {builderIconPath} from '../src/text/builderIcon.ts';
+
+test('role and action paths paint on first read and reuse geometry across feedback and remounts',t=>{
+ const saved={document:globalThis.document,Path2D:globalThis.Path2D};
+ t.after(()=>{for(const [key,value] of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;});
+ globalThis.document={createElementNS:()=>({style:{},children:[],append(node){this.children.push(node)},setAttribute(k,v){this[k]=v}})};
+ const compiled=[],painted=[];
+ globalThis.Path2D=class{constructor(d){this.d=d;compiled.push(d)}};
+ const ctx={save(){},restore(){},translate(){},scale(){},beginPath(){},rect(){},clip(){},stroke(p){painted.push(['stroke',p.d])},fill(p){painted.push(['fill',p.d])}};
+ const arrow=['M21 16A10 10 0 0 0 5 5','M4 1V7H10Z'],ok=['M5 12l4 4L19 6'];
+ for(const paths of [[builderIconPath],arrow,ok,arrow]){
+  const svg=createPathIcon(paths,paths===arrow);
+  assert.deepEqual(svg.children.map(node=>node.d),paths);
+  pathIconCoverage(svg)(ctx,10,20,18,18);
+ }
+ assert.deepEqual(compiled,[builderIconPath,...arrow,...ok]);
+ assert.deepEqual(painted.map(([mode])=>mode),['stroke','stroke','fill','stroke','stroke','fill']);
+ assert.equal(pathIconCoverage(createPathIcon(arrow,true,false)),undefined);
+});

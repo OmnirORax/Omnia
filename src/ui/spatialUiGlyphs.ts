@@ -1,3 +1,4 @@
+import {pathIconCoverage} from './pathIcon.ts';
 import {sameValue} from '../core/equality.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
 import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
@@ -19,7 +20,7 @@ const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const acPadding=Math.max(padding,AC_GLOW_MAX_SPREAD+2);
 const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
 type PaintNode=HTMLElement|SVGSVGElement;
-type SvgRun={element:SVGSVGElement;bitmap:ImageBitmap;x:number;y:number;width:number;height:number};
+type SvgRun={element:SVGSVGElement;coverage:ImageBitmap|NonNullable<ReturnType<typeof pathIconCoverage>>;x:number;y:number;width:number;height:number};
 const hidden=(element:PaintNode)=>element instanceof SVGSVGElement?'data-spatial-gpu-svg':'data-spatial-gpu-glyph';
 
 function drawSvgRuns(canvas:HTMLCanvasElement, runs:readonly SvgRun[], mask:MaskLayout, ratio:number) {
@@ -27,7 +28,10 @@ function drawSvgRuns(canvas:HTMLCanvasElement, runs:readonly SvgRun[], mask:Mask
  ctx.save();
  ctx.setTransform(ratio,0,0,ratio,0,0);
  ctx.globalCompositeOperation='lighter';
- for(const run of runs)ctx.drawImage(run.bitmap,run.x-mask.x,run.y-mask.y,run.width,run.height);
+ for(const {coverage,x,y,width,height} of runs){
+  if(typeof coverage==='function')coverage(ctx,x-mask.x,y-mask.y,width,height);
+  else ctx.drawImage(coverage,x-mask.x,y-mask.y,width,height);
+ }
  ctx.restore();
 }
 type Pane={
@@ -175,9 +179,10 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   if(includeSvg)for(const element of pane.symbols??[]){
    const rect=element.getBoundingClientRect();
-   const bitmap=svgCoverage.read(element,rect,Math.min(devicePixelRatio||1,2));
-   if(!bitmap)continue;
-   const run={element,bitmap,x:rect.left-x,y:rect.top-y,width:rect.width,height:rect.height};
+   if(!rect.width||!rect.height)continue;
+   const coverage=pathIconCoverage(element)??svgCoverage.read(element,rect,Math.min(devicePixelRatio||1,2));
+   if(!coverage)continue;
+   const run={element,coverage,x:rect.left-x,y:rect.top-y,width:rect.width,height:rect.height};
    left=Math.min(left,run.x);top=Math.min(top,run.y);
    right=Math.max(right,run.x+run.width);bottom=Math.max(bottom,run.y+run.height);
    svgs!.push(run);
@@ -203,7 +208,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   pane.dirty=false;
   if((svgs?.length??0)!==(pane.svgRuns?.length??0)||svgs?.some((run,i)=>{
    const previous=pane.svgRuns![i];
-   return run.element!==previous.element||run.bitmap!==previous.bitmap||run.x!==previous.x||run.y!==previous.y||
+   return run.element!==previous.element||run.coverage!==previous.coverage||run.x!==previous.x||run.y!==previous.y||
     run.width!==previous.width||run.height!==previous.height;
   }))pane.ratio=undefined;
   pane.svgRuns=svgs;

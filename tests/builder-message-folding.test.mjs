@@ -165,7 +165,7 @@ test('Builder response actions opt out of the global button contour renderer and
   const rule=registry.split('part("ui.buttons.'+part+'"')[1]?.split('});')[0]??'';
   assert.match(rule,/selector: "button[^"]*:not\(\[data-ui-paint-owner\]\)/);
  }
- assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
+ assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*background:rgb\(255 255 255 \/ \.2\)!important/s);
  const reset=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
  const feedback=styles.indexOf('.cm-builder-response-actions button.document-chat-icon:active {',reset);
  assert.ok(feedback>styles.indexOf('--visual-button-border-color:transparent!important',reset),'active feedback follows the reset');
