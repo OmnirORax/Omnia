@@ -23,23 +23,39 @@ export async function switchBuilderPreview(sha:string){
   location.assign('/?rev='+sha);
  }catch(error){switching=false;reportSystemMessage(String(error));}
 }
+const updateKey='omnium.builder.verifiedReload';
+function reportReady(reply:{bridgeRevision?:string;extensionVersion?:string},updated:boolean){
+ const version=reply.extensionVersion&&reply.extensionVersion!=='unknown'?reply.extensionVersion:BUILDER_BRIDGE_REVISION;
+ reportSystemMessage('Builder extension '+(updated?'updated':'current')+' · '+version);
+}
 export async function finishBuilderPreview(){
  if(!localPreview())return;
- // Only a local extension status check on ordinary launcher startup.
- const pending=await previewBridge({type:'pending'}).catch(()=>undefined);
- const manual=pending?.type==='idle'&&pending.bridgeRevision&&pending.bridgeRevision!==BUILDER_BRIDGE_REVISION;
- if(!manual&&(pending?.type!=='pending'||!pending.sha))return;
+ let updated=false;
  try{
+  updated=sessionStorage.getItem(updateKey)===BUILDER_BRIDGE_REVISION;
+  sessionStorage.removeItem(updateKey);
+ }catch{/* Status still works when storage is disabled. */}
+ const pending=await previewBridge({type:'pending'}).catch(()=>undefined);
+ if(!pending||(pending.type==='idle'&&!pending.bridgeRevision)){
+  reportSystemMessage('Builder extension unverified · No version reply. Check chrome://extensions and refresh Omnium.');
+  return;
+ }
+ if(pending.type==='idle'&&pending.bridgeRevision===BUILDER_BRIDGE_REVISION){
+  reportReady(pending,updated);return;
+ }
+ const manual=pending.type==='idle';
+ try{
+  if(!manual&&(pending.type!=='pending'||!pending.sha))throw Error('Invalid update ticket.');
   const sha=await launcherRevision();
   if(manual){
-   // The launcher redirects a manual switch to / before restoring ?rev.
-   const requested=new URLSearchParams(location.search).get('rev');
-   if(requested&&(!/^[a-f0-9]{7,40}$/i.test(requested)||!sha.startsWith(requested.toLowerCase())))return;
+   const params=new URLSearchParams(location.search);
+   const requested=params.get('rev')??params.get('sha');
+   if(requested&&(!/^[a-f0-9]{7,40}$/i.test(requested)||!sha.startsWith(requested.toLowerCase())))throw Error('Preview SHA mismatch. Refresh Omnium.');
    const prepared=await previewBridge({type:'prepare',sha});
    if(prepared.type!=='prepared'||prepared.sha!==sha)throw Error('Could not prepare Builder update.');
   }else if(sha!==pending?.sha)throw Error('Launcher did not switch to the requested commit. Extension unchanged.');
   const result=await previewBridge({type:'apply',sha,revision:BUILDER_BRIDGE_REVISION});
-  if(result.type==='current')return;
+  if(result.type==='current'&&result.bridgeRevision===BUILDER_BRIDGE_REVISION){reportReady(result,updated);return;}
   if(result.type!=='reloading')throw Error('Builder update was not acknowledged.');
   reportSystemMessage('Updating Builder…');
   const end=Date.now()+10000;
@@ -47,9 +63,10 @@ export async function finishBuilderPreview(){
    await new Promise(resolve=>setTimeout(resolve,250));
    const probe=await previewBridge({type:'pending'}).catch(()=>undefined);
    if(probe?.bridgeRevision===BUILDER_BRIDGE_REVISION){
+    try{sessionStorage.setItem(updateKey,BUILDER_BRIDGE_REVISION);}catch{/* Recheck on startup. */}
     location.reload();return;
    }
   }
   throw Error('Builder did not update. Check that the unpacked extension uses the launcher checkout.');
- }catch(error){reportSystemMessage(String(error));}
+ }catch(error){reportSystemMessage('Builder extension update failed · '+(error instanceof Error?error.message:String(error)));}
 }
