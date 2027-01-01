@@ -277,18 +277,42 @@ export function requestedPull(url){
  assert(pulls.length===1&&/^[1-9][0-9]{0,9}$/.test(pulls[0]),'Expected one positive PR number.');
  return pulls[0];
 }
-export async function resolvePullHead(root,number,run=gitAsync){
+export async function resolvePullHead(root,number,run=gitAsync,fetcher=fetch){
  assert(typeof number==='string'&&/^[1-9][0-9]{0,9}$/.test(number),'Expected a positive PR number.');
  const ref='refs/pull/'+number+'/head';
  const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
  // A fork can submit code to a PR ref. Only run commits also published as
  // branch heads on this checkout's own origin.
- const {stdout}=await run('git',['ls-remote','--refs','origin',ref,'refs/heads/*'],options);
- const refs=stdout.trim().split(/\r?\n/).map(line=>line.split('\t'));
- const sha=refs.find(([,name])=>name===ref)?.[0];
+ async function remoteRefs(){
+  const {stdout}=await run('git',['ls-remote','--refs','origin',ref,'refs/heads/*'],options);
+  return new Map(stdout.trim().split(/\r?\n/).map(line=>line.split('\t').reverse()));
+ }
+ let refs=await remoteRefs();
+ const matches=()=>[...refs].some(([name,tip])=>name.startsWith('refs/heads/')&&tip===refs.get(ref));
+ let sha=refs.get(ref);
  assert(sha,'PR #'+number+' was not found on origin.');
+ if(!matches()){
+  // A push can update the branch before GitHub refreshes refs/pull/N/head.
+  // Only trust an exact origin branch named by a same-repository open PR.
+  const repo=githubRepository(git(root,'remote','get-url','origin'));
+  let branch;
+  if(repo)try{
+   const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(4000)});
+   if(response.ok){
+    const pull=await response.json();
+    if(pull.state==='open'&&pull.number===Number(number)&&pull.head.repo?.full_name?.toLowerCase()===repo.toLowerCase())
+     branch='refs/heads/'+pull.head.ref;
+   }
+  }catch{/* Retry Git even when PR metadata is unavailable. */}
+  for(const delay of [0,350,900]){
+   if(delay)await new Promise(done=>setTimeout(done,delay));
+   refs=await remoteRefs();
+   if(matches()||refs.has(branch))break;
+  }
+  sha=refs.get(branch)??(matches()?refs.get(ref):undefined);
+  assert(sha,'PR #'+number+' has no verified branch tip on origin. Refresh to retry or use a reviewed pinned revision.');
+ }
  id(sha);
- assert(refs.some(([tip,name])=>tip===sha&&name?.startsWith('refs/heads/')),'The PR head is not a branch tip on origin. Use a reviewed, pinned revision instead.');
  try{await run('git',['cat-file','-e',sha+'^{commit}'],options);}
  catch{
   await run('git',['fetch','--no-tags','--no-write-fetch-head','origin',sha],options);

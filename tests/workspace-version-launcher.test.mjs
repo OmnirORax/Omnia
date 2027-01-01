@@ -424,3 +424,21 @@ test('Vite scans neither the real entry nor the generated boot URL before the fi
  assert.match(source,/await activateGroup/);
  assert.match(source,/await import\('\/src\/main.ts'\)/);
 });
+
+test('PR refresh recovers stale pull refs using only the verified origin branch or a converged Git lookup',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'omnium-moving-pr-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ execFileSync('git',['init','-q',dir]);
+ execFileSync('git',['remote','add','origin','https://github.com/example/project.git'],{cwd:dir});
+ let reads=0,converge=false;
+ const run=async(_,args)=>{
+  if(args[0]==='cat-file'){assert.equal(args[2],B+'^{commit}');return;}
+  assert.equal(args[0],'ls-remote');reads++;
+  return {stdout:(converge&&reads>1?B:A)+'\trefs/pull/42/head\n'+C+'\trefs/heads/other\n'+B+'\trefs/heads/feat/ui\n'};
+ };
+ const metadata=repo=>async()=>({ok:true,json:async()=>({state:'open',number:42,head:{ref:'feat/ui',repo:{full_name:repo}}})});
+ assert.equal(await resolvePullHead(dir,'42',run,metadata('example/project')),B);
+ await assert.rejects(resolvePullHead(dir,'42',run,metadata('fork/project')),/verified branch tip/);
+ converge=true;reads=0;
+ assert.equal(await resolvePullHead(dir,'42',run,async()=>{throw Error('offline');}),B);
+});
