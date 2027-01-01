@@ -1381,7 +1381,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const completed=pickerQueue.complete();
       if(!completed||!builderLinked)return;
       if(!pickerQueue.busy)builderPicker.removeAttribute('aria-busy');
-      if(event.message&&completed.action!=='read')feedback(event.message);
+      if(event.message){
+        recordBuilderDiagnostic('APP model-picker '+completed.action+' · '+event.message);
+        if(completed.action!=='read')feedback(event.message);
+      }
       applyPickerState(event);
       updateControls();
       if(event.items.length&&!pickerQueue.busy&&isBuilder()&&!chatPanel.hidden&&!builderPicker.disabled){

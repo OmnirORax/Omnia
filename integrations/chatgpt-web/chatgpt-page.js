@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v40';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v41';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3272,10 +3272,12 @@
   const menuSelector='[role="menu"],[role="listbox"]';
   const actions='button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]';
   const names=node=>[node.innerText,node.getAttribute('aria-label'),node.getAttribute('title'),node.textContent].map(normalized).filter(Boolean);
-  const model=/^(?:GPT-)?\d+(?:\.\d+)? (?:Sol|Astra|Terra|Luna)\b/i;
-  const modelOf=node=>names(node).map(name=>name.match(model)?.[0]).find(Boolean)?.replace(/^GPT-/i,'');
+  // The model catalog varies by account. Strip only the effort suffix.
+  const effortSuffix=/\s+(?:instant|light|medium|extra high|high|pro|thinking)$/i;
+  const model=/^(?:GPT-\d[\w.-]*|\d+\.\d+ [\w.-]+)(?: [\w.-]+){0,3}$/i;
+  const modelOf=node=>names(node).find(name=>model.test(name))?.replace(effortSuffix,'').replace(/^GPT-/i,'');
   const power=/\b(Extra High|[a-z]+),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
-  const choice=/^(?:Older models|Default|GPT-[\w.-]+(?: [\w.-]+){0,4}|\d+\.\d+ (?:Sol|Astra|Terra|Luna))$/i;
+  const choice=name=>/^(older models|default)$/i.test(name)||model.test(name)&&!effortSuffix.test(name);
   const controls=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
   const triggers=()=>{
    const exact=controls(document,'button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]').filter(node=>!node.closest('[data-message-author-role],nav,aside'));
@@ -3285,15 +3287,40 @@
   };
   const trigger=()=>one(triggers());
   const menus=()=>controls(document,menuSelector).filter(menu=>menu.getAttribute?.('data-state')!=='closed');
+  function options(menu){
+   // A selected row can include a checkmark or description beside its label.
+   // Keep the text leaf for identification and the owning control for clicks.
+   const candidates=controls(menu,actions+',div,span').filter(node=>node.closest(menuSelector)===menu);
+   const labels=candidates.map(node=>({node,name:names(node).find(choice)})).filter(row=>row.name);
+   const items=new Map();
+   for(const {node,name} of labels){
+    if(labels.some(row=>row.node!==node&&node.contains(row.node)))continue;
+    const owner=node.closest(actions);
+    const ownsRow=owner&&owner!==menu&&menu.contains(owner)&&!labels.some(other=>other.name!==name&&owner.contains(other.node)&&!other.node.contains(node));
+    const target=ownsRow?owner:node;
+    if(!items.has(target))items.set(target,{node:target,name});
+   }
+   return [...items.values()];
+  }
   function surface(menu){
    const rows=controls(menu,actions).filter(node=>!node.closest?.(menuSelector)||node.closest(menuSelector)===menu);
    const standard=controls(menu,'[role="slider"],input[type="range"]');
    const description=[menu.innerText,menu.textContent,menu.getAttribute?.('aria-label')].map(text=>normalized(text).match(power)).find(Boolean);
    const slider=one(standard);
    const match=slider&&names(slider).map(name=>name.match(power)).find(Boolean)||description;
-   const explicit=rows.filter(node=>names(node).some(name=>/^select model$/i.test(name)));
+   // “Select model” labels both a navigation button and the list heading.
+   // A slider owns the effort surface. Otherwise resolve actual options first.
+   if(!match&&!standard.length){
+    const items=options(menu);
+    const models=new Set(items.filter(row=>model.test(row.name)).map(row=>row.name.toLowerCase()));
+    if(models.size>1||models.size&&items.some(row=>/^GPT-|^Older models$|^Default$/i.test(row.name))){
+     const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
+     return {menu,items,current:selected&&modelOf(selected.node)};
+    }
+   }
+   const explicit=controls(menu,actions+',[aria-label],[title]').filter(node=>node.closest(menuSelector)===menu&&names(node).some(name=>/^select model$/i.test(name)));
    if(match||standard.length||explicit.length){
-    if(!match&&!explicit.length&&!rows.some(modelOf))return;
+    if(!match&&!explicit.length&&!rows.some(modelOf)&&!controls(menu,'div,span').some(modelOf))return;
     const headers=explicit.length?explicit:rows.filter(modelOf);
     let header=one(headers.filter(node=>!headers.some(other=>other!==node&&node.contains(other))));
     if(!headers.length){
@@ -3301,7 +3328,7 @@
      const labels=controls(menu,'div,span').filter(modelOf);
      header=one(labels.filter(node=>!labels.some(other=>node!==other&&node.contains(other))));
     }
-    const current=(header&&modelOf(header))||normalized(menu.innerText).match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)\b/i)?.[0];
+    const current=(header&&modelOf(header))||one([...new Set(controls(menu,'div,span').map(modelOf).filter(Boolean))]);
     let effort;
     if(match)effort={min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};
     else if(slider){
@@ -3312,12 +3339,6 @@
     const hiddenPower=match&&!slider?controls(menu,'*').filter(node=>names(node).some(name=>power.test(name))):[];
     const leaf=one(hiddenPower.filter(node=>!hiddenPower.some(other=>other!==node&&node.contains(other))));
     return {menu,header,current,effort,slider:slider||leaf?.closest('[tabindex],button,[role="slider"]')||leaf,rows};
-   }
-   const choices=rows.map(node=>({node,name:names(node).find(name=>choice.test(name))})).filter(row=>row.name);
-   const items=choices.filter(row=>!choices.some(other=>other!==row&&row.node.contains(other.node)));
-   if(items.some(row=>/^GPT-|^Older models$/i.test(row.name))||new Set(items.map(row=>row.name)).size>1){
-    const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
-    return {menu,items,current:selected&&modelOf(selected.node)};
    }
   }
   function read(){
@@ -3339,9 +3360,17 @@
  }
  async function operatePicker(message){
   const {read,trigger,menus,power,names}=nativePicker();
-  const wait=async predicate=>{
-   for(let i=0;i<40;i++){const state=read();if(predicate(state))return state;await pause(25);}
-   throw Error('ChatGPT did not confirm the requested picker state.');
+  const wait=async (stage,predicate)=>{
+   const deadline=Date.now()+2500;
+   for(let i=0;i<100&&Date.now()<deadline;i++){
+    const state=read();
+    if(predicate(state))return state;
+    await pause(25);
+   }
+   const state=read();
+   if(predicate(state))return state;
+   const details={stage,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0};
+   throw Error('ChatGPT picker timed out '+JSON.stringify(details));
   };
   const activate=async node=>{
    if(!node)throw Error('Missing or ambiguous ChatGPT model control.');
@@ -3357,7 +3386,7 @@
    const state=read();
    if(state.menu)return state;
    await activate(trigger());
-   return wait(s=>s.menu);
+   return wait('opening native popup',s=>s.menu);
   };
   let state=read();
   if(message.action==='read'){
@@ -3377,7 +3406,7 @@
    state=await ensure();
    const {current,effort}=state;
    if(!state.items){
-    const {header}=await wait(s=>s.header||s.items);
+    const {header}=await wait('finding model button',s=>s.header||s.items);
     if(header){
      await activate(header);
      if(!read().items&&header.isConnected){
@@ -3385,7 +3414,7 @@
       header.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
      }
     }
-    state=await wait(s=>s.items);
+    state=await wait('reading model options',s=>s.items);
    }
    return {current:state.current||current,effort,items:state.items.map(row=>row.name)};
   }
@@ -3395,18 +3424,18 @@
    await activate(item.node);
    if(/^older models$/i.test(item.name)){
     item.node.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
-    state=await wait(s=>s.items&&s.menu!==state.menu||s.items&&!s.items.some(row=>row.name===item.name));
+    state=await wait('opening older models',s=>s.items&&s.menu!==state.menu||s.items&&!s.items.some(row=>row.name===item.name));
     return {items:state.items.map(row=>row.name)};
    }
-   await wait(s=>!s.items);
+   await wait('closing model list',s=>!s.items);
    state=await ensure();
    const expected=item.name.replace(/^GPT-/i,'');
-   if(/^\d+\.\d+ (Sol|Astra|Terra|Luna)$/i.test(expected)&&state.current!==expected)state=await wait(s=>s.current===expected);
+   if(/^\d+\.\d+ [\w.-]+$/i.test(expected)&&state.current!==expected)state=await wait('confirming selection',s=>s.current===expected);
    return {current:state.current||item.name,effort:state.effort};
   }
-  if(state.items){dismiss(state);await wait(s=>!s.items);}
+  if(state.items){dismiss(state);await wait('closing model list',s=>!s.items);}
   state=await ensure();
-  state=await wait(s=>s.effort);
+  state=await wait('finding effort',s=>s.effort);
   const target=Number(message.label);
   if(!Number.isInteger(target)||target<state.effort.min||target>state.effort.max)throw Error('Effort outside current model range.');
   for(let i=0;i<20&&state.effort.value!==target;i++){
@@ -3420,7 +3449,7 @@
     node.focus();
     for(const type of ['keydown','keyup'])node.dispatchEvent(new KeyboardEvent(type,{key,code:key,bubbles:true,cancelable:true}));
    }
-   state=await wait(s=>s.effort&&s.effort.value!==previous);
+   state=await wait('adjusting effort',s=>s.effort&&s.effort.value!==previous);
   }
   if(state.effort.value!==target)throw Error('ChatGPT did not confirm effort.');
   return {current:state.current,effort:state.effort};

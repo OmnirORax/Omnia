@@ -86,3 +86,40 @@ test('rapid effort changes keep the latest target, serialize opens and recover o
  linked=true;queue.request('open');assert.equal(queue.busy,true);
  queue.reset();assert.equal(queue.complete(),undefined);
 });
+
+test('model list heading cannot hide nested option labels and checkmarks',async()=>{
+ let menu,selected,headingClicks=0;
+ const row=(text,click)=>({innerText:text,textContent:text,getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false,click,dispatchEvent(){}});
+ const heading=row('Select model',()=>headingClicks++);
+ const nodes=[heading];
+ for(const name of ['GPT-6.3 Astra','GPT-7 Example','Older models']){
+  const owner=row(name+' ✓',()=>{
+   selected=name;
+   const header=row('Select model',()=>{});
+   menu={innerText:name,querySelectorAll:s=>s.includes('slider')?[]:[header]};
+  });
+  const leaf=row(name,()=>assert.fail('expected owning row'));
+  leaf.closest=s=>s.includes('listbox')?menu:owner;
+  owner.contains=node=>node===leaf;
+  nodes.push(owner,leaf);
+ }
+ menu={innerText:'Select model',contains:n=>nodes.includes(n),querySelectorAll:s=>s.includes('slider')?[]:s.includes('span')?nodes:[heading]};
+ const trigger=row('6.3 Astra Medium',()=>{});
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[menu]:[trigger]});
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ const opened=await send('open');
+ assert.deepEqual([...opened.items],['GPT-6.3 Astra','GPT-7 Example','Older models']);
+ assert.equal(headingClicks,0);
+ const result=await send('choose','GPT-7 Example');
+ assert.equal(result.accepted,true,result.error);assert.equal(selected,'GPT-7 Example');
+});
+
+test('picker failure identifies transition without exposing unrelated menu content',async()=>{
+ const unrelated={innerText:'private text',querySelectorAll:()=>[]};
+ const button={innerText:'Select effort',getAttribute:()=>null,closest:()=>null,click(){},dispatchEvent(){}};
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[unrelated]:[button]});
+ const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
+ assert.equal(result.accepted,false);
+ assert.match(result.error,/opening native popup/);
+ assert.doesNotMatch(result.error,/private text/);
+});
