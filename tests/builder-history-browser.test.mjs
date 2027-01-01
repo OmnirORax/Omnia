@@ -40,7 +40,7 @@ test('clearing and reselecting Last 5 imports again on the same Builder link',{s
     sessionStorage.setItem('omnium.builder-link.1:'+JSON.stringify(origin),'1');
     const panel=editDocument(origin,()=>world,text=>node.text=text,()=>{});
     await Promise.resolve();await Promise.resolve();
-    const root=panel.root.querySelector('select[aria-label="ChatGPT import scope"]').parentElement;
+    const root=panel.root.querySelector('select[aria-label^="ChatGPT import scope"]').parentElement;
     for(let el=root;el;el=el.parentElement)el.hidden=false;
     const editor=EditorView.findFromDOM(panel.root.querySelector('.cm-editor'));
     const clear=()=>editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:''}});
