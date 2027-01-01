@@ -88,7 +88,7 @@ test('flush neighboring windows anchor only the contacting axis',()=>{
  assert.deepEqual(resizeSymmetry(box,view,[{...right,top:280},{...below,top:282}]),{x:true,y:true});
 });
 
-test('shared top corner advertises and moves the pair, preserving controls and resize elsewhere',()=>{
+test('shared corners advertise and move all participants, preserving controls and resize elsewhere',()=>{
  const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element{closest(){return null;}}
  const listeners=new Map(),records=[],cleanup=[];
@@ -96,9 +96,9 @@ test('shared top corner advertises and moves the pair, preserving controls and r
  const fire=(type,props)=>{for(const fn of listeners.get(type)??[])fn({...event,...props});};
  Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,getComputedStyle:()=>({}),document:undefined,
   window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}}});
- function panel(left){
-  const handlers={},attrs=new Map(),style={left:left+'px',top:'50px',get cssText(){return this.left+' '+this.top;},set cssText(s){[this.left,this.top]=s.split(' ');}};
-  const root={style,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width:200,height:160}),
+ function panel(left,top=50,width=200){
+  const handlers={},attrs=new Map(),style={left:left+'px',top:top+'px',get cssText(){return this.left+' '+this.top;},set cssText(s){[this.left,this.top]=s.split(' ');}};
+  const root={style,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width,height:160}),
    addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
   const record=before=>records.push(before);
   cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
@@ -106,8 +106,8 @@ test('shared top corner advertises and moves the pair, preserving controls and r
  }
  try{
   const a=panel(100),b=panel(300);
-  assert.equal(b.hover(),'pair');
-  assert.equal(a.hover({clientX:298}),'pair');
+  assert.equal(b.hover(),'group-2');
+  assert.equal(a.hover({clientX:298}),'group-2');
   assert.equal(b.hover({target:Object.assign(new Element(),{closest:()=>true})}),undefined);
   assert.equal(b.hover({clientY:110}),'ew');
   b.style.top='60px';assert.equal(a.hover({clientX:298}),'nesw');b.style.top='50px';
@@ -120,5 +120,33 @@ test('shared top corner advertises and moves the pair, preserving controls and r
   fire('pointerup');fire('pointermove',{clientX:318,clientY:74});fire('pointerdown');
   assert.deepEqual([a.style.cssText,b.style.cssText],['120px 70px','320px 70px']);
   assert.deepEqual(records,['100px 50px','300px 50px']);
+
+  const c=panel(120,230),unrelated=panel(520,230);
+  const hits=[{clientX:317,clientY:227},{clientX:323,clientY:227},{clientX:317,clientY:233},{clientX:323,clientY:233}];
+  const windows=[a,b,c];
+  const positions=()=>windows.map(w=>w.style.cssText);
+  for(const count of [3,4]){
+   if(count===4)windows.push(panel(320,230));
+   for(const [index,entry] of windows.entries()){
+    const hit=hits[index],before=positions();
+    assert.equal(entry.hover(hit),'group-'+count);
+    entry.handlers.pointerdown({...event,...hit});
+    fire('pointermove',{clientX:hit.clientX+30,clientY:hit.clientY+15});
+    assert.deepEqual(positions(),['150px 85px','350px 85px','150px 245px','350px 245px'].slice(0,count));
+    assert.equal(unrelated.style.cssText,'520px 230px');
+    fire('keydown',{key:'Escape'});
+    assert.deepEqual(positions(),before);
+   }
+  }
+  assert.equal(c.hover({clientX:122,clientY:232}),'group-2');
+  const top=panel(120,0,400);
+  top.style.top='-90px';
+  assert.equal(top.hover({clientX:320,clientY:68}),'group-3');
+  assert.equal(b.hover({clientX:322,clientY:72}),'group-3');
+  windows[3].handlers.pointerdown({...event,...hits[3]});
+  fire('pointermove',{clientX:1,clientY:1});
+  assert.deepEqual(positions(),['0px 0px','200px 0px','0px 160px','200px 160px']);
+  fire('keydown',{key:'Enter'});
+  assert.equal(records.length,6);
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });

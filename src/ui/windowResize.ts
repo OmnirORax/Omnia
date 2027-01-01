@@ -43,17 +43,56 @@ function pickup(root:HTMLElement,record:(before:string)=>void){
   maxHeight:Math.max(box.height,size(style.maxHeight,innerHeight)),
  }};
 }
-function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:number,y:number,paired=false){
+function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:number,y:number){
  const horizontal=edge==='e'||edge==='w', forward=edge==='e'||edge==='s';
  const boundary=horizontal?box.left+(forward?box.width:0):box.top+(forward?box.height:0);
  for(const [other,record] of resizable){
   if(other===root||!other.isConnected)continue;
   const rect=other.getBoundingClientRect();
   if(!rect.width||!rect.height)continue;
-  if(paired&&(Math.abs(rect.top-box.top)>1||!windowPickup(other)))continue;
   const oppositeBoundary=horizontal?rect.left+(forward?0:rect.width):rect.top+(forward?0:rect.height);
   const position=horizontal?y:x, start=horizontal?rect.top:rect.left, extent=horizontal?rect.height:rect.width;
   if(Math.abs(boundary-oppositeBoundary)<=1&&position>=start&&position<=start+extent&&getComputedStyle(other).visibility!=='hidden')return {root:other,record,box:rect};
+ }
+}
+// A corner occupies one quadrant. A straight side through a T occupies two.
+// Reject overlapping quadrants so stacked windows never join the pickup.
+function quadrants(box:Rect,x:number,y:number){
+ const dx=x-box.left,dy=y-box.top;
+ if(dx < -1||dy < -1||dx>box.width+1||dy>box.height+1)return 0;
+ const columns=dx<=1?10:dx>=box.width-1?5:15;
+ const rows=dy<=1?12:dy>=box.height-1?3:15;
+ return columns&rows;
+}
+function sharedCorner(root:HTMLElement,box:Rect,event:PointerEvent){
+ const begin=windowPickup(root);if(!begin)return;
+ const x=event.clientX,y=event.clientY;
+ const nearby=[{root,box,record:resizable.get(root)!}];
+ for(const [other,record] of resizable){
+  if(other===root||!other.isConnected||other.hidden||!windowPickup(other))continue;
+  const rect=other.getBoundingClientRect();
+  if(!rect.width||!rect.height||x<rect.left-11||x>rect.left+rect.width+11||y<rect.top-11||y>rect.top+rect.height+11)continue;
+  if(getComputedStyle(other).visibility!=='hidden')nearby.push({root:other,box:rect,record});
+ }
+ if(nearby.length<2)return;
+ for(const {box:b} of nearby){
+  const cx=b.left+(x>b.left+b.width/2?b.width:0),cy=b.top+(y>b.top+b.height/2?b.height:0);
+  if(Math.abs(x-cx)>10||Math.abs(y-cy)>10)continue;
+  let occupied=quadrants(box,cx,cy);
+  if(!occupied||occupied===15)continue;
+  let corners=(occupied&(occupied-1))===0?1:0;
+  const peers:typeof nearby=[];
+  for(const entry of nearby){
+   const mask=quadrants(entry.box,cx,cy);
+   if(!mask||(occupied&mask))continue;
+   occupied|=mask;
+   if((mask&(mask-1))===0)corners++;
+   peers.push(entry);
+  }
+  if(corners>=2)return {
+   count:peers.length+1,
+   start:()=>begin(event,peers.map(peer=>({...peer,before:peer.root.style.cssText})))
+  };
  }
 }
 function applyResize(root:HTMLElement,box:Rect){
@@ -83,8 +122,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
  let active:{pointer:number;corner:ResizeDirection;primary:ReturnType<typeof pickup>;neighbor?:ReturnType<typeof pickup>;symmetric:{x:boolean;y:boolean};x:number;y:number;released:boolean;pressedAt:number}|undefined;
- const cursor=(corner?:ResizeDirection|'pair')=>{
-  const value=corner==='pair'?'pair':corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
+ const cursor=(corner?:ResizeDirection|number)=>{
+  const value=typeof corner==='number'?'group-'+corner:corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
   if(value)root.setAttribute('data-spatial-resize-cursor',value);
   else root.removeAttribute('data-spatial-resize-cursor');
@@ -96,22 +135,13 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   // The lower frame corners retain their reserved resize area even over
   // scrolled content. Title-bar controls take precedence at upper corners.
   if((corner.length===1||corner.startsWith('n'))&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
-  // Only the shared end of the top drag strip takes priority over corner resize.
-  if((corner==='ne'||corner==='nw')&&event.clientY-box.top<=10){
-   const east=corner==='ne',boundary=box.left+(east?box.width:0);
-   const begin=windowPickup(root);
-   if(begin&&Math.abs(event.clientX-boundary)<=10){
-    const peer=seamNeighbor(root,box,east?'e':'w',event.clientX,event.clientY,true);
-    if(peer)return ()=>begin(event,{...peer,before:peer.root.style.cssText});
-   }
-  }
-  return corner;
+  return sharedCorner(root,box,event)??corner;
  };
  root.addEventListener('pointerdown',event=>{
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
-  if(typeof corner==='function'){
-   cursor();corner();event.stopImmediatePropagation();return;
+  if(typeof corner==='object'){
+   cursor();corner.start();event.stopImmediatePropagation();return;
   }
   const primary=pickup(root,record);
   const view=windowViewport(), fitted=fitWindowToViewport(primary.box,view);
@@ -134,7 +164,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
  },{capture:true,signal});
- root.addEventListener('pointermove',event=>{if(active)return;const target=event.buttons?undefined:hit(event);cursor(typeof target==='function'?'pair':target);},{capture:true,signal});
+ root.addEventListener('pointermove',event=>{if(active)return;const target=event.buttons?undefined:hit(event);cursor(typeof target==='object'?target.count:target);},{capture:true,signal});
  window.addEventListener('pointermove',event=>{
   if(!active)return;
   const {primary,neighbor,corner}=active;
