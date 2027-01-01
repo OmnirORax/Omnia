@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v61';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v62';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3346,24 +3346,81 @@
   return [...earlier,...later];
  }
  // Only inspect inert JSON for the current conversation. Never evaluate page scripts.
- function summarizeHistorySource(data,id){
-  const nodes=data?.mapping;
-  if((data?.conversation_id??data?.id)!==id||!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof data.current_node!=='string')return 'unsupported response';
+ function summarizeHistorySource(data,id,get=(value,key)=>value&&Object.hasOwn(value,key)?value[key]:undefined){
+  const nodes=get(data,'mapping');
+  let key=get(data,'current_node'),users=0,answers=0,other=0;
+  if((get(data,'conversation_id')??get(data,'id'))!==id||!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof key!=='string')return 'unsupported response';
   const seen=new Set();
-  let key=data.current_node,users=0,answers=0,other=0;
   while(key!==null){
-   if(typeof key!=='string'||seen.has(key)||!Object.hasOwn(nodes,key)||!nodes[key])return 'incomplete branch';
+   const node=get(nodes,key);
+   if(typeof key!=='string'||seen.has(key)||!node)return 'incomplete branch';
    seen.add(key);
-   const {message,parent}=nodes[key];
-   if(message&&!message.metadata?.is_visually_hidden_from_conversation){
-    const role=message.author?.role;
+   const message=get(node,'message');
+   if(message&&!get(get(message,'metadata'),'is_visually_hidden_from_conversation')){
+    const role=get(get(message,'author'),'role'),recipient=get(message,'recipient'),channel=get(message,'channel');
     if(role==='user')users++;
-    else if(role==='assistant'&&(!message.recipient||message.recipient==='all')&&(!message.channel||message.channel==='final'))answers++;
+    else if(role==='assistant'&&(!recipient||recipient==='all')&&(!channel||channel==='final'))answers++;
     else other++;
    }
-   key=parent;
+   key=get(node,'parent');
   }
   return 'root reached · '+users+' prompts · '+answers+' replies · '+other+' other nodes';
+ }
+ // Read only literal JSON strings in the router's initial document stream.
+ // Do not execute script, resolve plugins, or traverse unrelated page state.
+ function streamedHistorySource(id){
+  const chunks=[];
+  let budget=8*1024*1024,limited=false;
+  for(const script of document.querySelectorAll('script:not([src])')){
+   const raw=script.textContent||'';
+   if(!raw.slice(0,160).includes('streamController.enqueue'))continue;
+   if(raw.length>budget||chunks.length>=256){limited=true;break;}
+   budget-=raw.length;
+   const call=/^\s*(?:window\.)?__(?:reactRouter|remix)Context\.streamController\.enqueue\(\s*("[\s\S]*")\s*\)\s*;?\s*$/.exec(raw);
+   if(!call)continue;
+   try{chunks.push(JSON.parse(call[1]));}catch{}
+  }
+  const stream=chunks.join('');
+  const flags=['mapping','current_node','turns','messages','has_more'].filter(key=>stream.includes('"'+key+'"'));
+  const detail='stream chunks='+chunks.length+' · '+Math.ceil(stream.length/1024)+'Ki chars · linked='+(stream.includes(id)?1:0)+' · fields='+(flags.join(',')||'none')+(limited?' · limited':'');
+  if(limited||!stream.includes(id)||!flags.includes('mapping')||!flags.includes('current_node'))return {detail};
+  // Deferred records share indices with the first table. Keep references
+  // as numbers and inspect only the fields needed to count this branch.
+  const table=[];
+  let lines=0;
+  for(const match of stream.matchAll(/[^\r\n]+/g)){
+   if(++lines>512)return {detail:detail+' · record limit'};
+   let record;
+   try{record=JSON.parse(match[0].replace(/^[PE]\d+:/,''));}catch{return {detail:detail+' · unsupported encoding'};}
+   if(record?.mapping&&(record.conversation_id??record.id)===id)return {detail,summary:summarizeHistorySource(record,id)};
+   if(!Array.isArray(record))continue;
+   if(table.length+record.length>250000)return {detail:detail+' · index limit'};
+   for(const item of record)table.push(item);
+  }
+  const deref=index=>index===-5?null:Number.isSafeInteger(index)&&index>=0?table[index]:undefined;
+  const fields=new WeakMap();
+  function get(object,name){
+   if(!object||typeof object!=='object'||Array.isArray(object))return;
+   let keys=fields.get(object);
+   if(!keys){
+    keys=new Map();
+    for(const key of Object.keys(object)){
+     if(!/^_\d+$/.test(key))continue;
+     const label=deref(Number(key.slice(1)));
+     if(typeof label==='string')keys.set(label,object[key]);
+    }
+    fields.set(object,keys);
+   }
+   return deref(keys.get(name));
+  }
+  const mappingKeys=new Set();
+  for(let i=0;i<table.length;i++)if(table[i]==='mapping')mappingKeys.add('_'+i);
+  if(mappingKeys.size)for(const item of table){
+   if(!item||typeof item!=='object'||Array.isArray(item)||!Object.keys(item).some(key=>mappingKeys.has(key)))continue;
+   if((get(item,'conversation_id')??get(item,'id'))!==id)continue;
+   return {detail,summary:summarizeHistorySource(item,id,get)};
+  }
+  return {detail:detail+' · no linked mapping'};
  }
  // Only the explicit check may repeat one observed history read. Never
  // synthesize authorization headers, follow redirects or retry a denial.
@@ -3427,8 +3484,10 @@
    }
    if(limited)break;
   }
+  const streamed=streamedHistorySource(id);
+  if(streamed.summary?.startsWith('root reached'))return 'page stream · '+streamed.summary+' · '+mounted+' mounted prompts · '+streamed.detail;
   const direct=await checkObservedHistory(source?.route,id,current);
-  return 'direct '+direct+' · no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+timing;
+  return 'direct '+direct+' · no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+(streamed.summary?streamed.summary+' · ':'')+streamed.detail+' · '+timing;
  }
  function conversationScroller(){
   const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];

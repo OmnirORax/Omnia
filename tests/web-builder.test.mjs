@@ -3300,3 +3300,24 @@ test('explicit history check reads one previously successful same-chat history r
   assert.match(result.message,({branch:/root reached/,denied:/HTTP 401/,paged:/1 turns · more pages/,wrong:/unsupported response/,auxiliary:/no eligible read/,changed:/no eligible read/})[mode]);
  }
 });
+
+test('direct check counts the selected linked branch across split router chunks without executing scripts',async()=>{
+ // Turbo Stream 2.4.1 encoding of a deferred chat with an alternate answer.
+ const encoded="[{\"_1\":2,\"_3\":4},\"other\",\"stuff\",\"chat\",[\"P\",4]]\nP4:[{\"_6\":7,\"_8\":9,\"_10\":11},\"conversation_id\",\"test\",\"current_node\",\"last\",\"mapping\",{\"_12\":13,\"_15\":16,\"_28\":29,\"_35\":36,\"_9\":41},\"root\",{\"_14\":-5},\"parent\",\"u\",{\"_14\":12,\"_17\":18},\"message\",{\"_19\":20,\"_23\":24},\"author\",{\"_21\":22},\"role\",\"user\",\"content\",{\"_25\":26},\"parts\",[27],\"private text\",\"a\",{\"_14\":15,\"_17\":30},{\"_19\":31,\"_23\":33},{\"_21\":32},\"assistant\",{\"_25\":34},[27],\"unused\",{\"_14\":15,\"_17\":37},{\"_19\":38,\"_23\":39},{\"_21\":32},{\"_25\":40},[27],{\"_14\":28,\"_17\":42},{\"_19\":43,\"_23\":44},{\"_21\":22},{\"_25\":45},[27]]\n\n";
+ for(const mode of ['ok','cycle','missing','different','expression','external','truncated']){
+  const stream=mode==='cycle'?encoded.replace('"_14":28','"_14":9'):mode==='missing'?encoded.replace('"_14":-5','"_14":999'):mode==='different'?encoded.replace('"test"','"another"'):mode==='truncated'?encoded.slice(0,-8):encoded;
+  const prior=[stream.slice(0,84),stream.slice(84)].map(chunk=>{
+   const script=new FixtureNode('script',mode==='external'?{src:'/external'}:{});
+   script.innerText='window.__reactRouterContext.streamController.enqueue('+JSON.stringify(chunk)+');'+(mode==='expression'?'fetch("unexpected")':'');
+   return script;
+  });
+  let calls=0;
+  const historyCheck={fetch(){calls++;},__omniumHistoryTiming:()=>({report:'sample'})};
+  const {message}=await pageFixture({fields:[new FixtureTextarea()],historyCheck,prior,manualMode:'import',importScope:'live'});
+  assert.equal(calls,0);
+  assert.doesNotMatch(message,/private text|unused|another|unexpected/);
+  if(mode==='ok')assert.match(message,/page stream · root reached · 2 prompts · 1 replies · 0 other nodes · 0 mounted prompts · stream chunks=2/);
+  else if(mode==='cycle'||mode==='missing')assert.match(message,/incomplete branch/);
+  else assert.doesNotMatch(message,/root reached/);
+ }
+});
