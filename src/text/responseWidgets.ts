@@ -111,3 +111,11 @@ export function responseWidgetContentChange(source:string,before:string,after:st
  if(!source.startsWith(tail,cursor))return;
  return {from,to:cursor+tail.length,insert:after};
 }
+
+// Browser-owned editors retain the caret, selection, masked secrets and localized date parts.
+export function widgetDisplayText(field:HTMLInputElement|HTMLTextAreaElement){
+ if(field.type==='button')return field.value;
+ if(field.matches(':focus')||['date','time','datetime-local','month','week'].includes(field.type))return '';
+ if(field.type==='password')return field.value?'':field.placeholder;
+ return field.value||field.placeholder;
+}

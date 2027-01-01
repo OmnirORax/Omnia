@@ -1,6 +1,8 @@
 import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts';
+import {documentPalette} from './palettePresentation.ts';
+import {documentPaintRuns} from './paintRuns.ts';
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetContentChange,type ResponseWidget} from './responseWidgets.ts';
+import {widgetDisplayText,parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetContentChange,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,activateBuilderWidget,editBuilderWidget} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
@@ -172,12 +174,45 @@ function fileCardIconData(file:FileArtifactMetadata){
  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="'+icon.color+'" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
  return encodeURIComponent(svg);
 }
+function widgetInk(){
+ const span=document.createElement('span');span.className='cm-image-palette';return span;
+}
+function widgetLabel(text:string){
+ const label=document.createElement('span');
+ documentPaintRuns(text,(part,emoji)=>{
+  const run=widgetInk();if(emoji)run.className='cm-native-emoji';
+  run.textContent=part;label.append(run);
+ });
+ return label;
+}
 class DocumentResponseWidget extends WidgetType {
  private dropdowns=new WeakMap<HTMLElement,()=>void>();
  readonly snapshot:ResponseWidget;
  constructor(snapshot:ResponseWidget){super();this.snapshot=snapshot;}
  eq(other:DocumentResponseWidget){return JSON.stringify(this.snapshot)===JSON.stringify(other.snapshot);}
  toDOM(view:EditorView){
+  const root=this.createControl(view),dispose=this.dropdowns.get(root);
+  // Local feedback, dropdown changes and slider previews can precede a document transaction.
+  const refresh=()=>{if(root.isConnected)view.plugin(documentPalette)?.measure(view);};
+  const field=root.querySelector<HTMLInputElement|HTMLTextAreaElement>('.document-widget-input, .value-range-box > input');
+  let sync=()=>{};
+  if(field){
+   const box=document.createElement('span'),ink=widgetInk();
+   ink.classList.add('document-value-ink');box.className='document-control-ink';box.setAttribute('aria-hidden','true');box.append(ink);
+   field.parentElement!.append(box);
+   sync=()=>{
+    const text=widgetDisplayText(field);
+    if(ink.textContent!==text)ink.textContent=text;
+   };
+   sync();
+   field.addEventListener('focus',sync);field.addEventListener('blur',sync);
+  }
+  const observer=new MutationObserver(()=>{sync();refresh();});
+  observer.observe(root,{subtree:true,childList:true,characterData:true,attributeFilter:['aria-valuetext']});
+  this.dropdowns.set(root,()=>{observer.disconnect();dispose?.();});
+  return root;
+ }
+ private createControl(view:EditorView){
   const w=this.snapshot;
   const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
   const interactive=!w.disabled;
@@ -185,7 +220,7 @@ class DocumentResponseWidget extends WidgetType {
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
   if(w.kind==='action'||w.kind==='input'){
-   const status=document.createElement('span');status.setAttribute('aria-live','polite');
+   const status=widgetInk();status.setAttribute('aria-live','polite');
    let pending=false,releaseRefresh:(()=>void)|undefined;
    const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
    const hold=()=>{releaseRefresh??=holdBuilderWidgetRefresh(builderDocumentId(view));};
@@ -202,11 +237,12 @@ class DocumentResponseWidget extends WidgetType {
     finally{pending=false;release();}
    };
    if(w.kind==='action'){
-    const button=document.createElement('button');button.type='button';button.textContent=w.label;button.disabled=w.disabled||w.busy;
+    const button=document.createElement('button');button.type='button';button.disabled=w.disabled||w.busy;
     button.className='document-widget-action';button.style.cssText='font:inherit;color:inherit;border:1px solid currentColor;border-radius:0.35em;padding:0.12em 0.45em;background:transparent;cursor:pointer;opacity:'+(button.disabled?'0.5':'1');
     if(w.variant==='tab'){button.setAttribute('role','tab');button.setAttribute('aria-selected',String(w.selected));}
-    else if(w.variant==='disclosure'){button.setAttribute('aria-expanded',String(w.selected));button.textContent=(w.selected?'▾ ':'▸ ')+w.label;}
+    else if(w.variant==='disclosure'){button.setAttribute('aria-expanded',String(w.selected));}
     else if(w.variant==='toggle')button.setAttribute('aria-pressed',String(w.selected));
+    button.append(widgetLabel((w.variant==='disclosure'?(w.selected?'▾ ':'▸ '):'')+w.label));
     if(w.selected===true)button.style.background='color-mix(in srgb,currentColor 15%,transparent)';
     if(w.busy)button.setAttribute('aria-busy','true');
     button.addEventListener('mousedown',event=>event.stopPropagation());
@@ -273,7 +309,8 @@ class DocumentResponseWidget extends WidgetType {
     field.addEventListener('change',()=>{void commit();});
     field.addEventListener('blur',()=>{focused=false;composing=false;void commit();});
     field.addEventListener('keydown',event=>{event.stopPropagation();if((event as KeyboardEvent).key==='Enter'&&!composing&&w.variant!=='textarea'){event.preventDefault();field.blur();}});
-    span.append(field,status);
+    const holder=document.createElement('span');holder.className='document-field-holder';
+    holder.append(field);span.append(holder,status);
     this.dropdowns.set(span,()=>{disposed=true;clearTimeout(timer);release();});
     return span;
    }
@@ -282,7 +319,7 @@ class DocumentResponseWidget extends WidgetType {
   }
   if(w.kind==='dropdown'){
    span.classList.add('scene-content');
-   const select=document.createElement('select'),status=document.createElement('span');
+   const select=document.createElement('select'),status=widgetInk();
    select.setAttribute('aria-label',w.label);select.disabled=w.disabled;
    select.append(new Option(responseWidgetValue(w),'',true,true));
    status.setAttribute('aria-live','polite');span.append(select,status);
@@ -317,13 +354,14 @@ class DocumentResponseWidget extends WidgetType {
     finally{busy=false;}
    };
    const dropdown=bindDropdown(span,select,undefined,{embedded:true,onClose:release,requestOpen});this.dropdowns.set(span,()=>{dropdown.dispose();release();});
+   for(const part of dropdown.trigger.children)part.classList.add('cm-image-palette');
    dropdown.trigger.addEventListener('mousedown',event=>event.stopPropagation());
    return span;
   }
   if(w.kind==='slider'){
-   const row=document.createElement('label'),button=document.createElement('input'),status=document.createElement('span');
+   const row=document.createElement('label'),button=document.createElement('input'),status=widgetInk();
    span.classList.add('scene-content');row.className='scene-slider scene-value-box';button.type='button';button.disabled=w.disabled;button.setAttribute('aria-label',w.label);
-   row.append(w.label,button);status.setAttribute('aria-live','polite');span.append(row,status);
+   row.append(widgetLabel(w.label),button);status.setAttribute('aria-live','polite');span.append(row,status);
    span.style.cssText='display:inline-flex;align-items:center;gap:0.3em;max-width:100%;vertical-align:middle';
    let confirmedValue=w.value,displayValue=w.value,pending=false,releaseRefresh:(()=>void)|undefined;
    const release=()=>{releaseRefresh?.();releaseRefresh=undefined;};
@@ -350,7 +388,7 @@ class DocumentResponseWidget extends WidgetType {
   const content=document.createElement('span');
   content.style.cssText='display:inline-flex;align-items:center;gap:0.5em;color:inherit;font:inherit;background:none;border:0;box-shadow:none;padding:0;text-align:left';
   span.append(content);
-  const label=document.createElement('span');label.textContent=w.label;
+  const label=widgetLabel(w.label);
   if(w.kind==='choice'){
    const indicator=document.createElement('span');indicator.setAttribute('aria-hidden','true');
    indicator.style.cssText='display:inline-grid;place-items:center;box-sizing:border-box;width:1em;height:1em;flex:none;border:1px solid currentColor;border-radius:'+(w.variant==='radio'?'50%':'2px');
@@ -361,11 +399,11 @@ class DocumentResponseWidget extends WidgetType {
    if(w.disabled)indicator.style.opacity='0.5';
   }else{
    content.append(label);
-   const value=document.createElement('span');value.textContent=responseWidgetValue(w);content.append(value);
+   content.append(widgetLabel(responseWidgetValue(w)));
   }
   if(interactive&&w.kind==='choice'){
    let busy=false;content.tabIndex=0;content.style.cursor='pointer';content.setAttribute('role',w.variant);content.setAttribute('aria-checked',String(w.checked));content.setAttribute('aria-label',w.label);
-   const status=document.createElement('span');status.setAttribute('aria-live','polite');content.append(status);
+   const status=widgetInk();status.setAttribute('aria-live','polite');content.append(status);
    content.addEventListener('mousedown',event=>event.stopPropagation());
    content.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter'){event.preventDefault();event.stopPropagation();content.click();}});
    content.addEventListener('click',async event=>{

@@ -61,7 +61,12 @@ export function createDocumentPixelPainter(){
    const {left,top}=view.contentDOM.getBoundingClientRect(),runs:PixelLayout['runs']=[];
    let wrapped=false;
    for(const element of view.contentDOM.querySelectorAll<HTMLElement>('.cm-image-palette')){
-    const rects=element.getClientRects(),multiple=rects.length>1;
+    // Controls can stretch beyond their text or clip it. Measure the actual
+    // text slices and leave clipped/ellipsized values to the native control.
+    const clip=element.classList.contains('document-value-ink')?element.parentElement:
+     element.classList.contains('omnium-dropdown-value')?element:null;
+    if(clip&&(clip.scrollWidth>clip.clientWidth||clip.scrollHeight>clip.clientHeight))continue;
+    const rects=element.getClientRects(),multiple=rects.length>1||!!clip;
     wrapped ||= multiple;
     const rect=multiple?element.getBoundingClientRect():rects[0];
     if(rect)runs.push({element,x:left-rect.left,y:top-rect.top,width:rect.width,height:rect.height,wrapped:multiple});

@@ -489,3 +489,13 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 /* Pickup feedback follows the pointer across all surfaces until placement or cancellation. */
 :root[data-window-repositioning], :root[data-window-repositioning] * { cursor: move !important; }
+
+/* Measure native widget values without adding a second visible or accessible label. */
+.document-field-holder{position:relative;display:inline-grid;min-width:0;max-width:100%}
+.document-control-ink{position:absolute;inset:1px;display:flex;align-items:center;justify-content:center;pointer-events:none;user-select:none;opacity:0;white-space:pre}
+.document-field-holder>.document-control-ink{padding:.1em .3em;justify-content:start}
+.document-field-holder>textarea+.document-control-ink{align-items:start;white-space:pre-wrap;overflow-wrap:anywhere}
+[data-document-color-field-active] .document-response-widget :is(input,textarea):has(~ .document-control-ink [data-gpu-glow-glyph]),
+[data-document-color-field-active] .document-response-widget :is(input,textarea):has(~ .document-control-ink [data-gpu-glow-glyph])::placeholder{
+ -webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;
+}
