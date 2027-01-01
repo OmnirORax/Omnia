@@ -2,10 +2,10 @@ import {execFileSync} from 'node:child_process';
 import {createDraftBinding} from '../scripts/classified-draft.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {bootPlugin,pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -390,4 +390,37 @@ test('editing the last URL field pins an ordinal even with a stale total, and la
  }
  assert.equal(lookups,2);
  assert.equal((await request('/?fromPR=42&rev=aaaaaaa&commit=latest')).headers.Location,'/?pr=42');
+});
+
+test('legacy parent archives retain workspace data without importing browser settings or rewriting the source',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'omnium-legacy-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const archive=diskArchives(dir),storage=browser(),r=registry(),file=join(dir,A+'.json');
+ const clock='omnium.ui.clock-position',auth='omnia.backend.auth.example';
+ const original=JSON.stringify({world:'saved',[clock]:'old',[auth]:'old-session'});
+ writeFileSync(file,original);
+ storage.setItem(clock,'live');storage.setItem(auth,'live-session');
+ await activateGroup(storage,C,request=>prepareTransition(r,C,request,archive));
+ assert.equal(storage.getItem('world'),'saved');
+ assert.equal(storage.getItem(clock),'live');assert.equal(storage.getItem(auth),'live-session');
+ assert.deepEqual(archive.read(C),{world:'saved'});
+ assert.equal(readFileSync(file,'utf8'),original);
+ writeFileSync(file,JSON.stringify({world:null,[clock]:'old'}));
+ assert.throws(()=>archive.read(A),/Archive aaaaaaa: Invalid workspace storage entry/);
+ writeFileSync(file,JSON.stringify({[MARKER]:'reserved'}));
+ assert.throws(()=>archive.read(A),/reserved browser key/);
+});
+
+test('Vite scans neither the real entry nor the generated boot URL before the final HTML pass',async()=>{
+ const plugin=launcherPlugin({},A,{},{revision:A,root:'.'});
+ const html='<html><head></head><body><script type="module" src="/src/main.ts"></script></body></html>';
+ const interim=plugin.transformIndexHtml.handler(html,{path:'/'});
+ assert.doesNotMatch(interim,/main\.ts|boot\.mjs/);
+ assert.equal(bootPlugin.transformIndexHtml.handler(interim),replaceEntry(html,A));
+ let middleware;
+ plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ let source;
+ await middleware({url:'/__omnium_workspace__/boot.mjs',method:'GET',headers:{}},{setHeader(){},end(text){source=text;}},()=>assert.fail());
+ assert.match(source,/await activateGroup/);
+ assert.match(source,/await import\('\/src\/main.ts'\)/);
 });
