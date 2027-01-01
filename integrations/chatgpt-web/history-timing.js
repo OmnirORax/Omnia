@@ -4,6 +4,23 @@
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
+ let original;
+ if(initial&&globalThis.chrome?.runtime?.sendMessage){
+  original='listening';
+  void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(value=>{
+   // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
+   const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=4194304?n:'?';
+   const state=value?.state;
+   original='unavailable';
+   if(!['root','partial','turns','messages','items','nodes','unknown','large','timeout','missed','nonjson','unreadable'].includes(state))return;
+   original=state==='root'?'root reached':state;
+   if(value.bytes!==undefined)original+=' · '+Math.ceil(number(value.bytes)/1024)+'KiB';
+   if(value.nodes!==undefined)original+=' · '+number(value.nodes)+' nodes';
+   if(value.users!==undefined)original+=' · '+number(value.users)+' prompts · '+number(value.answers)+' replies';
+   if(value.count!==undefined)original+=' · '+number(value.count)+' entries';
+   if(value.bytes!==undefined)original+=value.more===true?' · more pages':' · pagination unknown';
+  }).catch(()=>{original='unavailable';});
+ }
  const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false,historySeen:false,blocked:false,missing:new Set()});
  const known=new Set(('backend-api api f v1 v2 conversation conversations messages mapping history turns nodes tree data metadata '+
   'stream_status stream-status stream status title settings permissions attachments files share sharing shared sidebar limits state '+
@@ -79,7 +96,7 @@
    if(first.has(read.route))rest.push(read);
    else first.set(read.route,read);
   }
-  return {report,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
+  return {report,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};

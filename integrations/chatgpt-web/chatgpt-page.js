@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v68';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v69';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3517,8 +3517,11 @@
   const timing=source?.report||'timing unavailable';
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
   const results=[];
+  const original=source?.original;
+  if(original)results.push('original · '+original);
   const reads=source?.reads||[];
-  if(!reads.length)results.push('direct no eligible read');
+  if(original&&original!=='unavailable'&&original!=='missed')results.push('replay skipped');
+  else if(!reads.length)results.push('direct no eligible read');
   else{
    const budget={signal:AbortSignal.timeout(10000),left:16*1024*1024};
    for(const [index,read] of reads.entries()){

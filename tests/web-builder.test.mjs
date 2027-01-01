@@ -1696,7 +1696,12 @@ test('first outbound turn survives either order of SPA navigation and live repor
     }
     if(message.type==='omnium-send-start')pageJob=message.id;
     return {accepted:true};
-   }},scripting:{executeScript:async()=>{throw Error('Unexpected reinjection');}},
+   }},scripting:{executeScript:async request=>{
+    assert.equal(request.world,'MAIN');assert.equal(request.target.tabId,2);
+    assert.equal(request.target.documentIds.join(','),'loaded');
+    assert.equal(request.files.join(','),'history-original.js');
+    return [{result:{state:'root'}}];
+   }},
    runtime:{onConnectExternal:channel('connect'),onMessage:channel('report'),onInstalled:channel('installed'),onStartup:channel('startup')}
   }});
   const sender={url:sourceTab.url,tab:{id:1}},pageSender={url:targetTab.url,tab:{id:2},frameId:0};
@@ -1729,6 +1734,12 @@ test('first outbound turn survives either order of SPA navigation and live repor
   const delta=()=>handlers.report({id,type:'progress',phase:'delta',text:'hello',path},pageSender);
   if(routeFirst){await route();await delta();}else{await delta();await route();}
   await handlers.updated(2,{status:'complete'},targetTab);
+  const capture=overrides=>new Promise(resolve=>handlers.report({type:'omnium-original-history'},
+   {tab:{id:2},url:targetTab.url,documentId:'loaded',frameId:0,...overrides},resolve));
+  assert.equal((await capture({})).state,'root');
+  assert.equal(await capture({frameId:1}),null);
+  assert.equal(await capture({url:'https://chatgpt.com/c/other'}),null);
+  assert.equal(await capture({tab:{id:3}}),null);
   pageCompleted=id;pageJob=undefined;
   await handlers.report({id,type:'complete',text:'hello world',path},pageSender);
   assert.deepEqual(messages.filter(m=>m.type==='delta'||m.type==='complete').map(m=>m.text),['hello','hello world']);
@@ -3434,5 +3445,41 @@ test('one explicit check combines both base reads with observed variants, skips 
   assert.match(message,mode==='later'?/page stream · root reached/:/mapping=object\(0\) current_node=null/);
   if(mode==='denied')assert.match(message,/HTTP 401/);
   assert.doesNotMatch(message,/private|limit=10|\/test/);
+ }
+});
+
+test('original linked history observes only the native response and leaves its promise and body intact',async()=>{
+ const hook=readFileSync(new URL('../integrations/chatgpt-web/history-original.js',import.meta.url),'utf8');
+ const timing=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',location={origin,pathname:'/g/project/c/test'};
+ for(const mode of ['root','partial','items','oversize','malformed','timeout']){
+  let pending,expire,calls=0;
+  const native=()=>{calls++;return pending;},window={fetch:native};
+  const capture=runInNewContext(hook,{window,location,URL,TextDecoder,setTimeout(fn){expire=fn;},clearTimeout(){}});
+  const context={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:()=>capture}}};
+  runInNewContext(timing,context);
+  const get=async(path,data)=>{
+   const response=new Response(data,{headers:{'content-type':'application/json'}});
+   Object.defineProperty(response,'url',{value:origin+path});
+   pending=Promise.resolve(response);
+   assert.equal(window.fetch(path),pending);
+   assert.equal(await (await pending).text(),data);
+  };
+  await get('/backend-api/conversations/other','private');
+  assert.notEqual(window.fetch,native);
+  const data={conversation_id:'test',mapping:{u:{parent:mode==='partial'?'missing':null,message:{author:{role:'user'},content:'private'}}},current_node:'u'};
+  if(mode==='timeout')expire();
+  else await get('/backend-api/conversations/test?secret=private',mode==='malformed'?'bad':mode==='oversize'?'x'.repeat(4194305):JSON.stringify(mode==='items'?{items:['private'],has_more:true}:data));
+  const result=await capture;
+  assert.equal(result.state,({oversize:'large',malformed:'unreadable',timeout:'missed'})[mode]||mode);
+  assert.equal(window.fetch,native);
+  assert.equal(calls,mode==='timeout'?1:2);
+  assert.doesNotMatch(JSON.stringify(result),/private|secret|test/);
+  if(mode==='root'||mode==='items'){
+   const historyCheck={__omniumHistoryTiming:context.__omniumHistoryTiming,fetch(){calls++;}};
+   const {message}=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+   assert.match(message,mode==='root'?/original · root reached .*1 prompts .*replay skipped/:/original · items .*more pages .*replay skipped/);
+   assert.equal(calls,2);
+  }
  }
 });

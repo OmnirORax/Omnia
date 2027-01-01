@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v68';
+const BRIDGE_REVISION='shared-turn-session-20270101-v69';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -820,6 +820,14 @@ async function visualizationRequest(message,sender){
  return linked()&&result?{...result,documentId:target}:{error:'unlinked'};
 }
  function handlePageReport(message,sender,respond){
+ if(message?.type==='omnium-original-history'){
+  const tabId=sender?.tab?.id,path=conversationPath(sender?.url);
+  const linked=()=>linksFor(tabId).some(link=>link.path===path);
+  if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
+  void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,files:['history-original.js']})
+   .then(rows=>respond(linked()?rows[0]?.result:null),()=>respond(null));
+  return true;
+ }
  if(message?.type==='omnium-visualization-request'){
   void visualizationRequest(message,sender).then(respond,()=>respond({error:'frame-inaccessible'}));return true;
  }
