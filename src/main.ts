@@ -12,6 +12,7 @@ import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGl
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
+import {nextMenuLayer} from './composer/runtime/ui/layers.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
@@ -319,6 +320,17 @@ async function copySystemMessage(text:string,fromLog=false){
  if(timer===systemMessageTimer&&statusText.data===text&&message===text)showSystemMessage('');
  showTransientCursorReadout('Copied',cursorPosition());
 }
+function openSystemMessageLog(){
+ systemMessageLog.style.zIndex=String(nextMenuLayer());
+ systemMessageLog.hidden=false;
+ systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
+}
+status.title='Click to open system log · Right-click to copy';
+status.addEventListener('click',event=>{
+ if(event.button!==0||status.hidden||!statusText.data||event.target===reloadModuleButton)return;
+ event.stopPropagation();
+ openSystemMessageLog();
+});
 status.addEventListener('contextmenu',event=>{
  if(status.hidden||!statusText.data||event.target===reloadModuleButton)return;
  event.preventDefault();event.stopPropagation();
@@ -339,8 +351,8 @@ window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
    (event.key!=='<'&&event.code!=='IntlBackslash')||
    target?.closest('input,textarea,select,[contenteditable="true"],.cm-editor,[data-input-owner]'))return;
- event.preventDefault();event.stopImmediatePropagation();systemMessageLog.hidden=!systemMessageLog.hidden;
- if(!systemMessageLog.hidden)systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
+ event.preventDefault();event.stopImmediatePropagation();
+ if(systemMessageLog.hidden)openSystemMessageLog();else systemMessageLog.hidden=true;
 },true);
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
