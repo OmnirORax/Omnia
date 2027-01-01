@@ -1491,6 +1491,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     toDOM(view:EditorView){
       const row=document.createElement('span');row.className='cm-builder-response-actions';row.dataset.responseIdentity=this.identity;
       const retry=makeButton('Regenerate'),read=makeButton('Read aloud'),branch=makeButton('Branch chat');
+      for(const button of [retry,read,branch])button.dataset.uiPaintOwner='document';
       retry.dataset.responseAction='Regenerate';read.dataset.responseAction='Read aloud';branch.dataset.responseAction='Branch chat';
       setIcon(retry,'Regenerate');setIcon(read,'Read aloud');setIcon(branch,'Branch chat','Branch chat');branch.title='Branch chat from this response';
       retry.disabled=read.disabled=chatting||nativeBusy||loading||!builderLinked||deltaLocked();branch.disabled=retry.disabled||branchPending;

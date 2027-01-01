@@ -159,7 +159,12 @@ test('response action buttons suppress spatial button border channels without di
 test('Builder response actions opt out of the global button contour renderer and retain press feedback',()=>{
  const registry=readFileSync(new URL('../src/composer/runtime/appearance/registry.ts',import.meta.url),'utf8');
  const styles=readFileSync(new URL('../src/style.css',import.meta.url),'utf8');
- assert.match(registry,/selector: "button:not\(\[data-ui-paint-owner\]\):not\(\.radial-menu button\):not\(\.cm-builder-response-actions button\)"/);
+ const editor=readFileSync(new URL('../src/text/editor.ts',import.meta.url),'utf8');
+ assert.match(editor,/for\(const button of \[retry,read,branch\]\)button\.dataset\.uiPaintOwner='document'/);
+ for(const part of ['background','contour']){
+  const rule=registry.split('part("ui.buttons.'+part+'"')[1]?.split('});')[0]??'';
+  assert.match(rule,/selector: "button[^"]*:not\(\[data-ui-paint-owner\]\)/);
+ }
  assert.match(styles,/\.cm-builder-response-actions button\.document-chat-icon:active\s*\{[^}]*transform:scale\(\.88\)!important/s);
  const reset=styles.indexOf('.cm-builder-response-actions button.document-chat-icon,');
  const feedback=styles.indexOf('.cm-builder-response-actions button.document-chat-icon:active {',reset);
