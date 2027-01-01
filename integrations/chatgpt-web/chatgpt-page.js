@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v63';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v64';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -892,7 +892,7 @@
   const common={...coords,button:0,bubbles:true,cancelable:true,composed:true};
   for(const method of methods){
    if(!stillCurrent()||!node.isConnected)return false;
-   if(method==='click')node.click();
+   if(method==='click')clickReplyControl(entry,node);
    else if(method.startsWith('key:')){if(!dispatchDropdownKey(node,method.slice(4)))continue;}
    else if(method==='pointerdown'){
     if(typeof PointerEvent!=='function')continue;
@@ -908,7 +908,7 @@
     if(success||await observe(method))return true;continue;
    }else if(method==='mouse-click'){
     if(typeof MouseEvent!=='function')continue;
-    node.dispatchEvent(new MouseEvent('click',{...common,detail:1}));
+    clickReplyControl(entry,node,false,new MouseEvent('click',{...common,detail:1}));
    }
    if(await observe(method))return true;
   }
@@ -921,7 +921,7 @@
    if(!stillCurrent()||closed())return;
    if(method==='popup-escape'){if(!popup||!dispatchDropdownKey(popup,'Escape'))continue;}
    else if(method==='trigger-escape'){if(!dispatchDropdownKey(entry.node,'Escape'))continue;}
-   else entry.node.click();
+   else clickReplyControl(entry);
    if(await waitDropdownCondition(closed,75)){entry.dropdownCloseMethod=method;return;}
   }
  }
@@ -935,7 +935,7 @@
    return adapter?.read(entry.node)?.value;
   }
  }
- function dispatchDropdownOptionPointer(node,mouseOnly=false){
+ function dispatchDropdownOptionPointer(entry,node,mouseOnly=false){
   const rect=node.getBoundingClientRect?.(),coords={clientX:rect?rect.left+rect.width/2:0,clientY:rect?rect.top+rect.height/2:0};
   const hit=rect&&document.elementFromPoint?.(coords.clientX,coords.clientY);
   const target=hit&&node.contains(hit)?hit:node;
@@ -943,7 +943,7 @@
   if(mouseOnly&&typeof MouseEvent==='function'){
    target.dispatchEvent(new MouseEvent('mousedown',{...common,buttons:1}));
    if(target.isConnected)target.dispatchEvent(new MouseEvent('mouseup',{...common,buttons:0}));
-   if(target.isConnected)target.dispatchEvent(new MouseEvent('click',{...common,buttons:0}));
+   if(target.isConnected)clickReplyControl(entry,target,false,new MouseEvent('click',{...common,buttons:0}));
    return true;
   }
   if(!mouseOnly&&typeof PointerEvent==='function'){
@@ -979,9 +979,9 @@
    if(!row||row.option.disabled)break;
    if(observedDropdownValue(entry,id)===row.option.label)return {confirmed:true,popup:lastPopup,previous:lastPrevious};
    let dispatched=true;
-   if(method==='click')row.node.click();
+   if(method==='click')clickReplyControl(entry,row.node);
    else if(method.startsWith('key:'))dispatched=dispatchDropdownKey(row.node,method==='key:Space'?' ':'Enter');
-   else dispatched=dispatchDropdownOptionPointer(row.node,method==='mouse');
+   else dispatched=dispatchDropdownOptionPointer(entry,row.node,method==='mouse');
    if(!dispatched)continue;
    let current;
    await waitDropdownCondition(()=>{current=observedDropdownValue(entry,id);return current!==undefined&&current!==before.value||!stillCurrent();},350);
@@ -1067,6 +1067,28 @@
   if(before!==undefined&&!active)capturedWidgets.clear();
   return result;
  }
+ // A sandbox without allow-forms rejects native submission before validation
+ // or submit listeners run. Preserve the click and local form logic only.
+ function clickReplyControl(entry,source=entry.node,submit=false,mouseEvent){
+  const click=()=>mouseEvent?source.dispatchEvent(mouseEvent):source.click();
+  const node=source.closest('button,input'),form=node?.form;
+  if(!form||node.type!=='submit'||!(sandboxOrigin(globalThis.location?.origin)||visualizationFrames.has(entry.root)))return click();
+  const view=node.ownerDocument.defaultView;
+  let pending=false;
+  const cancelNative=event=>{
+   if(event.composedPath()[0]!==source||event.defaultPrevented)return;
+   event.preventDefault();
+   pending=submit;
+  };
+  // Run after the playground's own click handlers, respecting cancellation.
+  const root=node.getRootNode();
+  const target=root.nodeType===11?root:view;
+  target.addEventListener('click',cancelNative);
+  try{click();}finally{target.removeEventListener('click',cancelNative);}
+  if(!pending||!node.isConnected||node.form!==form||node.disabled||node.type!=='submit')return;
+  if(!form.noValidate&&!node.formNoValidate&&!view.HTMLFormElement.prototype.reportValidity.call(form))return;
+  form.dispatchEvent(new view.SubmitEvent('submit',{submitter:node,bubbles:true,cancelable:true}));
+ }
  async function performResponseWidgetAction(message){
   if(!sync||sync.id!==message.binding||sync.path!==conversation()||message.path!==conversation()||active||generating()||widgetActionRunning)return {accepted:false,error:'The original linked reply must be idle and available.'};
   const id=message.widgetId;if(typeof id!=='string'||!widgetIdPattern.test(id))return {accepted:false,error:'Invalid widget identity.'};
@@ -1088,7 +1110,7 @@
    if(click){
     // Dispatch exactly once. An arbitrary action need not expose observable
     // confirmation (copy, external open, etc.); never retry side effects.
-    entry.node.click();
+    clickReplyControl(entry,entry.node,true);
     await pause(120);
     const current=liveWidgetState(id,entry);
     if(before.selected!==undefined&&current?.selected===before.selected&&before.variant==='disclosure'&&stillCurrent()){
@@ -1113,7 +1135,7 @@
     const ids=[...liveWidgets].filter(([,other])=>other.jobId===entry.jobId).map(([otherId])=>otherId);
     return {accepted:true,states:widgetStates(ids),diagnostic:{id,kind:before.kind,confirmed:true}};
    }
-   if(choice&&before.checked!==message.checked)entry.node.click();
+   if(choice&&before.checked!==message.checked)clickReplyControl(entry);
    if(slider&&!sliderEqual(before.value,message.value)){
     current=await moveResponseSlider(entry,id,before,message.value,stillCurrent);
     if(!current||current.kind!=='slider')return {accepted:false,error:'The source slider did not respond to its public keyboard controls.',diagnostic:widgetActionDiagnostic(entry,before,requested,liveWidgetState(id,entry))};

@@ -3354,3 +3354,33 @@ test('one direct check covers query variants, earlier entries, page JSON and str
   }
  }
 });
+
+test('sandbox submit clicks keep validation and local submit handlers without native form navigation',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const button=new FixtureNode('button',{type:'submit'});button.innerText='Run';
+ const body=new FixtureNode('body',{},[button]),window={},top={frames:[window]};
+ let receive,listener,valid=false,cancel=false,clicks=0,submits=0,validations=0;
+ const form=button.form={dispatchEvent(event){
+  assert.equal(event.type,'submit');assert.equal(event.submitter,button);assert.ok(event.bubbles&&event.cancelable);submits++;
+ }};
+ button.type='submit';button.getRootNode=()=>body;
+ button.ownerDocument={defaultView:{
+  HTMLFormElement:class{reportValidity(){assert.equal(this,form);validations++;return valid;}},
+  SubmitEvent:class{constructor(type,options){this.type=type;Object.assign(this,options);}},
+  addEventListener(type,fn){assert.equal(type,'click');listener=fn;},
+  removeEventListener(type,fn){assert.equal(fn,listener);listener=undefined;}
+ }};
+ button.click=()=>{
+  clicks++;
+  const event={defaultPrevented:cancel,preventDefault(){this.defaultPrevented=true;},composedPath:()=>[button]};
+  listener?.(event);assert.ok(event.defaultPrevented,'native form submission must be suppressed');
+ };
+ runInNewContext(pageSource,{window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout});
+ const call=(operation,payload)=>new Promise(resolve=>receive({type:'omnium-visualization',operation,origin,indices:[0],payload},{id:'bridge'},resolve));
+ const widgetId=(await call('read')).text.match(/<omnium-widget:([^>]+)>/)[1];
+ const run=async()=>{assert.equal((await call('action',{action:'activate',widgetId})).accepted,true);assert.equal(listener,undefined);};
+ await run();assert.equal(submits,0);
+ valid=true;await run();assert.equal(submits,1);
+ cancel=true;await run();assert.equal(submits,1);
+ assert.equal(clicks,3);assert.equal(validations,2);
+});
