@@ -13,7 +13,7 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v72');
+ const slot=Symbol.for('omnium.original.history.v73');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -22,6 +22,8 @@
  const xhr=window.XMLHttpRequest?.prototype,send=xhr?.send;
  info.pending=new Promise(resolve=>{
   let done=false,reading=false,reader,headId,pages=0,overlap=0,used=0;
+  let distinct=0,continuation,following=false,forwarded=0;
+  const visited=new Set();
   const merged=new Map(),queryFields=new Set(),pageFields=new Set();
   const validId=value=>typeof value==='string'&&value.length>0&&value.length<=200;
   const fields=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id'];
@@ -37,8 +39,8 @@
    resolve(info.latest);
    if(reader)void reader.cancel().catch(()=>{});
    reader=undefined;reading=false;
-   if(summary?.pages&&summary.more&&pages<8&&used<limit)return;
-   done=true;clearTimeout(timer);restore();merged.clear();
+   if(summary?.pages&&summary.more&&!summary.stop&&pages<8&&used<limit)return;
+   done=true;clearTimeout(timer);restore();merged.clear();visited.clear();continuation=undefined;delete info.advance;
   }
   // Normalize only structural data. Keep message bodies and identifiers local.
   function row(entry,key){
@@ -116,7 +118,36 @@
    }
    return result;
   }
-  function inspect(data,bytes){
+  // Only use URLs supplied as pagination links. Cursors by themselves are
+  // opaque and never become a URL. Never replay a request's headers or body.
+  function adjacent(base,header,body,result){
+   if(!base||info.method!=='GET')return;
+   const source=new URL(base);
+   const options=[];
+   for(const match of (header||'').slice(0,8192).matchAll(/<([^>]+)>\s*;\s*rel="?(prev|previous|next)"?(?=\s|,|;|$)/gi))
+    options.push([match[2].toLowerCase(),match[1]]);
+   for(const links of [body.links,body._links,body.pagination?.links,body.page_info?.links,body.pagination,body]){
+    for(const rel of ['prev','previous','next']){
+     const value=links?.[rel];
+     if(value)options.push([rel,value.href??value]);
+    }
+   }
+   for(const [rel,value] of options){
+    if(typeof value!=='string'||value.length>2048||!/^(?:https:\/\/|\/|\?)/.test(value))continue;
+    const previous=rel!=='next';
+    if(previous?result.previous===false:result.next===false)continue;
+    if(result.previous===true&&!previous)continue;
+    let url;
+    try{url=new URL(value,source);}catch{continue;}
+    if(url.origin!==location.origin||url.pathname!==source.pathname||url.username||url.password||url.hash||!url.search||
+       url.href===base||visited.has(url.href))continue;
+    const keys=[...url.searchParams.keys()];
+    if(!keys.length||keys.some(key=>!fields.includes(key)||url.searchParams.getAll(key).length!==1))continue;
+    if(!keys.some(key=>/cursor|before|after|offset|^page$|^start$|^end$/.test(key)))continue;
+    return {href:url.href,relation:previous?'previous':'next'};
+   }
+  }
+  function inspect(data,bytes,base,header){
    const result={state:'unknown',bytes,more:false};
    for(const body of [data,data?.conversation,data?.data,data?.data?.conversation,data?.result]){
     if(!body||typeof body!=='object')continue;
@@ -126,6 +157,12 @@
      for(const field of fields)if(Object.hasOwn(page,field)&&page[field]!=null)pageFields.add(field);
      if(page.has_more===true||page.has_previous===true||page.has_previous_page===true||page.has_next_page===true||
       page.hasNextPage===true||page.hasPreviousPage===true||page.next_cursor||page.previous_cursor)result.more=true;
+     const previous=page.has_previous_page??page.hasPreviousPage??page.has_previous;
+     const next=page.has_next_page??page.hasNextPage;
+     if(typeof previous==='boolean')result.previous=previous;
+     if(typeof next==='boolean')result.next=next;
+     if(page.start_cursor)result.startCursor=true;
+     if(page.end_cursor)result.endCursor=true;
      if(page.has_previous===false||page.has_previous_page===false||page.hasPreviousPage===false)result.noPrevious=true;
      const total=page.total_count??page.total;
      if(Number.isSafeInteger(total)&&total>=0)result.total=total;
@@ -152,11 +189,22 @@
       return analyze(result,rows,head);
      if(merged.size+rows.length>20000)return {state:'large'};
      if(!pages&&validId(head))headId=head;
+     const before=merged.size;
      for(const item of rows){
       if(merged.has(item.id)){overlap++;continue;}
       merged.set(item.id,item);
      }
      pages++;
+     const added=merged.size-before;
+     if(added)distinct++;
+     Object.assign(result,{distinct,added,forwarded});
+     if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
+     continuation=adjacent(base,header,body,result);
+     if(continuation){
+      result.relation=continuation.relation;
+      result.more=true;
+     }
+     if(following&&!added){result.stop='no growth';continuation=undefined;delete result.relation;}
      used+=bytes??limit;
      Object.assign(result,{pages,overlap,count:merged.size,bytes:bytes===undefined?undefined:used});
      if(result.more&&(pages>=8||used>=limit))result.stop='limit';
@@ -189,7 +237,7 @@
    if(!done&&!reading){info.xhrs++;this.addEventListener('loadend',loaded,{once:true});}
    return Reflect.apply(send,this,args);
   }
-  async function capture(response,args){
+  async function capture(response,args,direct=false){
    if(done||reading||location.pathname!==path||response.status!==200||response.redirected)return;
    if(!matches(response.url))return;
    info.via='fetch';
@@ -199,7 +247,7 @@
    try{
     if(!response.headers.get('content-type')?.includes('json'))return finish({state:'nonjson'});
     if(Number(response.headers.get('content-length'))>limit-used)return finish({state:'large'});
-    reader=response.clone().body.getReader();
+    reader=(direct?response:response.clone()).body.getReader();
     const decoder=new TextDecoder();
     let bytes=0,json='';
     while(!done){
@@ -210,9 +258,26 @@
      if(bytes>limit-used)return finish({state:'large'});
      json+=decoder.decode(chunk.value,{stream:true});
     }
-    finish(inspect(JSON.parse(json+decoder.decode()),bytes));
+    finish(inspect(JSON.parse(json+decoder.decode()),bytes,response.url,response.headers.get('link')));
    }catch{finish({state:'unreadable'});}
   }
+  // Called on explicit Check only. The background verifies the frame and
+  // active document link again before each hop. Keep the original capture budget.
+  info.advance=async()=>{
+   if(done||following||reading||!continuation||location.pathname!==path)return info.latest;
+   const {href}=continuation;
+   continuation=undefined;following=true;forwarded++;
+   const before=pages;
+   try{
+    const response=await native.call(window,href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if(done||location.pathname!==path||pages!==before||reading||response.status!==200||response.url!==href||response.redirected){
+     void response.body?.cancel().catch(()=>{});
+     if(!done&&pages===before&&info.latest)info.latest.stop=response.status!==200?'HTTP '+response.status:'changed';
+    }else await capture(response,[],true);
+   }catch{if(info.latest)info.latest.stop='read failed';}
+   finally{following=false;}
+   return location.pathname===path?info.latest:undefined;
+  };
   function observe(...args){
    const pending=Reflect.apply(native,this,args);
    if(!done&&!reading){info.fetches++;pending.then(response=>capture(response,args)).catch(()=>{});}

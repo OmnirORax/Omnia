@@ -3570,3 +3570,45 @@ test('native history joins overlapping pages on the original tip without logging
  assert.match(result,/query fields before,limit .*page fields next_cursor,has_more/);
  assert.doesNotMatch(result,/private|secret|recent-id|old-id|root-id|more pages/);
 });
+
+test('explicit linked history follows only supplied pagination links and stops on duplicate, cycle, denial or navigation',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['header','json','cursor','duplicate','cycle','denied','changed','cross-chat','cross-origin','secret']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
+  const calls=[],entry=(id,parent)=>({id,parent,author:{role:'user'},content:{parts:['private']}});
+  const native=async(url,options)=>{
+   calls.push(url);
+   if(options){
+    assert.equal(options.redirect,'error');assert.equal(options.credentials,'same-origin');assert.equal(options.method,'GET');
+    assert.equal(options.headers,undefined);
+   }
+   const n=calls.length;
+   const page={messages:[mode==='duplicate'?entry('3','2'):entry(String(4-n),n===3?null:String(3-n))],current_node:'3',
+    page_info:{has_previous_page:n<3,has_next_page:false,start_cursor:'opaque',end_cursor:'hidden'}};
+   const headers={'content-type':'application/json'};
+   const link=({'cross-chat':'/backend-api/conversations/other?before=x','cross-origin':'https://example.org/?before=x',secret:'?before=x&token=secret'})[mode]||
+    (mode==='cycle'&&n===2?base+'?limit=5':'?before=private'+n);
+   if(mode==='json')page.links={previous:{href:link}};
+   else if(mode!=='cursor')headers.link='<'+link+'>; rel="prev"';
+   return Object.defineProperty(new Response(JSON.stringify(page),{headers,status:mode==='denied'&&n===2?403:200}),'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
+  const first=runInNewContext(read('history-original'),env);
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>{
+   const info=window[Object.getOwnPropertySymbols(window)[0]];
+   if(!request.snapshot)return first;
+   return request.advance&&info.advance?info.advance():info.latest;
+  }}}};
+  runInNewContext(read('history-timing'),timing);
+  await window.fetch(base+'?limit=5');await first;
+  assert.equal(calls.length,1);
+  await timing.__omniumRefreshHistory('test',()=>mode!=='changed');
+  const summary=timing.__omniumHistoryTiming('test').original;
+  assert.equal(calls.length,['header','json'].includes(mode)?3:['cycle','denied','duplicate'].includes(mode)?2:1,mode);
+  assert.doesNotMatch(summary,/private|opaque|hidden|secret|https:/);
+  if(mode==='duplicate')assert.match(summary,/contributing pages 1 · last added 0.*no growth/);
+  if(mode==='denied')assert.match(summary,/HTTP 403/);
+  if(mode==='cursor')assert.match(summary,/previous\/next yes\/no.*page link none eligible/);
+  if(calls.length===3)assert.match(summary,/3 entries.*root reached.*previous\/next no\/no.*followed 2/);
+ }
+});

@@ -19,6 +19,7 @@
 
    if(value.pages!==undefined)original+=' · pages '+number(value.pages)+' · overlap '+number(value.overlap);
    if(value.count!==undefined)original+=' · '+number(value.count)+' entries';
+   if(value.distinct!==undefined)original+=' · contributing pages '+number(value.distinct)+' · last added '+number(value.added);
    if(value.total!==undefined)original+=' · total '+number(value.total);
    if(value.ids!==undefined){
     original+=' · ids/links/roots/tips/gaps/duplicates '+[value.ids,value.links,value.roots,value.leaves,value.missing,value.duplicates].map(number).join('/');
@@ -32,23 +33,38 @@
    if(value.more===true)original+=' · more pages';
    else if(value.noPrevious===true)original+=' · no previous page';
    else if(value.bytes!==undefined||value.via==='xhr')original+=' · pagination unknown';
+   if(value.previous!==undefined||value.next!==undefined){
+    const flag=v=>v===true?'yes':v===false?'no':'?';
+    original+=' · previous/next '+flag(value.previous)+'/'+flag(value.next);
+    const cursors=[value.startCursor===true?'start':'',value.endCursor===true?'end':''].filter(Boolean);
+    original+=' · cursors '+(cursors.join('+')||'none')+' · page link '+
+     (['previous','next'].includes(value.relation)?value.relation:'none eligible');
+   }
+   if(value.forwarded)original+=' · followed '+number(value.forwarded);
    const allowed=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id'];
    for(const [label,keys] of [['query',value.queryFields],['page',value.pageFields]]){
     if(!Array.isArray(keys))continue;
     const names=allowed.filter(key=>keys.slice(0,40).includes(key));
     original+=' · '+label+' fields '+(names.join(',')||'none recognized');
    }
-   if(['limit','large','timeout','expired','unreadable','nonjson','unknown'].includes(value.stop))original+=' · capture stopped ('+value.stop+')';
+   if(['limit','large','timeout','expired','unreadable','nonjson','unknown','no growth','changed','read failed'].includes(value.stop)||typeof value.stop==='string'&&/^HTTP [1-5][0-9]{2}$/.test(value.stop))original+=' · capture stopped ('+value.stop+')';
    if(value.via==='xhr'||value.via==='fetch')original+=' · '+value.via;
    if(['GET','POST','other'].includes(value.method))original+=' '+value.method;
    if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';
   }
   void chrome.runtime.sendMessage({type:'omnium-original-history'}).then(formatOriginal).catch(()=>{original='unavailable';});
-  globalThis.__omniumRefreshHistory=async expected=>{
+  globalThis.__omniumRefreshHistory=async (expected,current=()=>true)=>{
    if(expected!==initial||chatId()!==initial||!original.includes('more pages'))return;
    try{
-    const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true});
-    if(latest&&chatId()===initial)formatOriginal(latest);
+    const started=Date.now();
+    let previousPages=0;
+    for(let i=0;i<8&&current()&&chatId()===initial&&Date.now()-started<7000;i++){
+     const latest=await chrome.runtime.sendMessage({type:'omnium-original-history',snapshot:true,advance:i>0});
+     if(!latest||!current()||chatId()!==initial)break;
+     formatOriginal(latest);
+     if(!['previous','next'].includes(latest.relation)||latest.stop||!Number.isInteger(latest.pages)||latest.pages<=previousPages)break;
+     previousPages=latest.pages;
+    }
    }catch{}
   };
  }
