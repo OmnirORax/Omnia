@@ -62,7 +62,7 @@ import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, s
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
-import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs,documentBuilderContext,setAllDocumentMessagesCollapsed,areAllDocumentMessagesCollapsed } from './presentation.ts';
+import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs,documentBuilderContext,documentMessageCollapseState,setAllDocumentMessagesCollapsed,areAllDocumentMessagesCollapsed } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText, isolated?:boolean,generated?:{from:number;insert:string}) => void, feedback: (message: string) => void, closed?: () => void,workspace?:{change:(edit:(world:World)=>void)=>void;session:ReturnType<typeof createConnectedChatSession>;open:(origin:Origin,focus?:LinkedFocus)=>void;highlight:(origins:Origin[])=>void;canReview:(node:string)=>boolean;add:(after:number)=>void}) {
@@ -245,12 +245,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!target)return;
     const collapsed=areAllDocumentMessagesCollapsed(target);
     setIcon(messageCollapseToggle,collapsed?'Messages collapsed':'Messages expanded',collapsed?'Expand all messages':'Collapse all messages');
-    messageCollapseToggle.setAttribute('aria-pressed',String(collapsed));
+    if(messageCollapseToggle.getAttribute('aria-pressed')!==String(collapsed))messageCollapseToggle.setAttribute('aria-pressed',String(collapsed));
   }
   messageCollapseToggle.onclick=()=>{
     if(!editor)return;
     setAllDocumentMessagesCollapsed(editor,!areAllDocumentMessagesCollapsed(editor));
-    syncMessageCollapseToggle();editor.focus();
+    editor.focus();
   };
   const isBuilder=()=>aiMode==='builder';
   const speedLabel=document.createElement('label'),speedSlider=document.createElement('input');
@@ -2010,8 +2010,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) {save(update.transactions.some(tr=>tr.isUserEvent('input.autocorrect')));queueSourceReview();} syncMessageCollapseToggle(update.view); }),
+    EditorView.updateListener.of(update => {
+      if(update.docChanged){save(update.transactions.some(tr=>tr.isUserEvent('input.autocorrect')));queueSourceReview();}
+      if(update.docChanged||update.startState.field(documentMessageCollapseState)!==update.state.field(documentMessageCollapseState))syncMessageCollapseToggle(update.view);
+    }),
   ] }) });
+  syncMessageCollapseToggle(editor);
   releaseShortcuts=shortcuts.subscribe(()=>{draftEditor?.dispatch({effects:draftShortcuts.reconfigure(draftBindings())});if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
   const labels=new Map(documentShortcutCatalog().map(item=>[item.id,item.label]));
   releaseActions=registerContextActions({label:'Document',owns:element=>view.root.contains(element),read:()=>{

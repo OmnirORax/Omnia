@@ -38,18 +38,21 @@ function reportWidgetError(view:EditorView,id:string,action:string,error:unknown
 export const refreshDocumentGlyphs=StateEffect.define<void>();
 const setOneMessageCollapsed=StateEffect.define<{from:number;collapsed:boolean}>();
 const setAllMessagesCollapsed=StateEffect.define<boolean>();
-const documentMessageCollapseState=StateField.define<ReadonlySet<number>>({
+export const documentMessageCollapseState=StateField.define<ReadonlySet<number>>({
  create:()=>new Set<number>(),
  update(value,tr){
+  if(!tr.docChanged&&!tr.effects.some(effect=>effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed)))return value;
   const next=new Set<number>(tr.docChanged?[...value].map(position=>tr.changes.mapPos(position,1)):value);
   for(const effect of tr.effects){
    if(effect.is(setOneMessageCollapsed)){
     if(effect.value.collapsed)next.add(effect.value.from);else next.delete(effect.value.from);
    }else if(effect.is(setAllMessagesCollapsed)){
     next.clear();
-    if(effect.value)for(let number=1;number<=tr.state.doc.lines;number++){
+    if(!effect.value)continue;
+    const source=tr.state.doc.toString();
+    for(let number=1;number<=tr.state.doc.lines;number++){
      const line=tr.state.doc.line(number);
-     if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(tr.state.doc.toString(),line.from))next.add(line.from);
+     if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(source,line.from))next.add(line.from);
     }
    }
   }
@@ -58,7 +61,9 @@ const documentMessageCollapseState=StateField.define<ReadonlySet<number>>({
 });
 export function setAllDocumentMessagesCollapsed(view:EditorView,collapsed:boolean){view.dispatch({effects:setAllMessagesCollapsed.of(collapsed)});}
 function documentRangeIsCollapsed(state:import('@codemirror/state').EditorState,from:number,to:number){
- const source=state.doc.toString(),collapsed=state.field(documentMessageCollapseState,false)??new Set<number>();
+ const collapsed=state.field(documentMessageCollapseState,false);
+ if(!collapsed?.size)return false;
+ const source=state.doc.toString();
  for(const position of collapsed){
   const range=builderMessageBodyRange(source,position);
   if(range&&from>=range.from&&to<=range.to)return true;
@@ -66,13 +71,18 @@ function documentRangeIsCollapsed(state:import('@codemirror/state').EditorState,
  return false;
 }
 export function areAllDocumentMessagesCollapsed(view:EditorView){
- const source=view.state.doc.toString(),positions:number[]=[];
+ const collapsed=view.state.field(documentMessageCollapseState,false);
+ if(!collapsed?.size)return false;
+ const source=view.state.doc.toString();
+ let found=false;
  for(let number=1;number<=view.state.doc.lines;number++){
   const line=view.state.doc.line(number);
-  if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(source,line.from))positions.push(line.from);
+  if(/^\*\*(?:You|Builder)\*\*[ \t]*$/.test(line.text)&&builderMessageBodyRange(source,line.from)){
+   if(!collapsed.has(line.from))return false;
+   found=true;
+  }
  }
- const collapsed=view.state.field(documentMessageCollapseState,false)??new Set<number>();
- return positions.length>0&&positions.every(position=>collapsed.has(position));
+ return found;
 }
 const formattingMarker=/^(EmphasisMark|UnderlineMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
