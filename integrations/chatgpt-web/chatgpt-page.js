@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v51';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v52';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1267,6 +1267,14 @@
    if(historyRead&&!historyRead.valid()){historyRead.partial=true;break;}
    const batch=frames.slice(i,i+8);
    await Promise.all(batch.map(capture));
+   if(historyRead){
+    // A lazy frame may have a route before the sandbox script is reachable.
+    const retry=batch.filter(({leaf})=>['frame-missing','disconnected','empty','nested-empty'].includes(remoteFrames.get(leaf)?.status));
+    if(retry.length&&historyRead.valid()){
+     await pause(250);
+     if(historyRead.valid())await Promise.all(retry.filter(({node,leaf})=>visualizationFrame(node)?.leaf===leaf).map(capture));
+    }
+   }
    if(historyRead)for(const {leaf} of batch){
     historyRead.attempted++;
     if(remoteFrames.get(leaf)?.text)historyRead.captured++;
@@ -1398,7 +1406,14 @@
  }
  const visualizationFrames=new WeakMap();
  function visualizationFrame(node){
-  if(node.tagName!=='IFRAME'||!node.closest('[class*="visualize-paint-gutter"]'))return;
+  if(node.tagName!=='IFRAME')return;
+  // Older replies can retain the sandbox without the current layout wrapper.
+  // Never use a generic iframe as a readable shell outside that wrapper.
+  if(!node.closest('[class*="visualize-paint-gutter"]')){
+   const src=node.getAttribute('src')||'';
+   if(globalThis.location?.origin!=='https://chatgpt.com'||!/^https:\/\//i.test(src)||node.hasAttribute('srcdoc'))return;
+   try{if(!sandboxOrigin(new URL(src).origin))return;}catch{return;}
+  }
   // Follow only unambiguous display shells. Keep the original outer node
   // so action recovery verifies the entire chain after a frame remount.
   const wrappers=[];

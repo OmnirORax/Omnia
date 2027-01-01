@@ -526,7 +526,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   if(extraUser){const later=new FixtureNode('div',{'data-message-author-role':'user','data-message-id':'u2'});later.innerText='different request';root.children.push(later);later.parent=root;}
  };
  const mainWindow={length:1};
- if(widgets==='history-remote'){
+ if(widgets==='history-remote'||widgets==='history-loading'){
   const frames=root.querySelectorAll('iframe');
   mainWindow.frames=Array.from(frames,frame=>frame.contentWindow={parent:mainWindow});
   mainWindow.length=frames.length;
@@ -535,6 +535,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
   runInNewContext(activityCaptureFault?pageSource.replace('function serializeActivityTree(root,activityAnchor){','function serializeActivityTree(root,activityAnchor){throw Error("fixture activity failure");'):pageSource,{
    window:mainWindow,
    chrome:{runtime:{id:'bridge',sendMessage(message){reports.push(message);
+    if(message.type==='omnium-visualization-request'&&widgets==='history-loading'&&reports.filter(m=>m.type===message.type).length===1)return Promise.resolve({error:'frame-missing'});
     if(message.type==='omnium-visualization-request')return Promise.resolve({documentId:'nested',text:'Remote playground',bound:0});
     if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
    location,URL,crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
@@ -2974,4 +2975,32 @@ test('explicit history resolves more than one batch of sandbox outputs before re
  const {history,reports}=await pageFixture({fields:[new FixtureTextarea()],prior,widgets:'history-remote',manualMode:'import-on-link',importScope:'live'});
  assert.equal(reports.filter(m=>m.type==='omnium-visualization-request').length,10);
  assert.equal(history.at(-1).response.match(/Remote playground/g)?.length,10);
+});
+
+test('older playground-only replies survive missing layout classes and a late sandbox mount',async()=>{
+ for(const widgets of ['history-remote','history-loading']){
+  const {prior}=historicalFixture();
+  const body=prior[1].children[0];body.innerText='';
+  const frame=new FixtureNode('iframe',{src:'https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com/'});
+  const shell=new FixtureNode('div',{class:widgets==='history-loading'?'visualize-paint-gutter':'legacy'},[frame]);
+  shell.parent=body;body.children.push(shell);
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior,widgets,manualMode:'import',importScope:'all'});
+  assert.deepEqual(Array.from(result.history,t=>t.response),['Remote playground','second answer'],widgets);
+  assert.equal(result.partial,false);
+  assert.equal(result.reports.filter(m=>m.type==='omnium-visualization-request').length,widgets==='history-loading'?2:1);
+ }
+});
+
+test('Current and Last N narrow a partial import only before a confirmed selected boundary',()=>{
+ const turns=Array.from({length:10},(_,i)=>({prompt:'request '+i,response:'reply '+i}));
+ const all=builderHistoryReconciliation('Notes',turns);
+ const source='Notes'+all.changes[0].insert;
+ for(const n of [1,5]){
+  const update=builderHistoryReconciliation(source,turns.slice(-n),all.ownership,true,n);
+  assert.equal(update.removed,10-n);
+  assert.equal(update.ownership.marks.length,n);
+  assert.ok(update.changes.every(change=>change.from>=5));
+ }
+ assert.equal(builderHistoryReconciliation(source,turns.slice(-1),all.ownership,true,5).removed,0);
+ assert.equal(builderHistoryReconciliation(source,[{prompt:'missing',response:'unknown'}],all.ownership,true,1).removed,0);
 });

@@ -1315,11 +1315,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(editor.state.doc!==widgetDocCache){widgetDocCache=editor.state.doc;widgetIdsCache=responseWidgetIds(widgetDocCache.toString());}
     return widgetIdsCache;
   }
-  function applyHistoryScope(turns:BuilderImportedTurn[],partial=false,liveOnly=false){
+  function applyHistoryScope(turns:BuilderImportedTurn[],partial=false,liveOnly=false,scope?:BuilderImportScope){
     if(!editor||chatting||managedDelta||failed)return;
     // Empty/error replies are not authoritative deletion requests.
     if(!turns.length&&!liveOnly){feedback('No completed ChatGPT turns were detected; previous history retained.');return;}
-    const target=editor,{changes,ownership,removed}=builderHistoryReconciliation(target.state.doc.toString(),turns,historyOwnership,partial);
+    const target=editor,{changes,ownership,removed}=builderHistoryReconciliation(target.state.doc.toString(),turns,historyOwnership,partial,typeof scope==='number'?scope:undefined);
     if(changes.length){
       isolatedSave=true;
       try{target.dispatch({changes,annotations:Transaction.addToHistory.of(false)});target.dispatch({effects:refreshDocumentGlyphs.of()});}
@@ -1327,7 +1327,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     if(!failed){
       historyOwnership=ownership;try{sessionStorage.setItem(historyOwnershipKey,JSON.stringify(ownership));}catch{}
-      feedback(liveOnly?'Live only · previous imported history removed; future ChatGPT turns will be captured.':'ChatGPT history synchronized ('+turns.length+' selected turns'+(removed?'; '+removed+' removed':'')+').'+(partial?' Import incomplete; previous history retained.':''));
+      feedback(liveOnly?'Live only · previous imported history removed; future ChatGPT turns will be captured.':'ChatGPT history synchronized ('+turns.length+' selected turns'+(removed?'; '+removed+' removed':'')+').'+(partial?' Import incomplete. Unconfirmed turns within the selection were retained.':''));
     }
     if(changes.length)refreshAppearance();
   }
@@ -1431,7 +1431,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         recordBuilderDiagnostic('APP history-import '+(event.diagnostic||JSON.stringify({received:event.turns.length,partial:event.partial})));
         if(event.scope!==undefined&&event.scope!==selectedImportScope()){requestHistoryImport();return;}
         const skip=skipRecoveredHistory;skipRecoveredHistory=undefined;
-        applyHistoryScope(skip?event.turns.filter(turn=>!(turn.prompt.trim()===skip.prompt.trim()&&turn.response.trim()===skip.text.trim())):event.turns,event.partial||Boolean(skip));return;
+        applyHistoryScope(skip?event.turns.filter(turn=>!(turn.prompt.trim()===skip.prompt.trim()&&turn.response.trim()===skip.text.trim())):event.turns,event.partial||Boolean(skip),false,skip?undefined:event.scope);return;
       }
       if(event.type==='widget-action-diagnostic'){recordBuilderDiagnostic('widget-action '+event.message);return;}
       if(event.type==='widget-content'){

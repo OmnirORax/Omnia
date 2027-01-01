@@ -112,7 +112,7 @@ export function readBuilderHistoryOwnership(raw:string|null):BuilderHistoryOwner
  }catch{return;}
 }
 type HistoryChange={from:number;to?:number;insert?:string};
-export function builderHistoryReconciliation(source:string,turns:readonly HistoryTurn[],previous?:BuilderHistoryOwnership,partial=false){
+export function builderHistoryReconciliation(source:string,turns:readonly HistoryTurn[],previous?:BuilderHistoryOwnership,partial=false,requestedCount?:number){
  const existing=builderResponseRanges(source),matched=matchHistory(existing,turns),selected=new Set(matched.values());
  const signature=(range:BuilderResponseRange)=>historyFingerprint(source.slice(range.promptFrom,range.to));
  const marks=existing.map((range,index)=>({index,from:range.promptFrom,signature:signature(range)}));
@@ -135,7 +135,11 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
   const next=oldActivity&&!/^\[Worked for /.test(incoming)?oldActivity+incoming:incoming;
   if(next!==range.response)changes.push({from:range.from,to:range.to,insert:'**Builder**\n'+next});
  }
- if(!partial)for(const index of owned){
+ // Even with gaps elsewhere, N confirmed turns establish a lower bound.
+ // Keep everything at or after that boundary on incomplete snapshots.
+ const cutoff=partial?(requestedCount===turns.length&&matched.size===turns.length?matched.get(0)??0:0):Infinity;
+ for(const index of owned){
+  if(index>=cutoff)continue;
   if(selected.has(index))continue;
   const range=existing[index],trailing=/^\s*/.exec(source.slice(range.to))?.[0].length??0;
   changes.push({from:range.promptFrom,to:range.to+trailing,insert:''});
@@ -148,10 +152,9 @@ export function builderHistoryReconciliation(source:string,turns:readonly Histor
  const nextSelected=changes.length?new Set(matchHistory(ranges,turns).values()):selected;
  const nextAll=ranges.map(range=>({from:range.promptFrom,signature:historyFingerprint(result.slice(range.promptFrom,range.to))}));
  const nextMarks=nextAll.filter((_,index)=>nextSelected.has(index));
- // Incomplete imports cannot authorize deletion. Carry forward only
- // unambiguous previous ownership so a later complete import can reconcile it.
+ // Carry forward unambiguous ownership for the next complete import.
  if(partial)for(const index of owned){
-  if(selected.has(index))continue;
+  if(index<cutoff||selected.has(index))continue;
   const saved=marks[index],mapped=saved.from+changes.reduce((offset,change)=>offset+(change.from<=saved.from?(change.insert||'').length-((change.to??change.from)-change.from):0),0);
   const candidate=nextAll.find(mark=>mark.from===mapped&&mark.signature===saved.signature);
   if(candidate&&!nextMarks.some(mark=>mark.from===candidate.from))nextMarks.push(candidate);
