@@ -150,3 +150,47 @@ test('shared corners advertise and move all participants, preserving controls an
   assert.equal(records.length,6);
  }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });
+
+test('shared resize keeps outer edges fixed and clamps the whole junction on each axis',()=>{
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ class Element{closest(){return null;}}
+ const listeners=new Map(),records=[],cleanup=[];
+ const event={target:new Element(),button:0,buttons:0,clientX:285,clientY:195,preventDefault(){},stopImmediatePropagation(){}};
+ const fire=(type,props)=>{for(const fn of listeners.get(type)??[])fn({...event,...props});};
+ Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,getComputedStyle:root=>root.limits,document:undefined,
+  window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}}});
+ function panel(x,y,w=200,limits={}){
+  const handlers={},attrs=new Map(),style={
+   get cssText(){return [this.left,this.top,this.width,this.height].join(' ');},
+   set cssText(s){[this.left,this.top,this.width,this.height]=s.split(' ');}
+  };
+  style.cssText=[x,y,w,160].map(n=>n+'px').join(' ');
+  const root={style,limits,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width:parseFloat(style.width),height:parseFloat(style.height)}),
+   addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+  const record=before=>records.push(before);
+  cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
+  return {root,down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
+ }
+ try{
+  const a=panel(100,50),b=panel(300,50,200,{minWidth:'150px'}),c=panel(100,210,200,{minHeight:'140px'}),d=panel(300,210);
+  const rects=()=>[a,b,c,d].map(w=>w.rect()),before=rects();
+  a.down();fire('pointermove',{clientX:385,clientY:295});
+  assert.deepEqual(rects(),[[100,50,250,180],[350,50,150,180],[100,230,250,140],[350,230,150,140]]);
+  fire('keydown',{key:'Escape'});assert.deepEqual(rects(),before);assert.equal(records.length,0);
+  d.down({clientX:315,clientY:225});fire('pointermove',{clientX:295,clientY:215});
+  assert.deepEqual(rects(),[[100,50,180,150],[280,50,220,150],[100,200,180,170],[280,200,220,170]]);
+  fire('pointercancel');assert.deepEqual(rects(),before);
+  a.down({clientX:298,clientY:120});fire('pointermove',{clientX:318,clientY:130});
+  assert.deepEqual(rects(),[[100,50,220,160],[320,50,180,160],before[2],before[3]]);
+  fire('pointercancel');
+  c.root.hidden=d.root.hidden=true;
+  const span=panel(100,210,400);
+  a.down();fire('pointermove',{clientX:305,clientY:205});
+  assert.deepEqual([a.rect(),b.rect(),span.rect()],[[100,50,220,170],[320,50,180,170],[100,220,400,150]]);
+  fire('pointercancel');
+  a.down({clientX:200,clientY:209});fire('pointermove',{clientX:250,clientY:199});
+  fire('keydown',{key:'Enter'});
+  assert.deepEqual([a.rect(),b.rect(),span.rect()],[[100,50,200,150],[300,50,200,150],[100,200,400,170]]);
+  assert.equal(records.length,3);
+ }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
+});
