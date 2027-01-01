@@ -339,7 +339,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-prompt-row, .document-history-row { display:flex; align-items:center; gap:8px; min-width:0; }
 .document-prompt-row { flex:1 1 calc(8ch + 84px); }
 .document-history-row { margin-left:auto; max-width:100%; }
-.document-history-row > span:first-child { display:flex; align-items:center; min-width:0; flex-wrap:wrap; }
+.document-history-row > span:first-child { display:flex; align-items:center; gap:2px; min-width:0; flex-wrap:wrap; }
 .document-history-row > .omnium-dropdown { flex:none; }
 .document-chat-composer .document-chat-draft:has(.cm-editor) { flex:1; min-width:0; min-height:0; border:1px solid transparent; border-radius:4px; padding:2px 4px; box-sizing:border-box; min-height:30px; display:flex; flex-direction:column; justify-content:center; box-shadow:var(--visual-text-border-shadow,none) !important; }
 .document-chat-draft .cm-editor { max-height:25vh; }
@@ -477,39 +477,24 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 [data-window-collateral-hidden], [data-window-collateral-hidden] * { visibility:hidden !important; pointer-events:none !important; }
 [data-window-collateral-hidden] { opacity:0 !important; }
 
-.document-chat-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px; padding:2px 7px; }
-.document-chat-category { min-width:0; }
-.document-diagnostics-tab {
-  display:grid; grid-template-columns:22px auto minmax(0,1fr); min-width:0; container-type:inline-size;
+.document-chat-categories { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:2px 7px; }
+.document-diagnostics-tab, .document-builder-diagnostics-actions { display:inline-flex; align-items:center; gap:2px; }
+.document-builder-diagnostics-actions button.document-chat-icon {
+  width:21px; height:21px; min-width:0; min-height:0; padding:2px;
 }
-.document-diagnostics-tab > .document-chat-category.document-chat-icon {
-  grid-area:1 / 1 / 2 / -1; display:grid; grid-template-columns:subgrid; gap:0; padding:2px 0;
-}
-.document-diagnostics-tab > .document-chat-category svg { grid-column:1; justify-self:center; }
-.document-diagnostics-tab > .document-chat-category span {
-  grid-column:3; justify-self:start; max-width:100%; box-sizing:border-box; font-size:min(1em,7.5cqi); padding-inline:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-}
-.document-builder-diagnostics-actions {
-  grid-area:1 / 2; z-index:1; align-self:center; display:flex; gap:2px; padding-inline:1px;
-}
-.document-builder-diagnostics-actions button {
-  box-sizing:border-box; width:28px; height:18px; min-height:0; padding:0;
-  font-size:9px; line-height:1; border:1px solid currentColor; border-radius:3px;
-}
-@container (max-width:175px) {
-  .document-builder-diagnostics-actions { flex-direction:column; gap:1px; }
-  .document-builder-diagnostics-actions button { height:14px; }
-  .document-diagnostics-tab > .document-chat-category span { font-size:clamp(10px,8cqi,13px); }
-}
+.document-builder-diagnostics-actions button.document-chat-icon svg { width:15px; height:15px; }
+.document-tools .document-effort-icon { position:relative; flex:none; padding:0; }
+.document-effort-icon > svg { position:absolute; inset:0; margin:auto; pointer-events:none; z-index:1; }
+.document-effort-icon .value-range-box, .document-effort-icon .value-range-box > input { width:28px; height:28px; padding:0; }
+.document-history-row .omnium-dropdown-trigger.document-chat-icon { width:28px; justify-content:center; }
 
-.document-chat-category { cursor:pointer; padding:3px 5px; text-align:left; }
 .document-chat-category-bodies > .document-chat-controls { padding:4px 7px; }
 .document-chat-category-bodies .document-chat-controls[hidden] { display:none; }
 
 .document-chat-category[aria-expanded=true] { outline:2px solid currentColor; outline-offset:-2px; background:color-mix(in srgb,currentColor 24%,transparent) !important; }
 .document-chat-category-bodies > .document-chat-controls:not([hidden]) { border-top:1px solid currentColor; }
 
-.document-chat-category.document-chat-icon { display:inline-flex; align-items:center; justify-content:flex-start; gap:5px; width:auto; min-width:0; }
+.document-chat-category.document-chat-icon { display:inline-flex; align-items:center; justify-content:center; width:28px; }
 .document-chat-category.document-chat-icon svg { flex:none; }
 
 /* Pickup feedback follows the pointer across all surfaces until placement or cancellation. */

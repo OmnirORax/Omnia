@@ -192,7 +192,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderImportSelect.replaceChildren(...[['1','Current'],['live','Live only'],['5','Last 5'],['10','Last 10'],['25','Last 25'],['50','Last 50'],['custom','Custom'],['all','All'],['check','Check direct history'],['reload-check','Reload ChatGPT & check'],['visualizations','Interactive outputs…']].map(([value,label])=>new Option(label,value)));
   builderImportSelect.value='1';
   builderImportChoice.append(builderImportSelect);builderImportRoot.append(builderImportChoice,builderImportCount);
-  const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportButton.textContent='Import';builderImportButton.title='Import selected history from the currently linked ChatGPT conversation';builderImportRoot.append(builderImportButton);
+  const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportRoot.append(builderImportButton);
   const builderImportDropdown=bindDropdown(builderImportChoice,builderImportSelect,undefined,{onReselect:requestHistoryImport});
   builderImportCount.type='number';builderImportCount.min='1';builderImportCount.max='1000';builderImportCount.step='1';builderImportCount.value='10';builderImportCount.style.width='4em';builderImportCount.hidden=true;builderImportCount.setAttribute('aria-label','Number of ChatGPT turns to import');
   let lastImportChoice=builderImportSelect.value,reloadCheckUntil=0;
@@ -211,7 +211,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!builderLinked||!openVisualizationSettings(builderDocumentId))feedback('Link Builder first or open the Builder extension options.');
     return;
    }
-   lastImportChoice=builderImportSelect.value;
+   lastImportChoice=builderImportSelect.value;syncImportIcons();
    builderImportCount.hidden=builderImportSelect.value!=='custom';builderImportDropdown.sync();if(builderImportSelect.value!=='custom')requestHistoryImport();};
   builderImportCount.onchange=requestHistoryImport;
   builderImportButton.onclick=()=>{if(builderLinked||stopBuilderSync)requestHistoryImport();else linkBuilder();};
@@ -273,6 +273,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Context:['M12 3v6','M5 15v-3h14v3','M12 9v3','M9 3h6v6H9z','M2 15h6v6H2z','M16 15h6v6h-6z'],
     Tools:['M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-4 4-4-4z'],
     Usage:['M4 20V4','M4 20h16','M8 16v-5','M13 16V7','M18 16V3'],
+    Model:['M5 5h14v14H5z','M9 9h6v6H9z','M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3'],
+    Effort:['M3 18a10 10 0 1 1 18 0','M12 15l5-6','M10 15a2 2 0 1 0 4 0a2 2 0 1 0-4 0','M5 12l2 1m5-7v2'],
+    History:['M3 4v6h6','M3 10a9 9 0 1 1 2 8','M12 7v5l3 2'],
+    Import:['M12 3v12m-5-5 5 5 5-5','M4 15v5h16v-5'],
+    Log:['M5 3h10l4 4v14H5z','M14 3v5h5M8 12h8m-8 4h6'],
+    DOM:['M7 6l-5 6 5 6m10-12 5 6-5 6M14 4l-4 16'],
+    Connected:['M3 12l6 6L21 5'],
+    Pending:['M12 3a9 9 0 1 0 9 9','M12 7v5l4 2'],
     Diagnostics:['M2 12h5l3-8 4 16 3-8h5'],
     Builder:[builderIconPath],
     Actor:['M13 2 4 14h7l-1 8 10-12h-7z'],
@@ -287,6 +295,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const svg=createPathIcon(icons[label]??[],label==='Regenerate',button.hasAttribute('data-response-action'));
     button.replaceChildren(svg);
   }
+  function syncImportIcons(){
+    const scope=builderImportSelect.selectedOptions[0]?.label??'Current';
+    builderImportSelect.title='ChatGPT import scope · '+scope;
+    builderImportSelect.setAttribute('aria-label',builderImportSelect.title);
+    setIcon(builderImportDropdown.trigger,'History',builderImportSelect.title);
+    setIcon(builderImportButton,'Import','Import ChatGPT history · '+scope);
+  }
+  syncImportIcons();
   type ResponseActionFeedback={label:string;success:boolean;expiresAt:number};
   const responseActionFeedback=new Map<string,ResponseActionFeedback>();
   const responseActionFeedbackTimers=new Map<string,ReturnType<typeof setTimeout>>();
@@ -371,7 +387,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
-    builderPicker.hidden=!builderLinked;if(!builderLinked){pickerQueue.reset();lastPickerSummary='';builderPicker.textContent='Model';confirmedPower=undefined;builderPicker.removeAttribute('aria-busy');builderEffortLabel.hidden=true;}
+    builderPicker.hidden=!builderLinked;if(!builderLinked){pickerQueue.reset();lastPickerSummary='';showBuilderModel('');confirmedPower=undefined;builderPicker.removeAttribute('aria-busy');builderEffortLabel.hidden=true;}
     if(!builderLinked||!isBuilder()||busy)builderDropdown.close();
     builderPicker.disabled=busy||!builderLinked;builderEffort.disabled=busy||!builderLinked;builderChoices.disabled=busy;builderDropdown.sync();
     if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
@@ -391,22 +407,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     nativeStopButton.disabled=!nativeBusy;
     setIcon(nativeStopButton,'Stop','Stop generation in ChatGPT');
     builderSyncButton.disabled=managedDelta||creatingBuilderTab;builderImportSelect.disabled=builderImportCount.disabled=busy||managedDelta;builderImportDropdown.sync();builderImportButton.disabled=busy||managedDelta||builderImportSelect.value==='live';
-    setIcon(builderSyncButton,'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
+    setIcon(builderSyncButton,builderLinked?'Connected':builderLinkWanted?'Pending':'Builder link',builderLinked?'Builder connected'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+' — left-click to unlink, right-click to select tab':builderLinkWanted?'Builder pending — cancel connection':'Link ChatGPT conversation to this document — right-click to select tab');
     syncDocumentHeading();
     builderSyncButton.setAttribute('aria-pressed',String(builderLinkWanted));
-    const linkIcon=builderSyncButton.querySelector('svg');
-    if(linkIcon&&builderLinked&&builderConnectionLabel){
-      const identity=linkIcon.querySelector('text')||document.createElementNS('http://www.w3.org/2000/svg','text');
-      identity.setAttribute('x','12');identity.setAttribute('y','12');identity.setAttribute('text-anchor','middle');identity.setAttribute('dominant-baseline','central');
-      identity.style.fill='#22c55e';identity.style.stroke='none';identity.style.fontWeight='700';identity.style.fontSize=builderConnectionLabel.length>2?'10px':'16px';
-      identity.textContent=builderConnectionLabel;if(identity.parentNode!==linkIcon)linkIcon.replaceChildren(identity);
-    }else if(linkIcon&&builderLinkWanted&&!linkIcon.querySelector('circle')){
-      const status=document.createElementNS('http://www.w3.org/2000/svg','circle');
-      status.setAttribute('cx','12');status.setAttribute('cy','12');status.setAttribute('r','8');
-      status.style.stroke='#22c55e';status.style.strokeWidth='2.5';
-      status.style.fill=builderLinked?'#22c55e':'none';
-      linkIcon.replaceChildren(status);
-    }
     estimateButton.disabled=busy||!selectedAccount()?.connected||!model.value;ledgerButton.disabled=busy||!selectedAccount()?.connected;
     const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;
     if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
@@ -531,10 +534,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     finally{diagnosticsAbort=undefined;loading=false;diagnosticRun.textContent='Run';updateControls();}
   };
   const builderUsage=document.createElement('span');builderUsage.className='document-chat-usage';builderUsage.hidden=true;builderUsage.style.whiteSpace='nowrap';builderUsage.style.display='inline-flex';builderUsage.style.alignItems='center';builderUsage.style.gap='4px';
-  const builderPicker=makeButton('Model');builderPicker.title='Open native Builder model picker';
+  const builderPicker=makeButton('');
+  let builderModelName='';
+  function showBuilderModel(name:string){
+    builderModelName=name;
+    setIcon(builderPicker,'Model',name?'Builder model · '+name:'Open Builder model picker');
+  }
+  showBuilderModel('');
   const builderChoices=document.createElement('select');builderChoices.setAttribute('aria-label','Builder model menu');
   const builderChoiceRoot=document.createElement('span');builderChoiceRoot.append(builderChoices);builderChoiceRoot.style.display='contents';
-  Object.assign(builderPicker.style,{flex:'0 0 11ch',width:'11ch',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});
   const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices,builderPicker,{preferAbove:true});
   const pickerQueue=builderPickerQueue(({action,label})=>{
     tracePicker('send '+action+(action==='effort'?' target='+label:''));
@@ -544,23 +552,29 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const requestPicker=pickerQueue.request;
   const builderEffort=document.createElement('input');builderEffort.type='button';builderEffort.setAttribute('aria-label','Builder reasoning effort');
   const builderEffortLabel=document.createElement('label');builderEffortLabel.className='scene-slider scene-value-box';builderEffortLabel.hidden=true;builderEffortLabel.append(builderEffort);
-  builderEffortLabel.style.flex='0 0 11ch';
+  builderEffortLabel.classList.add('document-effort-icon','document-chat-icon');
+  builderEffortLabel.append(createPathIcon(icons.Effort));
   let builderPower={min:1,max:5,value:1,label:''};
   let lastPickerSummary='';
   let confirmedPower:typeof builderPower|undefined;
   function applyPickerState(state:BuilderPickerState){
-    if(state.current&&state.current!==builderPicker.textContent){
+    if(state.current&&state.current!==builderModelName){
       confirmedPower=undefined;
-      builderPicker.textContent=state.current;builderPicker.title='Builder model · '+state.current;
+      showBuilderModel(state.current);
     }
     if(state.effort)confirmedPower=state.effort;
     if(!pickerQueue.changingEffort)restorePower();
   }
   function restorePower(){
     builderEffortLabel.hidden=!confirmedPower;
-    if(confirmedPower){builderPower=confirmedPower;builderEffort.title=builderPower.label;builderPowerControl.sync();}
+    if(confirmedPower){builderPower=confirmedPower;builderPowerControl.sync();}
   }
-  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{const value=Math.round(n);
+  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>{
+    const value=n===builderPower.value&&builderPower.label?builderPower.label:String(n);
+    const title='Builder reasoning effort · '+value;
+    if(builderEffort.title!==title){builderEffort.title=title;builderEffort.setAttribute('aria-label',title);}
+    return '';
+  },feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{const value=Math.round(n);
     builderPower={...builderPower,value,label:value===confirmedPower?.value?confirmedPower.label:String(value)};
     requestPicker('effort',String(value));queueMicrotask(()=>builderPowerControl.sync());}});
   builderPicker.onclick=()=>{if(builderPicker.getAttribute('aria-expanded')==='true')builderDropdown.close();else requestPicker('open');};
@@ -923,12 +937,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
   const builderDiagnosticsActions=document.createElement('div');builderDiagnosticsActions.className='document-builder-diagnostics-actions';
   function diagnosticCopyButton(label:string,title:string,readText:()=>string){
-    const button=document.createElement('button');button.type='button';button.textContent=label;button.title=title;button.setAttribute('aria-label',title);
+    const button=document.createElement('button');button.type='button';setIcon(button,label,title);
     button.addEventListener('click',async()=>{
-      const text=readText();
-      try{await navigator.clipboard.writeText(text);button.textContent='✓';}
-      catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const copied=document.execCommand('copy');area.remove();button.textContent=copied?'✓':'!';if(!copied)feedback('Could not copy diagnostics.');}
-      setTimeout(()=>{button.textContent=label;},1600);
+      const text=readText();let copied=false;
+      try{await navigator.clipboard.writeText(text);copied=true;}
+      catch{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();copied=document.execCommand('copy');area.remove();if(!copied)feedback('Could not copy diagnostics.');}
+      setIcon(button,copied?'Action succeeded':'Action failed',copied?'Copied':'Copy failed');
+      setTimeout(()=>setIcon(button,label,title),1600);
     });
     builderDiagnosticsActions.append(button);
     return button;
@@ -1094,7 +1109,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const categoryTabs:Array<{heading:HTMLButtonElement;body:HTMLDivElement;name:string}>=[];
   function category(name:string,...items:HTMLElement[]){
     const heading=makeButton(name),body=document.createElement('div');
-    setIcon(heading,name==='Accounts'?'Account':name,name);if(name!=='Diagnostics')heading.append(document.createTextNode(name));
+    setIcon(heading,name==='Accounts'?'Account':name,name);
     heading.classList.add('document-chat-category');heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
     categoryTabs.push({heading,body,name});
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
@@ -1107,8 +1122,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   const diagnosticHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
-  const diagnosticLabel=document.createElement('span');diagnosticLabel.textContent='Diagnostics';
-  diagnosticHeading.append(diagnosticLabel);
   const diagnosticTab=document.createElement('div');
   diagnosticTab.className='document-diagnostics-tab';
   diagnosticHeading.replaceWith(diagnosticTab);
@@ -1461,7 +1474,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.type==='native-state'){
       if(builderLinked&&!pickerQueue.busy&&event.picker){
         const {current,effortLabel,effort}=event.picker;
-        const changed=current&&current!==builderPicker.textContent;
+        const changed=current&&current!==builderModelName;
         applyPickerState(event.picker);
         const summary=current+' '+effortLabel;
         if(!effort&&summary!==lastPickerSummary&&(changed||effortLabel&&effortLabel!==confirmedPower?.label))requestPicker('read');
