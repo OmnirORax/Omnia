@@ -153,9 +153,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderSyncButton=document.createElement('button');builderSyncButton.type='button';builderSyncButton.hidden=builderButton.hidden;
   let creatingBuilderTab=false,builderNewTabPending=false,branchPending=false;
   const pairedTabTitle=document.createElement('div');pairedTabTitle.className='document-paired-tab-title';
+  const chatToggleTitle=document.createElement('span');chatToggleTitle.className='document-paired-tab-title document-chat-toggle-title';chatToggleTitle.dir='auto';
   function syncPairedTabTitle(){
     const title=builderLinked&&isBuilder()?builderConversationTitle:'';
-    if(pairedTabTitle.textContent!==title)pairedTabTitle.textContent=pairedTabTitle.title=title;
+    if(pairedTabTitle.textContent!==title)pairedTabTitle.textContent=pairedTabTitle.title=chatToggleTitle.textContent=title;
     if(!title)return;
     // Share the collapsed diagnostics row when visible, otherwise sit directly above the link controls.
     const row=builderDiagnostics.parentElement;
@@ -1115,7 +1116,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
   view.body.append(activityOutput);
   chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
-  if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
+  if(localChat){view.body.append(chatPanel,chatToggle,chatToggleTitle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(isBuilder()&&builderLinked&&voiceActive){voicePending=startBuilderVoice(true,builderDocumentId);updateControls();return;}if(chatting){if(!isBuilder())stopCurrentGeneration();return;}if(isBuilder()){if(builderLinked&&!draftText().trim()&&!attachments.length){voicePending=startBuilderVoice(false,builderDocumentId);if(!voicePending)feedback('Link Builder to ChatGPT first.');updateControls();}else void buildWithWeb();}else void sendChat();};
   builderButton.onclick=()=>{if(builderRunning)stopCurrentGeneration();};
