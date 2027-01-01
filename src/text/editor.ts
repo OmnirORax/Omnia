@@ -1053,7 +1053,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const categoryTabs:Array<{heading:HTMLButtonElement;body:HTMLDivElement;name:string}>=[];
   function category(name:string,...items:HTMLElement[]){
     const heading=makeButton(name),body=document.createElement('div');
-    setIcon(heading,name==='Accounts'?'Account':name,name);heading.append(document.createTextNode(name));
+    setIcon(heading,name==='Accounts'?'Account':name,name);if(name!=='Diagnostics')heading.append(document.createTextNode(name));
     heading.classList.add('document-chat-category');heading.setAttribute('aria-expanded','false');body.className='document-tools document-chat-controls';body.hidden=true;body.append(...items);categories.append(heading);categoryBodies.append(body);
     categoryTabs.push({heading,body,name});
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}syncPairedTabTitle();};return heading;
@@ -1066,11 +1066,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   category('Tools',webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton);
   category('Usage',estimateButton,ledgerButton,usageButton,usageDetail);
   const diagnosticHeading=category('Diagnostics',diagnosticPanel,builderDiagnostics);
+  const diagnosticLabel=document.createElement('span');diagnosticLabel.textContent='Diagnostics';
+  diagnosticHeading.append(diagnosticLabel);
   const diagnosticTab=document.createElement('div');
   diagnosticTab.className='document-diagnostics-tab';
   diagnosticHeading.replaceWith(diagnosticTab);
   diagnosticTab.append(diagnosticHeading,builderDiagnosticsActions);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,builderImportRoot,builderTabRoot]};
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel,diagnosticLabel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,builderImportRoot,builderTabRoot]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
