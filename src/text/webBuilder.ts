@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v36';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v37';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -315,4 +315,26 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
   }catch{fail('Could not link the Builder extension.');}
  });
  return close;
+}
+
+// A dedicated port never enters the prompt or document-binding protocols.
+type PreviewReply={type:string;sha?:string;bridgeRevision?:string;message?:string};
+export function previewBridge(message:{type:'prepare'|'pending'|'apply';sha?:string;revision?:string}):Promise<PreviewReply>{
+ const runtime=(globalThis as typeof globalThis&{chrome?:{runtime?:Runtime}}).chrome?.runtime;
+ if(!runtime?.connect)return Promise.reject(Error('Builder extension unavailable.'));
+ return new Promise((resolve,reject)=>{
+  const port=runtime.connect(BUILDER_EXTENSION_ID,{name:'omnium-preview-v1'});
+  let done=false;
+  const finish=(reply?:PreviewReply)=>{
+   if(done)return;
+   done=true;clearTimeout(timer);
+   try{port.disconnect();}catch{}
+   if(!reply||reply.type==='error')reject(Error(reply?.message||'Reload the Builder extension from this checkout.'));
+   else resolve(reply);
+  };
+  const timer=setTimeout(()=>finish(),2000);
+  port.onDisconnect.addListener(()=>{void runtime.lastError;finish();});
+  port.onMessage.addListener(raw=>finish(raw as PreviewReply));
+  try{port.postMessage(message);}catch{finish();}
+ });
 }

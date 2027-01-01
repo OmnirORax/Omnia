@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v36';
+const BRIDGE_REVISION='shared-turn-session-20270101-v37';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -616,7 +616,40 @@ chrome.tabs.onRemoved.addListener(async id=>{
  for(const job of documentJobs.values())if(job.target===id||job.source===id){notifyTask(job,{type:'error',message:'A paired tab closed. Re-pair before sending another task.'});release(job,true);}
  await numberOpenChatGPTTabs().catch(()=>{});
 });
+// The launcher replaces the checkout underneath this unpacked extension.
+// Bind a one-use request to its source tab across the neutral switch page.
+function connectPreview(port){
+ const {tab,frameId,url,origin}=port.sender||{};
+ if(!isOmnium(url)||origin&&!isOmnium(origin)||frameId!==0||!Number.isInteger(tab?.id)){port.disconnect();return;}
+ const key='builder-preview:'+tab.id;
+ let used=false,reload=false;
+ port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(reload)chrome.runtime.reload();});
+ port.onMessage.addListener(async message=>{
+  if(used)return;
+  used=true;
+  const busy=()=>documentJobs.size||activeJobs.size||[...bindings.keys()].some(sessionBusy);
+  try{
+   const {type,sha,revision}=message||{};
+   if(type==='prepare'){
+    if(typeof sha!=='string'||!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid preview revision.');
+    if(busy())throw Error('Wait for Builder to finish before switching revisions.');
+    await chrome.storage.session.set({[key]:{sha,until:Date.now()+10*60_000}});
+    notify(port,{type:'prepared',sha});return;
+   }
+   const pending=(await chrome.storage.session.get(key))[key];
+   if(!pending||pending.until<Date.now()){notify(port,{type:'idle',...bridgeInfo()});return;}
+   if(type==='pending'){notify(port,{type:'pending',sha:pending.sha});return;}
+   if(type!=='apply'||sha!==pending.sha||typeof revision!=='string'||!revision||revision.length>128)throw Error('Preview revision did not match the requested switch.');
+   await chrome.storage.session.remove(key);
+   if(revision===BRIDGE_REVISION){notify(port,{type:'current',...bridgeInfo()});return;}
+   if(busy())throw Error('Builder is busy. Finish the active response before reloading the extension.');
+   // Allow the caller to receive the acknowledgement before invalidating ports.
+   reload=notify(port,{type:'reloading'});
+  }catch(error){notify(port,{type:'error',message:error.message});}
+ });
+}
 chrome.runtime.onConnectExternal.addListener(port=>{
+ if(port.name==='omnium-preview-v1'){connectPreview(port);return;}
  if(port.name===SYNC_PORT_NAME&&isOmnium(port.sender?.url)){connectSync(port);return;}
  if(port.name!==PORT_NAME||!isOmnium(port.sender?.url)){port.disconnect();return;}
  let used=false,job;

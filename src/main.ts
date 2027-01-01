@@ -1,3 +1,4 @@
+import {finishBuilderPreview} from './text/builderPreview.ts';
 import {acTextureGlowEnabled} from './properties/uiEmission.ts';
 import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
@@ -537,6 +538,7 @@ function pickScreenColor(){
 }
 // Status-only browser input diagnostics must not rebuild the scene or forms.
 window.addEventListener(SYSTEM_MESSAGE,event=>{showSystemMessage((event as CustomEvent<string>).detail);});
+void finishBuilderPreview();
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function nativeSliderSettings(world:World){
  const rule=world.appearance?.imageColors?.default;
