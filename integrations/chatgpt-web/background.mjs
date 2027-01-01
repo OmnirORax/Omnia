@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v56';
+const BRIDGE_REVISION='shared-turn-session-20270101-v57';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -338,7 +338,7 @@ function connectSync(port){
   if(message?.type==='native-state'||message?.type==='native-stop'){
    if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
    try{
-    const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path,...(message.type==='native-state'&&Date.now()<link.adoptUntil&&!link.job&&!link.session.live&&!activeJobs.has(link.target)?{adoptRunning:true}:{})},{frameId:0});
+    const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path,...(message.type==='native-state'&&(!link.job||link.job.completed)&&!link.session.live&&!activeJobs.has(link.target)?{recoverRunning:true}:{})},{frameId:0});
     if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,picker:reply?.accepted===true?reply.picker:undefined,usage:reply?.accepted===true?reply.usage:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
    }catch(error){if(currentBinding(link)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
    return;
@@ -523,7 +523,7 @@ function connectSync(port){
      }catch{}
     }
     if(!currentBinding(link))return;
-    link.adoptUntil=Date.now()+5000;link.ready=true;await paintLink(link,'connected','Document connection live.');
+    link.ready=true;await paintLink(link,'connected','Document connection live.');
     if(!currentBinding(link))return;
     notify(port,readyEvent(link));
     if(recovered)notify(port,{type:'resume-complete',id:recovered.id,prompt:recovered.prompt,text:recovered.text});

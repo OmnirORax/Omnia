@@ -240,7 +240,9 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  }
 
  for(const field of fields){field.onFocus=()=>{focused=field;};field.dispatchEvent=event=>{if(controlledDraft&&event.type==='paste'){pendingPrompt=event.clipboardData.getData('text/plain');commitAt=clock+350;field.innerText=pendingPrompt;return false;}if(sendAfterInput)send.hidden=false;return true;};}
+ let nativeStart=100_000;
  send.click=()=>{
+  if(manualMode==='missed-web'||manualMode==='abandon-web')nativeStart=clock;
   assert.notEqual(send.getAttribute('aria-label'),'Start voice mode');sent++;if(fresh)location.pathname='/c/test';const input=focused??fields[0];const userText=controlledDraft?committedPrompt:input.value??input.innerText;submittedPrompt=userText;
   let user,turn;
   if(turnLayout==='transient'||turnLayout==='plainTransient'||turnLayout==='proseTransient'){
@@ -546,7 +548,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
     if(command==='delete'){focused.innerText='';return true;}
     assert.equal(command,'insertText');focused.innerText=text;focused.afterInsert?.(text);if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.innerText=existingDraft||'';replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
-   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=101_000+(lateReply?.delay||0)){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
+   Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=nativeStart+1000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=nativeStart+1000+(lateReply?.delay||0)){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
  });
  if(responseAction){
@@ -633,6 +635,21 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    return {history,result,reports,sent,stopped,accepted,readiness};
   }
   return {history,result:await done,reports,sent};
+ }
+ if(manualMode==='missed-web'||manualMode==='abandon-web'){
+  const call=message=>{let reply;listener(message,{id:'bridge'},r=>reply=r);return reply;};
+  call({type:'omnium-sync-start',id:'binding',path:location.pathname,importScope:'live'});
+  const poll=()=>call({type:'omnium-native-state',binding:'binding',path:location.pathname,recoverRunning:true});
+  assert.equal(poll().busy,false);
+  clock+=560000;
+  fields[0].value=prompt;fields[0].focus();send.click();
+  assert.equal(poll().busy,true);
+  assert.equal(reports.filter(r=>r.phase==='manual-start').length,1);
+  if(manualMode==='abandon-web'){
+   call({type:'omnium-abandon',id:reports.find(r=>r.phase==='manual-start').id});
+   assert.equal(poll().busy,true);return {reports,sent};
+  }
+  poll();return {result:await done,reports,sent};
  }
  if(manualMode==='adopt'||manualMode==='adopt-idle'){
   // Native submission occurred before the document was linked.
@@ -1951,6 +1968,15 @@ test('Builder paces live deltas but commits the correlated terminal snapshot wit
  // The same prompt with a different native job ID is deliberately a new turn.
  const distinct=create(editor,'resume me');distinct.submit('native-2');distinct.update('New response');distinct.cancel();assert.equal(value.split('**You**\nresume me').length,3);
  assert.ok(originalPartial.includes('Partial'));
+ const note='Local notes before native submission';
+ editor.dispatch({changes:{from:value.length,insert:note}});
+ const baseline=persisted;
+ const {result}=await pageFixture({fields:[new FixtureTextarea()],manualMode:'enter',turnLayout:'plainBoundary',widgets:'frame-nested-remote',prompt:'resend that'});
+ assert.match(result.text,/Remote playground/);
+ const playground=create(editor,'resend that');playground.submit('web-playground');
+ playground.update('Stage 7');tick();
+ const finish=playground.complete(result.text);while(timers.size)tick();
+ assert.equal(await finish,true);assert.equal(persisted,baseline+'\n\n**You**\nresend that\n\n**Builder**\n'+result.text+'\n\n');
 });
 
 
@@ -2444,6 +2470,8 @@ test('two document links and outbound tasks remain isolated across selected Chat
  assert.equal(sent.filter(entry=>entry.id===2&&entry.message.type==='omnium-sync-start').length,1);
  report(2,{type:'complete',binding:soleBinding,id:'native-detach',text:'final native'});
  assert.equal(resumed.messages.find(m=>m.type==='manual-complete')?.text,'final native');
+ await resumed.onMessage.fire({type:'native-state'});
+ assert.equal(sent.at(-1).message.recoverRunning,true,'a completed job must not mask a later website submission');
  const terminalCount=resumed.messages.length;
  report(2,{type:'progress',phase:'manual-start',binding:soleBinding,id:'native-detach'});
  report(2,{type:'progress',phase:'delta',binding:soleBinding,id:'native-detach',text:'stale'});
@@ -3160,4 +3188,17 @@ test('multi-select exposes separate options and changes only the requested selec
   assert.deepEqual(parsed.options.map(o=>o.selected),[true,checked,false]);
  }
  assert.deepEqual(events,['input','change','input','change']);
+});
+
+test('missed website gesture recovers one late playground after a long-lived link without submitting again',async()=>{
+ const options={turnLayout:'plainTransient',prompt:'resend that',lateReply:{preview:'Stage',final:'Stage 7',frame:true,delay:4800}};
+ for(const turnLayout of ['plainTransient','transient']){
+  const {result,reports,sent}=await pageFixture({...options,turnLayout,fields:[new FixtureTextarea()],manualMode:'missed-web'});
+  assert.equal(sent,1);assert.equal(result.type,'complete',result.message);
+  assert.match(result.text,/Stage 7.*Playground mounted/s);
+  assert.equal(reports.filter(r=>r.phase==='manual-start').length,1);
+  assert.equal(reports.filter(r=>r.phase==='identified'&&r.prompt==='resend that').length,1);
+ }
+ const stopped=await pageFixture({...options,fields:[new FixtureTextarea()],manualMode:'abandon-web'});
+ assert.equal(stopped.reports.filter(r=>r.phase==='manual-start').length,1);
 });

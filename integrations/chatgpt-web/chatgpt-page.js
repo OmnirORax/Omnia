@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v56';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v57';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2809,6 +2809,10 @@
     }
     return true;
    };
+   // When the submit was missed we may first see only the streaming
+   // preview. Stop can disappear before that same preview gains its frame.
+   let busyPreview='';
+   const awaitingFinal=(text,now)=>snapshot.recovered&&!job.stopRequested&&text===busyPreview&&now-idleSince<5000;
    const completeReply=async(result,roots)=>{
     try{const summary=rememberReplyWidgets(job,result,roots);void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind '+JSON.stringify(summary)});}
     catch(error){void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-bind failed: '+String(error?.message||error).slice(0,200)});}
@@ -2953,6 +2957,7 @@
        if(signature!==job.mediaDiagnostic){job.mediaDiagnostic=signature;void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG media '+signature});}
       }
       let bodyRoot;const result=answer?turnText(answer,'assistant'):streamingAssistantTextAfter(ourUser,root=>{bodyRoot=root;});
+      if(snapshot.recovered&&busy)busyPreview=result;
       if(answer)publishWidgetDiagnostics(job,[answer.content],result,'marked');
       replyStatus='Waiting for reply (message: '+(answer?1:0)+', completed controls: '+(ready?1:0)+', generating: '+(busy?'yes':'no')+')…';
       if(result&&result!==streamed){streamed=result;void report(job,'progress',{phase:'delta',text:result});}
@@ -2960,7 +2965,7 @@
       // The native Stop control disappearing is the completion signal.
       // Capture the correlated assistant turn immediately; no Copy toolbar
       // or elapsed-time stability window is required.
-      if(result&&(answer||bodyRoot)&&!busy&&(sawGenerating&&Boolean(composer())||answer&&completedCopy(answer))&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
+      if(result&&(answer||bodyRoot)&&!busy&&(!awaitingFinal(result,now)||answer&&completedCopy(answer))&&(sawGenerating&&Boolean(composer())||answer&&completedCopy(answer))&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
        const roots=[answer?.content||bodyRoot];
        if(await waitForFrames(result,roots))continue;
        await completeReply(result,roots);return;
@@ -2991,6 +2996,7 @@
      if(preview.length>200_000)throw Error('ChatGPT reply exceeds the document size limit. Read it in the paired tab.');
      const replySnapshot=result||preview;
      publishWidgetDiagnostics(job,match.answer?(match.answer.mediaRoots||[match.answer.node]):[plainStreamNode],replySnapshot,match.answer?'plain-final':'plain-stream');
+     if(snapshot.recovered&&busy)busyPreview=replySnapshot;
      if(replySnapshot&&replySnapshot!==streamed){streamed=replySnapshot;plainStreamCaptureAt=now;void report(job,'progress',{phase:'delta',text:replySnapshot});}
      const detail='plainStream: '+plainStreamStatus+', new Copy: '+match.newCopies+', adjacent: '+match.adjacentRows+', readable: '+match.readable+', empty: '+match.emptyRows+', gap: '+match.gapBlocked+', tail: '+match.tailBlocked+', multiple: '+match.multipleBlocked+', scope: '+match.scopeBlocked+', editor: '+match.editableBlocked+', layout: '+match.layoutBlocked+', between: '+match.between+(match.interval||'')+', generating: '+(busy?'yes':'no');
      replyStatus='Prompt identified; waiting for reply ('+detail+')…';
@@ -3014,7 +3020,7 @@
       }
       // Do not mistake a bare activity label for the reply. A genuine
       // answer with that same text can still finish via a body or toolbar.
-      settledPreview=!activityOnly&&now-previewSince>=(idle&&semantic?400:1200);
+      settledPreview=!activityOnly&&!awaitingFinal(result,now)&&now-previewSince>=(idle&&semantic?400:1200);
      }else{previewRoot=undefined;previewSince=0;}
      if(result&&!busy&&(match.answer||settledPreview||job.stopRequested)&&(!snapshot.retryOld||result!==snapshot.retryOld||sawGenerating&&Boolean(snapshot.targetedRetry))){
       {
@@ -3384,7 +3390,7 @@
    return {history:selected(accumulated.length?accumulated:initial),partial:true};
   }finally{if(scroller.isConnected!==false&&sync?.id===binding&&conversation()===path&&!active&&!generating())scroller.scrollTop=original;}
  }
- function adoptInFlightTurn(){
+ function adoptInFlightTurn(recovered=false){
   if(!sync||active||!generating())return;
   // Busy state and Stop are independent of identifying the prompt. Linking
   // during reasoning/initial rendering must still expose the Stop control.
@@ -3392,6 +3398,7 @@
   const job={id:crypto.randomUUID(),binding:sync.id,path:conversation(),promptEditor:composer()};
   active=job;activityJob=job;
   void report(job,'progress',{phase:'manual-start',message:'Adopting the ChatGPT response already in progress…'});
+  if(recovered)void report(job,'progress',{phase:'diagnostic',message:'LIVE DIAG widget-capture source=web trigger=native-busy'});
   let previous;try{previous=importConversation(1,false).at(-1);}catch{}
   void (async()=>{
    try{
@@ -3399,7 +3406,7 @@
      let turn;try{turn=inFlightTurn();}catch{}
      if(turn){
       const {prompt,snapshot,anchor}=turn;
-      snapshot.adopted=true;job.prompt=prompt;
+      snapshot.adopted=true;snapshot.recovered=recovered;job.prompt=prompt;
       for(const node of snapshot.beforeActivity.keys())if(anchor.compareDocumentPosition(node)&4&&!anchor.contains(node))snapshot.beforeActivity.delete(node);
       void report(job,'progress',{phase:'identified',message:'Existing ChatGPT turn identified; capturing its response…'});
       await waitForReply(job,prompt,snapshot);return;
@@ -4111,13 +4118,19 @@
   }
   if(message?.type==='omnium-sync-detach'){if(sync?.id===message.id)detachSync();return;}
   if(message?.type==='omnium-sync-stop'){if(sync?.id===message.id)stopSync();return;}
-  if(message?.type==='omnium-abandon'){if(active?.id===message.id)active=undefined;if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
+  if(message?.type==='omnium-abandon'){if(active?.id===message.id){if(sync)sync.observedBusy=true;active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if(message?.type==='omnium-native-state'||message?.type==='omnium-native-stop'){
    const authorized=message.binding?sync?.id===message.binding:active?.id===message.id;
    if(!authorized||conversation()!==message.path){respond({accepted:false,error:'The linked ChatGPT conversation changed.'});return;}
    const busy=generating();
    if(message.type==='omnium-native-state'&&message.binding&&message.resumeSync===true)resumeSync();
-   if(message.type==='omnium-native-state'&&message.binding&&message.adoptRunning===true&&busy)adoptInFlightTurn();
+   if(message.type==='omnium-native-state'&&message.binding&&!sync.detached){
+    // Use the existing Stop observation, once per busy interval. A trusted
+    // submit can bypass the click/Enter listeners or precede Send mounting.
+    const recover=message.recoverRunning===true&&!sync.observedBusy;
+    sync.observedBusy=busy;
+    if(busy&&!active&&(message.adoptRunning===true||recover))adoptInFlightTurn(recover);
+   }
    if(message.type==='omnium-native-stop'&&busy&&active&&(!active.binding||active.binding===message.binding)){
     const job=active;job.stopRequested=true;
     try{const turn=job.binding?inFlightTurn():undefined;
@@ -4138,7 +4151,7 @@
    if(generating()&&!nativeStop()){respond({accepted:false,error:'The native Stop control could not be uniquely identified.'});return;}
    job.observer?.disconnect();fail(job,'ChatGPT generation stopped.');respond({accepted:true});return;
   }
-  if(message?.type==='omnium-cancel'){if(active?.id===message.id){active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
+  if(message?.type==='omnium-cancel'){if(active?.id===message.id){if(sync)sync.observedBusy=true;active=undefined;}if(activityJob?.id===message.id){activityJob.observer?.disconnect();activityJob=undefined;}return;}
   if((message?.type==='omnium-send-start'||message?.type==='omnium-native-retry-start')){
    const attachments=message.attachments??[];
    if(active||message.path&&message.path!==conversation()||typeof message.prompt!=='string'||(!message.prompt.trim()&&!attachments.length)||message.prompt.length>200_000||!validBuilderAttachments(attachments)){respond({accepted:false,error:'ChatGPT bridge is busy or the prompt / attachment metadata is invalid.'});return;}
