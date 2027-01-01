@@ -13,7 +13,7 @@
  }catch{}
  const path=location.pathname,id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v70');
+ const slot=Symbol.for('omnium.original.history.v71');
  if(preload&&!early)return;
  if(window[slot])return window[slot].pending;
  const info={early,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -30,34 +30,109 @@
    if(reader)void reader.cancel().catch(()=>{});
    resolve(result&&location.pathname===path?{...result,started:info.started,early,via:info.via}:undefined);
   }
+  // Normalize only structural data. Keep message bodies and identifiers local.
+  function row(entry,key){
+   const msg=entry?.message??entry,meta=msg?.metadata;
+   const role=meta?.is_visually_hidden_from_conversation?null:msg?.author?.role??msg?.role;
+   const user=role==='user',reply=role==='assistant'&&(!msg.recipient||msg.recipient==='all')&&(!msg.channel||msg.channel==='final');
+   const content=msg?.content;
+   const text=part=>typeof part==='string'&&part.trim().length>0;
+   const readable=text(content)||text(content?.text)||text(msg?.text)||
+    (Array.isArray(content?.parts)&&content.parts.some(part=>text(part)||text(part?.text)));
+   let parent;
+   for(const obj of [entry,msg,meta]){
+    if(!obj||typeof obj!=='object')continue;
+    for(const field of ['parent','parent_id','parent_message_id']){
+     if(Object.hasOwn(obj,field)){parent=obj[field];break;}
+    }
+    if(parent!==undefined)break;
+   }
+   return {id:key??entry?.id??msg?.id??entry?.message_id,parent,user,reply,readable,time:msg?.create_time};
+  }
+  function analyze(result,rows,head){
+   const index=new Map(),parents=new Set();
+   let roots=0,links=0,duplicates=0,up=false,down=false,last;
+   for(const item of rows){
+    if(typeof item.id==='string'&&item.id){
+     if(index.has(item.id))duplicates++;
+     index.set(item.id,item);
+    }
+    if(item.parent===null)roots++;
+    if(typeof item.parent==='string'){parents.add(item.parent);links++;}
+    if(Number.isFinite(item.time)){
+     if(item.time>last)up=true;
+     if(item.time<last)down=true;
+     last=item.time;
+    }
+   }
+   const leaves=rows.filter(item=>index.has(item.id)&&!parents.has(item.id));
+   Object.assign(result,{ids:index.size,links,roots,leaves:leaves.length,
+    missing:[...parents].filter(key=>!index.has(key)).length,duplicates,
+    order:up&&down?'mixed':up?'ascending':down?'descending':'unknown'});
+   let selected=rows;
+   result.branch='unresolved';
+   if(!duplicates&&index.size===rows.length&&rows.length){
+    const inferred=head==null&&leaves.length===1;
+    let key=inferred?leaves[0].id:head;
+    if(index.has(key)){
+     const seen=new Set(),chain=[];
+     while(index.has(key)&&!seen.has(key)){
+      seen.add(key);
+      const item=index.get(key);
+      chain.push(item);key=item.parent;
+     }
+     if(key===null){
+      selected=chain.reverse();
+      result.branch=inferred?'single tip':'selected';
+     }else result.branch=seen.has(key)?'cycle':'partial';
+    }else if(head!=null)result.branch='missing tip';
+   }
+   result.users=result.answers=result.readable=0;
+   for(const item of selected){
+    if(item.user)result.users++;
+    if(item.reply)result.answers++;
+    if((item.user||item.reply)&&item.readable)result.readable++;
+   }
+   result.selected=selected.length;
+   if(result.branch==='selected'||result.branch==='single tip'){
+    let pending=false;
+    result.pairs=0;
+    for(const item of selected){
+     if(item.user)pending=item.readable;
+     if(item.reply&&pending&&item.readable){result.pairs++;pending=false;}
+    }
+   }
+   return result;
+  }
   function inspect(data,bytes){
    const result={state:'unknown',bytes,more:false};
    for(const body of [data,data?.conversation,data?.data,data?.data?.conversation,data?.result]){
     if(!body||typeof body!=='object')continue;
     if((body.conversation_id??body.id??id)!==id)continue;
-    if(body.has_more===true||body.has_previous===true||body.next_cursor||body.previous_cursor)result.more=true;
-    const nodes=body.mapping;
-    let key=body.current_node;
-    if(nodes&&typeof nodes==='object'&&!Array.isArray(nodes)){
-     result.nodes=Object.keys(nodes).length;
-     result.state='partial';
-     if(typeof key!=='string')continue;
-     const seen=new Set();
-     result.users=result.answers=0;
-     while(typeof key==='string'&&Object.hasOwn(nodes,key)&&!seen.has(key)){
-      seen.add(key);
-      const node=nodes[key],msg=node?.message;
-      if(msg&&!msg.metadata?.is_visually_hidden_from_conversation){
-       if(msg.author?.role==='user')result.users++;
-       if(msg.author?.role==='assistant'&&(!msg.recipient||msg.recipient==='all')&&(!msg.channel||msg.channel==='final'))result.answers++;
-      }
-      key=node?.parent;
-     }
-     if(key===null)result.state='root';
+    for(const page of [body,body.pagination,body.page_info,body.pageInfo]){
+     if(!page)continue;
+     if(page.has_more===true||page.has_previous===true||page.has_previous_page===true||page.has_next_page===true||
+      page.hasNextPage===true||page.hasPreviousPage===true||page.next_cursor||page.previous_cursor)result.more=true;
+     if(page.has_previous===false||page.has_previous_page===false||page.hasPreviousPage===false)result.noPrevious=true;
+     const total=page.total_count??page.total;
+     if(Number.isSafeInteger(total)&&total>=0)result.total=total;
+    }
+    const nodes=body.mapping,head=body.current_node??body.current_node_id??body.current_message_id??data.current_node;
+    if(nodes&&typeof nodes==='object'&&!Array.isArray(nodes)&&typeof head==='string'){
+     const entries=Object.entries(nodes);
+     result.nodes=entries.length;
+     if(entries.length>20000)return {...result,state:'large'};
+     analyze(result,entries.map(([key,item])=>row(item,key)),head);
+     result.state=result.branch==='selected'?'root':'partial';
      return result;
     }
-    for(const field of ['turns','messages','items','nodes']){
-     if(Array.isArray(body[field]))return {...result,state:field,count:body[field].length};
+    for(const field of ['messages','nodes','turns','items']){
+     const list=body[field];
+     if(!Array.isArray(list))continue;
+     result.count=list.length;
+     if(list.length>20000)return {...result,state:'large'};
+     result.state=field;
+     return analyze(result,list.map(item=>row(item)),head);
     }
    }
    return result;

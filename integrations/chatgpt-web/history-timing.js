@@ -16,9 +16,19 @@
    original=state==='root'?'root reached':state;
    if(value.bytes!==undefined)original+=' · '+Math.ceil(number(value.bytes)/1024)+'KiB';
    if(value.nodes!==undefined)original+=' · '+number(value.nodes)+' nodes';
-   if(value.users!==undefined)original+=' · '+number(value.users)+' prompts · '+number(value.answers)+' replies';
+
    if(value.count!==undefined)original+=' · '+number(value.count)+' entries';
+   if(value.total!==undefined)original+=' · total '+number(value.total);
+   if(value.ids!==undefined){
+    original+=' · ids/links/roots/tips/gaps/duplicates '+[value.ids,value.links,value.roots,value.leaves,value.missing,value.duplicates].map(number).join('/');
+    if(['ascending','descending','mixed','unknown'].includes(value.order))original+=' · '+value.order;
+    if(['selected','single tip','partial','cycle','missing tip','unresolved'].includes(value.branch))original+=' · branch '+value.branch;
+    original+=['selected','single tip'].includes(value.branch)?' · root reached ('+number(value.selected)+')':' · all entries';
+    original+=' · '+number(value.users)+' prompts · '+number(value.answers)+' replies · '+number(value.readable)+' with text';
+    if(value.pairs!==undefined)original+=' · '+number(value.pairs)+' text pairs';
+   }
    if(value.more===true)original+=' · more pages';
+   else if(value.noPrevious===true)original+=' · no previous page';
    else if(value.bytes!==undefined||value.via==='xhr')original+=' · pagination unknown';
    if(value.via==='xhr'||value.via==='fetch')original+=' · '+value.via;
    if(value.started!==undefined)original+=(value.early===true?' · preload ':' · injected ')+number(value.started)+'ms';

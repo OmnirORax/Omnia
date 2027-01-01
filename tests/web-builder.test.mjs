@@ -3513,3 +3513,32 @@ test('linked reload captures fetch and XHR before background injection and leave
   assert.doesNotMatch(JSON.stringify(result),/secret|private/);
  }
 });
+
+test('original messages distinguish the selected text pairs from tools, alternatives and paged fragments',async()=>{
+ const hook=readFileSync(new URL('../integrations/chatgpt-web/history-original.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',location={origin,pathname:'/c/test'};
+ const entry=(id,parent,role)=>({id,author:{role},metadata:{parent_id:parent},content:{parts:['private']},create_time:Number(id)});
+ const messages=[entry('0',null,'system')];
+ for(let i=1;i<=40;i++)messages.push(entry(String(i),String(i-1),i%2?'user':'assistant'));
+ messages.push(entry('41','39','assistant'),entry('42','40','tool'));
+ async function inspect(data){
+  const response=new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+  Object.defineProperty(response,'url',{value:origin+'/backend-api/conversations/test?secret=value'});
+  const window={fetch:async()=>response};
+  const capture=runInNewContext(hook,{window,location,URL,TextDecoder,setTimeout,clearTimeout});
+  await window.fetch();
+  const result=await capture;
+  assert.doesNotMatch(JSON.stringify(result),/private|secret|test/);
+  return result;
+ }
+ const current=await inspect({messages:[...messages].reverse(),current_node:'42',pagination:{has_previous_page:false}});
+ assert.equal(current.count,43);assert.equal(current.order,'descending');assert.equal(current.leaves,2);
+ assert.equal(current.branch,'selected');assert.equal(current.selected,42);assert.equal(current.noPrevious,true);
+ assert.equal(current.users,20);assert.equal(current.answers,20);assert.equal(current.pairs,20);assert.equal(current.readable,40);
+ const fragment=await inspect({messages:messages.slice(5),current_node:'42',page_info:{has_previous_page:true}});
+ assert.equal(fragment.more,true);assert.equal(fragment.missing,1);assert.equal(fragment.branch,'partial');assert.equal(fragment.pairs,undefined);
+ assert.equal((await inspect({messages})).branch,'unresolved');
+ assert.equal((await inspect({messages:messages.slice(0,41)})).branch,'single tip');
+ assert.equal((await inspect({messages:[entry('0','1','user'),entry('1','0','assistant')],current_node:'1'})).branch,'cycle');
+ assert.equal((await inspect({messages:[...messages,messages[0]],current_node:'42'})).duplicates,1);
+});
