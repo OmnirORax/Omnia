@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parser, Table } from '@lezer/markdown';
 import { EditorState } from '@codemirror/state';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { glyphField } from '../src/text/source.ts';
 import { documentTablePresentation } from '../src/text/presentation.ts';
@@ -80,7 +81,13 @@ test('discarded full history import cannot move table positions into the next Bu
  const [tables,decorations]=documentTablePresentation(()=>world);
  const empty=EditorState.create({extensions:[glyphField,markdown({extensions:[Table]}),tables,decorations]});
  // Reading a candidate transaction's state does not commit it.
- const candidate=empty.update({changes:{from:0,insert:history}}).state;
+ // The table is beyond CodeMirror's initial parsing budget on busy runners.
+ // Publish the completed syntax tree on the candidate branch only.
+ const parsed=state=>{
+  assert.ok(ensureSyntaxTree(state,state.doc.length,1000),'History did not finish parsing');
+  return state.update({}).state;
+ };
+ const candidate=parsed(empty.update({changes:{from:0,insert:history}}).state);
  const ranges=state=>{
   const result=[];state.field(tables).decorations.between(0,state.doc.length,(from,to)=>{result.push([from,to]);});return result;
  };
@@ -88,7 +95,7 @@ test('discarded full history import cannot move table positions into the next Bu
  const send='**You**\n1\n\n**Builder**\n';
  const next=empty.update({changes:{from:0,insert:send},selection:{anchor:send.length}}).state;
  assert.equal(next.doc.toString(),send);assert.deepEqual(ranges(next),[]);
- const appended=candidate.update({changes:{from:history.length,insert:'\n\n'+send}}).state;
+ const appended=parsed(candidate.update({changes:{from:history.length,insert:'\n\n'+send}}).state);
  assert.deepEqual(ranges(appended),[[48438,history.length]]);
 });
 
