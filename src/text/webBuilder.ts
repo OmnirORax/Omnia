@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v38';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v39';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -187,7 +187,33 @@ function receiveWidgetResult(value:unknown,port:BridgePort,onEvent:(event:Builde
   onEvent({type:'widget-content',before:content.before,after:content.after});
  finishWidgetRequest(id,undefined,states);
 }
-export function requestBuilderPicker(action:'open'|'choose'|'effort',label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
+export type BuilderPickerState={current?:string;effortLabel?:string;effort?:{min:number;max:number;value:number;label:string}};
+type PickerRequest={action:'read'|'open'|'choose'|'effort';label?:string};
+// ChatGPT exposes one stateful popup. Serialize its transitions and replace
+// successive unsent slider targets without losing an intervening menu action.
+export function builderPickerQueue(send:(request:PickerRequest)=>boolean,onDisconnect:()=>void){
+ const queued:PickerRequest[]=[];
+ let pending:PickerRequest|undefined;
+ function reset(){pending=undefined;queued.length=0;}
+ function pump(){
+  if(pending||!queued.length)return;
+  pending=queued.shift()!;
+  if(!send(pending)){reset();onDisconnect();}
+ }
+ return {
+  reset,
+  get busy(){return !!pending;},
+  get changingEffort(){return pending?.action==='effort'||queued.some(r=>r.action==='effort');},
+  request(action:PickerRequest['action'],label?:string){
+   const last=queued.at(-1)??pending;
+   if(action==='open'&&last?.action==='open')return;
+   if(action==='effort'&&queued.at(-1)?.action==='effort')queued.pop();
+   queued.push({action,label});pump();
+  },
+  complete(){const completed=pending;pending=undefined;pump();return completed;}
+ };
+}
+export function requestBuilderPicker(action:PickerRequest['action'],label?:string,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'model-picker',action,label});return true;}catch{return false;}}
 export function startBuilderVoice(end=false,documentId=''):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'start-voice',end});return true;}catch{return false;}}
 export function readBuilderAloud(documentId='',target?:{prompt:string;response:string}):boolean{const builderSyncPort=syncPorts.get(documentId);try{if(!builderSyncPort)return false;builderSyncPort.postMessage({type:'read-aloud',...target});return true;}catch{return false;}}
 export function branchBuilderResponse(documentId:string,target:{prompt:string;response:string}):boolean{
@@ -220,7 +246,7 @@ export type BuilderSyncEvent=
  | {type:'file-action-result';fileId:string;accepted:boolean;message:string}
  | {type:'ready';connectionLabel?:string;conversationTitle?:string}
  | {type:'link-info';connectionLabel:string;conversationTitle?:string}
- | {type:'native-state';busy?:boolean;message?:string;idle?:boolean;usage:BuilderUsage|null}
+ | {type:'native-state';busy?:boolean;message?:string;idle?:boolean;picker?:BuilderPickerState;usage:BuilderUsage|null}
  | {type:'pending'}
  | {type:'error';message:string}
  | {type:'resume-complete';id:string;prompt:string;text:string}
@@ -264,7 +290,7 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
     if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
-    if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean;usage?:unknown};if(ready)onEvent({type:'native-state',busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true,usage:validateBuilderUsage(info.usage)});return;}
+    if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean;usage?:unknown;picker?:BuilderPickerState};if(ready)onEvent({type:'native-state',picker:info.picker,busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true,usage:validateBuilderUsage(info.usage)});return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}
     if(event.type==='ready'||event.type==='link-info'){
      const info=value as {connectionLabel?:unknown;conversationTitle?:unknown;bridgeRevision?:string;extensionVersion?:string};

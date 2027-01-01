@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v38';
+const BRIDGE_REVISION='shared-turn-session-20270101-v39';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -309,7 +309,7 @@ function connectSync(port){
   // A heartbeat is valid for the lifetime of the bound port. It must not be
   // consumed by the one-shot bind guard.
   if(message?.type==='model-picker'){
-   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
+   try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder first.');if(!['read','open','choose','effort'].includes(message.action))throw Error('Invalid picker action.');const reply=await sendToChatGPT(link.target,{type:'omnium-model-picker',action:message.action,label:message.label});notify(port,{type:'picker-result',items:reply?.items||[],current:reply?.current,effort:reply?.effort,message:reply?.error});}catch(error){notify(port,{type:'picker-result',items:[],message:error?.message||'Model picker unavailable.'});}return;
   }
   if(message?.type==='start-voice'){
    try{if(!link||!currentBinding(link)||!link.ready||link.suspended)throw Error('Link Builder to ChatGPT first.');const reply=await sendToChatGPT(link.target,{type:'omnium-start-voice',end:message.end===true});notify(port,{type:'start-voice-result',active:reply?.active,message:reply?.accepted?'':reply?.error||'Voice control unavailable.'});}catch(error){notify(port,{type:'start-voice-result',message:error?.message||'Start Voice unavailable.'});}return;
@@ -335,7 +335,7 @@ function connectSync(port){
    if(!link||!currentBinding(link)||!link.ready||link.suspended)return;
    try{
     const reply=await chrome.tabs.sendMessage(link.target,{type:message.type==='native-stop'?'omnium-native-stop':'omnium-native-state',binding:link.id,path:link.path,...(message.type==='native-state'&&Date.now()<link.adoptUntil&&!link.job&&!link.session.live&&!activeJobs.has(link.target)?{adoptRunning:true}:{})},{frameId:0});
-    if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,usage:reply?.accepted===true?reply.usage:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
+    if(currentBinding(link))notify(port,{type:'native-state',busy:reply?.accepted===true?reply.busy:undefined,idle:reply?.accepted===true?reply.idle:undefined,picker:reply?.accepted===true?reply.picker:undefined,usage:reply?.accepted===true?reply.usage:undefined,message:message.type==='native-stop'&&reply?.accepted!==true?reply?.error||'Native Stop unavailable.':undefined});
    }catch(error){if(currentBinding(link)&&message.type==='native-stop')notify(port,{type:'native-state',message:error?.message||'Native Stop unavailable.'});}
    return;
   }
@@ -524,7 +524,7 @@ function connectSync(port){
     notify(port,readyEvent(link));
     if(recovered)notify(port,{type:'resume-complete',id:recovered.id,prompt:recovered.prompt,text:recovered.text});
     if(importScope!=='live')notify(port,historyImportEvent(reply,importScope));
-    if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle,usage:native.usage});
+    if(native?.accepted===true&&typeof native.busy==='boolean')notify(port,{type:'native-state',busy:native.busy,idle:native.idle,picker:native.picker,usage:native.usage});
    const queued=link.initialReports;link.initialReports=undefined;
    link.replayingInitial=true;try{for(const {message,sender,mirror} of queued||[])if(message.id!==recovered?.id)handleBoundReport(message,sender,link,mirror);}finally{link.replayingInitial=false;}
   }catch(error){

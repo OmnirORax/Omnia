@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v38';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v39';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3169,6 +3169,165 @@
    return {pageVisibility:document.visibilityState||'unknown',root:conversation()==='/',composer:Boolean(composer()),candidates};
   }catch{return {unavailable:true};}
  }
+ // A picker snapshot owns exactly one native surface. Never treat the effort
+ // header and its descendants as separate selectable model rows.
+ function nativePicker(){
+  const menuSelector='[role="menu"],[role="listbox"]';
+  const actions='button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]';
+  const names=node=>[node.innerText,node.getAttribute('aria-label'),node.getAttribute('title'),node.textContent].map(normalized).filter(Boolean);
+  const model=/^(?:GPT-)?\d+(?:\.\d+)? (?:Sol|Astra|Terra|Luna)\b/i;
+  const modelOf=node=>names(node).map(name=>name.match(model)?.[0]).find(Boolean)?.replace(/^GPT-/i,'');
+  const power=/\b(Extra High|[a-z]+),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
+  const choice=/^(?:Older models|Default|GPT-[\w.-]+(?: [\w.-]+){0,4}|\d+\.\d+ (?:Sol|Astra|Terra|Luna))$/i;
+  const controls=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+  const triggers=()=>{
+   const exact=controls(document,'button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]').filter(node=>!node.closest('[data-message-author-role],nav,aside'));
+   if(exact.length)return exact;
+   const region=composer()?.closest(composerRegion);
+   return region?controls(region,'button,[role="button"]').filter(node=>modelOf(node)||names(node).some(name=>/^(select effort|instant|thinking|light|medium|high|extra high|pro|auto|default|gpt-.+)$/i.test(name))):[];
+  };
+  const trigger=()=>one(triggers());
+  const menus=()=>controls(document,menuSelector).filter(menu=>menu.getAttribute?.('data-state')!=='closed');
+  function surface(menu){
+   const rows=controls(menu,actions).filter(node=>!node.closest?.(menuSelector)||node.closest(menuSelector)===menu);
+   const standard=controls(menu,'[role="slider"],input[type="range"]');
+   const description=[menu.innerText,menu.textContent,menu.getAttribute?.('aria-label')].map(text=>normalized(text).match(power)).find(Boolean);
+   const slider=one(standard);
+   const match=slider&&names(slider).map(name=>name.match(power)).find(Boolean)||description;
+   const explicit=rows.filter(node=>names(node).some(name=>/^select model$/i.test(name)));
+   if(match||standard.length||explicit.length){
+    if(!match&&!explicit.length&&!rows.some(modelOf))return;
+    const headers=explicit.length?explicit:rows.filter(modelOf);
+    let header=one(headers.filter(node=>!headers.some(other=>other!==node&&node.contains(other))));
+    if(!headers.length){
+     // Some providers put the click handler on an unlabelled header.
+     const labels=controls(menu,'div,span').filter(modelOf);
+     header=one(labels.filter(node=>!labels.some(other=>node!==other&&node.contains(other))));
+    }
+    const current=(header&&modelOf(header))||normalized(menu.innerText).match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)\b/i)?.[0];
+    let effort;
+    if(match)effort={min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};
+    else if(slider){
+     const attr=key=>slider.getAttribute(key);
+     const min=Number(attr('aria-valuemin')??attr('min')??0),max=Number(attr('aria-valuemax')??attr('max')??slider.max),value=Number(attr('aria-valuenow')??slider.value);
+     if(Number.isFinite(value)&&max>min&&value>=min&&value<=max)effort={min,max,value,label:normalized(attr('aria-valuetext'))||String(value)};
+    }
+    const hiddenPower=match&&!slider?controls(menu,'*').filter(node=>names(node).some(name=>power.test(name))):[];
+    const leaf=one(hiddenPower.filter(node=>!hiddenPower.some(other=>other!==node&&node.contains(other))));
+    return {menu,header,current,effort,slider:slider||leaf?.closest('[tabindex],button,[role="slider"]')||leaf,rows};
+   }
+   const choices=rows.map(node=>({node,name:names(node).find(name=>choice.test(name))})).filter(row=>row.name);
+   const items=choices.filter(row=>!choices.some(other=>other!==row&&row.node.contains(other.node)));
+   if(items.some(row=>/^GPT-|^Older models$/i.test(row.name))||new Set(items.map(row=>row.name)).size>1){
+    const selected=one(items.filter(({node})=>node.getAttribute('aria-checked')==='true'||node.getAttribute('aria-selected')==='true'));
+    return {menu,items,current:selected&&modelOf(selected.node)};
+   }
+  }
+  function read(){
+   const surfaces=menus().map(surface).filter(Boolean);
+   const lists=surfaces.filter(s=>s.items);
+   // A submenu can coexist with its parent.
+   const expanded=surface=>surface.items.some(({node})=>node.getAttribute('aria-expanded')==='true'||node.getAttribute('data-state')==='open');
+   const active=one(lists.filter(s=>!expanded(s)))||one(surfaces);
+   const button=active?.current?undefined:trigger();
+   const current=active?.current||(button&&modelOf(button));
+   const summary=button&&current&&names(button).find(name=>name.includes(current+' '));
+   return {...active,current,effortLabel:summary?.split(current+' ').pop()};
+  }
+  return {read,trigger,menus,power,names};
+ }
+ function pickerSnapshot(){
+  const {current,effort,effortLabel}=nativePicker().read();
+  return current?{current,effort,effortLabel}:undefined;
+ }
+ async function operatePicker(message){
+  const {read,trigger,menus,power,names}=nativePicker();
+  const wait=async predicate=>{
+   for(let i=0;i<40;i++){const state=read();if(predicate(state))return state;await pause(25);}
+   throw Error('ChatGPT did not confirm the requested picker state.');
+  };
+  const activate=async node=>{
+   if(!node)throw Error('Missing or ambiguous ChatGPT model control.');
+   node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));
+   await pause(40);
+   if(node.isConnected!==false&&node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();
+  };
+  const dismiss=state=>{
+   const target=state.menu.contains(document.activeElement)?document.activeElement:state.menu;
+   target.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
+  };
+  const ensure=async()=>{
+   const state=read();
+   if(state.menu)return state;
+   await activate(trigger());
+   return wait(s=>s.menu);
+  };
+  let state=read();
+  if(message.action==='read'){
+   // Hydrate the range once. Leave any already open picker untouched.
+   const button=trigger();
+   if(!state.menu&&button&&(state.current||/^select effort$/i.test(button.getAttribute('aria-label')))&&!generating()&&!menus().length){
+    const previous=document.activeElement;
+    state=await ensure();
+    if(state.menu.contains(document.activeElement)||[previous,button,document.body].includes(document.activeElement)){
+     dismiss(state);
+     if(previous?.isConnected&&document.activeElement===document.body)previous.focus({preventScroll:true});
+    }
+   }
+   return {current:state.current,effort:state.effort};
+  }
+  if(message.action==='open'){
+   state=await ensure();
+   const {current,effort}=state;
+   if(!state.items){
+    const {header}=await wait(s=>s.header||s.items);
+    if(header){
+     await activate(header);
+     if(!read().items&&header.isConnected){
+      header.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      header.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
+     }
+    }
+    state=await wait(s=>s.items);
+   }
+   return {current:state.current||current,effort,items:state.items.map(row=>row.name)};
+  }
+  if(message.action==='choose'){
+   const item=one(state.items?.filter(row=>row.name===message.label)||[]);
+   if(!item)throw Error('ChatGPT model menu changed. Reopen the picker.');
+   await activate(item.node);
+   if(/^older models$/i.test(item.name)){
+    item.node.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
+    state=await wait(s=>s.items&&s.menu!==state.menu||s.items&&!s.items.some(row=>row.name===item.name));
+    return {items:state.items.map(row=>row.name)};
+   }
+   await wait(s=>!s.items);
+   state=await ensure();
+   const expected=item.name.replace(/^GPT-/i,'');
+   if(/^\d+\.\d+ (Sol|Astra|Terra|Luna)$/i.test(expected)&&state.current!==expected)state=await wait(s=>s.current===expected);
+   return {current:state.current||item.name,effort:state.effort};
+  }
+  if(state.items){dismiss(state);await wait(s=>!s.items);}
+  state=await ensure();
+  state=await wait(s=>s.effort);
+  const target=Number(message.label);
+  if(!Number.isInteger(target)||target<state.effort.min||target>state.effort.max)throw Error('Effort outside current model range.');
+  for(let i=0;i<20&&state.effort.value!==target;i++){
+   const previous=state.effort.value;
+   const key=target>previous?'ArrowRight':'ArrowLeft';
+   const node=state.slider||one(state.rows.filter(row=>names(row).some(name=>power.test(name))))||state.menu;
+   if(node.matches('input[type="range"]')){
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,String(target));
+    node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
+   }else{
+    node.focus();
+    for(const type of ['keydown','keyup'])node.dispatchEvent(new KeyboardEvent(type,{key,code:key,bubbles:true,cancelable:true}));
+   }
+   state=await wait(s=>s.effort&&s.effort.value!==previous);
+  }
+  if(state.effort.value!==target)throw Error('ChatGPT did not confirm effort.');
+  return {current:state.current,effort:state.effort};
+ }
  const receive=(message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id)return;
   if(message?.type==='omnium-create-temporary-chat'){
@@ -3212,69 +3371,7 @@
   }
   if(message?.type==='omnium-sync-navigate'){if(sync?.id===message.id&&sync.path==='/'&&conversationIdPath(message.path)&&conversation()===message.path)sync.path=message.path;return;}
   if(message?.type==='omnium-model-picker'){
-   void (async()=>{
-    const label=node=>normalized(node.innerText||node.getAttribute('aria-label')||node.textContent||'');
-    const findTriggers=()=>{const exact=[...document.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^select effort$/i.test(node.getAttribute('aria-label')||label(node)));if(exact.length)return exact;const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');return [...(region||document).querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(instant|thinking|light|medium|high|extra high|pro|auto|default|gpt[- ]|[0-9]+\.[0-9]+ (sol|astra|terra|luna))/i.test(label(node)));};
-    const candidates=findTriggers(),trigger=candidates.length===1?candidates[0]:undefined;
-    const names=node=>[normalized(node.getAttribute('aria-label')||''),normalized(node.textContent||''),label(node)].filter(Boolean);
-    const modelName=name=>/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(name)||/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name);
-    const validName=name=>/^(select model|older models|default)$/i.test(name)||modelName(name);
-    const itemName=node=>names(node).find(validName)||'';
-    const items=()=>menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&node!==trigger&&itemName(node)).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&itemName(other)===itemName(node)));
-    const actionable=node=>node.closest('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]')||node;
-    const activate=async node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));await pause(100);if(node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();await pause(180);};
-    const power=/(\w+(?: \w+)?),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
-    const menus=()=>[...document.querySelectorAll('[role="menu"],[role="listbox"]')].filter(visible);
-    const sliders=()=>{const standard=menus().flatMap(menu=>[...menu.querySelectorAll('[role="slider"],input[type="range"]')]).filter(visible);if(standard.length)return standard;const nodes=menus().flatMap(menu=>[...menu.querySelectorAll('*')]).filter(node=>visible(node)&&power.test(label(node)));return [...new Set(nodes.filter(node=>!nodes.some(other=>other!==node&&node.contains(other))).map(node=>node.closest('[tabindex],button,[role="slider"]')||node))];};
-    const effortTargets=()=>{const nodes=sliders();return [...new Set(nodes.flatMap(node=>{const out=[node];for(let parent=node.parentElement,i=0;parent&&i<4&&!parent.matches('[role="menu"]');parent=parent.parentElement,i++){out.push(parent);out.push(...[...parent.querySelectorAll('[tabindex],button,[role="slider"],input')].filter(visible));}return out;}))].filter(visible);};
-    const effortState=()=>{const match=menus().map(label).join(' ').match(power);if(match)return {min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};const nodes=sliders();if(nodes.length!==1)return undefined;const node=nodes[0],min=Number(node.getAttribute('aria-valuemin')??node.getAttribute('min')??0),max=Number(node.getAttribute('aria-valuemax')??node.getAttribute('max')??4),value=Number(node.getAttribute('aria-valuenow')??node.value);return Number.isFinite(value)&&max>min?{min,max,value,label:node.getAttribute('aria-valuetext')||String(value)}:undefined;};
-    const hasChoices=()=>{
-     const labels=new Set(items().map(itemName));
-     return [...labels].some(name=>/^older models$/i.test(name))||[...labels].filter(modelName).length>1||
-      !menus().some(menu=>/adjust power|select model/i.test(label(menu)))&&[...labels].some(modelName);
-    };
-    const opening=message.action==='open';
-    const requested=opening?'Select model':message.label;
-    const ensureOpen=async()=>{if(hasChoices()||menus().some(node=>/adjust power|Select model/i.test(label(node))))return;const found=findTriggers();if(found.length!==1)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(found.map(label)));await activate(found[0]);};
-    let openedEffort;
-    if(message.action==='effort'){
-     await ensureOpen();
-     const target=Number(message.label);let state=effortState();
-     if(!state||!Number.isInteger(target)||target<state.min||target>state.max)throw Error('Open the native effort slider first.');
-     for(let i=0;i<20&&state.value!==target;i++){
-      const nodes=effortTargets();if(!nodes.length)throw Error('Effort control unavailable');const key=target>state.value?'ArrowRight':'ArrowLeft';
-      for(const node of nodes){
-       if(!node.isConnected)continue;
-       if(node.matches('input[type="range"]')){const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;setter?.call(node,String(target));node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));}
-       else{node.focus();node.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));node.dispatchEvent(new KeyboardEvent('keyup',{key,code:key,bubbles:true}));}
-       await pause(250);const observed=effortState();if(observed&&observed.value!==state.value)break;
-       if(!observed)break;
-      }
-      let next;
-      for(let attempt=0;attempt<15;attempt++){await pause(150);await ensureOpen();next=effortState();if(next&&next.value!==state.value)break;}
-      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[],effort:next||state,error:'Native effort change not confirmed; targets: '+JSON.stringify(nodes.map(node=>({tag:node.tagName,role:node.getAttribute('role'),tab:node.getAttribute('tabindex'),label:node.getAttribute('aria-label'),class:typeof node.className==='string'?node.className.slice(0,120):''})))});return;}state=next;
-     }
-    }else{
-     if(opening)await ensureOpen();
-     if(opening)openedEffort=effortState();
-     if(!opening||!hasChoices()){
-      let matches=[...new Set(items().filter(node=>itemName(node)===requested).map(actionable))];
-      if(requested==='Select model'){
-       const explicit=menus().flatMap(menu=>[...menu.querySelectorAll('[aria-label],[title]')]).filter(node=>visible(node)&&/^select model$/i.test(node.getAttribute('aria-label')||node.getAttribute('title')||''));
-       if(explicit.length)matches=[...new Set(explicit.map(actionable))];
-       if(!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&names(node).some(name=>/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name)));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
-      }
-      if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+requested+' ('+matches.length+')');
-      await activate(matches[0]);
-      if(/^(select model|older models)$/i.test(requested)&&!hasChoices()){matches[0].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));matches[0].dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));await pause(350);}
-      if(!/^(select model|older models)$/i.test(requested))await ensureOpen();
-     }
-    }
-    const showChoices=opening||message.action==='choose'&&/^(select model|older models)$/i.test(requested);
-    const choices=showChoices?[...new Set(items().map(itemName).filter(name=>!/^select model$/i.test(name)))]:[];
-    const diagnostic=!showChoices||choices.length?[]:[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
-    respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState()||openedEffort,error:!showChoices||choices.length?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
-   })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;
+   void operatePicker(message).then(result=>respond({accepted:true,items:[],...result}),error=>respond({accepted:false,error:error.message,items:[]}));return true;
   }
   if(message?.type==='omnium-start-voice'){
    void (async()=>{
@@ -3364,7 +3461,7 @@
     }catch{}
    }
    if(message.type==='omnium-native-stop'&&busy&&!nativeStop()){respond({accepted:false,busy,error:'The native Stop control could not be uniquely identified.'});return;}
-   const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle(),usage:nativeUsage()});return;
+   const stillBusy=generating();respond({accepted:true,busy:stillBusy,idle:!stillBusy&&composerIdle(),usage:nativeUsage(),picker:pickerSnapshot()});return;
   }
   if(message?.type==='omnium-manual-stop'){
    const job=active;

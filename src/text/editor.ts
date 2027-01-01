@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
+import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChange} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
@@ -331,9 +331,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
-    builderPicker.hidden=!builderLinked;if(!builderLinked){pickerPending=false;builderPicker.textContent='Model';builderEffortLabel.hidden=true;}
+    builderPicker.hidden=!builderLinked;if(!builderLinked){pickerQueue.reset();lastPickerSummary='';builderPicker.textContent='Model';confirmedPower=undefined;builderPicker.removeAttribute('aria-busy');builderEffortLabel.hidden=true;}
     if(!builderLinked||!isBuilder()||busy)builderDropdown.close();
-    builderPicker.disabled=busy||!builderLinked||pickerPending;builderEffort.disabled=busy||pickerPending;builderChoices.disabled=busy;builderDropdown.sync();
+    builderPicker.disabled=busy||!builderLinked;builderEffort.disabled=busy||!builderLinked;builderChoices.disabled=busy;builderDropdown.sync();
     if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
     readAloud.hidden=isBuilder();readAloud.disabled=busy||nativeBusy||!builderLinked;
     editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.getAttribute('aria-label')==='Branch chat'));
@@ -492,18 +492,34 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderPicker=makeButton('Model');builderPicker.title='Open native Builder model picker';
   const builderChoices=document.createElement('select');builderChoices.setAttribute('aria-label','Builder model menu');
   const builderChoiceRoot=document.createElement('span');builderChoiceRoot.append(builderChoices);builderChoiceRoot.style.display='contents';
-  const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices,builderPicker);
-  let pickerPending=false;
-  function requestPicker(action:'open'|'effort'|'choose',label?:string){
-    if(pickerPending)return;
-    if(!requestBuilderPicker(action,label,builderDocumentId)){feedback('Link Builder first.');return;}
-    pickerPending=true;
-    builderPicker.disabled=builderEffort.disabled=true;
-  }
+  Object.assign(builderPicker.style,{flex:'0 0 11ch',width:'11ch',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});
+  const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices,builderPicker,{preferAbove:true});
+  const pickerQueue=builderPickerQueue(({action,label})=>{
+    builderPicker.setAttribute('aria-busy','true');
+    return requestBuilderPicker(action,label,builderDocumentId);
+  },()=>{builderPicker.removeAttribute('aria-busy');feedback('Link Builder first.');restorePower();});
+  const requestPicker=pickerQueue.request;
   const builderEffort=document.createElement('input');builderEffort.type='button';builderEffort.setAttribute('aria-label','Builder reasoning effort');
   const builderEffortLabel=document.createElement('label');builderEffortLabel.className='scene-slider scene-value-box';builderEffortLabel.hidden=true;builderEffortLabel.append(builderEffort);
+  builderEffortLabel.style.flex='0 0 11ch';
   let builderPower={min:1,max:5,value:1,label:''};
-  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{requestPicker('effort',String(Math.round(n)));}});
+  let lastPickerSummary='';
+  let confirmedPower:typeof builderPower|undefined;
+  function applyPickerState(state:BuilderPickerState){
+    if(state.current&&state.current!==builderPicker.textContent){
+      confirmedPower=undefined;
+      builderPicker.textContent=state.current;builderPicker.title='Builder model · '+state.current;
+    }
+    if(state.effort)confirmedPower=state.effort;
+    if(!pickerQueue.changingEffort)restorePower();
+  }
+  function restorePower(){
+    builderEffortLabel.hidden=!confirmedPower;
+    if(confirmedPower){builderPower=confirmedPower;builderEffort.title=builderPower.label;builderPowerControl.sync();}
+  }
+  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{const value=Math.round(n);
+    builderPower={...builderPower,value,label:value===confirmedPower?.value?confirmedPower.label:String(value)};
+    requestPicker('effort',String(value));queueMicrotask(()=>builderPowerControl.sync());}});
   builderPicker.onclick=()=>{if(builderPicker.getAttribute('aria-expanded')==='true')builderDropdown.close();else requestPicker('open');};
   builderChoices.onchange=()=>{if(builderChoices.value)requestPicker('choose',builderChoices.value);};
   const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud(builderDocumentId))feedback('Link Builder to ChatGPT first.');};
@@ -1328,6 +1344,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function handleBuilderEvent(event:BuilderSyncEvent,announce=false){
     if(event.type==='native-state'){
+      if(builderLinked&&!pickerQueue.busy&&event.picker){
+        const {current,effortLabel,effort}=event.picker;
+        const changed=current&&current!==builderPicker.textContent;
+        applyPickerState(event.picker);
+        const summary=current+' '+effortLabel;
+        if(!effort&&summary!==lastPickerSummary&&(changed||effortLabel&&effortLabel!==confirmedPower?.label))requestPicker('read');
+        lastPickerSummary=summary;
+      }
       const usage=event.usage;
       const label=usage&&builderLinked?'5-hour · '+usage.fiveHour+'% left; Weekly · '+usage.weekly+'% left':'';
       if(builderUsage.title!==label){
@@ -1346,17 +1370,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       onNativeState(event.busy,event.message,event.idle);return;
     }
     if(event.type==='picker-result'){
-      pickerPending=false;
-      if(event.message)feedback(event.message);
-      if(event.current)builderPicker.textContent=event.current;
+      const completed=pickerQueue.complete();
+      if(!completed||!builderLinked)return;
+      if(!pickerQueue.busy)builderPicker.removeAttribute('aria-busy');
+      if(event.message&&completed.action!=='read')feedback(event.message);
+      applyPickerState(event);
       updateControls();
-      if(event.items.length&&builderLinked&&isBuilder()&&!chatPanel.hidden&&!builderPicker.disabled){
+      if(event.items.length&&!pickerQueue.busy&&isBuilder()&&!chatPanel.hidden&&!builderPicker.disabled){
         const placeholder=new Option('Choose model','',true,true);placeholder.hidden=true;
         builderChoices.replaceChildren(placeholder,...event.items.map(item=>new Option(item,item)));
         builderDropdown.sync();builderDropdown.open();
       }
-      if(event.effort){builderEffortLabel.hidden=false;}
-      if(event.effort){builderPower={...event.effort,label:event.effort.label.replace(/^usage\s+/i,'')};builderEffort.title=builderPower.label;builderPowerControl.sync();}
       return;
     }
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
@@ -1384,7 +1408,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       }
       if(event.type==='pending'){branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(announce&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');return;}
+      if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(announce&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
       if(event.type==='outbound-progress'){recordBuilderDiagnostic(event.message);return;}
       if(event.type==='outbound-activity-clear'){clearBuilderActivity();recordBuilderDiagnostic('APP native activity cleared');return;}

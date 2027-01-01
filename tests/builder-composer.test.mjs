@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {builderPickerQueue} from '../src/text/webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation} from '../src/text/builderResponseActions.ts';
 
 test('sent filenames survive history sync without changing the action prompt',()=>{
@@ -16,16 +17,22 @@ test('sent filenames survive history sync without changing the action prompt',()
  assert.deepEqual(builderHistoryReconciliation(source,[{prompt,response:'reply'}]).changes,[]);
 });
 
-for(const nested of [true,false])test('one open request reaches '+(nested?'nested':'direct')+' model options',async()=>{
+function pickerRequest(document,pause=async()=>{}){
  const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
  const block=source.slice(source.indexOf("  if(message?.type==='omnium-model-picker')"),source.indexOf("  if(message?.type==='omnium-start-voice')"));
+ const helpers=source.slice(source.indexOf(' function nativePicker(){'),source.indexOf(' const receive=(message,sender,respond)=>'));
+ class InputEvent{constructor(type,props){this.type=type;Object.assign(this,props);}}
+ return runInNewContext(helpers+'\n(message,respond)=>{'+block+'}',{document,normalized:s=>String(s??'').trim().replace(/\s+/g,' '),one:a=>a.length===1?a[0]:undefined,visible:()=>true,generating:()=>false,pause,PointerEvent:InputEvent,KeyboardEvent:InputEvent});
+}
+
+for(const nested of [true,false])test('one open request reaches '+(nested?'nested':'direct')+' model options',async()=>{
  let menus=[],clicks=0;
- const button=(name,action)=>({innerText:name,textContent:name,getAttribute:key=>key==='aria-label'?name:null,closest(){return this;},contains:()=>false,dispatchEvent(){},click(){clicks++;action();}});
+ const button=(name,action)=>({innerText:name,textContent:name,getAttribute:key=>key==='aria-label'?name:null,closest(selector){return selector.includes('listbox')?menus[0]:null;},contains:()=>false,dispatchEvent(){},click(){clicks++;action();}});
  const menu=(...nodes)=>({innerText:nodes.map(n=>n.innerText).join(' '),querySelectorAll:s=>s.includes('slider')?[]:nodes});
  const choices=()=>{menus=[menu(button('GPT-6',()=>{}),button('GPT-5',()=>{}))];};
  const trigger=button('Select effort',()=>{if(nested)menus=[menu(button('Select model',choices))];else choices();});
  const document={querySelectorAll:s=>s.includes('listbox')?menus:[trigger]};
- const request=runInNewContext('(message,respond)=>{'+block+'}',{document,normalized:s=>s.trim(),visible:()=>true,pause:async()=>{},PointerEvent:class{}});
+ const request=pickerRequest(document);
  const open=()=>new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
  for(let i=0;i<2;i++){
   const result=await open();
@@ -33,4 +40,49 @@ for(const nested of [true,false])test('one open request reaches '+(nested?'neste
   assert.deepEqual([...result.items],['GPT-6','GPT-5']);
   assert.equal(clicks,nested?2:1);
  }
+});
+
+test('Sol effort summary never becomes a model list, including during delayed native transitions',async()=>{
+ let menu,transition,level=2,model='6.1 Sol',changes=0;
+ const row=(name,action,attrs={})=>({innerText:name,textContent:name,getAttribute:key=>attrs[key]??null,closest:selector=>selector.includes('listbox')?menu:null,contains:()=>false,dispatchEvent(){},click:action});
+ const list=()=>{menu={innerText:'Select model',querySelectorAll:s=>s.includes('slider')?[]:[row('GPT-6.3 Astra',()=>{model='6.3 Astra';summary();}),row('GPT-6.2 Sol'),row('Older models')]};};
+ function summary(){
+  const effort=['','Instant','Medium','Extra High'][level];
+  const instructions=effort+' '+effort+', '+level+' of 3. Use Left and Right arrow keys to adjust power';
+  const header=row(model+' '+effort,()=>{transition=list;},{'aria-label':'Select model'});
+  const slider={...row(instructions),matches:()=>false,focus(){},dispatchEvent(e){
+   if(e.type==='keydown'){changes++;level+=e.key==='ArrowRight'?1:-1;summary();}
+  }};
+  menu={innerText:model+' '+instructions,contains:()=>false,dispatchEvent:e=>{if(e.key==='Escape')menu=undefined;},
+   querySelectorAll:s=>s.includes('slider')?[slider]:[header,row(model),slider]};
+ }
+ const trigger=row('6.1 Sol Medium',summary,{'aria-label':'Select effort'});
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?menu?[menu]:[]:[trigger]},async ms=>{if(ms===25&&transition){transition();transition=undefined;}});
+ const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
+ const initial=await send('read');
+ assert.equal(initial.current,'6.1 Sol');assert.equal(initial.effort.label,'Medium');assert.equal(menu,undefined);
+ const opened=await send('open');
+ assert.deepEqual([...opened.items],['GPT-6.3 Astra','GPT-6.2 Sol','Older models']);assert.equal(opened.effort.label,'Medium');
+ const selected=await send('choose','GPT-6.3 Astra');
+ assert.equal(selected.current,'6.3 Astra');
+ assert.equal((await send('effort','1')).effort.label,'Instant');
+ assert.equal((await send('effort','3')).effort.label,'Extra High');
+ assert.equal(changes,3);
+});
+
+test('rapid effort changes keep the latest target, serialize opens and recover on disconnect',()=>{
+ const sent=[];
+ let linked=true,errors=0;
+ const queue=builderPickerQueue(({action,label})=>{sent.push(label??action);return linked;},()=>errors++);
+ queue.request('read');queue.request('open');queue.request('open');
+ assert.deepEqual(sent,['read']);
+ queue.complete();queue.complete();
+ for(const target of ['1','2','3','4'])queue.request('effort',target);
+ assert.deepEqual(sent,['read','open','1']);
+ queue.complete();assert.equal(queue.changingEffort,true);
+ assert.deepEqual(sent,['read','open','1','4']);
+ queue.complete();assert.equal(queue.busy,false);
+ linked=false;queue.request('open');assert.equal(errors,1);assert.equal(queue.busy,false);
+ linked=true;queue.request('open');assert.equal(queue.busy,true);
+ queue.reset();assert.equal(queue.complete(),undefined);
 });

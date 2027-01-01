@@ -33,7 +33,7 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{preferAbove?:boolean;embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
   const id = `omnium-dropdown-${++nextMenu}`;
   const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
@@ -177,7 +177,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
     const size = menu.getBoundingClientRect();
     const point = popupBelowButton(bounds, size, [], gap);
     const x = Math.max(margin, Math.min(point.x - size.width / 2, innerWidth - size.width - margin));
-    const y = size.height > below && above > below ? bounds.top - size.height - gap : point.y - size.height / 2;
+    const y = (options?.preferAbove && size.height <= above || size.height > below && above > below) ? bounds.top - size.height - gap : point.y - size.height / 2;
     menu.style.left = `${x / zoom}px`;
     menu.style.top = `${Math.max(margin, y) / zoom}px`;
   }
