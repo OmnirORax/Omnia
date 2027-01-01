@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v31';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v32';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3087,17 +3087,26 @@
     const findTriggers=()=>{const exact=[...document.querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^select effort$/i.test(node.getAttribute('aria-label')||label(node)));if(exact.length)return exact;const box=composer(),region=box?.closest(composerRegion)||box?.closest('form');return [...(region||document).querySelectorAll('button,[role="button"]')].filter(node=>visible(node)&&/^(instant|thinking|light|medium|high|extra high|pro|auto|default|gpt[- ]|[0-9]+\.[0-9]+ (sol|astra|terra|luna))/i.test(label(node)));};
     const candidates=findTriggers(),trigger=candidates.length===1?candidates[0]:undefined;
     const names=node=>[normalized(node.getAttribute('aria-label')||''),normalized(node.textContent||''),label(node)].filter(Boolean);
-    const validName=name=>/^(select model|older models|default)$/i.test(name)||/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(name);
+    const modelName=name=>/^GPT-[\w.]+(?: [\w.]+){0,4}$/i.test(name)||/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name);
+    const validName=name=>/^(select model|older models|default)$/i.test(name)||modelName(name);
     const itemName=node=>names(node).find(validName)||'';
-    const items=()=>[...document.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')].filter(node=>visible(node)&&node!==trigger&&itemName(node)).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&itemName(other)===itemName(node)));
+    const items=()=>menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&node!==trigger&&itemName(node)).filter((node,_,all)=>!all.some(other=>other!==node&&node.contains(other)&&itemName(other)===itemName(node)));
     const actionable=node=>node.closest('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="option"],[aria-haspopup],[tabindex]')||node;
     const activate=async node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1,isPrimary:true}));await pause(100);if(node.getAttribute('data-state')!=='open'&&node.getAttribute('aria-expanded')!=='true')node.click();await pause(180);};
     const power=/(\w+(?: \w+)?),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
-    const menus=()=>[...document.querySelectorAll('[role="menu"]')].filter(visible);
-    const sliders=()=>{const standard=[...document.querySelectorAll('[role="slider"],input[type="range"]')].filter(visible);if(standard.length)return standard;const nodes=menus().flatMap(menu=>[...menu.querySelectorAll('*')]).filter(node=>visible(node)&&power.test(label(node)));return [...new Set(nodes.filter(node=>!nodes.some(other=>other!==node&&node.contains(other))).map(node=>node.closest('[tabindex],button,[role="slider"]')||node))];};
+    const menus=()=>[...document.querySelectorAll('[role="menu"],[role="listbox"]')].filter(visible);
+    const sliders=()=>{const standard=menus().flatMap(menu=>[...menu.querySelectorAll('[role="slider"],input[type="range"]')]).filter(visible);if(standard.length)return standard;const nodes=menus().flatMap(menu=>[...menu.querySelectorAll('*')]).filter(node=>visible(node)&&power.test(label(node)));return [...new Set(nodes.filter(node=>!nodes.some(other=>other!==node&&node.contains(other))).map(node=>node.closest('[tabindex],button,[role="slider"]')||node))];};
     const effortTargets=()=>{const nodes=sliders();return [...new Set(nodes.flatMap(node=>{const out=[node];for(let parent=node.parentElement,i=0;parent&&i<4&&!parent.matches('[role="menu"]');parent=parent.parentElement,i++){out.push(parent);out.push(...[...parent.querySelectorAll('[tabindex],button,[role="slider"],input')].filter(visible));}return out;}))].filter(visible);};
     const effortState=()=>{const match=menus().map(label).join(' ').match(power);if(match)return {min:1,max:Number(match[3]),value:Number(match[2]),label:match[1]};const nodes=sliders();if(nodes.length!==1)return undefined;const node=nodes[0],min=Number(node.getAttribute('aria-valuemin')??node.getAttribute('min')??0),max=Number(node.getAttribute('aria-valuemax')??node.getAttribute('max')??4),value=Number(node.getAttribute('aria-valuenow')??node.value);return Number.isFinite(value)&&max>min?{min,max,value,label:node.getAttribute('aria-valuetext')||String(value)}:undefined;};
-    const ensureOpen=async()=>{if(menus().some(node=>/adjust power|Select model/i.test(label(node))))return;const found=findTriggers();if(found.length!==1)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(found.map(label)));await activate(found[0]);};
+    const hasChoices=()=>{
+     const labels=new Set(items().map(itemName));
+     return [...labels].some(name=>/^older models$/i.test(name))||[...labels].filter(modelName).length>1||
+      !menus().some(menu=>/adjust power|select model/i.test(label(menu)))&&[...labels].some(modelName);
+    };
+    const opening=message.action==='open';
+    const requested=opening?'Select model':message.label;
+    const ensureOpen=async()=>{if(hasChoices()||menus().some(node=>/adjust power|Select model/i.test(label(node))))return;const found=findTriggers();if(found.length!==1)throw Error('Model picker trigger ambiguous or missing: '+JSON.stringify(found.map(label)));await activate(found[0]);};
+    let openedEffort;
     if(message.action==='effort'){
      await ensureOpen();
      const target=Number(message.label);let state=effortState();
@@ -3113,27 +3122,28 @@
       }
       let next;
       for(let attempt=0;attempt<15;attempt++){await pause(150);await ensureOpen();next=effortState();if(next&&next.value!==state.value)break;}
-      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[...new Set(items().map(itemName))],effort:next||state,error:'Native effort change not confirmed; targets: '+JSON.stringify(nodes.map(node=>({tag:node.tagName,role:node.getAttribute('role'),tab:node.getAttribute('tabindex'),label:node.getAttribute('aria-label'),class:typeof node.className==='string'?node.className.slice(0,120):''})))});return;}state=next;
+      if(!next||next.value===state.value){respond({accepted:false,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0],items:[],effort:next||state,error:'Native effort change not confirmed; targets: '+JSON.stringify(nodes.map(node=>({tag:node.tagName,role:node.getAttribute('role'),tab:node.getAttribute('tabindex'),label:node.getAttribute('aria-label'),class:typeof node.className==='string'?node.className.slice(0,120):''})))});return;}state=next;
      }
-    }else if(message.action==='open'){
-     await ensureOpen();
     }else{
-     if(message.label==='Select model')await ensureOpen();
-     let matches=[...new Set(items().filter(node=>itemName(node)===message.label).map(actionable))];
-     if(message.label==='Select model'){
-      const explicit=menus().flatMap(menu=>[...menu.querySelectorAll('[aria-label],[title]')]).filter(node=>visible(node)&&/^select model$/i.test(node.getAttribute('aria-label')||node.getAttribute('title')||''));
-      if(explicit.length)matches=[...new Set(explicit.map(actionable))];
-      if(!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&names(node).some(name=>/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name)));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
+     if(opening)await ensureOpen();
+     if(opening)openedEffort=effortState();
+     if(!opening||!hasChoices()){
+      let matches=[...new Set(items().filter(node=>itemName(node)===requested).map(actionable))];
+      if(requested==='Select model'){
+       const explicit=menus().flatMap(menu=>[...menu.querySelectorAll('[aria-label],[title]')]).filter(node=>visible(node)&&/^select model$/i.test(node.getAttribute('aria-label')||node.getAttribute('title')||''));
+       if(explicit.length)matches=[...new Set(explicit.map(actionable))];
+       if(!matches.length){const headers=menus().flatMap(menu=>[...menu.querySelectorAll('button,[role="button"],[aria-haspopup],[tabindex],div,span')]).filter(node=>visible(node)&&names(node).some(name=>/^\d+\.\d+ (Sol|Astra|Terra|Luna)(?: (Instant|Light|Medium|High|Extra High|Pro|Thinking))?$/i.test(name)));matches=[...new Set(headers.map(actionable))].filter(node=>!headers.some(other=>other!==node&&node.contains(other)&&actionable(other)!==node));}
+      }
+      if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+requested+' ('+matches.length+')');
+      await activate(matches[0]);
+      if(/^(select model|older models)$/i.test(requested)&&!hasChoices()){matches[0].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));matches[0].dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));await pause(350);}
+      if(!/^(select model|older models)$/i.test(requested))await ensureOpen();
      }
-     if(matches.length!==1)throw Error('Model menu item unavailable or ambiguous: '+message.label+' ('+matches.length+')');
-     await activate(matches[0]);
-     if(/^(select model|older models)$/i.test(message.label)&&!items().some(node=>/^GPT-/i.test(itemName(node)))){matches[0].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));matches[0].dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));await pause(350);}
-     if(!/^(select model|older models)$/i.test(message.label))await ensureOpen();
     }
-    const choices=[...new Set(items().map(itemName))];
-    if(effortState()&&!choices.includes('Select model'))choices.unshift('Select model');
-    const diagnostic=[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
-    respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState(),error:choices.length||effortState()?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
+    const showChoices=opening||message.action==='choose'&&/^(select model|older models)$/i.test(requested);
+    const choices=showChoices?[...new Set(items().map(itemName).filter(name=>!/^select model$/i.test(name)))]:[];
+    const diagnostic=!showChoices||choices.length?[]:[...document.querySelectorAll('[role="dialog"],[role="menu"],[data-state="open"], [role="slider"],input[type="range"]')].filter(visible).map(node=>({tag:node.tagName,role:node.getAttribute('role'),text:label(node).slice(0,250)})).slice(0,12);
+    respond({accepted:true,current:menus().map(label).join(' ').match(/\b\d+\.\d+ (?:Sol|Astra|Terra|Luna)(?: (?:Instant|Light|Medium|High|Extra High|Pro|Thinking))?/i)?.[0]||undefined,items:choices,effort:effortState()||openedEffort,error:!showChoices||choices.length?undefined:'Native picker opened; controls: '+JSON.stringify(diagnostic)+''});
    })().catch(error=>respond({accepted:false,error:error.message,items:[]}));return true;
   }
   if(message?.type==='omnium-start-voice'){

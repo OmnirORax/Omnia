@@ -3,7 +3,7 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {sendBuilder,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,requestBuilderPicker,readBuilderAloud,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type ActivityTreeNode} from './webBuilder.ts';
-import {builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
+import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChange} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
@@ -177,10 +177,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
 
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const builderAvailable=!builderButton.hidden;
-  let aiMode:'builder'|'actor'='actor';
-  try{if(builderAvailable&&(sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))==='builder'||(!sessionStorage.getItem('omnium.ai-mode:'+JSON.stringify(origin))&&sessionStorage.getItem('omnium.builder-link.1:'+JSON.stringify(origin))==='1')))aiMode='builder';}catch{}
+  const defaultMode=builderAvailable?'builder':'actor';
+  let aiMode:'builder'|'actor'=defaultMode;
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
-  const modeButton=makeButton('Actor');
+  const modeButton=makeButton(builderAvailable?'Builder':'Actor');
   const messageCollapseToggle=makeButton('');
   messageCollapseToggle.title='Collapse or expand every You and Builder message. Shortcut: Ctrl+Alt+2';
   messageCollapseToggle.setAttribute('aria-pressed','false');
@@ -331,7 +331,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     workspaceToolsButton.disabled=busy;setIcon(workspaceToolsButton,'Workspace tools','Workspace tools '+(workspaceToolsEnabled?'on':'off'));workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;setIcon(reasoningSummaryButton,'Reasoning summary','Reasoning summary '+(reasoningSummaryEnabled?'on':'off'));reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
-    builderPicker.hidden=!builderLinked;builderPicker.disabled=busy||!builderLinked;if(!builderLinked){builderChoiceRoot.hidden=true;builderEffortLabel.hidden=true;}builderEffort.disabled=busy;builderChoices.disabled=busy;builderDropdown.sync();
+    builderPicker.hidden=!builderLinked;if(!builderLinked){pickerPending=false;builderPicker.textContent='Model';builderEffortLabel.hidden=true;}
+    if(!builderLinked||!isBuilder()||busy)builderDropdown.close();
+    builderPicker.disabled=busy||!builderLinked||pickerPending;builderEffort.disabled=busy||pickerPending;builderChoices.disabled=busy;builderDropdown.sync();
     if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
     readAloud.hidden=isBuilder();readAloud.disabled=busy||nativeBusy||!builderLinked;
     editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.getAttribute('aria-label')==='Branch chat'));
@@ -489,14 +491,21 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const builderUsage=document.createElement('span');builderUsage.className='document-chat-usage';builderUsage.hidden=true;builderUsage.style.whiteSpace='nowrap';builderUsage.style.display='inline-flex';builderUsage.style.alignItems='center';builderUsage.style.gap='4px';
   const builderPicker=makeButton('Model');builderPicker.title='Open native Builder model picker';
   const builderChoices=document.createElement('select');builderChoices.setAttribute('aria-label','Builder model menu');
-  const builderChoiceRoot=document.createElement('span');builderChoiceRoot.append(builderChoices);builderChoiceRoot.hidden=true;
-  const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices);
+  const builderChoiceRoot=document.createElement('span');builderChoiceRoot.append(builderChoices);builderChoiceRoot.style.display='contents';
+  const builderDropdown=bindDropdown(builderChoiceRoot,builderChoices,builderPicker);
+  let pickerPending=false;
+  function requestPicker(action:'open'|'effort'|'choose',label?:string){
+    if(pickerPending)return;
+    if(!requestBuilderPicker(action,label,builderDocumentId)){feedback('Link Builder first.');return;}
+    pickerPending=true;
+    builderPicker.disabled=builderEffort.disabled=true;
+  }
   const builderEffort=document.createElement('input');builderEffort.type='button';builderEffort.setAttribute('aria-label','Builder reasoning effort');
   const builderEffortLabel=document.createElement('label');builderEffortLabel.className='scene-slider scene-value-box';builderEffortLabel.hidden=true;builderEffortLabel.append(builderEffort);
   let builderPower={min:1,max:5,value:1,label:''};
-  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{requestBuilderPicker('effort',String(Math.round(n)),builderDocumentId);}});
-  builderPicker.onclick=()=>{if(!requestBuilderPicker(builderEffortLabel.hidden?'open':'choose',builderEffortLabel.hidden?undefined:'Select model',builderDocumentId))feedback('Link Builder first.');};
-  builderChoices.onchange=()=>{if(builderChoices.value)requestBuilderPicker('choose',builderChoices.value,builderDocumentId);};
+  const builderPowerControl=bindOperationValueControl(builderEffort,{label:'Builder reasoning effort',min:()=>builderPower.min,max:()=>builderPower.max,step:1,integer:true,range:builderEffortLabel,read:()=>builderPower.value,format:n=>n===builderPower.value?builderPower.label||String(n):String(n),feedback,loadDial:()=>import('../ui/operationMathDial.tsx'),preview:()=>{},commit:n=>{requestPicker('effort',String(Math.round(n)));}});
+  builderPicker.onclick=()=>{if(builderPicker.getAttribute('aria-expanded')==='true')builderDropdown.close();else requestPicker('open');};
+  builderChoices.onchange=()=>{if(builderChoices.value)requestPicker('choose',builderChoices.value);};
   const readAloud=makeButton('Read aloud');setIcon(readAloud,'Read aloud');readAloud.onclick=()=>{if(!readBuilderAloud(builderDocumentId))feedback('Link Builder to ChatGPT first.');};
   const regenerate=makeButton('Regenerate');setIcon(regenerate,'Regenerate');
   function visibleMessages(source:string){
@@ -928,7 +937,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open){
+  function showChat(open:boolean){if(open&&managedDelta)return;
+    if(open&&chatPanel.hidden&&!chatting&&!voiceActive&&!voicePending&&aiMode!==defaultMode){aiMode=defaultMode;updateControls();}
+    if(!open)builderDropdown.close();
+    chatPanel.hidden=!open;builderDiagnostics.hidden=!open;if(open){
     if(!draftEditor){
       draftPalettePaint=createDocumentPalettePaint(draftHost,true);
       draftEditor=new EditorView({parent:draftHost,state:createDraftState()});
@@ -1003,7 +1015,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(const mode of ['actor','builder'] as const)for(const item of modeCapabilities[mode])item.style.display=mode===aiMode?(modeDisplays.get(item)??''):'none';
     for(const tab of categoryTabs){const applicable=[...tab.body.children].some(item=>!modeCapabilities[isBuilder()?'actor':'builder'].includes(item as HTMLElement));tab.heading.hidden=!applicable;if(!applicable){tab.body.hidden=true;tab.heading.setAttribute('aria-expanded','false');}}
   }
-  modeButton.onclick=()=>{if(modeButton.disabled)return;aiMode=isBuilder()?'actor':'builder';try{sessionStorage.setItem('omnium.ai-mode:'+JSON.stringify(origin),aiMode);}catch{}updateControls();};
+  modeButton.onclick=()=>{if(modeButton.disabled)return;aiMode=isBuilder()?'actor':'builder';updateControls();};
   let builderActivity:({type:'activity';activityId:string;label:string;expanded:boolean;toggleable:boolean;source:'manual'|'outbound'})|undefined;
   function toggleBuilderProgress(){
     const activity=builderActivity;
@@ -1334,10 +1346,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       onNativeState(event.busy,event.message,event.idle);return;
     }
     if(event.type==='picker-result'){
+      pickerPending=false;
       if(event.message)feedback(event.message);
-      if(event.current)builderPicker.textContent=event.current;else builderPicker.textContent='Model';
-      builderChoices.replaceChildren(new Option('Choose model',''),...event.items.map(item=>new Option(item,item)));
-      builderChoiceRoot.hidden=!event.items.length;builderDropdown.sync();
+      if(event.current)builderPicker.textContent=event.current;
+      updateControls();
+      if(event.items.length&&builderLinked&&isBuilder()&&!chatPanel.hidden&&!builderPicker.disabled){
+        const placeholder=new Option('Choose model','',true,true);placeholder.hidden=true;
+        builderChoices.replaceChildren(placeholder,...event.items.map(item=>new Option(item,item)));
+        builderDropdown.sync();builderDropdown.open();
+      }
       if(event.effort){builderEffortLabel.hidden=false;}
       if(event.effort){builderPower={...event.effort,label:event.effort.label.replace(/^usage\s+/i,'')};builderEffort.title=builderPower.label;builderPowerControl.sync();}
       return;
@@ -1499,7 +1516,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const draft=draftText(),prompt=draft.trim();
     if(!editor||chatting||nativeBusy||loading||creatingBuilderTab||builderNewTabPending||(!prompt&&!attachments.length)||builderButton.hidden)return;
     if(prompt.includes('\ufffc')){feedback('Builder requires plain text.');return;}
-    const transcript=builderTranscript(editor,prompt||attachments.map(file=>'[Attachment: '+file.name+']').join('\n'),setBuilderDisclosure);lastBuilderTranscript=transcript;
+    const transcript=builderTranscript(editor,builderSentText(prompt,attachments),setBuilderDisclosure);lastBuilderTranscript=transcript;
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});

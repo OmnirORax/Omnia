@@ -1,5 +1,18 @@
 import {parseResponseWidget} from './responseWidgets.ts';
 
+// Keep upload bytes out of the document. The display suffix is local to
+// Omnium and must never become part of a remote action or history key.
+export function builderSentText(prompt:string,files:readonly {name:string}[]){
+ const labels=files.map(file=>'[Attachment: '+file.name.replace(/[\r\n\u2028\u2029]/g,' ')+']').join('\n');
+ return [prompt,labels].filter(Boolean).join('\n\n');
+}
+function remotePrompt(display:string){
+ const split=display.lastIndexOf('\n\n');
+ if(split<=0)return display;
+ const lines=display.slice(split+2).split('\n');
+ return lines.every(line=>line.startsWith('[Attachment: ')&&line.endsWith(']'))?display.slice(0,split):display;
+}
+
 /** Existing document role delimiters define the response's exact editable range. */
 export function builderResponseRanges(source:string){
  if(!source.includes('**Builder**'))return [];
@@ -19,7 +32,7 @@ export function builderResponseRanges(source:string){
   const previous=markers[index-1];
   if(marker[1]!=='Builder'||previous?.[1]!=='You')return [];
   const from=marker.index!,start=from+marker[0].length,end=markers[index+1]?.index??source.length;
-  const raw=source.slice(start,end),response=raw.trim(),prompt=source.slice(previous.index!+previous[0].length,from).trim();
+  const raw=source.slice(start,end),response=raw.trim(),prompt=remotePrompt(source.slice(previous.index!+previous[0].length,from).trim());
   if(!prompt||!response)return [];
   const to=start+raw.trimEnd().length;
   return [{from,to,promptFrom:previous.index!,prompt,response}];
