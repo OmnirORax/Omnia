@@ -1949,7 +1949,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax,documentUnderline],addKeymap:false}),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
     syntaxHighlighting(HighlightStyle.define([
-      { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
+      { tag:tags.strong,fontSize:'calc(1em + var(--document-bold-offset, 0px))',fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
       { tag:tags.heading1,fontSize:'1.7em',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading2,fontSize:'1.5em',fontWeight:'var(--document-run-bold-weight, bold)' },
       { tag:tags.heading3,fontSize:'1.3em',fontWeight:'var(--document-run-bold-weight, bold)' }, { tag:tags.heading4,fontSize:'1.15em',fontWeight:'var(--document-run-bold-weight, bold)' },
@@ -2086,6 +2086,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       surface.style.setProperty('--document-math-color',nativeMathColor);
       surface.style.setProperty('--document-math-shadow',nativeMathShadow);
       const singleFace=!!paint.font&&isImportedFont(paint.font);
+      surface.style.setProperty('--document-bold-offset',`${paint.boldSizeOffset??0}px`);
       surface.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
       const stroke=documentBoldStroke(paint.embolden,singleFace);
       surface.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
@@ -2104,7 +2105,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!plugin)return;
     painter.render(paint);
     const palette=paint.palette??paint.fieldPalette??(painter.enabled?paint.inactiveFieldPalette:undefined);
-    const typography=JSON.stringify([paint.font,documentFontPixels(paint,fontSizeOffset),paint.embolden]);
+    const typography=JSON.stringify([paint.font,documentFontPixels(paint,fontSizeOffset),paint.embolden,paint.boldSizeOffset??0]);
     const effects=[];
     if(!!palette!==!!plugin.palette)effects.push(setDocumentPalette.of(palette));
     if(typography!==plugin.typography){effects.push(setDocumentInkTypography.of(typography));target.requestMeasure();}

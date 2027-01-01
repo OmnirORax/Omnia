@@ -307,7 +307,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   }
   function fonts() {
     clear();
-    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','color'],true);
+    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','boldSizeOffset','color'],true);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
     const correction=field({key:'document.autocorrect',label:'Autocorrect',kind:'toggle'},autocorrectEnabled(),true);
     correction.row.title='Correct common English typos as you type in documents.';
