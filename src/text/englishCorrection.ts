@@ -1,21 +1,10 @@
-// SCOWL frequency tiers. See public/wordlist-english-license.txt.
-import frequent from 'wordlist-english/english-words-10.json' with {type:'json'};
-import common from 'wordlist-english/english-words-20.json' with {type:'json'};
-import other from 'wordlist-english/english-words-35.json' with {type:'json'};
-import neutral40 from 'wordlist-english/english-words-40.json' with {type:'json'};
-import us10 from 'wordlist-english/american-words-10.json' with {type:'json'};
-import us20 from 'wordlist-english/american-words-20.json' with {type:'json'};
-import us35 from 'wordlist-english/american-words-35.json' with {type:'json'};
-import us40 from 'wordlist-english/american-words-40.json' with {type:'json'};
-import uk10 from 'wordlist-english/british-words-10.json' with {type:'json'};
-import uk20 from 'wordlist-english/british-words-20.json' with {type:'json'};
-import uk35 from 'wordlist-english/british-words-35.json' with {type:'json'};
-import uk40 from 'wordlist-english/british-words-40.json' with {type:'json'};
+// SCOWL via wordlist-english 1.2.1. See public/wordlist-english-license.txt.
+// English tiers 10/20 suggest corrections, 35/40 and US/UK 10–40 protect valid spellings.
+import vocabulary from './englishWords.json' with {type:'json'};
 
+const {frequent,common,recognized}=vocabulary;
 const words=new Map<string,number>();
-// Protect less frequent words and regional spellings without suggesting them.
-for(const list of [other,neutral40,us10,us20,us35,us40,uk10,uk20,uk35,uk40])
-  for(const word of list)words.set(word,0);
+for(const word of recognized)words.set(word,0);
 for(const word of common)words.set(word,1);
 for(const word of [...frequent,'autocorrect','autocorrected','autocorrecting','bolded','unbold','underline','underlined'])words.set(word,2);
 const alphabet='abcdefghijklmnopqrstuvwxyz';
