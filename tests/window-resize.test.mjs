@@ -165,7 +165,7 @@ function withResizePanels(run){
  class Element{closest(){return null;}}
  const listeners=new Map(),records=[],cleanup=[];
  const event={target:new Element(),button:0,buttons:0,clientX:285,clientY:195,preventDefault(){},stopImmediatePropagation(){}};
- const fire=(type,props)=>{for(const fn of listeners.get(type)??[])fn({...event,...props});};
+ const fire=(type,props)=>{for(const fn of [...listeners.get(type)??[]])fn({...event,type,...props});};
  Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,getComputedStyle:root=>root.limits,document:undefined,
   window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}}});
  function panel(x,y,w=200,limits={}){
@@ -174,11 +174,13 @@ function withResizePanels(run){
    set cssText(s){[this.left,this.top,this.width,this.height]=s.split(' ');}
   };
   style.cssText=[x,y,w,160].map(n=>n+'px').join(' ');
-  const root={style,limits,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width:parseFloat(style.width),height:parseFloat(style.height)}),
+  const heading={style:{},contains:node=>node===heading};
+  const root={style,limits,isConnected:true,getClientRects:()=>[1],getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width:parseFloat(style.width),height:parseFloat(style.height)}),
    addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+  Object.setPrototypeOf(root,Element.prototype);Object.setPrototypeOf(heading,Element.prototype);heading.parentElement=root;
   const record=before=>records.push(before);
-  cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
-  return {root,hover:props=>handlers.pointermove({...event,...props}),cursor:()=>attrs.get("data-spatial-resize-cursor"),down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
+  cleanup.push(windowResize(root,record),windowDrag(root,heading,record));
+  return {root,heading,hover:props=>handlers.pointermove({...event,...props}),cursor:()=>attrs.get("data-spatial-resize-cursor"),down:(props={})=>handlers.pointerdown({...event,...props}),rect:()=>style.cssText.split(' ').map(parseFloat)};
  }
  try{run(panel,fire,records);}finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 }
@@ -273,3 +275,43 @@ test('window pulse fades continuously and preserves preview phase when retuned',
  assert.equal(cancelled,true);
  assert.equal(validWindowPulse({strength:40,speed:0}),false);
 });
+
+test('Ctrl over a bar or edge locks the operation before sweeping across other windows',()=>withResizePanels((panel,fire,records)=>{
+ const a=panel(50,100),b=panel(400,100),neighbor=panel(400,260);
+ globalThis.document={documentElement:{setAttribute(){},removeAttribute(){}},elementFromPoint:()=>b.root};
+ const ctrl=()=>fire('keydown',{key:'Control'});
+ function sweep(target,y){
+  a.hover({target,clientX:140,clientY:y});ctrl();
+  assert.equal(a.root.getAttribute('data-window-selected'),'');
+  fire('pointermove',{clientX:450,clientY:180});ctrl();
+  assert.equal(b.root.getAttribute('data-window-selected'),'');
+  fire('pointermove',{clientX:470,clientY:170});
+ }
+ sweep(a.heading,126);
+ assert.deepEqual(a.rect(),[70,90,200,160]);assert.deepEqual(b.rect(),[420,90,200,160]);
+ fire('keydown',{key:'Escape'});
+ sweep(a.root,101);
+ assert.deepEqual(a.rect(),[50,90,200,180]);
+ assert.deepEqual(b.rect(),[400,90,200,170]);
+ assert.deepEqual(neighbor.rect(),[400,260,200,160]);
+ getSpatialValueDrag().adapter.input(200);
+ assert.deepEqual(a.rect(),[50,80,200,200]);assert.deepEqual(b.rect(),[400,80,200,180]);
+ getSpatialValueDrag().finish(false);
+ assert.equal(records.length,2);assert.equal(b.root.getAttribute('data-window-selected'),null);
+}));
+
+test('Ctrl side and corner sweeps retain the grabbed axes and cancel together',()=>withResizePanels((panel,fire,records)=>{
+ const a=panel(80,100),b=panel(430,100);
+ globalThis.document={documentElement:{setAttribute(){},removeAttribute(){}},elementFromPoint:()=>b.root};
+ for(const y of [170,259]){
+  a.hover({target:a.root,clientX:279,clientY:y});fire('keydown',{key:'Control'});
+  fire('pointermove',{clientX:450,clientY:180});fire('keydown',{key:'Control'});
+  fire('pointermove',{clientX:460,clientY:190});
+  const vertical=y===259;
+  assert.deepEqual(a.rect(),[70,vertical?90:100,220,vertical?180:160]);
+  assert.deepEqual(b.rect(),[420,vertical?90:100,220,vertical?180:160]);
+  fire('keydown',{key:'Escape'});
+  assert.deepEqual(a.rect(),[80,100,200,160]);assert.deepEqual(b.rect(),[430,100,200,160]);
+  assert.equal(records.length,0);
+ }
+}));

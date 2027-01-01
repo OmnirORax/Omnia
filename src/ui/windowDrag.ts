@@ -8,7 +8,7 @@ const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>v
 export const windowPickup=(root:HTMLElement)=>pickups.get(root);
 
 type Point={x:number;y:number};
-type Selectable={record:(before:string)=>void;lift:(point:Point,partners:Partner[])=>void};
+type Selectable={heading:HTMLElement;record:(before:string)=>void;lift:(point:Point,partners:Partner[])=>void};
 const selectable=new WeakMap<HTMLElement,Selectable>();
 let movingGroup:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
 let selection:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
@@ -24,11 +24,29 @@ function blank(target:Element,root:HTMLElement,heading:HTMLElement){
  return target===root||target===heading||target.classList.contains('panel-body')||
   !Array.from(target.childNodes).some(n=>n.nodeType===3&&n.textContent?.trim());
 }
-function selectWindows(first:HTMLElement,event:PointerEvent){
+type ResizeSelection=(point:Point,members:Set<HTMLElement>)=>void;
+type SelectionPlan={peers?:HTMLElement[];resize?:ResizeSelection};
+export const selectionOperation=new WeakMap<HTMLElement,(event:PointerEvent,shift:boolean)=>SelectionPlan|undefined>();
+export function clearWindowSelection(root:HTMLElement){
+ if(!movingGroup?.members.has(root))return;
+ for(const member of movingGroup.members)member.removeAttribute('data-window-selected');
+ movingGroup=undefined;
+}
+export function selectHoveredWindow(root:HTMLElement,pointer:PointerEvent,key:KeyboardEvent){
+ const item=selectable.get(root);
+ if(!item||selection||getSpatialValueDrag()||key.repeat||key.altKey||key.metaKey||key.defaultPrevented)return;
+ const target=pointer.target;
+ if(!(target instanceof Element)||windowAt(target)!==root)return;
+ const plan=selectionOperation.get(root)?.(pointer,key.shiftKey);
+ if(!plan&&(!item.heading.contains(target)||target.closest('button,input,select,textarea,a,[role=button],[contenteditable]')))return;
+ key.preventDefault();key.stopImmediatePropagation();
+ selectWindows(root,pointer,plan);
+}
+function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:SelectionPlan={}){
  const members=new Set<HTMLElement>();
  let point={x:event.clientX,y:event.clientY};
  function add(root?:HTMLElement){
-  if(!root||members.has(root))return;
+  if(!root||members.has(root)||(resize&&!selectionOperation.has(root)))return;
   members.add(root);root.setAttribute('data-window-selected','');
  }
  function move(e:PointerEvent){
@@ -57,14 +75,15 @@ function selectWindows(first:HTMLElement,event:PointerEvent){
   for(const root of members){
    const item=selectable.get(root);
    if(!item||!root.isConnected||root.hidden||!root.getClientRects().length){cancel();return;}
-   if(root!==first)partners.push({root,record:item.record,box:root.getBoundingClientRect(),before:root.style.cssText});
+   if(!resize&&root!==first)partners.push({root,record:item.record,box:root.getBoundingClientRect(),before:root.style.cssText});
   }
   stop();
-  selectable.get(first)!.lift(point,partners);
+  if(resize)resize(point,members);
+  else selectable.get(first)!.lift(point,partners);
   movingGroup={members,cancel:()=>getSpatialValueDrag()?.finish(true)};
  }
  selection={members,cancel};
- add(first);
+ add(first);peers?.forEach(add);
  document.documentElement.setAttribute('data-window-selecting','');
  window.addEventListener('pointermove',move,true);
  window.addEventListener('keydown',key,true);
@@ -88,10 +107,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
   const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
-  if(movingGroup?.members.has(root)){
-   for(const member of movingGroup.members)member.removeAttribute('data-window-selected');
-   movingGroup=undefined;
-  }
+  clearWindowSelection(root);
   current.pulses?.forEach(pulse=>pulse.cancel());
   const peers=current.partners;
   if(peers){
@@ -163,7 +179,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  heading.onpointerdown=event=>begin(event);
  if(!options){
   pickups.set(root,begin);
-  selectable.set(root,{record:record??(()=>{}),lift:(point,partners)=>lift(point,partners,true)});
+  selectable.set(root,{heading,record:record??(()=>{}),lift:(point,partners)=>lift(point,partners,true)});
  }
  const move=(event:PointerEvent)=>{
   if(!active)return;
@@ -178,8 +194,10 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(active?.released&&!active.adjusting){consume(event);finish(false);return;}
   if(selection){consume(event);return;}
   if(options||!event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||active||getSpatialValueDrag()||event.defaultPrevented)return;
-  if(event.target instanceof Element&&windowAt(event.target)===root&&blank(event.target,root,heading)){
-   consume(event);selectWindows(root,event);
+  if(event.target instanceof Element&&windowAt(event.target)===root){
+   const plan=selectionOperation.get(root)?.(event,event.shiftKey);
+   if(!plan&&!blank(event.target,root,heading))return;
+   consume(event);selectWindows(root,event,plan);
   }
  };
  const key=(event:KeyboardEvent)=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&!active.adjusting&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}};

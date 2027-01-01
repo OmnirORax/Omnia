@@ -1,5 +1,5 @@
 import {activateSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
-import {windowPickup} from './windowDrag.ts';
+import {windowPickup,selectionOperation,selectHoveredWindow,clearWindowSelection} from './windowDrag.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {fitWindowToViewport,windowViewport} from './windowViewport.ts';
 
@@ -125,7 +125,7 @@ function sharedCorner(root:HTMLElement,box:Rect,event:PointerEvent){
   // The spanning side of a T also controls the perpendicular split on Shift.
   const diagonal=[nearby[0],...peers].map(entry=>directions[quadrants(entry.box,cx,cy)]).find(dir=>dir.length===2)!;
   return {
-   inner:distance<=10,count:peers.length+1,diagonal,
+   peers:peers.map(entry=>entry.root),inner:distance<=10,count:peers.length+1,diagonal,
    resize:()=>[nearby[0],...peers].map(entry=>({
     ...pickup(entry.root,entry.record),direction:directions[quadrants(entry.box,cx,cy)]
    })),
@@ -192,7 +192,7 @@ function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:
    const growth=delta*sign;
    set(!shared&&growth>0&&growth>=stop?max:initial+growth*(symmetric?2:1));
   },
-  delta:()=>sign*(value-initial),
+  delta:()=>sign*(value-initial),pointerDelta:()=>sign*(value-initial)/(symmetric?2:1),
   place(target:{left:number;top:number;width:number;height:number}){
    const offset=(value-initial)*(symmetric?0.5:sign<0?1:0);
    target[start]=Math.max(low,Math.min(high-value,origin-offset));
@@ -224,6 +224,22 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if((corner.length===1||corner.startsWith('n'))&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
   return {corner,group:sharedCorner(root,box,event)};
  };
+ let pointer:PointerEvent|undefined;
+ selectionOperation.set(root,(event,shift)=>{
+  const target=hit(event);if(!target)return;
+  const {group}=target;
+  if(group?.inner&&!shift)return {peers:group.peers};
+  const junction=group&&(group.inner||target.corner.length===2)?group:undefined;
+  const corner=junction?.diagonal??target.corner;
+  return {peers:junction?.peers,resize:(point,members)=>{
+   const groups:Participant[][]=junction?[junction.resize()]:[];
+   const linked=new Set(groups[0]?.map(entry=>entry.root));
+   for(const member of members){
+    if(!linked.has(member))groups.push([{...pickup(member,resizable.get(member)!),direction:corner}]);
+   }
+   begin(groups,corner,point.x,point.y,true);
+  }};
+ });
  root.addEventListener('pointerdown',event=>{
   if(active||event.button!==0)return;
   hover=undefined;
@@ -233,57 +249,74 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    cursor();group.start();event.stopImmediatePropagation();return;
   }
   // Choose once at pickup. Releasing Shift during a resize cannot turn it into a move.
-  const corner=group?.inner?group.diagonal:target.corner,view=windowViewport();
+  const corner=group?.inner?group.diagonal:target.corner;
   let entries=corner.length===2?group?.resize():undefined;
   if(!entries){
    const entry:Participant={...pickup(root,record),direction:corner};
    entries=corner.length===1?seamParticipants(entry,corner as Edge):[entry];
   }
-  const primary=entries[0];
-  let symmetric={x:false,y:false};
-  const neighbors:Rect[]=[];
-  if(entries.length===1){
-   const fitted=fitWindowToViewport(primary.box,view);
-   if(fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height){
-    primary.box=fitted;
-    applyResize(root,fitted);
+  begin([entries],corner,event.clientX,event.clientY,false);
+  event.preventDefault();event.stopImmediatePropagation();
+ },{capture:true,signal});
+ function begin(groups:Participant[][],corner:ResizeDirection,x:number,y:number,released:boolean){
+  const view=windowViewport();
+  // A sweep applies the same gesture to each window using its own contact
+  // geometry. A linked divider or junction instead shares one boundary.
+  const entries=groups.flat();
+  function axesFor(group:Participant[]){
+   const primary=group[0];
+   let symmetric={x:false,y:false};
+   const neighbors:Rect[]=[];
+   if(group.length===1){
+    const fitted=fitWindowToViewport(primary.box,view);
+    if(fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height){
+     primary.box=fitted;
+     applyResize(primary.root,fitted);
+    }
+    neighbors.push(...visibleResizeNeighbors(primary.root));
+    symmetric=resizeSymmetry(primary.box,view,neighbors);
    }
-   neighbors.push(...visibleResizeNeighbors(root));
-   symmetric=resizeSymmetry(primary.box,view,neighbors);
+   return {x:resizeAxis(group,view,neighbors,true,symmetric.x),y:resizeAxis(group,view,neighbors,false,symmetric.y)};
   }
-  const axes={x:resizeAxis(entries,view,neighbors,true,symmetric.x),y:resizeAxis(entries,view,neighbors,false,symmetric.y)};
-  let selected=(axes.x??axes.y)!;
-  const render=()=>{
-   if(entries.length>1){
-    const dx=axes.x?.delta()??0,dy=axes.y?.delta()??0;
-    for(const entry of entries)applyResize(entry.root,resizeFromCorner(entry.box,entry.direction,dx,dy,entry.limits));
+  const axes=groups.map(axesFor);
+  const first=axes[0];
+  let selected=(first.x??first.y)!;
+  const render=()=>groups.forEach((group,i)=>{
+   const {x,y}=axes[i];
+   if(group.length>1){
+    const dx=x?.delta()??0,dy=y?.delta()??0;
+    for(const entry of group)applyResize(entry.root,resizeFromCorner(entry.box,entry.direction,dx,dy,entry.limits));
    }else{
-    const {left,top,width,height}=primary.box,target={left,top,width,height};
-    axes.x?.place(target);axes.y?.place(target);
-    applyResize(root,target);
+    const entry=group[0],{left,top,width,height}=entry.box,target={left,top,width,height};
+    x?.place(target);y?.place(target);
+    applyResize(entry.root,target);
    }
-  };
-  const current:Active={released:false,pressedAt:performance.now(),entries,adjusting:false,x:event.clientX,y:event.clientY,
-   move(dx,dy){axes.x?.move(dx);axes.y?.move(dy);render();}};
+  });
+  const current:Active={released,pressedAt:performance.now(),entries,adjusting:false,x,y,
+   move(dx,dy){for(const axis of axes){axis.x?.move(dx);axis.y?.move(dy);}render();}};
   active=current;
   current.releaseSlider=activateSpatialValueDrag({
    root,finish,get adjusting(){return current.adjusting;},beginAdjustment:()=>{current.adjusting=true;},
-   selectAxis:axis=>{const next=axes[axis];if(!next||next===selected)return false;selected=next;return true;},
+   selectAxis:axis=>{const next=first[axis];if(!next||next===selected)return false;selected=next;return true;},
    adapter:spatialAxisAdapter(()=>selected.actual(),()=>selected.bounds,value=>{
     if(active!==current||!Number.isFinite(value))return;
-    current.adjusting=true;selected.set(value);render();
+    current.adjusting=true;selected.set(value);
+    const key=selected===first.x?'x':'y';
+    for(let i=1;i<axes.length;i++)axes[i][key]?.move(selected.pointerDelta());
+    render();
    })
   });
-  event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
- },{capture:true,signal});
+ }
  root.addEventListener('pointermove',event=>{
   if(active)return;
+  pointer=event.buttons?undefined:event;
   const target=event.buttons?undefined:hit(event),group=target?.group;
   hover=group?.inner?{count:group.count,diagonal:group.diagonal}:undefined;
   cursor(hover?(event.shiftKey?hover.diagonal:hover.count):target?.corner);
  },{capture:true,signal});
  const modifier=(event:KeyboardEvent)=>{
+  if(pointer&&event.type==='keydown'&&event.key==='Control'&&!active)selectHoveredWindow(root,pointer,event);
   if(hover&&event.key==='Shift'&&!event.repeat)cursor(event.shiftKey?hover.diagonal:hover.count);
  };
  window.addEventListener('keydown',modifier,{capture:true,signal});
@@ -297,7 +330,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  },{capture:true,signal});
  function finish(cancel:boolean){
   if(!active)return;
-  const {entries:participants,releaseSlider}=active;active=undefined;releaseSlider?.();cursor();
+  const {entries:participants,releaseSlider}=active;active=undefined;releaseSlider?.();clearWindowSelection(root);cursor();
   if(participants.some(entry=>!entry.root.isConnected||entry.root.hidden))cancel=true;
   if(cancel){
    for(const entry of participants)entry.root.style.cssText=entry.before;
@@ -313,7 +346,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  window.addEventListener('keydown',event=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&!active.adjusting&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
  window.addEventListener('pointerout',event=>{if(active?.released&&event.relatedTarget===null)finish(false);},{capture:true,signal});
  window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
- window.addEventListener('blur',()=>{hover=undefined;finish(true);cursor();},{signal});
- root.addEventListener('pointerleave',()=>{hover=undefined;if(!active)cursor();},{signal});
- return()=>{finish(true);resizable.delete(root);controller.abort();cursor();};
+ window.addEventListener('blur',()=>{pointer=undefined;hover=undefined;finish(true);cursor();},{signal});
+ root.addEventListener('pointerleave',()=>{pointer=undefined;hover=undefined;if(!active)cursor();},{signal});
+ return()=>{finish(true);selectionOperation.delete(root);resizable.delete(root);controller.abort();cursor();};
 }
