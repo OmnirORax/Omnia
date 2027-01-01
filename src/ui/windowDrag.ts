@@ -197,7 +197,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   event.preventDefault();if(options)event.stopPropagation();
   lift({x:event.clientX,y:event.clientY},partners,false,event.shiftKey);
  }
- function lift(start:Point,partners:Partner[]|undefined,released:boolean,shift=false){
+ function lift(start:Point,partners:Partner[]|undefined,released:boolean,activation:boolean|'selection'=false){
   const box=root.getBoundingClientRect();
   const current:Active={partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
   // Scaled dial handles retain their existing placement while their own numeric
@@ -215,14 +215,14 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,
     adapter:spatialAxisAdapter(()=>current[current.axis],()=>limits(current.axis,current,true),write)
-   },shift);
+   },activation);
   }
   if(!current.adjusting)cursorState()?.setAttribute('data-window-repositioning','');
  }
  heading.onpointerdown=event=>begin(event);
  if(!options){
   pickups.set(root,begin);
-  selectable.set(root,{heading,record:record??(()=>{}),lift:(point,partners,slider)=>lift(point,partners,true,slider)});
+  selectable.set(root,{heading,record:record??(()=>{}),lift:(point,partners,slider)=>lift(point,partners,true,slider?'selection':false)});
  }
  const move=(event:PointerEvent)=>{
   if(!active)return;

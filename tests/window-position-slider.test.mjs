@@ -25,13 +25,13 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   send('pointermove',{clientX:190,clientY:120,buttons:1});
   assert.equal(getSpatialValueDrag(),undefined);
   send('wheel',{deltaY:-1});assert.equal(root.style.left,'140px');
-  key('Shift',{shiftKey:true});
+  send('keydown',{key:'Shift',shiftKey:true});
   assert.equal(getSpatialValueDrag().adapter.actual(),140);
   send('pointermove',{clientX:210,clientY:140,buttons:1});
   send('pointerup',{target:heading,buttons:0});
   assert.equal(root.style.left,'140px');assert.equal(root.style.top,'100px');
   send('wheel',{deltaY:-1});assert.equal(root.style.left,'650px');
-  key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,[]);
+  key('Escape',{shiftKey:true});assert.equal(getSpatialValueDrag(),undefined);send('keyup',{key:'Shift'});assert.deepEqual(records,[]);
   const click=button=>{send('pointerdown',{button,buttons:[1,4,2,8,16][button]});send('pointerup',{button,buttons:0});};
   send('pointerdown',{target:heading,shiftKey:true});send('pointerup',{target:heading,buttons:0});
   const wheel=deltaY=>send('wheel',{deltaY});
@@ -87,12 +87,12 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   Object.assign(frame,{addEventListener:(type,fn)=>events[type]=fn,getAttribute:()=>null,setAttribute(){},removeAttribute(){}});
   const stop=windowResize(frame,before=>savedSizes.push(before));
   events.pointerdown({button:0,target:frame,clientX:249,clientY:159,preventDefault(){},stopImmediatePropagation(){}});
-  assert.equal(getSpatialValueDrag(),undefined);key('Shift',{shiftKey:true});
+  assert.equal(getSpatialValueDrag(),undefined);send('keydown',{key:'Shift',shiftKey:true});
   assert.equal(getSpatialValueDrag().adapter.read().value,150);
   wheel(-1);assert.equal(frame.style.width,'800px');
-  key('ArrowUp');wheel(1);assert.equal(frame.style.height,'30px');
+  key('ArrowUp',{shiftKey:true});wheel(1);assert.equal(frame.style.height,'30px');
   send('pointermove',{clientX:240,clientY:120});assert.equal(frame.style.width,'800px');
-  frame.style.cssText='resized';key('Enter');
+  frame.style.cssText='resized';send('keyup',{key:'Shift'});
   assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(savedSizes,['baseline']);
   stop();
   // Ordinary numeric fields use the same persistent fractional steps.

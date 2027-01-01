@@ -60,8 +60,8 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   adapter.increment(10000);assert.equal(root.style.top,'570px');assert.equal(root.style.left,'380px');
   fire('pointermove',{clientX:0,clientY:0});assert.equal(root.style.top,'570px','position is retained while adjusting');
   adapter.input(0);assert.equal(root.style.top,'0px');
-  root.style.cssText='changed';owner.finish(false);assert.deepEqual(records,['baseline']);assert.equal(getSpatialValueDrag(),undefined);
-  pickup();fire('keydown',{key:'Shift'});getSpatialValueDrag().adapter.input(10000);getSpatialValueDrag().finish(true);assert.equal(root.style.cssText,'changed');assert.deepEqual(records,['baseline']);
+  root.style.cssText='changed';fire('keyup',{key:'Shift',shiftKey:true});assert.equal(getSpatialValueDrag(),owner);fire('keyup',{key:'Shift'});assert.deepEqual(records,['baseline']);assert.equal(getSpatialValueDrag(),undefined);
+  pickup();fire('keydown',{key:'Shift'});getSpatialValueDrag().adapter.input(10000);getSpatialValueDrag().finish(true);fire('keyup',{key:'Shift'});assert.equal(root.style.cssText,'changed');assert.deepEqual(records,['baseline']);
   dispose();
  }finally{getSpatialValueDrag()?.finish(true);Object.assign(globalThis,previous);}
 });

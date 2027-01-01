@@ -747,15 +747,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    const spatial=spatialForInput();
    if(spatial&&!amountDial&&!speedReadout&&!multiplierEdit&&!drag?.configuring){
-    const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing;
-    if(plain&&['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(event.key)){
+    const windowKey=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing;
+    const plain=windowKey&&!event.shiftKey;
+    if(windowKey&&['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(event.key)){
       if(gridEdit){stop(event);return;}
       stop(event);if(event.repeat)return;
       if(drag?.root===spatial.root){if(drag.text!==undefined&&!drag.adapter.text?.accept(drag.text))return;drag.text=undefined;finish();}
       if(spatial.selectAxis(event.key==='ArrowUp'||event.key==='ArrowDown'?'y':'x')){recent.delete(spatial.root);arithmeticBases.delete(spatial.root);buttonAxes.delete(spatial.root);grids.delete(spatial.root);customGridBounds.delete(spatial.root);referenceBounds.delete(spatial.root);subdivision=undefined;}
       spatial.beginAdjustment();return;
     }
-    if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
+    if(windowKey&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
       stop(event);spatial.finish(event.key==='Escape');return;
     }
     if((plain&&/^[\d.,+*/()-]$/.test(event.key))||(!event.altKey&&!event.metaKey&&shortcut!==undefined&&shortcut!=='a')){

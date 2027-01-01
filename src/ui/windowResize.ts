@@ -225,7 +225,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    for(const member of members){
     if(!linked.has(member))groups.push([{...pickup(member,resizable.get(member)!),direction:corner}]);
    }
-   begin(groups,corner,point.x,point.y,true,true);
+   begin(groups,corner,point.x,point.y,true,'selection');
   }};
  });
  root.addEventListener('pointerdown',event=>{
@@ -247,7 +247,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   begin([entries],corner,event.clientX,event.clientY,false,event.shiftKey&&!group?.inner);
   event.preventDefault();event.stopImmediatePropagation();
  },{capture:true,signal});
- function begin(groups:Participant[][],corner:ResizeDirection,x:number,y:number,released:boolean,shift=false){
+ function begin(groups:Participant[][],corner:ResizeDirection,x:number,y:number,released:boolean,activation:boolean|'selection'=false){
   const view=windowViewport();
   // A sweep applies the same gesture to each window using its own contact
   // geometry. A linked divider or junction instead shares one boundary.
@@ -294,7 +294,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
     for(let i=1;i<axes.length;i++)axes[i][key]?.move(selected.pointerDelta());
     render();
    })
-  },shift);
+  },activation);
   if(!current.adjusting)cursor(corner);
  }
  root.addEventListener('pointermove',event=>{
