@@ -1,3 +1,4 @@
+import {builderTitles} from './builderTitles.ts';
 import {builderUnread} from './builderUnread.ts';
 import {createPathIcon} from '../ui/pathIcon.ts';
 import 'katex/dist/katex.min.css';
@@ -1343,7 +1344,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   try{historyOwnership=readBuilderHistoryOwnership(sessionStorage.getItem(historyOwnershipKey));}catch{}
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.disabled=true;}
-    if(!preserveIntent){builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
+    if(!preserveIntent){builderTitles.set(builderDocumentId,'');builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
     const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=resumeHistoryImport=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
     // The subscribed native stream and the outbound task port are separate.
     // Explicit unlink detaches both immediately, retaining only received text.
@@ -1499,8 +1500,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         resumeHistoryImport ||= historyRequestPending;
         historyRequestPending=false;
         branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
-      if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(announce&&!resumeHistoryImport&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');
+      if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();return;}
+      if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();if(announce&&!resumeHistoryImport&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');
         if(resumeHistoryImport){resumeHistoryImport=false;requestHistoryImport();}
         return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}

@@ -1,3 +1,4 @@
+import {builderTitles} from './text/builderTitles.ts';
 import {builderUnread} from './text/builderUnread.ts';
 import {finishBuilderPreview} from './text/builderPreview.ts';
 import {acTextureGlowEnabled} from './properties/uiEmission.ts';
@@ -651,7 +652,7 @@ function refresh(reason?:'document') {
 }
 store.subscribe(refresh);
 store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
-store.subscribeReplace(()=>{builderUnread.clear();connectedChatSession.clear();worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
+store.subscribeReplace(()=>{builderTitles.clear();builderUnread.clear();connectedChatSession.clear();worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
 universalHistory.subscribe(requestFormSync,owners=>!owners?.every(owner=>owner==='ui.geometry'||owner.startsWith('panel:')));
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
   disposeTools?.();disposeTools=undefined;tools.replaceChildren(); tools.hidden = false;
