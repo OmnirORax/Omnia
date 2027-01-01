@@ -1,4 +1,4 @@
-import {autocorrectEnabled,setAutocorrect} from '../text/autocorrect.ts';
+import {autocorrectEnabled,correctLastSelection,setAutocorrect} from '../text/autocorrect.ts';
 import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
@@ -282,6 +282,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     correction.row.title='Correct common English typos as you type in documents.';
     correction.input.onchange=()=>setAutocorrect(Boolean(correction.value()));
     body.append(correction.row);
+    button('Autocorrect selection',async()=>host.feedback(await correctLastSelection()));
     uiEmissionControls(host,body,subscriptions,attempt,'text');
   }
   function audio() {

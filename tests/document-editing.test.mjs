@@ -1,5 +1,5 @@
 import {documentUnderline} from '../src/text/underline.ts';
-import {documentAutocorrect,setAutocorrect,readAutocorrect} from '../src/text/autocorrect.ts';
+import {rememberCorrectionTarget,correctLastSelection,documentAutocorrect,setAutocorrect,readAutocorrect} from '../src/text/autocorrect.ts';
 import {markdownHTML} from '../src/text/markdown.ts';
 import {syntaxTree} from '@codemirror/language';
 import {documentBrackets} from '../src/text/brackets.ts';
@@ -293,4 +293,33 @@ test('bold excludes surrounding whitespace from its markers in either direction'
   assert.match(syntaxTree(e.state).toString(),/StrongEmphasis/);
   e.run(wrap('**'));assert.equal(e.state.doc.toString(),' one two');
  }
+});
+
+function focusForCorrection(e){
+ Object.assign(e,{dom:{isConnected:true,getClientRects:()=>[{}]},contentDOM:{isContentEditable:true},focus(){}});
+ rememberCorrectionTarget(e);
+ return e;
+}
+test('selection correction works with typing correction off and preserves markup and glyphs in one undo',async()=>{
+ const content=['**Teh** didnt ',glyph,' adn `teh` [teh](https://teh.com)\n\n```\nteh\n```'];
+ const e=focusForCorrection(editor(content));
+ e.select([[e.state.doc.length,0]]);
+ assert.equal(await correctLastSelection(),'Corrected 3 words.');
+ assert.deepEqual(e.text().content,['**The** didn\'t ',glyph,' and `teh` [teh](https://teh.com)\n\n```\nteh\n```']);
+ assert.equal(e.state.selection.main.anchor,e.state.doc.length);
+ assert.equal(e.state.selection.main.head,0);
+ assert.equal(await correctLastSelection(),'No corrections found.');
+ e.run(undo);assert.deepEqual(e.text().content,content);
+});
+test('only whole words in the last focused editable selection are corrected',async()=>{
+ const first=focusForCorrection(editor(['teh'],[[0,3]]));
+ const e=focusForCorrection(editor(['ateh teh adn teh'],[[1,4],[5,8],[13,16]]));
+ await correctLastSelection();
+ assert.equal(first.state.doc.toString(),'teh');
+ assert.equal(e.state.doc.toString(),'ateh the adn the');
+ e.select([[9,9]]);assert.match(await correctLastSelection(),/Select text/);
+ e.select([[9,12]]);e.contentDOM.isContentEditable=false;
+ assert.match(await correctLastSelection(),/read-only/);
+ e.dom.isConnected=false;assert.match(await correctLastSelection(),/Select text/);
+ assert.equal(e.state.doc.toString(),'ateh the adn the');
 });

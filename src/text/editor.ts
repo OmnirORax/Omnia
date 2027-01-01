@@ -23,7 +23,7 @@ import {documentFoldBindings} from './folding.ts';
 import {compactDocumentPaste} from './clipboard.ts';
 import {documentBlockPresentation} from './codeBlockControls.ts';
 import {documentUnderline} from './underline.ts';
-import {documentAutocorrect} from './autocorrect.ts';
+import {documentAutocorrect,rememberCorrectionTarget} from './autocorrect.ts';
 import {documentMathSyntax} from './mathSyntax.ts';
 import {documentMathPresentation} from './mathPresentation.ts';
 import {bindFileDrop} from './attachmentDrop.ts';
@@ -86,10 +86,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!view.root.dataset.historyPlacement)revealDocumentPanel(view.root);
   });
   const savedDocument = (state: EditorState) => fromSource(sliceSource(state));
-  function save() {
+  function save(isolate=false) {
     if (!editor||syncing||streaming) return;
     try {
-      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave,generatedSave);failed=false;}finally{syncing=false;}
+      const text = savedDocument(editor.state);syncing=true;try{commit(text,isolatedSave||isolate,generatedSave);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
   }
   const host = document.createElement('div');host.className = 'document-content';view.body.append(host);const palettePaint=createDocumentPalettePaint(view.root,true,host);releasePalette=palettePaint.dispose;
@@ -1809,7 +1809,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Keep prose ink inside formatting and outside replacement widgets, whose glyphs enroll independently.
   const documentInk=Prec.high(documentPalette);
   const documentEditing=[
-    history(),documentAutocorrect,compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
+    history(),documentAutocorrect,EditorView.domEventHandlers({focus:(_,view)=>rememberCorrectionTarget(view)}),compactDocumentPaste,documentBrackets,EditorView.clickAddsSelectionRange.of(event=>event.altKey),
     documentMouseSelection(),drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}),EditorView.lineWrapping,
     markdown({extensions:[Autolink,Strikethrough,TaskList,Table,documentMathSyntax,documentUnderline],addKeymap:false}),
     codeFolding(),documentListLayout,documentPresentation(read),search({top:true}),
@@ -1888,7 +1888,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) {save();queueSourceReview();} syncMessageCollapseToggle(update.view); }),
+    EditorView.updateListener.of(update => { if (update.docChanged) {save(update.transactions.some(tr=>tr.isUserEvent('input.autocorrect')));queueSourceReview();} syncMessageCollapseToggle(update.view); }),
   ] }) });
   releaseShortcuts=shortcuts.subscribe(()=>{draftEditor?.dispatch({effects:draftShortcuts.reconfigure(draftBindings())});if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
   const labels=new Map(documentShortcutCatalog().map(item=>[item.id,item.label]));
