@@ -22,7 +22,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v93');
+ const slot=Symbol.for('omnium.original.history.v94');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};

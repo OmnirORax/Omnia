@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v93';
+const BRIDGE_REVISION='shared-turn-session-20270101-v94';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -384,7 +384,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v93')];
+       const info=window[Symbol.for('omnium.original.history.v94')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -897,13 +897,23 @@ async function visualizationRequest(message,sender){
  return linked()&&result?{...result,documentId:target}:{error:'unlinked'};
 }
  function handlePageReport(message,sender,respond){
+ if(message?.type==='omnium-title-edited'){
+  const path=reportPath(sender,message),title=message.title;
+  if(!path||path==='/'||typeof title!=='string'||!title.trim()||title.length>200)return;
+  for(const link of linksFor(sender.tab?.id)){
+   if(!currentBinding(link)||!link.ready||link.suspended||link.id!==message.binding||link.path!==path)continue;
+   link.conversationTitle=title.trim();
+   notify(link.port,{type:'link-info',...connectionInfo(link),titleEdited:true});
+  }
+  return;
+ }
  if(message?.type==='omnium-original-history'){
   const tabId=sender?.tab?.id,path=conversationPath(sender?.url);
   const linked=()=>linksFor(tabId).some(link=>link.path===path);
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v93')];
+   const source=window[Symbol.for('omnium.original.history.v94')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

@@ -2440,6 +2440,17 @@ test('two document links and outbound tasks remain isolated across selected Chat
  await handlers.updated.fire(2,{title:'Renamed first chat'});
  assert.equal(a.messages.at(-1).type,'link-info');assert.equal(a.messages.at(-1).conversationTitle,'Renamed first chat');
  assert.equal(a.messages.at(-1).connectionLabel,aLabel);assert.equal(b.messages.at(-1).type,'ready');
+ assert.equal(a.messages.at(-1).titleEdited,undefined);
+ const titleReport={type:'omnium-title-edited',binding:sent.find(item=>item.id===2&&item.message.type==='omnium-sync-start').message.id,path:'/c/first',title:'From website'};
+ const titleSender={tab:tabs.get(2),url:tabs.get(2).url,frameId:0};
+ for(const patch of [{binding:'stale'},{path:'/c/second'},{title:' '}]){
+  await handlers.report.fire({...titleReport,...patch},titleSender);
+  assert.equal(a.messages.at(-1).titleEdited,undefined);
+ }
+ await handlers.report.fire(titleReport,titleSender);
+ assert.equal(a.messages.at(-1).titleEdited,true);
+ assert.equal(a.messages.at(-1).conversationTitle,'From website');
+ assert.equal(b.messages.at(-1).type,'ready');
  const duplicate=port(SYNC_PORT_NAME);await duplicate.onMessage.fire({type:'bind',documentId:'node-c',targetId:3});
  assert.equal(duplicate.messages.at(-1).type,'ready');
  assert.equal(duplicate.messages.at(-1).connectionLabel,bLabel);

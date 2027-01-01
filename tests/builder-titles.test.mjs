@@ -68,3 +68,21 @@ test('matching chat and node names share one caption until independently renamed
   titles.set('a','Details');
   assert.equal(titles.caption('a','Atlas'),'Atlas\nDetails');
 });
+
+test('website edits require a confirmed title on the same saved conversation',async()=>{
+  const path='/c/one',location={origin:'https://chatgpt.com',pathname:path},sent=[];
+  const document={title:'Old',getElementById:()=>null,querySelectorAll:()=>[]};
+  const context={chrome:{runtime:{onMessage:{addListener(){}},sendMessage:async msg=>sent.push(msg)}},location,document,URL,setTimeout:fn=>fn()};
+  const source=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
+  runInNewContext(source.replace(/\}\)\(\);\s*$/,"sync={id:'link',path:location.pathname};globalThis.edit=captureTitleEdit;})();"),context);
+  const target={tagName:'INPUT',value:'New',matches:()=>true,closest:s=>s.startsWith('nav')?{}:null,isConnected:false};
+  const event={type:'keydown',key:'Enter',isTrusted:true,target};
+  await context.edit(event);
+  const stale=context.edit(event);
+  location.pathname='/c/two';document.title='New';
+  await stale;
+  assert.equal(sent.length,0);
+  location.pathname=path;document.title='Old';
+  const accepted=context.edit(event);document.title='New';await accepted;
+  assert.deepEqual({...sent[0]},{type:'omnium-title-edited',binding:'link',path,title:'New'});
+});

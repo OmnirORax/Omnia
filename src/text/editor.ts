@@ -1,3 +1,4 @@
+import {capabilities} from '../core/capabilities.ts';
 import {builderTitles} from './builderTitles.ts';
 import {builderUnread} from './builderUnread.ts';
 import {createPathIcon} from '../ui/pathIcon.ts';
@@ -166,6 +167,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(title.length>200){feedback('Chat titles can contain up to 200 characters.');return;}
     inheritNodeName=false;
     if(!renameBuilderChat(builderDocumentId,title))feedback('Reconnect the ChatGPT tab to rename it.');
+  }
+  function applyWebsiteTitle(title:string){
+    if(!workspace||!builderLinked||managedDelta||!title)return;
+    inheritNodeName=false;
+    const current=locate(read(),origin);
+    if(!current||inherited(current,read()).label===title)return;
+    try{
+      workspace.change(world=>{
+        const node=locate(world,origin);
+        if(node)capabilities(node).find(item=>item.key==='label')!.properties[0].write(title);
+      });
+      documentName=title;
+    }catch(error){feedback(error instanceof Error?error.message:'Could not rename the linked node.');}
   }
   function syncDocumentHeading(){
     const chatName=builderTitles.title(builderDocumentId);
@@ -1560,7 +1574,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         resumeHistoryImport ||= historyRequestPending;
         historyRequestPending=false;
         branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
-      if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();return;}
+      if(event.type==='link-info'){
+        builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';
+        if(event.titleEdited)applyWebsiteTitle(builderConversationTitle);
+        builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();return;
+      }
       if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';builderTitles.set(builderDocumentId,builderConversationTitle);updateControls();if(announce&&!resumeHistoryImport&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');
         if(reloadCheckUntil){
           const valid=Date.now()<reloadCheckUntil;reloadCheckUntil=0;

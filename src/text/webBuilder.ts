@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v93';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v94';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -292,7 +292,7 @@ export type BuilderSyncEvent=
  | {type:'branch-response-result';accepted:boolean;message:string}
  | {type:'file-action-result';fileId:string;accepted:boolean;message:string}
  | {type:'ready';connectionLabel?:string;conversationTitle?:string}
- | {type:'link-info';connectionLabel:string;conversationTitle?:string}
+ | {type:'link-info';connectionLabel:string;conversationTitle?:string;titleEdited?:boolean}
  | {type:'native-state';busy?:boolean;message?:string;idle?:boolean;picker?:BuilderPickerState;usage:BuilderUsage|null}
  | {type:'pending'}
  | {type:'error';message:string}
@@ -352,10 +352,10 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean;usage?:unknown;picker?:BuilderPickerState};if(ready)onEvent({type:'native-state',picker:info.picker,busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true,usage:validateBuilderUsage(info.usage)});return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}
     if(event.type==='ready'||event.type==='link-info'){
-     const info=value as {connectionLabel?:unknown;conversationTitle?:unknown;bridgeRevision?:string;extensionVersion?:string};
+     const info=value as {connectionLabel?:unknown;conversationTitle?:unknown;titleEdited?:unknown;bridgeRevision?:string;extensionVersion?:string};
      const connectionLabel=typeof info.connectionLabel==='string'&&/^[0-9A-Z]{1,4}$/.test(info.connectionLabel)?info.connectionLabel:undefined;
      const conversationTitle=typeof info.conversationTitle==='string'?info.conversationTitle.slice(0,200):undefined;
-     if(event.type==='link-info'){if(ready&&connectionLabel)onEvent({type:'link-info',connectionLabel,conversationTitle});return;}
+     if(event.type==='link-info'){if(ready&&connectionLabel)onEvent({type:'link-info',connectionLabel,conversationTitle,...(info.titleEdited===true?{titleEdited:true}:{})});return;}
      if(documentId&&info.bridgeRevision!==BUILDER_BRIDGE_REVISION){fail(bridgeUpdateMessage);return;}
      if(documentId)onEvent({type:'widget-action-diagnostic',message:JSON.stringify({bridgeRevision:info.bridgeRevision,extensionVersion:info.extensionVersion})});
      clearTimeout(deadline);ready=true;if(readWidgetIds&&widgetPoll===undefined)widgetPoll=setInterval(pollWidgets,900);
