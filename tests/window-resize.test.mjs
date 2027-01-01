@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {windowDrag} from '../src/ui/windowDrag.ts';
 import {resizeCorner,resizeEdge,resizeFromCorner,resizeSymmetry,windowResize} from '../src/ui/windowResize.ts';
 
 const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
@@ -85,4 +86,39 @@ test('flush neighboring windows anchor only the contacting axis',()=>{
  assert.deepEqual(resizeSymmetry(box,view,[below]),{x:true,y:false});
  assert.deepEqual(resizeSymmetry(box,view,[right,below]),{x:false,y:false});
  assert.deepEqual(resizeSymmetry(box,view,[{...right,top:280},{...below,top:282}]),{x:true,y:true});
+});
+
+test('shared top corner advertises and moves the pair, preserving controls and resize elsewhere',()=>{
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ class Element{closest(){return null;}}
+ const listeners=new Map(),records=[],cleanup=[];
+ const event={target:new Element(),button:0,buttons:0,clientX:302,clientY:54,preventDefault(){},stopImmediatePropagation(){}};
+ const fire=(type,props)=>{for(const fn of listeners.get(type)??[])fn({...event,...props});};
+ Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,getComputedStyle:()=>({}),document:undefined,
+  window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}}});
+ function panel(left){
+  const handlers={},attrs=new Map(),style={left:left+'px',top:'50px',get cssText(){return this.left+' '+this.top;},set cssText(s){[this.left,this.top]=s.split(' ');}};
+  const root={style,isConnected:true,getBoundingClientRect:()=>({left:parseFloat(style.left),top:parseFloat(style.top),width:200,height:160}),
+   addEventListener:(type,fn)=>handlers[type]=fn,getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+  const record=before=>records.push(before);
+  cleanup.push(windowResize(root,record),windowDrag(root,{style:{}},record));
+  return {style,handlers,hover(props){handlers.pointermove({...event,...props});return attrs.get('data-spatial-resize-cursor');}};
+ }
+ try{
+  const a=panel(100),b=panel(300);
+  assert.equal(b.hover(),'pair');
+  assert.equal(a.hover({clientX:298}),'pair');
+  assert.equal(b.hover({target:Object.assign(new Element(),{closest:()=>true})}),undefined);
+  assert.equal(b.hover({clientY:110}),'ew');
+  b.style.top='60px';assert.equal(a.hover({clientX:298}),'nesw');b.style.top='50px';
+  b.handlers.pointerdown(event);
+  fire('pointermove',{clientX:10,clientY:94});
+  assert.deepEqual([a.style.cssText,b.style.cssText],['0px 90px','200px 90px']);
+  fire('keydown',{key:'Escape'});
+  assert.deepEqual([a.style.cssText,b.style.cssText,records],['100px 50px','300px 50px',[]]);
+  a.handlers.pointerdown({...event,clientX:298});
+  fire('pointerup');fire('pointermove',{clientX:318,clientY:74});fire('pointerdown');
+  assert.deepEqual([a.style.cssText,b.style.cssText],['120px 70px','320px 70px']);
+  assert.deepEqual(records,['100px 50px','300px 50px']);
+ }finally{cleanup.forEach(stop=>stop());Object.assign(globalThis,previous);}
 });

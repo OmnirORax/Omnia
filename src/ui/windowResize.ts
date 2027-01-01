@@ -1,3 +1,4 @@
+import {windowPickup} from './windowDrag.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {fitWindowToViewport,windowViewport} from './windowViewport.ts';
 
@@ -42,16 +43,17 @@ function pickup(root:HTMLElement,record:(before:string)=>void){
   maxHeight:Math.max(box.height,size(style.maxHeight,innerHeight)),
  }};
 }
-function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:number,y:number){
+function seamNeighbor(root:HTMLElement,box:Rect,edge:keyof typeof opposite,x:number,y:number,paired=false){
  const horizontal=edge==='e'||edge==='w', forward=edge==='e'||edge==='s';
  const boundary=horizontal?box.left+(forward?box.width:0):box.top+(forward?box.height:0);
  for(const [other,record] of resizable){
   if(other===root||!other.isConnected)continue;
   const rect=other.getBoundingClientRect();
   if(!rect.width||!rect.height)continue;
+  if(paired&&(Math.abs(rect.top-box.top)>1||!windowPickup(other)))continue;
   const oppositeBoundary=horizontal?rect.left+(forward?0:rect.width):rect.top+(forward?0:rect.height);
   const position=horizontal?y:x, start=horizontal?rect.top:rect.left, extent=horizontal?rect.height:rect.width;
-  if(Math.abs(boundary-oppositeBoundary)<=1&&position>=start&&position<=start+extent&&getComputedStyle(other).visibility!=='hidden')return pickup(other,record);
+  if(Math.abs(boundary-oppositeBoundary)<=1&&position>=start&&position<=start+extent&&getComputedStyle(other).visibility!=='hidden')return {root:other,record,box:rect};
  }
 }
 function applyResize(root:HTMLElement,box:Rect){
@@ -81,28 +83,41 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
  let active:{pointer:number;corner:ResizeDirection;primary:ReturnType<typeof pickup>;neighbor?:ReturnType<typeof pickup>;symmetric:{x:boolean;y:boolean};x:number;y:number;released:boolean;pressedAt:number}|undefined;
- const cursor=(corner?:ResizeDirection)=>{
-  const value=corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
+ const cursor=(corner?:ResizeDirection|'pair')=>{
+  const value=corner==='pair'?'pair':corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
   if(value)root.setAttribute('data-spatial-resize-cursor',value);
   else root.removeAttribute('data-spatial-resize-cursor');
  };
  const hit=(event:PointerEvent)=>{
-  const contour=visibleContour(root.getBoundingClientRect(),windowViewport());
+  const box=root.getBoundingClientRect(),contour=visibleContour(box,windowViewport());
   const corner=resizeEdge(contour,event.clientX,event.clientY);
   if(!corner)return;
   // The lower frame corners retain their reserved resize area even over
   // scrolled content. Title-bar controls take precedence at upper corners.
   if((corner.length===1||corner.startsWith('n'))&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
+  // Only the shared end of the top drag strip takes priority over corner resize.
+  if((corner==='ne'||corner==='nw')&&event.clientY-box.top<=10){
+   const east=corner==='ne',boundary=box.left+(east?box.width:0);
+   const begin=windowPickup(root);
+   if(begin&&Math.abs(event.clientX-boundary)<=10){
+    const peer=seamNeighbor(root,box,east?'e':'w',event.clientX,event.clientY,true);
+    if(peer)return ()=>begin(event,{...peer,before:peer.root.style.cssText});
+   }
+  }
   return corner;
  };
  root.addEventListener('pointerdown',event=>{
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
+  if(typeof corner==='function'){
+   cursor();corner();event.stopImmediatePropagation();return;
+  }
   const primary=pickup(root,record);
   const view=windowViewport(), fitted=fitWindowToViewport(primary.box,view);
   const jumped=fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height;
-  const neighbor=!jumped&&corner in opposite?seamNeighbor(root,primary.box,corner as keyof typeof opposite,event.clientX,event.clientY):undefined;
+  const adjacent=!jumped&&corner in opposite?seamNeighbor(root,primary.box,corner as keyof typeof opposite,event.clientX,event.clientY):undefined;
+  const neighbor=adjacent?pickup(adjacent.root,adjacent.record):undefined;
   if(jumped){
    primary.box=fitted;
    applyResize(root,fitted);
@@ -119,7 +134,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
  },{capture:true,signal});
- root.addEventListener('pointermove',event=>{if(!active)cursor(event.buttons?undefined:hit(event));},{capture:true,signal});
+ root.addEventListener('pointermove',event=>{if(active)return;const target=event.buttons?undefined:hit(event);cursor(typeof target==='function'?'pair':target);},{capture:true,signal});
  window.addEventListener('pointermove',event=>{
   if(!active)return;
   const {primary,neighbor,corner}=active;
