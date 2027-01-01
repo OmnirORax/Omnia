@@ -33,7 +33,7 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{preferAbove?:boolean;embedded?:boolean;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{preferAbove?:boolean;embedded?:boolean;onReselect?:()=>void;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
   const id = `omnium-dropdown-${++nextMenu}`;
   const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
@@ -102,7 +102,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, exter
   function choose(option: HTMLOptionElement) {
     if (select.matches(':disabled') || !available(option) || option.closest('select') !== select) return;
     close();
-    if (option.selected) return;
+    if (option.selected) { options?.onReselect?.(); return; }
     select.selectedIndex = option.index;
     select.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     select.dispatchEvent(new Event('change', {bubbles: true}));

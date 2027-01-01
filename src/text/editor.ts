@@ -179,7 +179,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   builderImportSelect.value='1';
   builderImportChoice.append(builderImportSelect);builderImportRoot.append(builderImportChoice,builderImportCount);
   const builderImportButton=document.createElement('button');builderImportButton.type='button';builderImportButton.textContent='Import';builderImportButton.title='Import selected history from the currently linked ChatGPT conversation';builderImportRoot.append(builderImportButton);
-  const builderImportDropdown=bindDropdown(builderImportChoice,builderImportSelect);
+  const builderImportDropdown=bindDropdown(builderImportChoice,builderImportSelect,undefined,{onReselect:requestHistoryImport});
   builderImportCount.type='number';builderImportCount.min='1';builderImportCount.max='1000';builderImportCount.step='1';builderImportCount.value='10';builderImportCount.style.width='4em';builderImportCount.hidden=true;builderImportCount.setAttribute('aria-label','Number of ChatGPT turns to import');
   let lastImportChoice=builderImportSelect.value;
   builderImportSelect.onchange=()=>{
@@ -189,9 +189,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     return;
    }
    lastImportChoice=builderImportSelect.value;
-   builderImportCount.hidden=builderImportSelect.value!=='custom';builderImportDropdown.sync();if(builderImportSelect.value!=='custom'&&builderLinked)requestHistoryImport();};
-  builderImportCount.onchange=()=>{if(builderLinked)requestHistoryImport();};
-  builderImportButton.onclick=()=>{if(builderLinked)requestHistoryImport();else linkBuilder();};
+   builderImportCount.hidden=builderImportSelect.value!=='custom';builderImportDropdown.sync();if(builderImportSelect.value!=='custom')requestHistoryImport();};
+  builderImportCount.onchange=requestHistoryImport;
+  builderImportButton.onclick=()=>{if(builderLinked||stopBuilderSync)requestHistoryImport();else linkBuilder();};
   const selectedImportScope=():BuilderImportScope=>{const value=builderImportSelect.value;if(value==='live'||value==='all')return value;return Math.max(1,Math.min(1000,Math.floor(Number(value==='custom'?builderImportCount.value:value)||1)));};
 
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
@@ -1310,12 +1310,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     finally{isolatedSave=false;}
     if(!failed){setInterruptedTurn(undefined);feedback('Recovered the completed ChatGPT response in its original turn.');refreshAppearance();}
   }
-  let historyOwnership:BuilderHistoryOwnership|undefined,historyRequestPending=false;
+  let historyOwnership:BuilderHistoryOwnership|undefined,historyRequestPending=false,resumeHistoryImport=false;
   try{historyOwnership=readBuilderHistoryOwnership(sessionStorage.getItem(historyOwnershipKey));}catch{}
   function unlinkBuilder(announce=true,preserveIntent=false){
     if(announce){pickerSnapshots.clear();pickerTrace.length=0;copyPicker.hidden=true;}
     if(!preserveIntent){builderNewTabPending=false;builderLinkWanted=false;clearTimeout(builderLinkRetry);try{sessionStorage.removeItem(builderLinkKey);}catch{}}
-    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
+    const stop=stopBuilderSync;stopBuilderSync=undefined;builderLinked=false;nativeBusy=false;builderConnectionLabel='';builderConversationTitle='';voiceActive=false;voicePending=false;pendingManualEvents.length=0;historyRequestPending=resumeHistoryImport=false;branchPending=false;skipRecoveredHistory=undefined;stop?.();
     // The subscribed native stream and the outbound task port are separate.
     // Explicit unlink detaches both immediately, retaining only received text.
     if(!preserveIntent&&builderRunning&&!manualBuilder){const controller=chatAbort;chatAbort=undefined;chatting=false;builderRunning=false;controller?.abort();}
@@ -1346,7 +1346,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function requestHistoryImport(){
     const scope=selectedImportScope();
-    if(!builderLinked||chatting||managedDelta||failed||historyRequestPending)return;
+    if(chatting||managedDelta||failed||historyRequestPending)return;
+    if(!builderLinked){
+      if(stopBuilderSync)resumeHistoryImport=true;
+      return;
+    }
     if(scope==='live'){applyHistoryScope([],false,true);return;}
     if(importBuilderHistory(builderDocumentId,scope)){historyRequestPending=true;feedback('Importing selected ChatGPT history…');}else feedback('Link ChatGPT before importing history.');
   }
@@ -1457,9 +1461,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!chatting&&!builderRunning){const changes=responseWidgetChanges(editor.state.doc.toString(),event.states);if(changes.length){editor.dispatch({changes,annotations:Transaction.addToHistory.of(false)});recordBuilderDiagnostic('widget-sync updated='+changes.length);}}
         return;
       }
-      if(event.type==='pending'){branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
+      if(event.type==='pending'){
+        // A suspended link can discard the outstanding reply before ready.
+        resumeHistoryImport ||= historyRequestPending;
+        historyRequestPending=false;
+        branchPending=false;nativeBusy=false;voiceActive=false;voicePending=false;builderLinked=false;updateControls();if(!builderRunning&&!builderDiagnosticSamples.length){recordBuilderDiagnostic('APP paired bridge: connecting; responseChars=0');markBuilderDiagnosticState('connecting');}return;}
       if(event.type==='link-info'){builderConnectionLabel=event.connectionLabel;builderConversationTitle=event.conversationTitle||'';updateControls();return;}
-      if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(announce&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');return;}
+      if(event.type==='ready'){builderLinked=true;requestPicker('read');builderConnectionLabel=event.connectionLabel||'';builderConversationTitle=event.conversationTitle||'';updateControls();if(announce&&!resumeHistoryImport&&selectedImportScope()==='live')applyHistoryScope([],false,true);if(!builderRunning&&(!builderDiagnosticSamples.length||builderDiagnosticsSummary.textContent?.endsWith('connecting'))){recordBuilderDiagnostic('APP paired bridge: connected; waiting for web submission; responseChars=0');markBuilderDiagnosticState('linked · waiting for a run');}if(announce)feedback('ChatGPT conversation linked'+(builderConnectionLabel?' · '+builderConnectionLabel:'')+(builderConversationTitle?' · '+builderConversationTitle:'')+'. Send from either tab.');
+        if(resumeHistoryImport){resumeHistoryImport=false;requestHistoryImport();}
+        return;}
       if(event.type==='error'){unlinkBuilder(false,true);recordBuilderDiagnostic('APP paired bridge: connection error');markBuilderDiagnosticState('failed · bridge');feedback(event.message);return;}
       if(event.type==='outbound-progress'){recordBuilderDiagnostic(event.message);return;}
       if(event.type==='outbound-activity-clear'){clearBuilderActivity();recordBuilderDiagnostic('APP native activity cleared');return;}
