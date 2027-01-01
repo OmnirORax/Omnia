@@ -199,7 +199,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const configuredCursor=(glyph:string,value='')=>{const key=glyph+':'+value;if(key!==lastCursorKey){lastCursorKey=key;lastCursorImage=cursorGlyph(glyph,value);}return lastCursorImage;};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   const refreshCursor=(force=true)=>{
-    const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
+    // A window gesture already owns the pointer. Hit testing after a geometry
+    // write forces layout even though rootFor ignores the element underneath.
+    const owned=getWindowGesture()&&!amountDial&&!speedReadout&&!shortcutRoot;
+    const target=pointerKnown&&!owned?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
     const adapter=root?adapterFor(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
     if(!force&&cursorRoot===next)return;

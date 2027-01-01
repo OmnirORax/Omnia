@@ -1,7 +1,7 @@
 import {activateSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {windowPickup,selectionOperation,selectHoveredWindow,clearWindowSelection} from './windowDrag.ts';
 import {universalHistory} from '../core/universalHistory.ts';
-import {fitWindowToViewport,windowViewport,freeSpan} from './windowViewport.ts';
+import {fitWindowToViewport,windowViewport,freeSpan,windowGeometryFrame} from './windowViewport.ts';
 
 /** Frame resize uses one pickup rectangle for each participating window. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
@@ -134,7 +134,12 @@ function sharedCorner(root:HTMLElement,box:Rect,event:PointerEvent){
  }
 }
 function applyResize(root:HTMLElement,box:Rect){
- Object.assign(root.style,{left:`${box.left}px`,top:`${box.top}px`,right:'auto',width:`${box.width}px`,height:`${box.height}px`});
+ const style=root.style;
+ for(const key of ['left','top','width','height'] as const){
+  const value=`${box[key]}px`;
+  if(style[key]!==value)style[key]=value;
+ }
+ if(style.right!=='auto')style.right='auto';
 }
 export function resizeSymmetry(box:Rect,view:Rect,neighbors:Iterable<Rect>=[]){
  const right=box.left+box.width,bottom=box.top+box.height;
@@ -148,11 +153,13 @@ export function resizeSymmetry(box:Rect,view:Rect,neighbors:Iterable<Rect>=[]){
  }
  return mode;
 }
-function* visibleResizeNeighbors(root:HTMLElement){
+function visibleResizeNeighbors(root:HTMLElement){
+ const result=new Map<HTMLElement,Rect>();
  for(const other of resizable.keys()){
   if(other===root||!other.isConnected||other.hidden||getComputedStyle(other).visibility==='hidden')continue;
-  yield other.getBoundingClientRect();
+  result.set(other,other.getBoundingClientRect());
  }
+ return result;
 }
 function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:boolean,symmetric:boolean){
  const forward=horizontal?'e':'s',backward=horizontal?'w':'n';
@@ -172,7 +179,6 @@ function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:
  let value=initial;
  function set(next:number){
   value=Math.max(min,Math.min(max,next));
-  if(!shared&&canFill)style[cap]=value>normalMax?'none':inline;
  }
  return {bounds:{min,max},actual:()=>value,set,
   move(delta:number){
@@ -181,6 +187,10 @@ function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:
   },
   delta:()=>sign*(value-initial),pointerDelta:()=>sign*(value-initial)/(symmetric?2:1),
   place(target:{left:number;top:number;width:number;height:number}){
+   if(canFill){
+    const limit=value>normalMax?'none':inline;
+    if(style[cap]!==limit)style[cap]=limit;
+   }
    const offset=(value-initial)*(symmetric?0.5:sign<0?1:0);
    target[start]=Math.max(low,Math.min(high-value,origin-offset));
    target[size]=value;
@@ -193,7 +203,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  resizable.set(root,record);
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
- type Active={entries:Participant[];move:(dx:number,dy:number)=>void;adjusting:boolean;releaseSlider?:()=>void;x:number;y:number;released:boolean;pressedAt:number};
+ type Active={frame:ReturnType<typeof windowGeometryFrame>;entries:Participant[];move:(dx:number,dy:number)=>void;adjusting:boolean;releaseSlider?:()=>void;x:number;y:number;released:boolean;pressedAt:number};
  let active:Active|undefined;
  const cursor=(corner?:ResizeDirection|number)=>{
   const value=corner?resizeCursor(corner):null;
@@ -252,17 +262,24 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   // A sweep applies the same gesture to each window using its own contact
   // geometry. A linked divider or junction instead shares one boundary.
   const entries=groups.flat();
+  let siblings:Map<HTMLElement,Rect>|undefined;
   function axesFor(group:Participant[]){
    const primary=group[0];
    let symmetric={x:false,y:false};
    const neighbors:Rect[]=[];
    if(group.length===1){
+    // A sweep shares one snapshot. Keep fitted members current for subsequent axes.
+    if(!siblings){
+     siblings=visibleResizeNeighbors(primary.root);
+     if(groups.length>1)siblings.set(primary.root,primary.box);
+    }
     const fitted=fitWindowToViewport(primary.box,view);
     if(fitted.left!==primary.box.left||fitted.top!==primary.box.top||fitted.width!==primary.box.width||fitted.height!==primary.box.height){
      primary.box=fitted;
      applyResize(primary.root,fitted);
+     siblings.set(primary.root,fitted);
     }
-    neighbors.push(...visibleResizeNeighbors(primary.root));
+    for(const [other,box] of siblings)if(other!==primary.root)neighbors.push(box);
     symmetric=resizeSymmetry(primary.box,view,neighbors);
    }
    return {x:resizeAxis(group,view,neighbors,true,symmetric.x),y:resizeAxis(group,view,neighbors,false,symmetric.y)};
@@ -281,8 +298,9 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
     applyResize(entry.root,target);
    }
   });
-  const current:Active={released,pressedAt:performance.now(),entries,adjusting:false,x,y,
-   move(dx,dy){for(const axis of axes){axis.x?.move(dx);axis.y?.move(dy);}render();}};
+  const frame=windowGeometryFrame(render);
+  const current:Active={frame,released,pressedAt:performance.now(),entries,adjusting:false,x,y,
+   move(dx,dy){for(const axis of axes){axis.x?.move(dx);axis.y?.move(dy);}frame.request();}};
   active=current;
   current.releaseSlider=activateSpatialValueDrag({
    root,finish,get adjusting(){return current.adjusting;},beginAdjustment:()=>{current.adjusting=true;cursor();},
@@ -292,7 +310,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
     current.adjusting=true;selected.set(value);
     const key=selected===first.x?'x':'y';
     for(let i=1;i<axes.length;i++)axes[i][key]?.move(selected.pointerDelta());
-    render();
+    frame.request();
    })
   },activation);
   if(!current.adjusting)cursor(corner);
@@ -319,8 +337,9 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  },{capture:true,signal});
  function finish(cancel:boolean){
   if(!active)return;
-  const {entries:participants,releaseSlider}=active;active=undefined;releaseSlider?.();clearWindowSelection(root);cursor();
+  const {entries:participants,releaseSlider,frame}=active;active=undefined;
   if(participants.some(entry=>!entry.root.isConnected||entry.root.hidden))cancel=true;
+  frame.finish(cancel);releaseSlider?.();clearWindowSelection(root);cursor();
   if(cancel){
    for(const entry of participants)entry.root.style.cssText=entry.before;
    return;

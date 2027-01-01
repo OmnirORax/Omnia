@@ -7,6 +7,7 @@ import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
 
 test('picked-up window routes backdrop bounds, fraction setup and arithmetic through the shared slider',()=>{
  const keys=['getComputedStyle','window','document','Element','Node','HTMLInputElement','innerWidth','innerHeight'],saved=Object.fromEntries(keys.map(key=>[key,globalThis[key]]));
+ let hits=0;
  const handlers=new Map(),doc=new EventTarget();
  class Element{
   isConnected=true;dataset={};children=[];style={cssText:'baseline',cursor:'',setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}};
@@ -15,19 +16,23 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   append(child){this.children.push(child);child.isConnected=true;}remove(){this.isConnected=false;}
  }
  const backdrop=new Element(),heading=new Element(),root=new Element(),records=[];
- Object.assign(doc,{hidden:false,body:new Element(),documentElement:{classList:{add(){},remove(){}},setAttribute(){},removeAttribute(){}},elementFromPoint:()=>backdrop,createElement:()=>new Element()});
+ Object.assign(doc,{hidden:false,body:new Element(),documentElement:{classList:{add(){},remove(){}},setAttribute(){},removeAttribute(){}},elementFromPoint:()=>{hits++;return backdrop;},createElement:()=>new Element()});
  Object.assign(globalThis,{document:doc,Element,Node:Element,HTMLInputElement:class extends Element{},innerWidth:800,innerHeight:600,window:{addEventListener(type,fn){const list=handlers.get(type)??[];list.push(fn);handlers.set(type,list);},removeEventListener(type,fn){handlers.set(type,(handlers.get(type)??[]).filter(f=>f!==fn));}}});
  const send=(type,extra={})=>{const e={type,target:backdrop,pointerId:1,pointerType:'mouse',button:0,buttons:1,clientX:150,clientY:100,preventDefault(){},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(e);if(e.stopped)break;}if(!e.stopped&&type==='pointerdown'&&e.target===heading)heading.onpointerdown?.(e);return e;};
  try{
   installValueDrag();const dispose=windowDrag(root,heading,before=>records.push(before));
   const key=(key,extra={})=>{send('keydown',{key,...extra});send('keyup',{key,...extra});};
   send('pointerdown',{target:heading});
+  const beforeMove=hits;
   send('pointermove',{clientX:190,clientY:120,buttons:1});
+  assert.equal(hits,beforeMove,'free movement skips hit testing under the window');
   assert.equal(getSpatialValueDrag(),undefined);
   send('wheel',{deltaY:-1});assert.equal(root.style.left,'140px');
   send('keydown',{key:'Shift',shiftKey:true});
   assert.equal(getSpatialValueDrag().adapter.actual(),140);
+  const beforeAdjust=hits;
   send('pointermove',{clientX:210,clientY:140,buttons:1});
+  assert.equal(hits,beforeAdjust,'the position slider already owns the pointer');
   send('pointerup',{target:heading,buttons:0});
   assert.equal(root.style.left,'140px');assert.equal(root.style.top,'100px');
   send('wheel',{deltaY:-1});assert.equal(root.style.left,'650px');

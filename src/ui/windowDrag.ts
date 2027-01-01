@@ -3,7 +3,7 @@ import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {activateSpatialValueDrag,getWindowGesture,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {otherWindowBounds} from './windowExpansion.ts';
-import {windowViewport,freeSpan} from './windowViewport.ts';
+import {windowViewport,freeSpan,windowGeometryFrame} from './windowViewport.ts';
 type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;before:string;record:(before:string)=>void};
 const unavailable=({root}:Partner)=>!root.isConnected||root.hidden;
 const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>void>();
@@ -131,18 +131,21 @@ let readPulse:()=>WindowPulse|undefined=()=>undefined;
 export function bindWindowPulse(read:typeof readPulse){readPulse=read;}
 
 function place(root:HTMLElement,x:number,y:number){
- root.style.left=`${x}px`;root.style.top=`${y}px`;root.style.right='auto';
+ const style=root.style,left=`${x}px`,top=`${y}px`;
+ if(style.left!==left)style.left=left;
+ if(style.top!==top)style.top=top;
+ if(style.right!=='auto')style.right='auto';
 }
 
 /** Shared floating-surface pickup: click to move, click to place. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
- type Active={neighbors?:ReturnType<typeof otherWindowBounds>;pulses?:Animation[];partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
+ type Active={frame:ReturnType<typeof windowGeometryFrame>;neighbors?:ReturnType<typeof otherWindowBounds>;pulses?:Animation[];partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
  let active:Active|undefined;
  const cursorState=()=>globalThis.document?.documentElement;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
-  const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
+  const current=active;if(!current)return;active=undefined;current.frame.finish(cancel);cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
   clearWindowSelection(root);
   current.pulses?.forEach(pulse=>pulse.cancel());
   const peers=current.partners;
@@ -159,8 +162,8 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
- function limits(axis:'x'|'y',current:Active,slider=current.adjusting){
-  const view=windowViewport(),horizontal=axis==='x';
+ function limits(axis:'x'|'y',current:Active,slider=current.adjusting,view=windowViewport()){
+  const horizontal=axis==='x';
   const origin=horizontal?'left':'top',size=horizontal?'width':'height';
   let min=view[origin],max=min+view[size];
   // Only the slider stops at obstacles. Snapshot siblings once, then use
@@ -183,9 +186,12 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   return {min,max:Math.max(min,max)};
  }
  function position(current:Active,x:number,y:number){
-  const horizontal=limits('x',current),vertical=limits('y',current);
+  const view=windowViewport(),horizontal=limits('x',current,current.adjusting,view),vertical=limits('y',current,current.adjusting,view);
   current.x=Math.max(horizontal.min,Math.min(horizontal.max,x));
   current.y=Math.max(vertical.min,Math.min(vertical.max,y));
+  current.frame.request();
+ }
+ function paint(current:Active){
   if(options)root.style.translate=`${(current.initial[0]||0)+(current.x-current.box.left)/current.scale}px ${(current.initial[1]||0)+(current.y-current.box.top)/current.scale}px`;
   else{
    place(root,current.x,current.y);
@@ -199,7 +205,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  }
  function lift(start:Point,partners:Partner[]|undefined,released:boolean,activation:boolean|'selection'=false){
   const box=root.getBoundingClientRect();
-  const current:Active={partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
+  const current:Active={frame:windowGeometryFrame(()=>paint(current)),partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
   // Scaled dial handles retain their existing placement while their own numeric
   // editor owns input; ordinary floating windows lend their position axes.
   if(!options){

@@ -345,3 +345,28 @@ test('Ctrl side and corner sweeps retain the grabbed axes and cancel together',(
   assert.equal(records.length,0);
  }
 }));
+
+test('window bursts share a frame, commit the last sample and discard cancelled geometry',()=>withResizePanels((panel,fire,records)=>{
+ const frames=new Map(),saved={requestAnimationFrame:globalThis.requestAnimationFrame,cancelAnimationFrame:globalThis.cancelAnimationFrame};
+ let sequence=0;
+ globalThis.requestAnimationFrame=fn=>{frames.set(sequence,fn);return sequence++;};
+ globalThis.cancelAnimationFrame=id=>frames.delete(id);
+ try{
+  const a=panel(100,50),b=panel(300,50),c=panel(100,210),d=panel(300,210);
+  const junction={clientX:298,clientY:208};
+  const burst=()=>{for(let i=1;i<=100;i++)fire('pointermove',{clientX:298+i/5,clientY:208+i/10});};
+  a.down(junction);burst();
+  assert.equal(frames.size,1);assert.equal(sequence,1);
+  assert.deepEqual(a.rect(),[100,50,200,160]);
+  const paint=frames.get(0);frames.clear();paint();
+  assert.deepEqual([a,b,c,d].map(p=>p.rect().slice(0,2)),[[120,60],[320,60],[120,220],[320,220]]);
+  fire('pointermove',{clientX:338,clientY:248});fire('keydown',{key:'Escape'});
+  assert.equal(frames.size,0);assert.equal(records.length,0);
+  assert.deepEqual(a.rect(),[100,50,200,160]);
+  a.down({...junction,shiftKey:true});burst();
+  assert.equal(frames.size,1);
+  fire('keydown',{key:'Enter'});
+  assert.equal(frames.size,0);assert.equal(records.length,4);
+  assert.deepEqual(a.rect(),[100,50,220,170]);assert.deepEqual(d.rect(),[320,220,180,150]);
+ }finally{Object.assign(globalThis,saved);}
+}));

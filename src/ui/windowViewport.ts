@@ -82,3 +82,22 @@ export function freeSpan(box:Viewport,view:Viewport,neighbors:Viewport[],horizon
  }
  return {low,high};
 }
+
+/** Gesture values stay synchronous for slider math. Paint only the latest bounds
+ * per frame, flushing before history takes its snapshot and dropping on Escape. */
+export function windowGeometryFrame(apply:()=>void){
+ let pending:number|undefined;
+ function paint(){pending=undefined;apply();}
+ return {
+  request(){
+   if(pending!==undefined)return;
+   if(typeof requestAnimationFrame==='undefined')paint();
+   else pending=requestAnimationFrame(paint);
+  },
+  finish(cancel:boolean){
+   if(pending===undefined)return;
+   cancelAnimationFrame(pending);pending=undefined;
+   if(!cancel)apply();
+  }
+ };
+}
