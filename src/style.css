@@ -463,10 +463,28 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:4px; padding:2px 7px; }
 .document-chat-category { min-width:0; }
-.document-diagnostics-tab { display:flex; align-items:stretch; min-width:0; gap:3px; }
-.document-diagnostics-tab > .document-chat-category.document-chat-icon { flex:1 0 auto; justify-content:center; }
-.document-builder-diagnostics-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); flex:1 1 100%; min-width:0; gap:3px; }
-.document-builder-diagnostics-actions button { min-width:0; padding:1px 2px; font-size:12px; border:1px solid currentColor; }
+.document-diagnostics-tab {
+  display:grid; grid-template-columns:22px auto minmax(0,1fr); min-width:0; container-type:inline-size;
+}
+.document-diagnostics-tab > .document-chat-category.document-chat-icon {
+  grid-area:1 / 1 / 2 / -1; display:grid; grid-template-columns:subgrid; gap:0; padding:2px 0;
+}
+.document-diagnostics-tab > .document-chat-category svg { grid-column:1; justify-self:center; }
+.document-diagnostics-tab > .document-chat-category span {
+  grid-column:3; justify-self:start; max-width:100%; box-sizing:border-box; font-size:min(1em,7.5cqi); padding-inline:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.document-builder-diagnostics-actions {
+  grid-area:1 / 2; z-index:1; align-self:center; display:flex; gap:2px; padding-inline:1px;
+}
+.document-builder-diagnostics-actions button {
+  box-sizing:border-box; width:28px; height:18px; min-height:0; padding:0;
+  font-size:9px; line-height:1; border:1px solid currentColor; border-radius:3px;
+}
+@container (max-width:175px) {
+  .document-builder-diagnostics-actions { flex-direction:column; gap:1px; }
+  .document-builder-diagnostics-actions button { height:14px; }
+  .document-diagnostics-tab > .document-chat-category span { font-size:clamp(10px,8cqi,13px); }
+}
 .document-paired-tab-title { min-width:0; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .document-paired-tab-title:empty { display:none; }
 .document-chat-panel > .document-paired-tab-title { padding:0 10px; }
