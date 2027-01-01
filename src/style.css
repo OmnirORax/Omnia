@@ -527,3 +527,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   .document-chat-toggle.builder-unread { animation: builder-unread 1.333s ease-in-out infinite; }
 }
 @keyframes builder-unread { 50% { opacity: .4; } }
+
+:root[data-window-selecting], :root[data-window-selecting] * { cursor:crosshair !important; }
+[data-window-selected] { outline:3px solid currentColor !important; outline-offset:-3px !important; }

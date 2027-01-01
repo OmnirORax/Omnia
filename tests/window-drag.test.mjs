@@ -64,3 +64,46 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
   dispose();
  }finally{getSpatialValueDrag()?.finish(true);Object.assign(globalThis,previous);}
 });
+
+test('Ctrl sweep includes crossed windows once and picks up at the last pointer location',()=>{
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ const listeners=new Map(),cleanup=[],records=[];
+ class Element{
+  attrs=new Set();isConnected=true;
+  constructor(x=0){this.style={left:x+'px',top:'20px',get cssText(){return this.left+' '+this.top;},set cssText(s){[this.left,this.top]=s.split(' ');}};}
+  closest(){return null;}
+  getClientRects(){return [this.getBoundingClientRect()];}
+  getBoundingClientRect(){return {left:parseFloat(this.style.left),top:parseFloat(this.style.top),width:100,height:90};}
+  setAttribute(k){this.attrs.add(k);}
+  removeAttribute(k){this.attrs.delete(k);}
+ }
+ const fire=(type,props={})=>{
+  let stopped=false;
+  for(const fn of [...listeners.get(type)??[]]){
+   fn({button:0,clientX:40,clientY:40,preventDefault(){},stopImmediatePropagation(){stopped=true;},...props});
+   if(stopped)break;
+  }
+ };
+ const a=new Element(20),b=new Element(200),c=new Element(400),d=new Element(600);
+ const html=new Element(),selected='data-window-selected';
+ Object.assign(globalThis,{Element,innerWidth:800,innerHeight:600,document:{documentElement:html,elementFromPoint:x=>x>=400?c:x>=200?b:a},
+  window:{addEventListener(k,f){if(!listeners.has(k))listeners.set(k,new Set());listeners.get(k).add(f);},removeEventListener(k,f){listeners.get(k)?.delete(f);}}});
+ try{
+  for(const root of [a,b,c,d])cleanup.push(windowDrag(root,{style:{}},before=>records.push(before)));
+  const control=new Element();control.parentElement=a;control.closest=()=>control;a.contains=n=>n===control;
+  fire('pointerdown',{target:control,ctrlKey:true});assert(!a.attrs.has(selected));
+  const select=()=>{
+   fire('pointerdown',{target:a,ctrlKey:true});fire('pointerup');fire('keyup',{key:'Control'});
+   for(const clientX of [210,420,210])fire('pointermove',{clientX});
+   assert.deepEqual([a,b,c,d].map(w=>w.attrs.has(selected)),[true,true,true,false]);
+  };
+  select();fire('keydown',{key:'Escape'});assert(!b.attrs.has(selected));
+  select();fire('keydown',{key:'Control'});fire('pointermove',{clientX:240,clientY:60});
+  assert.deepEqual([a,b,c,d].map(w=>w.style.cssText),['50px 40px','230px 40px','430px 40px','600px 20px']);
+  fire('keydown',{key:'Escape'});assert.equal(c.style.cssText,'400px 20px');assert.deepEqual(records,[]);
+  select();fire('keydown',{key:'Control'});fire('pointermove',{clientX:240});fire('pointerdown');
+  assert.deepEqual(records,['20px 20px','200px 20px','400px 20px']);
+  assert([a,b,c].every(w=>!w.attrs.has(selected)));
+  select();fire('blur');assert(!a.attrs.has(selected));
+ }finally{cleanup.forEach(fn=>fn());Object.assign(globalThis,previous);}
+});

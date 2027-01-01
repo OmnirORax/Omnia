@@ -1,11 +1,76 @@
 import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
-import {activateSpatialValueDrag} from './spatialValueDrag.ts';
+import {activateSpatialValueDrag,getSpatialValueDrag} from './spatialValueDrag.ts';
 import {windowViewport} from './windowViewport.ts';
 type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;before:string;record:(before:string)=>void};
 const unavailable=({root}:Partner)=>!root.isConnected||root.hidden;
 const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>void>();
 export const windowPickup=(root:HTMLElement)=>pickups.get(root);
+
+type Point={x:number;y:number};
+type Selectable={record:(before:string)=>void;lift:(point:Point,partners:Partner[])=>void};
+const selectable=new WeakMap<HTMLElement,Selectable>();
+let movingGroup:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
+let selection:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
+
+function windowAt(target:EventTarget|null){
+ for(let node=target instanceof Element?target:null;node;node=node.parentElement){
+  if(selectable.has(node as HTMLElement))return node as HTMLElement;
+ }
+}
+function blank(target:Element,root:HTMLElement,heading:HTMLElement){
+ const control=target.closest('button,input,select,textarea,a,label,summary,[role="button"],[role="combobox"],[role="slider"],[contenteditable],.cm-editor,[tabindex],canvas,svg');
+ if(control&&control!==root&&root.contains(control))return false;
+ return target===root||target===heading||target.classList.contains('panel-body')||
+  !Array.from(target.childNodes).some(n=>n.nodeType===3&&n.textContent?.trim());
+}
+function selectWindows(first:HTMLElement,event:PointerEvent){
+ const members=new Set<HTMLElement>();
+ let point={x:event.clientX,y:event.clientY};
+ function add(root?:HTMLElement){
+  if(!root||members.has(root))return;
+  members.add(root);root.setAttribute('data-window-selected','');
+ }
+ function move(e:PointerEvent){
+  point={x:e.clientX,y:e.clientY};
+  add(windowAt(document.elementFromPoint(point.x,point.y)));
+ }
+ function stop(){
+  selection=undefined;
+  document.documentElement.removeAttribute('data-window-selecting');
+  window.removeEventListener('pointermove',move,true);
+  window.removeEventListener('keydown',key,true);
+  window.removeEventListener('blur',cancel);
+  window.removeEventListener('pointercancel',cancel,true);
+ }
+ function cancel(){
+  stop();
+  for(const root of members)root.removeAttribute('data-window-selected');
+ }
+ function key(e:KeyboardEvent){
+  if(e.key==='CapsLock'){cancel();return;}
+  if(e.key!=='Escape'&&e.key!=='Control')return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(e.key==='Escape'){cancel();return;}
+  if(e.repeat)return;
+  const partners:Partner[]=[];
+  for(const root of members){
+   const item=selectable.get(root);
+   if(!item||!root.isConnected||root.hidden||!root.getClientRects().length){cancel();return;}
+   if(root!==first)partners.push({root,record:item.record,box:root.getBoundingClientRect(),before:root.style.cssText});
+  }
+  stop();
+  selectable.get(first)!.lift(point,partners);
+  movingGroup={members,cancel:()=>getSpatialValueDrag()?.finish(true)};
+ }
+ selection={members,cancel};
+ add(first);
+ document.documentElement.setAttribute('data-window-selecting','');
+ window.addEventListener('pointermove',move,true);
+ window.addEventListener('keydown',key,true);
+ window.addEventListener('blur',cancel);
+ window.addEventListener('pointercancel',cancel,true);
+}
 
 let readPulse:()=>WindowPulse|undefined=()=>undefined;
 export function bindWindowPulse(read:typeof readPulse){readPulse=read;}
@@ -23,6 +88,10 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
   const current=active;if(!current)return;active=undefined;cursorState()?.removeAttribute('data-window-repositioning');current.releaseSlider?.();heading.style.cursor='move';
+  if(movingGroup?.members.has(root)){
+   for(const member of movingGroup.members)member.removeAttribute('data-window-selected');
+   movingGroup=undefined;
+  }
   current.pulses?.forEach(pulse=>pulse.cancel());
   const peers=current.partners;
   if(peers){
@@ -66,9 +135,12 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  }
  function begin(event:PointerEvent,partners?:Partner[]){
   if(active||event.button!==0||!partners&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role="button"]')&&!(options&&event.target===heading))return;
-  const start={x:event.clientX,y:event.clientY};
+  event.preventDefault();if(options)event.stopPropagation();
+  lift({x:event.clientX,y:event.clientY},partners,false);
+ }
+ function lift(start:Point,partners:Partner[]|undefined,released:boolean){
   const box=root.getBoundingClientRect();
-  const current:Active={partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released:false,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
+  const current:Active={partners,before:root.style.cssText,box,start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released,pressedAt:performance.now(),x:box.left,y:box.top,axis:'x',adjusting:false};active=current;
   // Scaled dial handles retain their existing placement while their own numeric
   // editor owns input; ordinary floating windows lend their position axes.
   if(!options){
@@ -94,10 +166,12 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
    });
   }
   cursorState()?.setAttribute('data-window-repositioning','');
-  event.preventDefault();if(options)event.stopPropagation();
  }
  heading.onpointerdown=event=>begin(event);
- if(!options)pickups.set(root,begin);
+ if(!options){
+  pickups.set(root,begin);
+  selectable.set(root,{record:record??(()=>{}),lift:(point,partners)=>lift(point,partners,true)});
+ }
  const move=(event:PointerEvent)=>{
   if(!active)return;
   if(root.isConnected===false||active.partners?.some(unavailable)){finish(true);return;}
@@ -105,12 +179,20 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   const {box,start}=active;
   consume(event);position(active,box.left+event.clientX-start.x,box.top+event.clientY-start.y);
  };
- const up=(event:PointerEvent)=>{if(active&&!active.adjusting&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}};
- const down=(event:PointerEvent)=>{if(active?.released&&!active.adjusting&&event.button===0){consume(event);finish(false);}};
+ const up=(event:PointerEvent)=>{if(active&&!active.released&&!active.adjusting&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}};
+ const down=(event:PointerEvent)=>{
+  if(event.button!==0)return;
+  if(active?.released&&!active.adjusting){consume(event);finish(false);return;}
+  if(selection){consume(event);return;}
+  if(options||!event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||active||getSpatialValueDrag()||event.defaultPrevented)return;
+  if(event.target instanceof Element&&windowAt(event.target)===root&&blank(event.target,root,heading)){
+   consume(event);selectWindows(root,event);
+  }
+ };
  const key=(event:KeyboardEvent)=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&!active.adjusting&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}};
  const leave=(event:PointerEvent)=>{if(active?.released&&event.relatedTarget===null)finish(false);};
  const cancel=()=>finish(true);
  window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointerdown',down,true);
  window.addEventListener('pointerout',leave,true);window.addEventListener('keydown',key,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('blur',cancel);
- return()=>{pickups.delete(root);finish(true);window.removeEventListener('pointermove',move,true);heading.onpointerdown=null;window.removeEventListener('pointerup',up,true);window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointerout',leave,true);window.removeEventListener('keydown',key,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);};
+ return()=>{if(selection?.members.has(root))selection.cancel();if(movingGroup?.members.has(root))movingGroup.cancel();selectable.delete(root);pickups.delete(root);finish(true);window.removeEventListener('pointermove',move,true);heading.onpointerdown=null;window.removeEventListener('pointerup',up,true);window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointerout',leave,true);window.removeEventListener('keydown',key,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);};
 }
