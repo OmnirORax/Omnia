@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v33';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v34';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -2039,8 +2039,33 @@
   }
   throw Error('ChatGPT did not confirm that every attachment finished uploading. The prompt was not sent; check the paired tab.');
  }
- const draftText=box=>box instanceof HTMLTextAreaElement?box.value:textOf(box);
- function putPrompt(box,prompt){
+ // innerText inserts layout spacing between paragraphs. Read plain editor
+ // paragraphs as logical lines, retaining empty lines and explicit breaks.
+ function draftText(box){
+  if(box instanceof HTMLTextAreaElement)return box.value;
+  if(!box.children.length)return textOf(box);
+  const lines=[];
+  for(const block of box.childNodes){
+   if(block.nodeType!==1||block.tagName!=='P')return textOf(box);
+   let line='';
+   for(const child of block.childNodes){
+    if(child.nodeType===3)line+=child.nodeValue;
+    else if(child.tagName==='BR'){
+     if(!child.matches('.ProseMirror-trailingBreak')&&block.childNodes.length>1)line+='\n';
+    }else return textOf(box);
+   }
+   lines.push(line);
+  }
+  return lines.join('\n');
+ }
+ // Never collapse internal spacing or line breaks when verifying code.
+ const draftKey=value=>value.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').trim();
+ function draftMismatch(expected,actual,box){
+  let i=0;while(i<expected.length&&expected[i]===actual[i])i++;
+  const kind=ch=>ch===undefined?'end':ch==='\n'?'newline':/\s/.test(ch)?'space':/\p{Cf}/u.test(ch)?'format':'text';
+  return 'editor '+box.tagName+', expected '+expected.length+', read '+actual.length+', first difference '+i+' ('+kind(expected[i])+' vs '+kind(actual[i])+')';
+ }
+ async function putPrompt(job,box,prompt){
   box.focus();
   if(box instanceof HTMLTextAreaElement){
    const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
@@ -2052,24 +2077,31 @@
    if(!document.execCommand('selectAll',false,null)||!document.execCommand('delete',false,null))throw Error('Could not replace the existing ChatGPT draft safely.');
    if(prompt&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
   }
-  if(box.isConnected&&draftText(box).trim()!==prompt.trim())throw Error('ChatGPT composer did not accept the complete replacement prompt. Nothing was submitted.');
+  const expected=draftKey(prompt);
+  // Only retry reads. A remounted editor is handled by readyDraft.
+  for(let i=0;box.isConnected&&active===job;i++){
+   const actual=draftKey(draftText(box));
+   if(actual===expected)return;
+   if(i===5)throw Error('ChatGPT composer did not accept the complete replacement prompt ('+draftMismatch(expected,actual,box)+'). Nothing was submitted.');
+   await pause(80);
+  }
  }
  // Establish the ordinary text draft before touching file input. With files
  // present, Send can be enabled even when the editor's visible text has not
  // reached ChatGPT's submit state. Never insert or repair text after upload.
  async function readyDraft(job,prompt,box,{settleMs=0,filesReady}={}){
   let stableAt,stableBox,stableButton;
-  const expected=normalized(prompt);
+  const expected=draftKey(prompt);
   for(let i=0;i<60&&active===job;i++){
    if(generating())throw Error('ChatGPT started generating before the prompt could be submitted. No second message was sent.');
    const current=composer();
    if(current){
     const changed=current!==box;box=current;
-    const draft=normalized(draftText(box));
+    const draft=draftKey(draftText(box));
     if(draft&&draft!==expected)throw Error('ChatGPT composer contains a different draft. Nothing was submitted.');
-    if(changed&&!filesReady&&expected&&!draft)putPrompt(box,prompt);
+    if(changed&&!filesReady&&expected&&!draft){await putPrompt(job,box,prompt);continue;}
     const button=sendButton(box);
-    if(normalized(draftText(box))===expected&&button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!filesReady||filesReady(box))){
+    if(draftKey(draftText(box))===expected&&button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!filesReady||filesReady(box))){
      if(stableBox!==box||stableButton!==button||stableAt===undefined){stableAt=Date.now();stableBox=box;stableButton=button;}
      if(Date.now()-stableAt>=settleMs)return {box,button};
     }else stableAt=undefined;
@@ -2256,12 +2288,13 @@
    if(isGenerating)throw Error('ChatGPT is still generating in the paired tab. Wait for its response to finish, then retry.');
    const existingDraft=draftText(box);
    const hasDraft=Boolean(existingDraft.trim());
-   const sameDraft=hasDraft&&normalized(existingDraft)===normalized(prompt);
+   const sameDraft=hasDraft&&draftKey(existingDraft)===draftKey(prompt);
    const snapshot=beforeTurn(prompt);
    if(sameDraft)void report(job,'progress',{message:'Found the exact prompt already in the ChatGPT composer; resuming without duplicating it…'});
    else if(hasDraft||prompt.trim()){
     void report(job,'progress',{message:hasDraft?'Replacing the existing ChatGPT draft…':'Inserting the prompt…'});
-    putPrompt(box,prompt);
+    await putPrompt(job,box,prompt);
+    if(active!==job)return;
    }
    // A mixed request must first pass the same enabled-Send gate as a text-only
    // turn, before file selection can independently enable that control.
@@ -2283,7 +2316,7 @@
    if(!finished||active!==job)return;
    const {button}=finished;
    box=finished.box;
-   if(composer()!==box||generating()||normalized(draftText(box))!==normalized(prompt)||sendButton(box)!==button||button.disabled||button.getAttribute('aria-disabled')==='true'||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
+   if(composer()!==box||generating()||draftKey(draftText(box))!==draftKey(prompt)||sendButton(box)!==button||button.disabled||button.getAttribute('aria-disabled')==='true'||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
    job.promptEditor=box;
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});

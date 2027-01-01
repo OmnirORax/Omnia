@@ -494,7 +494,7 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
     if(command==='delete'){focused.innerText='';return true;}
-    assert.equal(command,'insertText');focused.innerText=text;if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
+    assert.equal(command,'insertText');focused.innerText=text;focused.afterInsert?.(text);if(controlledDraft){pendingPrompt=text;commitAt=clock+350;}if(remount){remount=false;const replacement=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});replacement.onFocus=()=>{focused=replacement;};wrapper.children[wrapper.children.indexOf(focused)]=replacement;replacement.parent=wrapper;focused.isConnected=false;}if(sendAfterInput)send.hidden=false;return true;}},
    PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},HTMLTextAreaElement:FixtureTextarea,File:class{constructor(parts,name,options={}){this.name=name;this.type=options.type||'';this.size=parts.reduce((sum,part)=>sum+(part.byteLength??part.length??0),0);this.parts=parts;}},DataTransfer:class{constructor(){this._files=[];this.data={};this.items={add:file=>this._files.push(file)};}get files(){return this._files;}setData(type,value){this.data[type]=value;}getData(type){return this.data[type]||'';}},ClipboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},atob:value=>Buffer.from(value,'base64').toString('binary'),Event:class{constructor(type){this.type=type;}},getComputedStyle:node=>({visibility:'visible',display:node.displayContents?'contents':'block',...node.fixtureStyle}),
    Date:{now:()=>clock},clearTimeout(id){pendingTimers.delete(id);},setTimeout(cb,ms){const id=++timerId;pendingTimers.add(id);clock+=ms;if(commitAt!==undefined&&clock>=commitAt){committedPrompt=pendingPrompt;commitAt=undefined;}if(loseFilesAfterUpload&&uploadAt!==undefined&&clock>=uploadAt+200){wrapper.children=wrapper.children.filter(n=>!n.getAttribute('aria-label')?.startsWith('Remove'));}if(voiceSwap&&clock>=100_300)send.attrs['aria-label']='Send message';if(delay&&clock>=100_000+delay&&root.children.length===0)root.children.push(wrapper);if(transientStop&&clock>=101_000){transientStop.hidden=true;transientStop=undefined;}if(transientFinalize&&clock>=101_000){const finalize=transientFinalize;transientFinalize=undefined;finalize();}queueMicrotask(()=>{if(pendingTimers.delete(id))cb();});return id;}
   });
@@ -710,6 +710,34 @@ test('content script replaces a different unsent text draft before sending the n
  assert.equal(result.submittedPrompt,'new Builder prompt');
  assert.equal(draft.value,'new Builder prompt');
  assert.equal(result.result.type,'complete',result.result.message);
+});
+test('composer accepts rendered paragraph boundaries and editor spaces without duplicating text',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const prompt='one  two\n\nthree\nfour';
+ input.afterInsert=text=>{
+  Object.defineProperty(input,'childNodes',{get:()=>input.children});
+  input.children=text.split('\n').map(line=>{const p=new FixtureNode('p');p.innerText=line.replace('  ','\u00a0 ');return p;});
+  input.innerText=text.replaceAll('\n','\n\n');
+ };
+ const result=await pageFixture({fields:[input],prompt});
+ assert.equal(result.sent,1,result.result.message);
+ assert.equal(result.result.type,'complete',result.result.message);
+});
+test('composer rechecks a pending edit once settled, without reinserting',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ let inserts=0;
+ input.afterInsert=text=>{inserts++;input.innerText=text.slice(0,-1);queueMicrotask(()=>{input.innerText=text;});};
+ const result=await pageFixture({fields:[input]});
+ assert.equal(result.sent,1,result.result.message);assert.equal(inserts,1);
+});
+test('composer rejects incomplete or whitespace-altered code without exposing content',async()=>{
+ for(const changed of ['secret','secret  code','secret code','secret\nother']){
+  const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+  input.afterInsert=()=>{input.innerText=changed;};
+  const result=await pageFixture({fields:[input],prompt:'secret\ncode'});
+  assert.equal(result.sent,0);assert.match(result.result.message,/complete replacement prompt.*first difference/);
+  assert.doesNotMatch(result.result.message,/secret|other/);
+ }
 });
 test('attachment-only request clears an unrelated unsent text draft before uploading',async()=>{
  const draft=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
