@@ -97,17 +97,11 @@ export function activateWindowExpansion(root:Pick<HTMLElement,'querySelector'>|n
 }
 
 /** Visible sibling windows are the same obstacles used by maximize/expand. */
-export function otherWindowBounds(root:HTMLElement):Rect[]{
- return Array.from(document.querySelectorAll<HTMLElement>('[data-registered-window]'))
-  .filter(other=>other!==root&&!other.contains(root)&&!root.contains(other)&&other.isConnected&&getComputedStyle(other).visibility!=='hidden')
+export function otherWindowBounds(root:HTMLElement,partners:readonly {root:HTMLElement}[]=[]):Rect[]{
+ if(!globalThis.document?.querySelectorAll)return [];
+ return visibleExpansionSiblings(root)
+  .filter(other=>!partners.some(peer=>peer.root===other||peer.root.contains(other)||other.contains(peer.root)))
   .map(other=>other.getBoundingClientRect());
-}
-
-/** Snap horizontally to the edge of the largest unobstructed region, using
- * exactly the same partitioning as window expansion. */
-export function horizontalWindowEdge(view:Rect,current:Rect,edge:'left'|'right',windows:readonly Rect[]=[]):Rect{
- const available=availableWindowBounds(view,current,windows)??view;
- return {...current,left:edge==='left'?available.left:available.left+available.width-current.width};
 }
 
 /** Reserve a newcomer column, proportionally compressing existing windows. Opening-time only. */

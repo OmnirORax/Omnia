@@ -1,7 +1,7 @@
 import {activateSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
 import {windowPickup,selectionOperation,selectHoveredWindow,clearWindowSelection} from './windowDrag.ts';
 import {universalHistory} from '../core/universalHistory.ts';
-import {fitWindowToViewport,windowViewport} from './windowViewport.ts';
+import {fitWindowToViewport,windowViewport,freeSpan} from './windowViewport.ts';
 
 /** Frame resize uses one pickup rectangle for each participating window. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
@@ -154,19 +154,6 @@ function* visibleResizeNeighbors(root:HTMLElement){
   yield other.getBoundingClientRect();
  }
 }
-// Snapshot the connected free span once at pickup. No layout reads during motion.
-function freeSpan(box:Rect,view:Rect,neighbors:Rect[],horizontal:boolean){
- const start=horizontal?'left':'top',size=horizontal?'width':'height';
- const cross=horizontal?'top':'left',span=horizontal?'height':'width';
- let low=view[start],high=low+view[size];
- for(const other of neighbors){
-  if(other.width<=0||other.height<=0||other[cross]>=box[cross]+box[span]||other[cross]+other[span]<=box[cross])continue;
-  if(other[start]>=box[start]+box[size])high=Math.min(high,other[start]);
-  if(other[start]+other[size]<=box[start])low=Math.max(low,other[start]+other[size]);
- }
- return {low,high};
-}
-
 function resizeAxis(entries:Participant[],view:Rect,neighbors:Rect[],horizontal:boolean,symmetric:boolean){
  const forward=horizontal?'e':'s',backward=horizontal?'w':'n';
  const ref=entries.find(e=>e.direction.includes(forward)||e.direction.includes(backward));

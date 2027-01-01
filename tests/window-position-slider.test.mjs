@@ -41,6 +41,16 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   send('pointerout',{relatedTarget:backdrop,buttons:0});assert.ok(getSpatialValueDrag());
   send('pointerout',{relatedTarget:null,buttons:0});assert.equal(getSpatialValueDrag(),undefined);
   const placed=root.style.left;send('pointermove',{clientX:300,buttons:0});assert.equal(root.style.left,placed);assert.deepEqual(records,['baseline','changed']);
+  // Actual wheel events use the nearest visible sibling intersecting the travel lane.
+  const obstacle=(left,top,width,height)=>Object.assign(new Element(),{getBoundingClientRect:()=>({left,top,width,height})});
+  globalThis.getComputedStyle=()=>({});
+  doc.querySelectorAll=()=>[root,obstacle(0,90,60,10),obstacle(470,140,20,20),obstacle(300,160,10,10),obstacle(350,0,10,45),obstacle(390,360,10,10)];
+  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
+  wheel(1);assert.equal(root.style.left,'60px');
+  wheel(-1);assert.equal(root.style.left,'320px');
+  key('ArrowUp');wheel(1);assert.equal(root.style.top,'45px');
+  wheel(-1);assert.equal(root.style.top,'280px');
+  key('Escape');delete doc.querySelectorAll;
   dispose();
   // The same wheel and axis keys now operate on dimensions during resize.
   const frame=new Element(),events={},savedSizes=[];

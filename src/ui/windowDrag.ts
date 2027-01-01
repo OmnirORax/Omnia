@@ -1,7 +1,8 @@
 import {pulseWindow,type WindowPulse} from '../properties/windowPulse.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {activateSpatialValueDrag,getSpatialValueDrag,spatialAxisAdapter} from './spatialValueDrag.ts';
-import {windowViewport} from './windowViewport.ts';
+import {otherWindowBounds} from './windowExpansion.ts';
+import {windowViewport,freeSpan} from './windowViewport.ts';
 type Partner={root:HTMLElement;box:Pick<DOMRect,'left'|'top'|'width'|'height'>;before:string;record:(before:string)=>void};
 const unavailable=({root}:Partner)=>!root.isConnected||root.hidden;
 const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>void>();
@@ -101,7 +102,7 @@ function place(root:HTMLElement,x:number,y:number){
 /** Shared floating-surface pickup: click to move, click to place. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
- type Active={pulses?:Animation[];partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
+ type Active={neighbors?:ReturnType<typeof otherWindowBounds>;pulses?:Animation[];partners?:Partner[];before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number;x:number;y:number;axis:'x'|'y';adjusting:boolean;releaseSlider?:()=>void};
  let active:Active|undefined;
  const cursorState=()=>globalThis.document?.documentElement;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
@@ -123,24 +124,31 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
- function limits(axis:'x'|'y',current=active){
-  const v=windowViewport(),min=axis==='x'?v.left:v.top;
-  if(current?.partners){
-   // Intersect all windows' allowed translations in the primary's coordinates.
-   const horizontal=axis==='x',origin=horizontal?'left':'top',size=horizontal?'width':'height';
-   const reach=horizontal?40:30;
-   let low=min,extent=current.adjusting?current.box[size]:reach;
-   for(const {box} of current.partners){
-    const offset=box[origin]-current.box[origin];
-    low=Math.max(low,min-offset);
-    extent=Math.max(extent,offset+(current.adjusting?box[size]:reach));
+ function limits(axis:'x'|'y',current:Active,slider=current.adjusting){
+  const view=windowViewport(),horizontal=axis==='x';
+  const origin=horizontal?'left':'top',size=horizontal?'width':'height';
+  let min=view[origin],max=min+view[size];
+  // Only the slider stops at obstacles. Snapshot siblings once, then use
+  // the current perpendicular position when switching axes.
+  const neighbors=slider?(current.neighbors??=otherWindowBounds(root,current.partners)):undefined;
+  const include=(box:Partner['box'])=>{
+   const offset=box[origin]-current.box[origin];
+   if(neighbors){
+    const live={width:box.width,height:box.height,left:current.x+(box.left-current.box.left),top:current.y+(box.top-current.box.top)};
+    const {low,high}=freeSpan(live,view,neighbors,horizontal);
+    min=Math.max(min,low-offset);
+    max=Math.min(max,high-offset-box[size]);
+   }else{
+    min=Math.max(min,view[origin]-offset);
+    max=Math.min(max,view[origin]+view[size]-offset-(horizontal?40:30));
    }
-   return {min:low,max:Math.max(low,min+v[size]-extent)};
-  }
-  return {min,max:Math.max(min,min+(axis==='x'?v.width-(current?.adjusting?current.box.width:40):v.height-(current?.adjusting?current.box.height:30)))};
+  };
+  include(current.box);
+  if(current.partners)for(const peer of current.partners)include(peer.box);
+  return {min,max:Math.max(min,max)};
  }
  function position(current:Active,x:number,y:number){
-  const horizontal=limits('x'),vertical=limits('y');
+  const horizontal=limits('x',current),vertical=limits('y',current);
   current.x=Math.max(horizontal.min,Math.min(horizontal.max,x));
   current.y=Math.max(vertical.min,Math.min(vertical.max,y));
   if(options)root.style.translate=`${(current.initial[0]||0)+(current.x-current.box.left)/current.scale}px ${(current.initial[1]||0)+(current.y-current.box.top)/current.scale}px`;
@@ -171,7 +179,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
     beginAdjustment:()=>{if(!current.adjusting){current.adjusting=true;position(current,current.x,current.y);}},
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,
-    adapter:spatialAxisAdapter(()=>current[current.axis],()=>limits(current.axis),write)
+    adapter:spatialAxisAdapter(()=>current[current.axis],()=>limits(current.axis,current,true),write)
    });
   }
   cursorState()?.setAttribute('data-window-repositioning','');

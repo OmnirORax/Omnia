@@ -3,7 +3,7 @@ import {keepDocumentInViewport,windowViewport,trackWindowViewport} from './windo
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds,newcomerWindowBounds,availableWindowBounds,restoreCollateralExpansion} from './windowExpansion.ts';
+import {createWindowExpansion,newcomerWindowBounds,availableWindowBounds,restoreCollateralExpansion} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -84,13 +84,8 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
   let suspended=false;
   const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry),stopViewport=trackWindowViewport(root);stopGeometry=()=>{stopViewport();stopDrag();stopResize();stopGeometry=undefined;};};
-  const moveHorizontal=(edge:'left'|'right')=>{
-    const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge,otherWindowBounds(root));
-    if(Math.abs(target.left-rect.left)<1)return;
-    root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
-  };
   const dispose = () => { if (onClose?.() === false) return;if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();if(frontDocument===root)frontDocument=undefined;if(suspended){root.hidden=false;suspended=false;}stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
-  const register=()=>registerWindow(root,dispose,0,true,undefined,moveHorizontal);
+  const register=()=>registerWindow(root,dispose);
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
   scheduleWindowPlacement(() => {

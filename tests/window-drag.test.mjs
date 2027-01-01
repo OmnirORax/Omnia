@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getSpatialValueDrag} from '../src/ui/spatialValueDrag.ts';
-import {windowDrag} from '../src/ui/windowDrag.ts';
+import {windowDrag,windowPickup} from '../src/ui/windowDrag.ts';
 
 test('shared window drag moves from blank title space, clamps and restores on cancellation',()=>{
  const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
@@ -106,4 +106,21 @@ test('Ctrl sweep includes crossed windows once and picks up at the last pointer 
   assert([a,b,c].every(w=>!w.attrs.has(selected)));
   select();fire('blur');assert(!a.attrs.has(selected));
  }finally{cleanup.forEach(fn=>fn());Object.assign(globalThis,previous);}
+});
+
+test('position slider intersects the available travel of every picked-up window',()=>{
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight,getComputedStyle:globalThis.getComputedStyle};
+ const panel=(left,top,width,height)=>({style:{cssText:''},isConnected:true,contains:()=>false,getBoundingClientRect:()=>({left,top,width,height})});
+ const a=panel(100,50,100,100),b=panel(300,200,150,90),wall=panel(510,220,10,10);
+ const windows=[a,b,wall,panel(0,70,30,10),panel(250,160,50,40)];
+ Object.assign(globalThis,{innerWidth:800,innerHeight:600,window:{addEventListener(){},removeEventListener(){}},document:{querySelectorAll:()=>windows},getComputedStyle:()=>({})});
+ const dispose=windowDrag(a,{style:{}});
+ try{
+  windowPickup(a)({button:0,clientX:130,clientY:100,preventDefault(){}},[{root:b,box:b.getBoundingClientRect(),before:'',record(){}}]);
+  const slider=getSpatialValueDrag();
+  assert.deepEqual(slider.adapter.bounds(),{min:30,max:160});
+  slider.beginAdjustment();slider.adapter.input(800);
+  assert.deepEqual([a.style.left,b.style.left],['160px','360px']);
+  slider.finish(true);
+ }finally{dispose();Object.assign(globalThis,previous);}
 });
