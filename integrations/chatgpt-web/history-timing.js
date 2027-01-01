@@ -43,7 +43,7 @@
    }
    if(value.forwarded)original+=' · followed '+number(value.forwarded);
    const allowed=['cursor','before','after','offset','limit','page','page_size','order','direction','start','end','message_id','node_id','before_id','after_id','start_cursor','end_cursor','next_cursor','previous_cursor','prev_cursor','has_more','has_previous','has_previous_page','has_next_page','hasNextPage','hasPreviousPage','next','previous','next_page','previous_page','last_message_id','first_message_id','first','last','turns','message_limit','turn_limit','before_cursor','after_cursor','messages_before','messages_after','pagination_cursor'];
-   if(['waiting','no earlier timestamp','repeat','no unique match','restricted query','matched'].includes(value.transition)){
+   if(['waiting','proposed','no earlier timestamp','repeat','no unique match','restricted query','matched'].includes(value.transition)){
     original+=' · older request '+value.transition;
     if(allowed.includes(value.cursorField))original+=' ('+value.cursorField+')';
    }

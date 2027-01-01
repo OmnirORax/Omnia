@@ -3749,3 +3749,43 @@ test('restored tabs recover the preload after binding without replaying history'
   assert.equal(calls,0);
  }
 });
+
+test('linked check moves from conversation to older messages without scrolling or copying the bootstrap query',async()=>{
+ const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
+ for(const mode of ['follow','native','denied','cycle','newer','changed','duplicate']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
+  const calls=[];
+  const native=async(url,options)=>{
+   calls.push(url);
+   const n=calls.length,time=mode==='duplicate'?4:mode==='newer'?n:5-n;
+   if(options){
+    assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.headers,undefined);
+    assert.equal(options.credentials,'same-origin');
+   }
+   const page={messages:[{id:String(time),create_time:time,parent:'missing'+time,author:{role:'user'},content:{parts:['private']}}],
+    current_node:'4',page_info:{start_cursor:'opaque+'+(mode==='cycle'?1:n),end_cursor:'hidden',has_previous_page:n<4,has_next_page:n>1}};
+   const response=new Response(JSON.stringify(page),{status:options&&mode==='denied'?404:200,headers:{'content-type':'application/json'}});
+   return Object.defineProperty(response,'url',{value:url});
+  };
+  const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
+  const first=runInNewContext(read('history-original'),env);
+  const info=window[Object.getOwnPropertySymbols(window)[0]];
+  const timing={location,URL,performance:{getEntriesByType:()=>[]},chrome:{runtime:{sendMessage:async request=>
+   !request.snapshot?first:request.advance&&info.advance?info.advance():info.snapshot()}}};
+  runInNewContext(read('history-timing'),timing);
+  await window.fetch(base+'?unknown=secret');await first;
+  assert.equal(calls.length,1);
+  if(mode==='native'){await window.fetch(base+'/messages?before=opaque%2B1');await info.snapshot();}
+  await timing.__omniumRefreshHistory('test',()=>mode!=='changed');
+  const report=timing.__omniumHistoryTiming('test').original;
+  const count=mode==='changed'?1:['follow','native'].includes(mode)?4:2;
+  assert.equal(calls.length,count,mode+' '+report);
+  for(let i=1;i<count;i++)assert.equal(calls[i],base+'/messages?before=opaque%2B'+i);
+  if(count===4){
+   assert.match(report,/4 entries.*branch partial.*no previous page.*previous\/next no\/yes.*older request matched.*oldest page reported/);
+   assert.doesNotMatch(report,/more pages|root reached/);
+  }
+  if(mode==='denied')assert.match(report,/HTTP 404/);
+  assert.doesNotMatch(report+JSON.stringify(info.latest),/secret|opaque|hidden|private|https:/);
+ }
+});
