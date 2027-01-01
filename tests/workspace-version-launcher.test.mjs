@@ -316,9 +316,19 @@ test('launcher checks PR only for trusted entry navigation and returns through t
  assert.ok(changed.body.includes(B));
  assert.match(changed.body,/omnium-historical-workspace/);
  assert.equal(calls,2);
+ // Simulate a new launcher process serving B after a slow compatibility check.
+ const restart=revision=>launcherPlugin({},revision,{},{
+  revision,root:'.',onSwitch(){},resolvePull:async()=>{calls++;return head;}
+ }).configureServer({middlewares:{use(fn){middleware=fn;}}});
+ restart(B);
  const {instance}=JSON.parse((await request('/__omnium_workspace__/ready')).body);
- assert.equal((await request('/?pr=42&__omnium_loaded='+instance)).next,true);
- assert.equal(calls,2);
- assert.ok((await request('/?pr=42&__omnium_loaded=stale')).body.includes(B));
+ head=C;
+ const followup=await request('/?pr=42&__omnium_loaded='+instance);
+ assert.ok(followup.body.includes(C));
  assert.equal(calls,3);
+ restart(C);
+ assert.equal((await request('/?pr=42')).next,true);
+ assert.equal(calls,4);
+ assert.equal((await request('/?pr=42')).next,true);
+ assert.equal(calls,5);
 });

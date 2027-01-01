@@ -344,7 +344,7 @@ export function switchPage(revision,instance,token){
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
  'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";if(url.searchParams.has("pr")&&!url.searchParams.has("rev"))url.searchParams.set("__omnium_loaded",next.instance);location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
@@ -365,11 +365,12 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
       if(following&&!trusted){reply(403,{error:'Open the PR address directly in the historical workspace tab.'});return;}
-      // Only the return navigation of this switch skips the lookup. The boot
-      // module removes the instance marker from the address before normal use.
-      if(following&&url.searchParams.get('__omnium_loaded')===instance)return next();
+      // A newer head may have landed during compatibility checks or server startup.
+      // Resolve again on the return navigation before allowing the app to boot.
+      if(following)res.setHeader('Cache-Control','no-store');
       const target=following?await resolvePull(root,requestedPull(url)):resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
       if(switching){reply(409,{error:'A switch is already in progress.'});return;}
+      if(following)console.log('PR #'+requestedPull(url)+' | running '+revision+' | origin '+target+(target===revision?' | current':' | switching'));
       if(target===revision){
        if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
        return next();
