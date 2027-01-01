@@ -1,6 +1,6 @@
 import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts';
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,type ResponseWidget} from './responseWidgets.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetContentChange,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,activateBuilderWidget,editBuilderWidget} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
@@ -224,20 +224,58 @@ class DocumentResponseWidget extends WidgetType {
     field.value=w.value;field.placeholder=w.placeholder;field.disabled=w.disabled;field.required=w.required;field.maxLength=4096;
     if(w.variant==='password')field.autocomplete='off';
     if(w.invalid)field.setAttribute('aria-invalid','true');
-    let confirmed=w.value;
-    const commit=async()=>{
-     if(pending||w.disabled||field.value===confirmed){release();return;}
-     const value=field.value;
-     const ok=await run('edit-text',()=>{field.disabled=true;return editBuilderWidget(w.id,value,builderDocumentId(view));});
-     if(w.variant==='password'){field.value='';confirmed='';}else if(ok)confirmed=value;else field.value=confirmed;
-     field.disabled=w.disabled;
+    // Keep the focused DOM node and selection alive while the remote editor
+    // acknowledges changes. Coalesce keystrokes, never overlap requests.
+    let confirmed=w.value,focused=false,composing=false,disposed=false;
+    let timer:ReturnType<typeof setTimeout>|undefined,states:ResponseWidget[]=[];
+    let patch:{before:string;after:string}|undefined;
+    const finish=()=>{
+     if(disposed||focused||pending)return;
+     release();
+     if(!view.dom.isConnected)return;
+     const change=patch&&responseWidgetContentChange(view.state.doc.toString(),patch.before,patch.after);
+     patch=undefined;
+     if(change)view.dispatch({changes:change,annotations:Transaction.addToHistory.of(false)});
+     const changes=responseWidgetChanges(view.state.doc.toString(),states);states=[];
+     if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});
     };
-    field.addEventListener('focus',()=>{try{hold();}catch{}});
+    const commit=async()=>{
+     clearTimeout(timer);
+     if(disposed||pending||composing||w.disabled)return;
+     const value=field.value;
+     if(value===confirmed){finish();return;}
+     pending=true;status.textContent=' · …';
+     try{
+      states=await editBuilderWidget(w.id,value,builderDocumentId(view),content=>{
+       if(!disposed)patch={before:patch?.before??content.before,after:content.after};
+      });
+      if(!states.some(state=>state.id===w.id))throw Error('ChatGPT did not return this field.');
+      confirmed=value;status.textContent='';
+     }catch(error){
+      status.textContent=' · failed';span.title=reportWidgetError(view,w.id,'edit-text',error);
+      if(field.value===value)field.value=confirmed;
+     }finally{
+      pending=false;
+      if(w.variant==='password'){field.value='';confirmed='';}
+      if(!disposed&&field.value!==confirmed&&!composing)timer=setTimeout(commit,focused?180:0);
+      else finish();
+     }
+    };
+    field.addEventListener('focus',()=>{focused=true;hold();});
     field.addEventListener('mousedown',event=>event.stopPropagation());
+    const schedule=()=>{
+     clearTimeout(timer);
+     if(!composing&&w.variant!=='password')timer=setTimeout(commit,180);
+    };
+    field.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer);});
+    field.addEventListener('compositionend',()=>{composing=false;schedule();});
+    field.addEventListener('input',schedule);
     field.addEventListener('change',()=>{void commit();});
-    field.addEventListener('blur',()=>{if(!pending)void commit();});
-    field.addEventListener('keydown',event=>{event.stopPropagation();if((event as KeyboardEvent).key==='Enter'&&w.variant!=='textarea'){event.preventDefault();field.blur();void commit();}});
+    field.addEventListener('blur',()=>{focused=false;composing=false;void commit();});
+    field.addEventListener('keydown',event=>{event.stopPropagation();if((event as KeyboardEvent).key==='Enter'&&!composing&&w.variant!=='textarea'){event.preventDefault();field.blur();}});
     span.append(field,status);
+    this.dropdowns.set(span,()=>{disposed=true;clearTimeout(timer);release();});
+    return span;
    }
    this.dropdowns.set(span,release);
    return span;

@@ -1,7 +1,7 @@
 import {parseResponseWidget,type ResponseWidget} from './responseWidgets.ts';
 export function isBuilderDiagnosticProgress(message:string):boolean{return message.startsWith('LIVE DIAG ')||message.startsWith('Prompt identified; waiting for reply (');}
 
-export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v47';
+export const BUILDER_BRIDGE_REVISION='shared-turn-session-20270101-v48';
 const bridgeUpdateMessage='Outdated Builder extension. Load the extension from this revision in chrome://extensions, reload the ChatGPT tab, then reconnect. No prompt was sent.';
 export const BUILDER_EXTENSION_ID='kfgedchmkfjpodciihjkenoeghfkdpdj';
 export type BuilderAttachment={name:string;data:string};
@@ -147,7 +147,13 @@ export function holdBuilderWidgetRefresh(documentId:string):()=>void{
 }
 const widgetEpoch=(port:BridgePort)=>widgetEpochs.get(port)||0;
 const widgetBusy=(port:BridgePort)=>[...widgetRequests.values()].some(pending=>pending.port===port);
-const widgetRequests=new Map<string,{port:BridgePort;resolve:(states:ResponseWidget[])=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+type WidgetContent={before:string;after:string};
+type ContentSink=(content:WidgetContent)=>void;
+function validWidgetContent(value:unknown):value is WidgetContent{
+ const content=value as Partial<WidgetContent>|undefined;
+ return !!content&&typeof content.before==='string'&&typeof content.after==='string'&&content.before.length<=160000&&content.after.length<=160000;
+}
+const widgetRequests=new Map<string,{port:BridgePort;contentSink?:ContentSink;resolve:(states:ResponseWidget[])=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
 function finishWidgetRequest(id:string,error?:Error,states:ResponseWidget[]=[]){
  const pending=widgetRequests.get(id);if(!pending)return;
  widgetRequests.delete(id);clearTimeout(pending.timer);if(error)pending.reject(error);else pending.resolve(states);
@@ -157,14 +163,14 @@ export function setBuilderWidgetValue(widgetId:string,value:number,documentId=''
 export function openBuilderWidgetOptions(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'open-options'},documentId);}
 export function chooseBuilderWidgetOption(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'choose-option',value},documentId);}
 export function activateBuilderWidget(widgetId:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'activate'},documentId);}
-export function editBuilderWidget(widgetId:string,value:string,documentId=''):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'edit-text',value},documentId);}
-function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string}|{action:'activate'}|{action:'edit-text';value:string},documentId:string):Promise<ResponseWidget[]>{
+export function editBuilderWidget(widgetId:string,value:string,documentId='',contentSink?:ContentSink):Promise<ResponseWidget[]>{return actBuilderWidget(widgetId,{action:'edit-text',value},documentId,contentSink);}
+function actBuilderWidget(widgetId:string,action:{action:'select';checked:boolean}|{action:'set-value';value:number}|{action:'open-options'}|{action:'choose-option';value:string}|{action:'activate'}|{action:'edit-text';value:string},documentId:string,contentSink?:ContentSink):Promise<ResponseWidget[]>{
  const port=syncPorts.get(documentId);
  if(!port||taskPorts.has(documentId)||widgetBusy(port))return Promise.reject(Error('Link the original ChatGPT reply and wait until generation finishes.'));
  return new Promise((resolve,reject)=>{
   const requestId='widget-request-'+(++widgetSequence);widgetEpochs.set(port,widgetEpoch(port)+1);
   const timer=setTimeout(()=>finishWidgetRequest(requestId,Error('ChatGPT did not confirm the widget action.')),15000);
-  widgetRequests.set(requestId,{port,resolve,reject,timer});
+  widgetRequests.set(requestId,{port,contentSink,resolve,reject,timer});
   try{port.postMessage({type:'widget-action',requestId,widgetId,...action});}catch{finishWidgetRequest(requestId,Error('Widget connection unavailable.'));}
  });
 }
@@ -183,8 +189,10 @@ function receiveWidgetResult(value:unknown,port:BridgePort,onEvent:(event:Builde
  const states=validateWidgetStates(event.states);
  if(!states.length){finishWidgetRequest(id,Error('ChatGPT returned no valid widget state.'));return;}
  const content=event.content;
- if(content&&typeof content.before==='string'&&typeof content.after==='string'&&content.before.length<=160000&&content.after.length<=160000)
-  onEvent({type:'widget-content',before:content.before,after:content.after});
+ if(validWidgetContent(content)){
+  const sink=widgetRequests.get(id)?.contentSink;
+  if(sink)sink(content);else onEvent({type:'widget-content',before:content.before,after:content.after});
+ }
  finishWidgetRequest(id,undefined,states);
 }
 export type BuilderPickerState={current?:string;effortLabel?:string;effort?:{min:number;max:number;value:number;label:string}};
@@ -293,7 +301,18 @@ export function subscribeBuilder(onEvent:(event:BuilderSyncEvent)=>void,readWidg
     if(closed||!value||typeof value!=='object')return;
     const event=value as {type?:string;id?:string;prompt?:string;retryResponse?:string;text?:string;message?:string;activityId?:string;label?:string;expanded?:boolean;toggleable?:boolean;tree?:ActivityTreeNode};
     if(event.type==='widget-action-result'){if(port)receiveWidgetResult(value,port,onEvent);return;}
-    if(event.type==='widget-refresh-result'){const reply=value as {requestId?:string;states?:unknown};if(!refresh||reply.requestId!==refresh.id)return;const epoch=refresh.epoch;refresh=undefined;if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});}return;}
+    if(event.type==='widget-refresh-result'){
+     const reply=value as {requestId?:string;states?:unknown;contents?:unknown};
+     if(!refresh||reply.requestId!==refresh.id)return;
+     const epoch=refresh.epoch;refresh=undefined;
+     if(port&&epoch===widgetEpoch(port)&&!widgetBusy(port)&&!widgetRefreshHolds.has(documentId)&&ready){
+      if(Array.isArray(reply.contents))for(const content of reply.contents.slice(0,8)){
+       if(validWidgetContent(content))onEvent({type:'widget-content',before:content.before,after:content.after});
+      }
+      const states=validateWidgetStates(reply.states);if(states.length)onEvent({type:'widget-states',states});
+     }
+     return;
+    }
     if(event.type==='error'){fail(event.message||'Builder link failed.');return;}
     if(event.type==='native-state'){const info=value as {busy?:boolean;message?:string;idle?:boolean;usage?:unknown;picker?:BuilderPickerState};if(ready)onEvent({type:'native-state',picker:info.picker,busy:typeof info.busy==='boolean'?info.busy:undefined,message:info.message,idle:info.idle===true,usage:validateBuilderUsage(info.usage)});return;}
     if(event.type==='pending'){ready=false;refresh=undefined;onEvent({type:'pending'});return;}

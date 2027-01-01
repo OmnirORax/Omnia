@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v47';
+const BRIDGE_REVISION='shared-turn-session-20270101-v48';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -379,7 +379,7 @@ function connectSync(port){
    // Read only the requested, already-captured controls in the linked tab.
    try{
     const reply=await chrome.tabs.sendMessage(link.target,{type:'omnium-widget-refresh',binding:link.id,path:link.path,ids},{frameId:0});
-    if(currentBinding(link))notify(port,{type:'widget-refresh-result',requestId:message.requestId,states:reply?.accepted===true?reply.states:[]});
+    if(currentBinding(link))notify(port,{type:'widget-refresh-result',requestId:message.requestId,states:reply?.accepted===true?reply.states:[],contents:reply?.accepted===true?reply.contents:undefined});
    }catch{notify(port,{type:'widget-refresh-result',requestId:message.requestId,states:[]});}
    return;
   }

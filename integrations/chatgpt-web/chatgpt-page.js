@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v47';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v48';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1323,8 +1323,40 @@
    if(!text)return {error:probe.frames.length?'nested-empty':probe.renderedChars||probe.controls?'unserialized':'empty',probe};
    sync={id:responseWidgetSession,path:conversation()};
    const {bound}=rememberReplyWidgets({id:responseWidgetSession},text,roots);
+   trackSandbox(roots,text);
    return {text,bound,probe};
   }
+ }
+ // Track only the already captured sandbox. Polling reads control values as
+ // before; reserialize dependent output only after a public DOM change/edit.
+ let sandboxView;
+ function trackSandbox(roots,text){
+  sandboxView?.observer?.disconnect();
+  const view=sandboxView={roots,text,states:markerSnapshots(text),dirty:false};
+  if(typeof MutationObserver!=='undefined'){
+   view.observer=new MutationObserver(()=>{view.dirty=true;});
+   for(const root of roots)view.observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,
+    attributeFilter:['hidden','open','aria-expanded','aria-pressed','aria-selected','aria-hidden','disabled']});
+  }
+ }
+ function updateSandbox(result,force=false){
+  const view=sandboxView;
+  if(!view||!result.accepted||widgetActionRunning)return result;
+  const changed=result.states?.some(state=>{
+   const prev=view.states.get(state.id);
+   return !prev||prev.value!==state.value||prev.checked!==state.checked||prev.selected!==state.selected||prev.label!==state.label;
+  });
+  if(!force&&!view.dirty&&!changed)return result;
+  if(view.roots.some(root=>!root.isConnected||!sandboxAttached(root)))return result;
+  try{
+   const after=view.roots.map(root=>replyBody(replyContentText(root))).filter(Boolean).join('\n\n');
+   view.dirty=false;
+   if(!after||after===view.text||after.length>160000)return result;
+   rememberReplyWidgets({id:responseWidgetSession},after,view.roots);
+   result.content={before:view.text,after};
+   view.text=after;view.states=markerSnapshots(after);
+  }finally{capturedWidgets.clear();}
+  return result;
  }
  function frameReceiver(message,sender,respond){
   if(sender.id!==chrome.runtime.id||message?.type!=='omnium-visualization'||message.origin!==location.origin||!Array.isArray(message.indices))return;
@@ -1336,9 +1368,11 @@
   }
   if(!sync||sync.path!==conversation())return;
   const payload=message.payload;
-  if(message.operation==='refresh'&&Array.isArray(payload?.ids)){respond({accepted:true,states:widgetStates(payload.ids.slice(0,150))});return;}
+  if(message.operation==='refresh'&&Array.isArray(payload?.ids)){if(widgetActionRunning){respond({accepted:false});return;}
+   respond(updateSandbox({accepted:true,states:widgetStates(payload.ids.slice(0,150))}));return;}
   if(message.operation==='action'){
-   void activateResponseWidget({...payload,binding:sync.id,path:sync.path}).then(respond,()=>respond({accepted:false}));return true;
+   void performResponseWidgetAction({...payload,binding:sync.id,path:sync.path})
+    .then(result=>updateSandbox(result,payload.action!=='open-options')).then(respond,()=>respond({accepted:false}));return true;
   }
  }
  const visualizationFrames=new WeakMap();
@@ -2268,7 +2302,13 @@
      continue;
     }
     const block=tag==='P'||tag==='DIV';
-    if(!block&&!/^(SPAN|A|STRONG|B|EM|I|U|S|DEL|CODE|MARK|SUB|SUP|WBR)$/.test(tag))return;
+    // A decorated link or editor separator must not switch the entire
+    // composer to innerText (which doubles paragraph boundaries).
+    if(tag==='IMG'&&child.matches('.ProseMirror-separator'))continue;
+    if(!block&&!/^(SPAN|A|STRONG|B|EM|I|U|S|DEL|CODE|MARK|SUB|SUP|WBR)$/.test(tag)){
+     if(typeof child.innerText!=='string')return;
+     inline+=child.innerText;continue;
+    }
     const value=read(child);
     if(value===undefined)return;
     if(block){
@@ -2298,7 +2338,14 @@
    // Replace the entire editing host, not the current caret selection. This
    // also deliberately clears stale text for attachment-only requests.
    if(!document.execCommand('selectAll',false,null)||!document.execCommand('delete',false,null))throw Error('Could not replace the existing ChatGPT draft safely.');
-   if(prompt&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
+   // Give a rich editor its native plain-text paste transaction for
+   // multiline drafts. No system clipboard access or synthetic HTML.
+   let handled=false;
+   if(prompt.includes('\n')&&box.matches('.ProseMirror')&&typeof ClipboardEvent!=='undefined'&&typeof DataTransfer!=='undefined'){
+    const data=new DataTransfer();data.setData('text/plain',prompt);
+    handled=!box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))||Boolean(draftText(box));
+   }
+   if(prompt&&!handled&&!document.execCommand('insertText',false,prompt))throw Error('Could not insert text into the ChatGPT composer.');
   }
   const expected=draftKey(prompt);
   // Only retry reads. A remounted editor is handled by readyDraft.
@@ -3711,7 +3758,7 @@
    const remotes=unique(ids.map(id=>remoteWidgets.get(id)).filter(Boolean));
    if(remotes.length){
     void Promise.all(remotes.slice(0,8).map(entry=>remoteOperation(entry,'refresh',{ids:ids.filter(id=>remoteWidgets.get(id)===entry)})))
-     .then(results=>respond({accepted:true,states:widgetStates(ids).concat(results.flatMap(result=>result.states||[]))}));
+     .then(results=>respond({accepted:true,states:widgetStates(ids).concat(results.flatMap(result=>result.states||[])),contents:results.flatMap(result=>result.content?[result.content]:[])}));
     return true;
    }
    respond({accepted:true,states:widgetStates(ids)});return;

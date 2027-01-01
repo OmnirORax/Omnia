@@ -2058,6 +2058,10 @@ test('action and input snapshots round-trip; reply patch only replaces its exact
  const before=marker(button)+'\n\nHidden',after=marker({...button,selected:true})+'\n\nVisible\n\n'+marker(field);
  assert.deepEqual(responseWidgetContentChange('prefix\n'+before+'\nsuffix',before,after),{from:7,to:7+before.length,insert:after});
  assert.equal(responseWidgetContentChange(before+'\n'+before,before,after),undefined);
+ const refreshed=marker({...button,selected:true})+'\n\nHidden';
+ assert.deepEqual(responseWidgetContentChange('a'+refreshed,before,after),{from:1,to:1+refreshed.length,insert:after});
+ assert.equal(responseWidgetContentChange(refreshed.replace('Hidden','Edited'),before,after),undefined);
+ assert.equal(responseWidgetContentChange(refreshed+refreshed,before,after),undefined);
  assert.equal(responseWidgetContentChange(before.replace('Hidden','Edited'),before,after),undefined);
 });
 test('native action and field semantics are captured without passwords or response chrome',async()=>{
@@ -2608,12 +2612,16 @@ test('editing a response control suspends only that document’s widget refreshe
  const ports=[];globalThis.chrome={runtime:{connect(){const state={sent:[],receive:undefined,disconnect:undefined};ports.push(state);return {postMessage:msg=>state.sent.push(msg),onMessage:{addListener:cb=>state.receive=cb},onDisconnect:{addListener:cb=>state.disconnect=cb},disconnect:()=>state.disconnect?.()};}}};
  let closeA,closeB,release;
  try{
-  closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');closeB=subscribeBuilder(()=>{},()=>['widget-session-2'],'doc-b');
+  closeA=subscribeBuilder(()=>{},()=>['widget-session-1'],'doc-a');const events=[];closeB=subscribeBuilder(event=>events.push(event),()=>['widget-session-2'],'doc-b');
   await Promise.resolve();
   release=holdBuilderWidgetRefresh('doc-a');ports.forEach(port=>port.receive({type:'ready',bridgeRevision:BUILDER_BRIDGE_REVISION,extensionVersion:manifest.version}));
   await new Promise(resolve=>setTimeout(resolve,1000));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),false);
   assert.equal(ports[1].sent.some(msg=>msg.type==='widget-refresh'),true);
+  const refresh=ports[1].sent.find(m=>m.type==='widget-refresh');
+  const content={before:'Runs 0',after:'Runs 1'};
+  ports[1].receive({type:'widget-refresh-result',requestId:refresh.requestId,contents:[content,{before:42}],states:[]});
+  assert.deepEqual(events.filter(e=>e.type==='widget-content'),[{type:'widget-content',...content}]);
   release();await new Promise(resolve=>setTimeout(resolve,950));
   assert.equal(ports[0].sent.some(msg=>msg.type==='widget-refresh'),true);
  }finally{release?.();closeA?.();closeB?.();delete globalThis.chrome;}
@@ -2887,4 +2895,45 @@ test('a genuine short reply can finish without a toolbar',async()=>{
   const {result,elapsed}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainTransient',noFinalToolbar:true,lateReply:{preview:final,final}});
   assert.equal(result.type,'complete',result.message);assert.equal(result.text,final);assert.ok(elapsed<2500);
  }
+});
+test('a decorated line cannot add 47 paragraph gaps to a 21040 character composer draft',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea'});
+ const lines=['LETS GOO',...Array(46).fill('x'.repeat(450)),'y'.repeat(285)];
+ const prompt=lines.join('\n');
+ assert.equal(prompt.length,21040);
+ input.afterInsert=()=>{
+  Object.defineProperty(input,'childNodes',{get:()=>input.children});
+  input.children=lines.map(line=>{
+   const mark=new FixtureNode('kbd');mark.innerText=line;
+   return new FixtureNode('p',{},[mark]);
+  });
+  input.innerText=lines.join('\n\n');
+  assert.equal(input.innerText.length,21087);
+ };
+ const result=await pageFixture({fields:[input],prompt});
+ assert.equal(result.sent,1,result.result.message);
+});
+test('multiline ProseMirror paste uses one plain text transaction and preserves blank lines',async()=>{
+ const input=new FixtureNode('div',{contenteditable:'true',id:'prompt-textarea',class:'ProseMirror'});
+ input.afterInsert=()=>assert.fail('accepted paste was duplicated');
+ const prompt='one\n\ntwo\n  three';
+ const result=await pageFixture({fields:[input],prompt,controlledDraft:true,existingDraft:'replace'});
+ assert.equal(result.sent,1,result.result.message);assert.equal(input.innerText,prompt);
+});
+test('sandbox refresh returns changed dependent text once and retains the baseline for local actions',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const button=new FixtureNode('button',{'aria-label':'Run'}),output=new FixtureNode('p');output.innerText='Runs 0';
+ const body=new FixtureNode('body',{},[button,output]),window={},top={frames:[window]};
+ let receive,dirty;
+ button.click=()=>{output.innerText='Runs 2';};
+ const context={window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout,MutationObserver:class{constructor(cb){dirty=cb;}observe(){}disconnect(){}}};
+ runInNewContext(pageSource,context);
+ const call=(operation,payload)=>new Promise(resolve=>receive({type:'omnium-visualization',origin,indices:[0],operation,payload},{id:'bridge'},resolve));
+ const initial=await call('read'),ids=responseWidgetIds(initial.text);
+ output.innerText='Runs 1';dirty();
+ const refresh=await call('refresh',{ids});
+ assert.equal(refresh.content.before,initial.text);assert.match(refresh.content.after,/Runs 1/);
+ assert.equal((await call('refresh',{ids})).content,undefined);
+ const result=await call('action',{action:'activate',widgetId:ids[0]});
+ assert.equal(result.content.before,refresh.content.after);assert.match(result.content.after,/Runs 2/);
 });

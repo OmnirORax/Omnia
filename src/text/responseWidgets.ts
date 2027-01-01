@@ -81,7 +81,33 @@ export function responseSliderPointerValue(min:number,max:number,fraction:number
  * identity distinguishes it from identical prose in another response. */
 export function responseWidgetContentChange(source:string,before:string,after:string):{from:number;to:number;insert:string}|undefined{
  if(!before||before===after||before.length>160_000||after.length>160_000||!responseWidgetIds(before).length)return;
- const from=source.indexOf(before);
- if(from<0||source.indexOf(before,from+1)>=0)return;
- return {from,to:from+before.length,insert:after};
+ const exact=source.indexOf(before);
+ if(exact>=0)return source.indexOf(before,exact+1)<0?{from:exact,to:exact+before.length,insert:after}:undefined;
+ // A control-only refresh can have advanced the marker values before
+ // dependent text arrives. Require identical prose and the same ordered,
+ // unique, valid widget IDs. Never fuzzy-match or overwrite edited prose.
+ const marker=/\[(?:\\.|[^\]\\])*\]\(<(omnium-widget:widget-[a-z0-9-]+)> "(omnium-widget:[^"\r\n]+)"\)/g;
+ const expected=[...before.matchAll(marker)];
+ if(!expected.length)return;
+ const first=expected[0],anchor='<'+first[1]+'>',at=source.indexOf(anchor);
+ if(at<0||source.indexOf(anchor,at+1)>=0)return;
+ const start=Array.from(source.matchAll(marker)).find(item=>item[1]===first[1]);
+ if(!start)return;
+ const from=start.index-first.index;
+ if(from<0)return;
+ let cursor=from,prior=0;
+ for(const match of expected){
+  const literal=before.slice(prior,match.index);
+  if(!source.startsWith(literal,cursor))return;
+  cursor+=literal.length;
+  marker.lastIndex=cursor;
+  const found=marker.exec(source);
+  if(!found||found.index!==cursor||found[1]!==match[1])return;
+  const old=parseResponseWidget(match[1],match[2]),current=parseResponseWidget(found[1],found[2]);
+  if(!old||!current||old.kind!==current.kind)return;
+  cursor=marker.lastIndex;prior=match.index+match[0].length;
+ }
+ const tail=before.slice(prior);
+ if(!source.startsWith(tail,cursor))return;
+ return {from,to:cursor+tail.length,insert:after};
 }
