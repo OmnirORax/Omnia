@@ -1,5 +1,6 @@
 // Local historical-workspace launcher. Install once outside the checked-out tree.
-import { execFileSync, spawnSync, fork } from 'node:child_process';
+import {promisify} from 'node:util';
+import { execFile, execFileSync, spawnSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
 import { randomUUID, createHash } from 'node:crypto';
@@ -257,10 +258,40 @@ function protectSharedAssets(){
   return drop.call(this,name);
  };
 }
+const gitAsync=promisify(execFile);
+export function requestedPull(url){
+ if(!['/','/index.html'].includes(url.pathname)||!url.searchParams.has('pr')||url.searchParams.has('rev'))return null;
+ const pulls=url.searchParams.getAll('pr');
+ assert(pulls.length===1&&/^[1-9][0-9]{0,9}$/.test(pulls[0]),'Expected one positive PR number.');
+ return pulls[0];
+}
+export async function resolvePullHead(root,number,run=gitAsync){
+ assert(typeof number==='string'&&/^[1-9][0-9]{0,9}$/.test(number),'Expected a positive PR number.');
+ const ref='refs/pull/'+number+'/head';
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ // A fork can submit code to a PR ref. Only run commits also published as
+ // branch heads on this checkout's own origin.
+ const {stdout}=await run('git',['ls-remote','--refs','origin',ref,'refs/heads/*'],options);
+ const refs=stdout.trim().split(/\r?\n/).map(line=>line.split('\t'));
+ const sha=refs.find(([,name])=>name===ref)?.[0];
+ assert(sha,'PR #'+number+' was not found on origin.');
+ id(sha);
+ assert(refs.some(([tip,name])=>tip===sha&&name?.startsWith('refs/heads/')),'The PR head is not a branch tip on origin. Use a reviewed, pinned revision instead.');
+ try{await run('git',['cat-file','-e',sha+'^{commit}'],options);}
+ catch{
+  await run('git',['fetch','--no-tags','--no-write-fetch-head','origin',sha],options);
+  await run('git',['cat-file','-e',sha+'^{commit}'],options);
+ }
+ return sha;
+}
 export function revisionAddress(href,revision){
  const url=new URL(href);
- url.searchParams.delete('rev');
- url.searchParams.set('rev',revision.slice(0,7));
+ url.searchParams.delete('__omnium_loaded');
+ if(url.searchParams.has('rev')||!url.searchParams.has('pr')){
+  url.searchParams.delete('pr');
+  url.searchParams.delete('rev');
+  url.searchParams.set('rev',revision.slice(0,7));
+ }
  return url.pathname+url.search+url.hash;
 }
 export function requestedRevision(url){
@@ -280,8 +311,8 @@ function browserModule(group,token,revision){
   "if(!lock)throw Error('Close the other historical workspace tab and reload.');",
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');if(result.created)document.documentElement.dataset.omniumWorkspaceInherited='true';return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
-  "await import('/src/main.ts');",
   "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
+  "await import('/src/main.ts');",
   "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
  ].join('\n');
@@ -313,11 +344,11 @@ export function switchPage(revision,instance,token){
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
  'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}location.replace("/");await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";if(url.searchParams.has("pr")&&!url.searchParams.has("rev"))url.searchParams.set("__omnium_loaded",next.instance);location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
-function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
+export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,resolvePull=resolvePullHead}){
  const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
   transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
@@ -328,11 +359,17 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
     const requested=requestedRevision(url);
-    if(requested!==null&&req.method==='GET'){
+    const following=['/','/index.html'].includes(url.pathname)&&url.searchParams.has('pr')&&requested===null;
+    if((requested!==null||following)&&req.method==='GET'){
      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
-      const target=resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
+      if(following&&!trusted){reply(403,{error:'Open the PR address directly in the historical workspace tab.'});return;}
+      // Only the return navigation of this switch skips the lookup. The boot
+      // module removes the instance marker from the address before normal use.
+      if(following&&url.searchParams.get('__omnium_loaded')===instance)return next();
+      const target=following?await resolvePull(root,requestedPull(url)):resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
+      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
       if(target===revision){
        if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
        return next();
@@ -340,7 +377,12 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
       if(!trusted){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
       assert(onSwitch,'Start the launcher using its launch command.');
       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(switchPage(target,instance,token));
-     }catch(error){reply(trusted?409:403,{error:trusted?error.message:'Open the switch address directly in the historical workspace tab.'});}
+     }catch(error){
+      if(following&&trusted){
+       reply(409,{error:error.code?'Could not check the PR on origin. Check Git connectivity and retry.':error.message,retry:'Refresh to retry.',current:ORIGIN+'/?rev='+revision});
+       return;
+      }
+      reply(trusted?409:403,{error:trusted?error.message:'Open the switch address directly in the historical workspace tab.'});}
      return;
     }
     if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
@@ -456,7 +498,7 @@ async function main(){
   if(registry.lastRevision!==revision)atomicJSON(registryPath,{...registry,lastRevision:revision});
  }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
- console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
+ console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT or follow on refresh with '+ORIGIN+'/?pr=NUMBER');
  console.log('Shared Draft reconnects using your existing Cloudflare Access session. Scene originals and local recovery are retained.');
  process.send({type:'ready',revision});
 }
