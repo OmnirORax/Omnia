@@ -266,8 +266,9 @@ test('follow URLs preserve flags and hashes, and an explicit revision pins the t
  assert.equal(requestedPull(url('/src/main.ts?pr=143')),null);
  assert.equal(requestedPull(url('/?pr=143&rev=aaaaaaa')),null);
  for(const value of ['','0','-1','1&pr=2','refs/heads/main','123abc'])assert.throws(()=>requestedPull(url('/?pr='+value)),/positive PR/);
- assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact#x');
- assert.equal(revisionAddress(url('/?pr=143&rev=bbbbbbb#x'),B),'/?rev=bbbbbbb#x');
+ assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&sha=aaaaaaa#x');
+ assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&sha=bbbbbbb');
+ assert.equal(revisionAddress(url('/?pr=143&sha=aaaaaaa&rev=bbbbbbb#x'),B),'/?rev=bbbbbbb#x');
 });
 
 test('PR refresh follows a moving origin head, fetches only missing objects and leaves checkout untouched',async t=>{
@@ -302,17 +303,22 @@ test('launcher checks PR only for trusted entry navigation and returns through t
  });
  plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
  async function request(url,site='none'){
-  const res={setHeader(){},end(body){this.body=body;}};
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
   await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':site}},res,()=>{res.next=true;});
   return res;
  }
  assert.equal((await request('/?pr=42','cross-site')).statusCode,403);
  assert.equal((await request('/?pr=abc')).statusCode,409);
  assert.equal((await request('/src/main.ts?pr=42')).next,true);
+ const pin=await request('/?pr=42&sha=BBBBBBB&worldac=exact');
+ assert.equal(pin.statusCode,303);
+ assert.equal(pin.headers.Location,'/?worldac=exact&rev=bbbbbbb');
+ assert.equal((await request('/?pr=42&sha='+C)).headers.Location,'/?rev='+C);
+ assert.equal((await request('/?pr=42&sha=HEAD')).statusCode,409);
  assert.equal(calls,0);
- assert.equal((await request('/?pr=42')).next,true);
+ assert.equal((await request('/?pr=42&sha=aaaaaaa')).next,true);
  head=B;
- const changed=await request('/?pr=42');
+ const changed=await request('/?pr=42&sha=aaaaaaa');
  assert.ok(changed.body.includes(B));
  assert.match(changed.body,/omnium-historical-workspace/);
  assert.equal(calls,2);
@@ -331,4 +337,12 @@ test('launcher checks PR only for trusted entry navigation and returns through t
  assert.equal(calls,4);
  assert.equal((await request('/?pr=42')).next,true);
  assert.equal(calls,5);
+ // Edit just the PR number with the previously displayed SHA still in place.
+ const alternate=launcherPlugin({},C,{},{
+  revision:C,root:'.',onSwitch(){},resolvePull:async (_,pr)=>{assert.equal(pr,'77');return B;}
+ });
+ alternate.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ const switched=await request('/?pr=77&sha=ccccccc');
+ assert.ok(switched.body.includes(B));
+ assert.ok(switched.body.includes('url.searchParams.delete("sha")'));
 });

@@ -287,11 +287,12 @@ export async function resolvePullHead(root,number,run=gitAsync){
 export function revisionAddress(href,revision){
  const url=new URL(href);
  url.searchParams.delete('__omnium_loaded');
+ url.searchParams.delete('sha');
  if(url.searchParams.has('rev')||!url.searchParams.has('pr')){
   url.searchParams.delete('pr');
   url.searchParams.delete('rev');
   url.searchParams.set('rev',revision.slice(0,7));
- }
+ }else url.searchParams.set('sha',revision.slice(0,7));
  return url.pathname+url.search+url.hash;
 }
 export function requestedRevision(url){
@@ -344,7 +345,7 @@ export function switchPage(revision,instance,token){
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
  'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");url.searchParams.delete("sha");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
@@ -365,6 +366,20 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
       if(following&&!trusted){reply(403,{error:'Open the PR address directly in the historical workspace tab.'});return;}
+      // An unchanged display SHA belongs to the running server, even when
+      // the user edits the PR number. Canonicalize an edited SHA before the
+      // server changes so the new instance cannot mistake it for follow mode.
+      if(following){
+       const sha=url.searchParams.get('sha')?.trim().toLowerCase();
+       if(sha&&sha!==revision.slice(0,7)){
+        assert(/^[a-f0-9]{4,40}$/.test(sha),'Expected a commit SHA of 4 to 40 hexadecimal characters.');
+        url.searchParams.delete('pr');
+        url.searchParams.delete('sha');
+        url.searchParams.set('rev',sha);
+        res.statusCode=303;res.setHeader('Cache-Control','no-store');
+        res.setHeader('Location',url.pathname+url.search);res.end();return;
+       }
+      }
       // A newer head may have landed during compatibility checks or server startup.
       // Resolve again on the return navigation before allowing the app to boot.
       if(following)res.setHeader('Cache-Control','no-store');
