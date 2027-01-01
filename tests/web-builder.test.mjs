@@ -3986,3 +3986,38 @@ test('a concurrent bootstrap repeat cannot mask an older page 404 or end native 
  assert.equal(info.latest.nativeKeys.join(','),'unexpected_option');
  assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
 });
+
+test('native older GET keeps every eligible query byte except before across successive pages',async()=>{
+ const hook=readFileSync(new URL('../integrations/chatgpt-web/history-original.js',import.meta.url),'utf8');
+ for(const mode of ['after404','native','blocked','ambiguous','changed','second404']){
+  const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test',calls=[];
+  const prefix=base+'/messages?view=foo%20bar&flag&kind=x&kind=y&before=';
+  const suffix='&variant=%2f%3d+%7E&empty=&custom_count=12'+(mode==='blocked'?'&access_token=hidden':mode==='ambiguous'?'&before=wrong':'');
+  const native=async(url,options)=>{
+   if(options)calls.push([url,options]);
+   const cursor=new URL(url).searchParams.get('before');
+   const n=cursor===null?4:cursor==='first'?3:cursor==='second+/='?2:1;
+   const page={messages:[{id:String(n),create_time:n,parent:n===1?null:String(n-1),role:'user',content:'private'}],
+    current_node:'4',page_info:{start_cursor:['','oldest','third','second+/=','first'][n],end_cursor:'hidden',has_previous_page:n>1,has_next_page:n<4}};
+   const status=options&&(n===3||mode==='second404')?404:200;
+   return Object.defineProperty(new Response(JSON.stringify(page),{status,headers:{'content-type':'application/json'}}),'url',{value:url});
+  };
+  const window={fetch:native};
+  const first=runInNewContext(hook,{window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout});
+  const info=window[Object.getOwnPropertySymbols(window)[0]];
+  await window.fetch(base+'?irrelevant=private');await first;
+  if(mode!=='native'){await info.advance();assert.equal(info.latest.stop,'HTTP 404');calls.length=0;}
+  await window.fetch(prefix+'first'+suffix);await info.snapshot();
+  assert.equal(calls.length,0);
+  if(mode==='changed')location.pathname='/c/other';
+  await info.advance?.();await info.advance?.();
+  const expected=['native','after404'].includes(mode)?2:mode==='second404'?1:0;
+  assert.equal(calls.length,expected,mode);
+  for(const [i,[url,options]] of calls.entries()){
+   assert.equal(url,prefix+(i?'third':'second%2B%2F%3D')+suffix);
+   assert.equal(options.headers,undefined);assert.equal(options.redirect,'error');
+  }
+  if(expected===2)assert.equal(info.latest.oldest,true);
+  assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|foo|bar|second|%2f|https:/);
+ }
+});

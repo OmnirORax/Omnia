@@ -19,7 +19,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v89');
+ const slot=Symbol.for('omnium.original.history.v90');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -170,16 +170,36 @@
    const matching=pairs.filter(([,value])=>value===prior.cursor);
    if(matching.length!==1){result.transition='no unique match';return;}
    const name=matching[0][0];
-   if((subroute&&name!=='before')||!/^(?:before|cursor|start|end|before_cursor|start_cursor|end_cursor|previous_cursor|prev_cursor|pagination_cursor|messages_before|before_id)$/.test(name)||
-      pairs.some(([key,value])=>(sizes.includes(key)?!pageSize(key,value):!fields.includes(key))||url.searchParams.getAll(key).length!==1)){
+   const messages=url.pathname==='/backend-api/conversations/'+id+'/messages'&&name==='before';
+   // An observed successful older GET is a local template. Its extra fields
+   // never become part of the summary or the set of fields allowed on links.
+   const restricted=pairs.some(([key,value])=>{
+    if(sizes.includes(key))return !pageSize(key,value)||url.searchParams.getAll(key).length!==1;
+    if(!messages)return !fields.includes(key)||url.searchParams.getAll(key).length!==1;
+    if(key==='before')return url.searchParams.getAll(key).length!==1;
+    return !diagnosticKey(key)||/^(?:after|cursor|offset|page|start|end|before|.*_cursor|.*_id|sig|code|jwt|csrf|xsrf|bearer|nonce|access|state)$/i.test(key);
+   });
+   if(restricted||(subroute&&name!=='before')||!/^(?:before|cursor|start|end|before_cursor|start_cursor|end_cursor|previous_cursor|prev_cursor|pagination_cursor|messages_before|before_id)$/.test(name)){
     result.transition='restricted query';return;
    }
    result.transition='matched';result.cursorField=name;
    if(result.previous!==true||!validCursor(cursor)||starts.has(cursor))return;
+   let href;
+   if(messages){
+    // URLSearchParams.set would normalize every other field (including
+    // escaping, spaces and bare flags). Splice just the cursor value.
+    const raw=url.search.slice(1).split('&');
+    const index=raw.findIndex(part=>part.startsWith('before='));
+    if(index<0)return;
+    raw[index]='before='+encodeURIComponent(cursor);
+    href=url.origin+url.pathname+'?'+raw.join('&');
+   }else{
+    url.searchParams.set(name,cursor);
+    href=url.href;
+   }
+   if(href.length>4096||visited.has(href))return;
    starts.add(cursor);boundary={path:url.pathname,cursor};
-   url.searchParams.set(name,cursor);
-   if(url.href.length>4096||visited.has(url.href))return;
-   return {href:url.href,relation:'previous'};
+   return {href,relation:'previous',messages};
   }
   function adjacent(base,header,body,result){
    if(!base||info.method!=='GET')return;
@@ -274,13 +294,6 @@
        comparisonExtra=extras.length>0;
        extraFields=extras.filter(([key,value])=>pageSize(key,value)).map(([key])=>key);
        unknownFields=extras.length-extraFields.length;
-       // A verified, different native request can teach the next hop only.
-       // Never retry the failed URL or continue after a second denial.
-       if(!learnedAt&&comparison==='start cursor'&&extraFields.length===1&&!unknownFields&&
-          !failedPage.hadSize&&result.previous===true&&validCursor(cursor)&&!starts.has(cursor)){
-        learnedAt=forwarded;
-        failedStatus=undefined;
-       }
        failedPage=undefined;
       }
      }
@@ -293,10 +306,17 @@
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
-     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra,extraFields,unknownFields,learnedAt,nativeKeys});
+     Object.assign(result,{distinct,added,forwarded,transport,comparison,comparisonExtra,extraFields,unknownFields,nativeKeys});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
      const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
-     const supplied=adjacent(base,header,body,result);
+     // A native success with the expected cursor can resume at the next
+     // boundary once. Never retry a failed URL or continue after a second denial.
+     if(failedStatus==='HTTP 404'&&!learnedAt&&comparison==='start cursor'&&learned?.messages){
+      learnedAt=forwarded;
+      failedStatus=undefined;
+     }
+     Object.assign(result,{failedStatus,learnedAt});
+     const supplied=learned?.messages?undefined:adjacent(base,header,body,result);
      if(learned&&boundary?.cursor===cursor&&validCursor(endCursor))boundary.end=endCursor;
      if(supplied&&result.transition==='proposed'){result.transition='waiting';delete result.cursorField;}
      // A repeat of the newest page cannot undo a verified older boundary.
@@ -417,7 +437,7 @@
     failedStatus=reason;
     const url=new URL(href);
     if(reason==='HTTP 404'&&url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.searchParams.has('before')){
-     failedPage={href,path:url.pathname,hadSize:[...url.searchParams.keys()].some(key=>sizes.includes(key)),start:boundary?.cursor,end:boundary?.end};
+     failedPage={href,path:url.pathname,start:boundary?.cursor,end:boundary?.end};
     }
     info.latest.stop=reason;
     delete info.latest.relation;
