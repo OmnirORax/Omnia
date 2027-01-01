@@ -22,7 +22,7 @@ function pickerRequest(document,pause=async()=>{}){
  const block=source.slice(source.indexOf("  if(message?.type==='omnium-model-picker')"),source.indexOf("  if(message?.type==='omnium-start-voice')"));
  const helpers=source.slice(source.indexOf(' function nativePicker(){'),source.indexOf(' const receive=(message,sender,respond)=>'));
  class InputEvent{constructor(type,props){this.type=type;Object.assign(this,props);}}
- return runInNewContext(helpers+'\n(message,respond)=>{'+block+'}',{document,composer:()=>document.composer,normalized:s=>String(s??'').trim().replace(/\s+/g,' '),one:a=>a.length===1?a[0]:undefined,visible:()=>true,generating:()=>false,pause,PointerEvent:InputEvent,KeyboardEvent:InputEvent});
+ return runInNewContext(helpers+'\n(message,respond)=>{'+block+'}',{document,composer:()=>document.composer,composerRegion:"form",normalized:s=>String(s??'').trim().replace(/\s+/g,' '),one:a=>a.length===1?a[0]:undefined,visible:()=>true,generating:()=>false,pause,PointerEvent:InputEvent,KeyboardEvent:InputEvent});
 }
 
 for(const nested of [true,false])test('one open request reaches '+(nested?'nested':'direct')+' model options',async()=>{
@@ -166,7 +166,7 @@ test('selection survives a missing chip during redraw and reopens from outside t
  };
  trigger=row('6.3 Astra Medium',list);
  const outer={contains:n=>n===trigger};
- const composer={parentElement:{contains:()=>false,parentElement:outer}};
+ const composer={closest:()=>null,parentElement:{contains:()=>false,parentElement:outer}};
  const document={composer,querySelectorAll:s=>s.includes('listbox')?menu?[menu]:[]:s.includes('aria-label')||!trigger?[]:[trigger]};
  const request=pickerRequest(document,async()=>{if(delay&&!--delay)trigger=row('6.2 Sol Medium',list);});
  const send=(action,label)=>new Promise(resolve=>request({type:'omnium-model-picker',action,label},resolve));
@@ -176,4 +176,29 @@ test('selection survives a missing chip during redraw and reopens from outside t
  assert.equal(opens,1);
  assert.equal((await send('open')).items.length,2);
  assert.equal(opens,2);
+});
+
+test('the exact effort trigger remains valid inside layout wrappers and ignores message controls',async()=>{
+ for(const wrapper of ['article','header','[role="dialog"]']){
+  let menu,clicks=0;
+  const row=name=>({innerText:name,textContent:name,getAttribute:()=>null,closest:s=>s.includes('listbox')?menu:null,contains:()=>false});
+  const chip={...row('6.3 Astra Medium'),getAttribute:key=>key==='aria-label'?'Select effort':null,
+   closest:s=>s.split(',').includes(wrapper)?{}:null,dispatchEvent(){},click(){
+    clicks++;
+    menu={innerText:'Select model',querySelectorAll:s=>s.includes('slider')?[]:[row('GPT-6.3 Astra'),row('GPT-6.2 Sol')]};
+   }};
+  const decoy={...chip,closest:s=>s.includes('data-message-author-role')?{}:null,click:()=>assert.fail('message widget activated')};
+  const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?menu?[menu]:[]:[decoy,chip]});
+  const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
+  assert.equal(result.items.length,2,result.error);assert.equal(clicks,1);
+ }
+});
+
+test('missing trigger diagnostics distinguish disabled and excluded controls without copying labels',async()=>{
+ const button={innerText:'private text',getAttribute:()=>null,closest:()=>null,disabled:true,click:()=>assert.fail('disabled button activated')};
+ const request=pickerRequest({querySelectorAll:s=>s.includes('listbox')?[]:[button]});
+ const result=await new Promise(resolve=>request({type:'omnium-model-picker',action:'open'},resolve));
+ assert.equal(result.accepted,false);
+ assert.match(result.error,/"disabled":1/);
+ assert.doesNotMatch(result.error,/private text/);
 });

@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v46';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v47';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3372,24 +3372,47 @@
   const power=/\b(Extra High|[a-z]+),\s*(\d+) of (\d+)\.\s*Use Left and Right arrow keys to adjust power/i;
   const choice=name=>/^(older models|default)$/i.test(name)||model.test(name)&&!effortSuffix.test(name);
   const controls=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
-  // The model chip can move outside the inner form when the composer remounts.
-  // Resolve by proximity, never by document order or a previous DOM reference.
+  // The exact effort control is independent of the composer layout. Generic
+  // wrappers (including a header or dialog) do not identify a message widget.
+  const effortSelector='button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]';
+  const excluded='[data-message-author-role],nav,aside,[role="navigation"],[role="menu"],[role="option"]';
+  const enabled=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true';
+  const eligible=node=>enabled(node)&&!node.closest(excluded);
+  const buttons='button,[role="button"]';
+  const identifiesModel=node=>modelOf(node)||names(node).some(name=>/^(select (?:model|effort)|gpt-.+)$/i.test(name));
+  const effortOnly=node=>names(node).some(name=>/^(instant|thinking|light|medium|high|extra high|pro|auto|default)$/i.test(name));
   const triggers=()=>{
-   const eligible=node=>!node.disabled&&node.getAttribute('aria-disabled')!=='true'&&
-    !node.closest('[data-message-author-role],article,nav,aside,header,[role="dialog"],[role="menu"],[role="option"],[role="navigation"]');
-   const exact=controls(document,'button[aria-label="Select effort" i],[role="button"][aria-label="Select effort" i]').filter(eligible);
+   const exact=controls(document,effortSelector).filter(eligible);
    if(exact.length===1)return exact;
-   const box=composer(),buttons='button,[role="button"]';
-   const candidates=exact.length?exact:controls(document,buttons).filter(node=>eligible(node)&&
-    (modelOf(node)||names(node).some(name=>/^(select (?:model|effort)|instant|thinking|light|medium|high|extra high|pro|auto|default)$/i.test(name))));
+   const box=composer(),region=box?.closest(composerRegion);
+   // Try the same scoped controls as the original picker before widening the
+   // search to a sibling toolbar. Prefer a named chip over an effort-only label.
+   if(region){
+    const local=exact.length?exact.filter(node=>region.contains(node)):controls(region,buttons).filter(eligible);
+    const named=local.filter(identifiesModel);
+    if(named.length)return named;
+    const levels=local.filter(effortOnly);
+    if(levels.length)return levels;
+   }
+   const candidates=exact.length?exact:controls(document,buttons).filter(node=>eligible(node)&&identifiesModel(node));
    for(let root=box?.parentElement;root&&root!==document.body;root=root.parentElement){
     const local=candidates.filter(node=>root.contains(node));
-    if(!local.length)continue;
-    const named=local.filter(node=>modelOf(node)||names(node).some(name=>/^select (?:model|effort)$/i.test(name)));
-    return named.length?named:local;
+    if(local.length)return local;
    }
    return candidates.filter(node=>exact.length||names(node).some(name=>/^select effort$/i.test(name)||model.test(name)&&effortSuffix.test(name)));
   };
+  function triggerReport(){
+   // Report only structure and classification. Never include conversation,
+   // draft, attachment, or arbitrary button text in picker diagnostics.
+   const exact=[...document.querySelectorAll(effortSelector)];
+   const box=composer(),region=box?.closest(composerRegion);
+   const nearby=region?controls(region,buttons):[];
+   const group=nodes=>({total:nodes.length,hidden:nodes.filter(node=>!visible(node)).length,
+    disabled:nodes.filter(node=>!enabled(node)).length,excluded:nodes.filter(node=>node.closest(excluded)).length});
+   return {composer:!!box,region:!!region,exact:group(exact),local:group(nearby),
+    named:nearby.filter(identifiesModel).length,levels:nearby.filter(effortOnly).length,
+    popups:nearby.filter(node=>node.getAttribute('aria-haspopup')==='menu').length};
+  }
   const trigger=()=>one(triggers());
   const menus=()=>controls(document,menuSelector).filter(menu=>menu.getAttribute?.('data-state')!=='closed');
   function options(menu){
@@ -3483,14 +3506,14 @@
    const summary=button&&current&&names(button).find(name=>name.includes(current+' '));
    return {...active,button,current,effortLabel:summary?.split(current+' ').pop()};
   }
-  return {read,trigger,menus,triggers};
+  return {read,trigger,menus,triggers,triggerReport};
  }
  function pickerSnapshot(){
   const {current,effort,effortLabel}=nativePicker().read();
   return current?{current,effort,effortLabel}:undefined;
  }
  async function operatePicker(message){
-  const {read,trigger,menus,triggers}=nativePicker();
+  const {read,trigger,menus,triggers,triggerReport}=nativePicker();
   const attempts=[];
   const wait=async (stage,predicate)=>{
    const deadline=Date.now()+2500;
@@ -3501,7 +3524,7 @@
    }
    const state=read();
    if(predicate(state))return state;
-   const details={stage,attempts,triggerCount:triggers().length,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
+   const details={stage,lookup:stage==='resolving composer model button'?triggerReport():undefined,attempts,triggerCount:triggers().length,menus:menus().length,header:!!state.header,slider:!!state.slider,effort:!!state.effort,items:state.items?.length||0,candidates:state.optionCount,targets:state.targets?.map(node=>[node.tagName,node.getAttribute('role'),node.getAttribute('tabindex')])};
    throw Error('ChatGPT picker timed out '+JSON.stringify(details));
   };
   const activate=async node=>{
