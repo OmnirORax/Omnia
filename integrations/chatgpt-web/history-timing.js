@@ -4,12 +4,13 @@
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
- let original,originalState;
+ let original,originalState,comparisonReport;
  if(initial&&globalThis.chrome?.runtime?.sendMessage){
   function formatOriginal(value){
    // MAIN-world results are untrusted. Only render fixed labels and bounded counts.
    const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=4194304?n:'?';
    const state=value?.state;
+   comparisonReport=undefined;
    original=originalState='unavailable';
    if(!['root','partial','turns','messages','items','nodes','unknown','large','timeout','missed','nonjson','unreadable'].includes(state))return;
    originalState=state;
@@ -48,6 +49,10 @@
    if(['waiting','proposed','no earlier timestamp','repeat','no unique match','restricted query','matched'].includes(value.transition)){
     original+=' · older request '+value.transition;
     if(allowed.includes(value.cursorField))original+=' ('+value.cursorField+')';
+   }
+   if(['same URL','missing or ambiguous before','start cursor','end cursor','message ID','other value'].includes(value.comparison)){
+    comparisonReport='native 200 vs 404 · '+value.comparison+(value.comparisonExtra===true?' + extra fields':'');
+    original+=' · '+comparisonReport;
    }
    if(value.oldest===true)original+=' · oldest page reported';
    for(const [label,keys] of [['query',value.queryFields],['page',value.pageFields]]){
@@ -174,7 +179,7 @@
    if(first.has(read.route))rest.push(read);
    else first.set(read.route,read);
   }
-  return {report,originalState:id===initial?originalState:undefined,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
+  return {report,comparisonReport:id===initial?comparisonReport:undefined,originalState:id===initial?originalState:undefined,original:id===initial?original:undefined,reads:[...first.values(),...bases,...rest].slice(0,8),historySeen:now.historySeen||!!load?.historySeen};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};

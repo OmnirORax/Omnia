@@ -3864,7 +3864,10 @@ test('reload distinguishes inline predictions from accepted text and mixed draft
 
 test('older history uses the installed page fetch once and retains later native evidence after a 404',async()=>{
  const read=name=>readFileSync(new URL('../integrations/chatgpt-web/'+name+'.js',import.meta.url),'utf8');
- for(const mode of ['wrapped','replaced','denied']){
+ const comparisons={denied:['before=private1','same URL'],extra:['before=private1&secret=value','start cursor + extra fields'],
+  end:['before=hidden','end cursor'],message:['before=b','message ID'],different:['before=unknown','other value'],
+  ambiguous:['before=b&before=private1','missing or ambiguous before']};
+ for(const mode of ['wrapped','replaced',...Object.keys(comparisons)]){
   const origin='https://chatgpt.com',location={origin,pathname:'/c/test'},base=origin+'/backend-api/conversations/test';
   let reads=0,wrapped=0;
   const native=async(url,options)=>{
@@ -3872,7 +3875,7 @@ test('older history uses the installed page fetch once and retains later native 
    const older=url!==base;
    const page={messages:[{id:older?'a':'b',create_time:older?1:2,parent:older?null:'a',author:{role:'user'},content:{parts:['private']}}],
     current_node:'b',page_info:{start_cursor:older?'private2':'private1',end_cursor:'hidden',has_previous_page:!older,has_next_page:older}};
-   return Object.defineProperty(new Response(JSON.stringify(page),{status:options&&mode==='denied'?404:200,headers:{'content-type':'application/json'}}),'url',{value:url});
+   return Object.defineProperty(new Response(JSON.stringify(page),{status:options&&comparisons[mode]?404:200,headers:{'content-type':'application/json'}}),'url',{value:url});
   };
   const window={fetch:native},env={window,location,URL,AbortSignal,TextDecoder,setTimeout,clearTimeout};
   const first=runInNewContext(read('history-original'),env),observe=window.fetch;
@@ -3888,14 +3891,20 @@ test('older history uses the installed page fetch once and retains later native 
   };
   await timing.__omniumRefreshHistory('test');
   assert.equal(wrapped,1);assert.equal(reads,2);
-  if(mode==='denied'){
+  if(comparisons[mode]){
    assert.match(timing.__omniumHistoryTiming('test').original,/attempted 1 · page fetch.*HTTP 404/);
-   await observe(base+'/messages?before=private1');await info.snapshot();
+   await observe(base+'/messages?'+comparisons[mode][0]);await info.snapshot();
    await timing.__omniumRefreshHistory('test');
    assert.equal(reads,3);assert.equal(wrapped,1);
-   assert.match(timing.__omniumHistoryTiming('test').original,/prior HTTP 404.*older request matched/);
+   const report=timing.__omniumHistoryTiming('test').original;
+   assert.ok(report.includes('native 200 vs 404 · '+comparisons[mode][1]),report);
+   const historyCheck={__omniumHistoryTiming:timing.__omniumHistoryTiming};
+   const result=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
+   assert.equal(result.message,'native 200 vs 404 · '+comparisons[mode][1]);
+   assert.doesNotMatch(report,/secret|private|hidden|https:/);
+   if(mode==='denied')assert.match(report,/prior HTTP 404.*older request matched/);
   }
   assert.equal(info.latest.pages,2);assert.equal(info.latest.overlap,0);
-  assert.equal(info.latest.oldest,true);assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
+  if(!comparisons[mode]||mode==='denied')assert.equal(info.latest.oldest,true);assert.doesNotMatch(JSON.stringify(info.latest),/private|hidden|https:/);
  }
 });

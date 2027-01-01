@@ -19,7 +19,7 @@
   }
  }catch{}
  if(!id||location.origin!=='https://chatgpt.com')return;
- const slot=Symbol.for('omnium.original.history.v86');
+ const slot=Symbol.for('omnium.original.history.v87');
  if(preload&&!early)return;
  if(window[slot])return window[slot].latest??window[slot].pending;
  const info={early,explicit,started:Math.round(globalThis.performance?.now?.()||0),fetches:0,xhrs:0};
@@ -32,7 +32,7 @@
   const waiting=[],activeReaders=new Set();
   let reserved=0,overlapping=0;
   const visited=new Set(),starts=new Set();
-  let boundary;
+  let boundary,failedPage,comparison,comparisonExtra=false;
   const validCursor=value=>typeof value==='string'&&value.length>=4&&value.length<=1024;
   const merged=new Map(),queryFields=new Set(),pageFields=new Set();
   const validId=value=>typeof value==='string'&&value.length>0&&value.length<=200;
@@ -53,7 +53,7 @@
    }
    for(const reader of activeReaders)void reader.cancel().catch(()=>{});
    waiting.length=0;
-   done=true;clearTimeout(timer);restore();merged.clear();visited.clear();starts.clear();boundary=continuation=undefined;delete info.advance;
+   done=true;clearTimeout(timer);restore();merged.clear();visited.clear();starts.clear();failedPage=boundary=continuation=undefined;delete info.advance;
   }
   // Normalize only structural data. Keep message bodies and identifiers local.
   function row(entry,key){
@@ -198,7 +198,7 @@
   }
   let earliest=Infinity;
   function inspect(data,bytes,base,header){
-   let cursor;
+   let cursor,endCursor;
    const result={state:'unknown',bytes,more:false};
    for(const body of [data,data?.conversation,data?.data,data?.data?.conversation,data?.result]){
     if(!body||typeof body!=='object')continue;
@@ -213,7 +213,7 @@
      if(typeof previous==='boolean')result.previous=previous;
      if(typeof next==='boolean')result.next=next;
      if(page.start_cursor){result.startCursor=true;cursor=page.start_cursor;}
-     if(page.end_cursor)result.endCursor=true;
+     if(page.end_cursor){result.endCursor=true;endCursor=page.end_cursor;}
      if(page.has_previous===false||page.has_previous_page===false||page.hasPreviousPage===false)result.noPrevious=true;
      const total=page.total_count??page.total;
      if(Number.isSafeInteger(total)&&total>=0)result.total=total;
@@ -240,6 +240,20 @@
       return analyze(result,rows,head);
      if(merged.size+rows.length>20000)return {state:'large'};
      if(!pages&&validId(head))headId=head;
+     // Only compare the first successful native older page after a failed
+     // direct read. Keep URL and cursor values inside this short-lived hook.
+     if(failedPage&&!comparison&&base&&base.length<=4096&&info.method==='GET'){
+      const url=new URL(base);
+      if(url.pathname===failedPage.path&&rows.some(item=>!merged.has(item.id)&&item.time<earliest)){
+       const values=url.searchParams.getAll('before'),value=values[0];
+       comparison=base===failedPage.href?'same URL':
+        values.length!==1?'missing or ambiguous before':
+        value===failedPage.start?'start cursor':value===failedPage.end?'end cursor':
+        merged.has(value)?'message ID':'other value';
+       if([...url.searchParams.keys()].some(key=>key!=='before'))comparisonExtra=true;
+       failedPage=undefined;
+      }
+     }
      const before=merged.size,priorTime=earliest;
      for(const item of rows){
       if(merged.has(item.id)){overlap++;continue;}
@@ -249,10 +263,11 @@
      pages++;
      const added=merged.size-before;
      if(added)distinct++;
-     Object.assign(result,{distinct,added,forwarded,transport,failedStatus});
+     Object.assign(result,{distinct,added,forwarded,transport,failedStatus,comparison,comparisonExtra});
      if(base&&base.length<=4096&&[...new URL(base).searchParams.keys()].every(key=>fields.includes(key)))visited.add(base);
      const learned=previousPage(base,result,cursor,Number.isFinite(priorTime)&&earliest<priorTime);
      const supplied=adjacent(base,header,body,result);
+     if(learned&&boundary?.cursor===cursor&&validCursor(endCursor))boundary.end=endCursor;
      if(supplied&&result.transition==='proposed'){result.transition='waiting';delete result.cursorField;}
      // A repeat of the newest page cannot undo a verified older boundary.
      continuation=supplied??learned??(!added&&!following?continuation:undefined);
@@ -370,6 +385,10 @@
    function stop(reason){
     if(done||location.pathname!==path||pages!==before||!info.latest)return;
     failedStatus=reason;
+    const url=new URL(href);
+    if(reason==='HTTP 404'&&url.pathname==='/backend-api/conversations/'+id+'/messages'&&url.searchParams.has('before')){
+     failedPage={href,path:url.pathname,start:boundary?.cursor,end:boundary?.end};
+    }
     info.latest.stop=reason;
     delete info.latest.relation;
    }
