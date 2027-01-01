@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v59';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v60';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3345,8 +3345,7 @@
   for(let n=Math.min(a.length,b.length);n>0;n--)if(a.slice(-n).every((key,i)=>same(key,b[i])))return [...earlier,...later.slice(n)];
   return [...earlier,...later];
  }
- // Explicit, read-only feasibility check. Resource Timing exposes names,
- // not bodies. Only repeat an observed same-origin conversation read.
+ // Only inspect inert JSON for the current conversation. Never evaluate page scripts.
  function summarizeHistorySource(data,id){
   const nodes=data?.mapping;
   if((data?.conversation_id??data?.id)!==id||!nodes||typeof nodes!=='object'||Array.isArray(nodes)||typeof data.current_node!=='string')return 'unsupported response';
@@ -3370,34 +3369,34 @@
   const current=()=>sync?.id===binding&&sync.path===path&&conversation()===path;
   const id=/\/c\/([a-z0-9_-]+)\/?$/i.exec(path)?.[1];
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
-  const resources=performance.getEntriesByType('resource').filter(item=>item.initiatorType==='fetch'||item.initiatorType==='xmlhttprequest');
-  const match=resources.find(item=>{
-   try{
-    const url=new URL(item.name);
-    return url.origin===location.origin&&!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/backend-api/conversation/'+id;
-   }catch{return false;}
-  });
+  const timing=globalThis.__omniumHistoryTiming?.()||'timing unavailable';
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
-  const suffix=' · '+mounted+' mounted prompts';
-  if(!match)return 'no matching request in resource timing'+suffix;
-  const signal=AbortSignal.timeout(10000);
-  try{
-   const response=await fetch(match.name,{mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal});
-   if(!current())return 'link changed';
-   if(!response.ok)return 'HTTP '+response.status+suffix;
-   if(!response.headers.get('content-type')?.includes('application/json')||!response.body)return 'non-JSON response'+suffix;
-   const reader=response.body.getReader(),decoder=new TextDecoder();
-   let size=0,json='';
-   for(;;){
-    const {value,done}=await reader.read();
-    if(done)break;
-    size+=value.byteLength;
-    if(!current()||size>16*1024*1024){void reader.cancel();return current()?'over 16 MiB limit':'link changed';}
-    json+=decoder.decode(value,{stream:true});
+  const scripts=document.querySelectorAll('script[type="application/json"]:not([src])');
+  let budget=4*1024*1024,remaining=10000,checked=0,limited=false;
+  // Bound both parsing and traversal. Never report arbitrary values or keys.
+  for(const script of Array.from(scripts).slice(0,32)){
+   const raw=script.textContent||'';
+   if(raw.length>budget){limited=true;break;}
+   budget-=raw.length;checked++;
+   if(!raw.includes(id)||!raw.includes('"mapping"')||!raw.includes('"current_node"'))continue;
+   let data;
+   try{data=JSON.parse(raw);}catch{continue;}
+   const stack=[data];
+   while(stack.length&&remaining>0){
+    const value=stack.pop();
+    if(!value||typeof value!=='object')continue;
+    if((value.conversation_id??value.id)===id&&value.mapping&&value.current_node){
+     return 'page JSON · '+summarizeHistorySource(value,id)+' · '+mounted+' mounted prompts · '+timing;
+    }
+    for(const key in value){
+     if(--remaining<=0){limited=true;break;}
+     const item=value[key];
+     if(item&&typeof item==='object')stack.push(item);
+    }
    }
-   if(!current())return 'link changed';
-   return summarizeHistorySource(JSON.parse(json+decoder.decode()),id)+suffix;
-  }catch{return signal.aborted?'timed out':'read failed'+suffix;}
+   if(limited)break;
+  }
+  return 'no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+timing;
  }
  function conversationScroller(){
   const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];

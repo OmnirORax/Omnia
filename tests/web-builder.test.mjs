@@ -541,7 +541,7 @@ async function pageFixture({historyCheck,fields,form=true,sendAttrs={'data-testi
     if(message.type==='omnium-visualization-request'&&widgets==='history-loading'&&reports.filter(m=>m.type===message.type).length===1)return Promise.resolve({error:'frame-missing'});
     if(message.type==='omnium-visualization-request')return Promise.resolve({documentId:'nested',text:'Remote playground',bound:0});
     if(['complete','error'].includes(message.type))resolve(message);return Promise.resolve();},onMessage:{addListener(cb){listener=cb;}}}},
-   location,URL,...(historyCheck?{performance:historyCheck.performance,fetch:historyCheck.fetch,AbortSignal,TextDecoder}:{}),crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
+   location,URL,...historyCheck,crypto:{randomUUID:()=> 'manual-job-'+(++randomId)},
    ...(observeActivity?{MutationObserver:class{constructor(callback){mutationCallback=callback;}observe(){}disconnect(){observerDisconnected=true;}}}:{}),
    document:{addEventListener(type,cb){events.set(type,cb);},removeEventListener(type){events.delete(type);},body:bodyRoot,createTreeWalker(){let i=0;const items=[...root.querySelectorAll('*')].filter(n=>n.innerText).map(n=>({nodeValue:n.innerText,parentElement:n}));return {nextNode:()=>items[i++]??null};},querySelectorAll:s=>root.querySelectorAll(s),execCommand(command,unused,text){
     if(command==='selectAll')return true;
@@ -3230,28 +3230,36 @@ test('playground buttons keep their visible glyph, accessible name and both side
  assert.deepEqual(read(reply.content.after).slice(-2).map(w=>[w.label,w.selected]),[['Small',false],['Large',true]]);
 });
 
-test('direct history check only reads the linked observed resource and returns active branch counts',async()=>{
- const url='https://chatgpt.com/backend-api/conversation/test';
+test('direct history check counts only linked inert JSON on the selected branch without fetching',async()=>{
  const node=(parent,role)=>({parent,message:{author:{role},content:{parts:['private text']}}});
- for(const mode of ['ok','denied','missing','cycle','other','unobserved']){
+ for(const mode of ['ok','missing','cycle','other','external','executable','absent']){
   const mapping={root:{parent:null},u:node('root','user'),a:node('u','assistant'),unused:node('u','assistant'),last:node('a','user')};
   if(mode==='missing')delete mapping.a;
   if(mode==='cycle')mapping.u.parent='last';
-  const resources=[url+'-different',url.replace('chatgpt.com','example.org'),url+'?sensitive=value'];
-  if(mode!=='unobserved')resources.push(url);
-  const calls=[];
-  const historyCheck={
-   performance:{getEntriesByType:()=>resources.map(name=>({name,initiatorType:'fetch'}))},
-   fetch:async(name,init)=>{
-    calls.push({name,init});
-    if(mode==='denied')return new Response('private text',{status:401});
-    return Response.json({conversation_id:mode==='other'?'different':'test',current_node:'last',mapping});
-   }
-  };
-  const result=await pageFixture({fields:[new FixtureTextarea()],historyCheck,manualMode:'import',importScope:'live'});
-  assert.equal(calls.length,mode==='unobserved'?0:1);
-  if(calls.length){assert.equal(calls[0].name,url);assert.equal(calls[0].init.redirect,'error');assert.equal(calls[0].init.mode,'same-origin');}
+  const script=new FixtureNode('script',{type:mode==='executable'?'text/javascript':'application/json',...(mode==='external'?{src:'/external'}:{})});
+  script.innerText=JSON.stringify({wrapper:[{conversation_id:mode==='other'?'different':'test',current_node:'last',mapping}]});
+  let calls=0;
+  const historyCheck={fetch(){calls++;},__omniumHistoryTiming:()=> 'timing sample'};
+  const result=await pageFixture({fields:[new FixtureTextarea()],prior:mode==='absent'?[]:[script],historyCheck,manualMode:'import',importScope:'live'});
+  assert.equal(calls,0);
   assert.doesNotMatch(JSON.stringify(result),/private text|sensitive|https:/);
-  assert.match(result.message,({ok:/root reached · 2 prompts · 1 replies/,denied:/HTTP 401/,missing:/incomplete branch/,cycle:/incomplete branch/,other:/unsupported response/,unobserved:/no matching request/})[mode]);
+  assert.match(result.message,/timing sample/);
+  assert.match(result.message,mode==='ok'?/root reached · 2 prompts · 1 replies/:['cycle','missing'].includes(mode)?/incomplete branch/:/no matching page JSON/);
  }
+});
+
+test('early history timing preserves counts after buffer eviction without leaking URLs or crossing chats',()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',url=origin+'/backend-api/conversation/abc';
+ const entries=[url,url+'?secret=hidden',url+'/messages',url+'-other',url.replace('chatgpt.com','other.example')].map(name=>({name,initiatorType:'fetch'}));
+ let observe,stop,full,disconnected=false;
+ const context={location:{origin,pathname:'/g/project/c/abc'},URL,
+  performance:{getEntriesByType:()=>entries.slice(3),addEventListener:(type,fn)=>full=fn,removeEventListener(){}},
+  PerformanceObserver:class{constructor(callback){observe=callback;}observe(){}takeRecords(){return [];}disconnect(){disconnected=true;}},
+  setTimeout(callback,delay){assert.equal(delay,30000);stop=callback;}};
+ runInNewContext(source,context);
+ observe({getEntries:()=>entries});full();stop();assert.ok(disconnected);
+ assert.equal(context.__omniumHistoryTiming(),'fetch/exact/query/other 1/0/0/0 · load 4/1/1/1 · buffer full');
+ context.location.pathname='/c/xyz';
+ assert.match(context.__omniumHistoryTiming(),/load n\/a/);
 });
