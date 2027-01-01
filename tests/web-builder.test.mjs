@@ -3263,7 +3263,7 @@ test('early history timing preserves counts after buffer eviction without leakin
  assert.ok(sample.report.startsWith('fetch/exact/query/other 1/0/0/0 · load 4/1/1/1 · buffer full'));
  assert.match(sample.report,/:chat\/messages/);
  assert.doesNotMatch(JSON.stringify(sample),/abc|hidden|secret|https:/);
- assert.equal(sample.route,undefined);
+ assert.equal(sample.reads.length,0);
  context.location.pathname='/c/xyz';
  assert.match(context.__omniumHistoryTiming().report,/load n\/a/);
 });
@@ -3319,5 +3319,38 @@ test('direct check counts the selected linked branch across split router chunks 
   if(mode==='ok')assert.match(message,/page stream · root reached · 2 prompts · 1 replies · 0 other nodes · 0 mounted prompts · stream chunks=2/);
   else if(mode==='cycle'||mode==='missing')assert.match(message,/incomplete branch/);
   else assert.doesNotMatch(message,/root reached/);
+ }
+});
+
+test('one direct check covers query variants, earlier entries, page JSON and streamed data without exposing query values',async()=>{
+ const source=readFileSync(new URL('../integrations/chatgpt-web/history-timing.js',import.meta.url),'utf8');
+ const origin='https://chatgpt.com',url=origin+'/backend-api/conversations/test';
+ const resource=name=>({name,initiatorType:'fetch',responseStatus:200,decodedBodySize:181*1024});
+ const first=url+'?limit=20&cursor=private%2Bvalue',second=url+'?limit=40',third=url+'/messages';
+ const data={conversation_id:'test',current_node:'root',mapping:{root:{parent:null}}};
+ const json=new FixtureNode('script',{type:'application/json'});json.innerText=JSON.stringify(data);
+ const stream=new FixtureNode('script');stream.innerText='window.__reactRouterContext.streamController.enqueue('+JSON.stringify(json.innerText)+');';
+ for(const mode of ['ok','denied','limit']){
+  let observe;
+  const live=mode==='limit'?[...Array.from({length:10},(_,i)=>url+'?page='+i),third]:[first,second,first,url+'?access_token=hidden',url+'/metadata'];
+  const context={location:{origin,pathname:'/c/test'},URL,performance:{getEntriesByType:()=>live.map(resource),addEventListener(){}},
+   PerformanceObserver:class{constructor(cb){observe=cb;}observe(){}},setTimeout(){}};
+  runInNewContext(source,context);observe({getEntries:()=>[resource(third),resource(first)]});
+  const calls=[];
+  const historyCheck={__omniumHistoryTiming:context.__omniumHistoryTiming,AbortSignal,TextDecoder,fetch:async(name,init)=>{
+   calls.push(name);assert.equal(init.method,'GET');
+   if(mode==='denied')return new Response('private body',{status:403});
+   return name===third?Response.json({data:{turns:[1,2],has_more:true}}):Response.json(data);
+  }};
+  const {message}=await pageFixture({fields:[new FixtureTextarea()],prior:[json,stream],historyCheck,manualMode:'import',importScope:'live'});
+  assert.match(message,/page JSON · root reached.*page stream · root reached/);
+  assert.match(message,/conversations\/:chat\? 200 181KiB/);
+  assert.doesNotMatch(message,/private|access_token|hidden|cursor|limit=|https:|\/test/);
+  if(mode==='denied'){assert.deepEqual(calls,[first]);assert.match(message,/skipped \(HTTP 403\)/);}
+  else{
+   assert.match(message,/2 turns · more pages/);
+   if(mode==='limit'){assert.equal(calls.length,8);assert.ok(calls.includes(third));assert.match(message,/8 limit/);}
+   else{assert.deepEqual(calls,[first,third,second]);assert.match(message,/restricted query/);}
+  }
  }
 });

@@ -1,10 +1,10 @@
-// Isolated world. Keep bounded route categories and sizes for this chat.
-// Never retain arbitrary URLs, query values, headers or message bodies.
+// Isolated world. Retain bounded, observed history reads for this chat only.
+// Queries stay local to the tab and are never included in the report.
 (()=>{
  if(globalThis.__omniumHistoryTiming)return;
  const chatId=()=>/\/c\/([a-z0-9_-]+)\/?$/i.exec(location.pathname)?.[1];
  const initial=chatId();
- const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],candidate:null});
+ const counts=()=>({requests:0,exact:0,query:0,other:0,samples:[],reads:new Map(),overflow:false});
  const known=new Set(('backend-api api f v1 v2 conversation conversations messages mapping history turns nodes tree data metadata '+
   'stream_status stream-status stream status title settings permissions attachments files share sharing shared sidebar limits state '+
   'canvas tools tasks projects project presence read receipts read_state latest bootstrap summaries summary async active branch branches').split(' '));
@@ -24,15 +24,25 @@
     const route=parts.slice(0,8).map(p=>p===id?':chat':known.has(p)?p:'*').join('/');
     const size=entry.decodedBodySize||entry.encodedBodySize;
     const label=route+(url.search?'?':'')+' '+(entry.responseStatus||'-')+' '+(size?Math.ceil(size/1024)+'KiB':'size unknown');
-    if(out.samples.length<4&&!out.samples.includes(label))out.samples.push(label);
-    // Only a previously observed, successful, query-free history resource.
-    // Unknown paths, auxiliary actions and parameterized reads stay passive.
-    if(!url.search&&entry.responseStatus===200&&
-       /^(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/:chat(?:\/(?:mapping|history|messages|turns|tree))?$/.test(route)&&
-       parts.length<=8&&parts.filter(p=>p===id).length===1){
-     const rank=route.endsWith(':chat')?3:route.endsWith('/mapping')?2:1;
-     if(!out.candidate||rank>out.candidate.rank)out.candidate={rank,route};
+    const history=/^(?:backend-api|api)\/(?:f\/|v[12]\/)?conversations?\/:chat(?:\/(?:mapping|history|messages|turns|tree|nodes))?$/.test(route)&&
+     parts.length<=8&&parts.filter(p=>p===id).length===1;
+    const restricted=url.search.length>2048||[...url.searchParams.keys()].some(key=>/auth|token|key|secret|sensitive|session|signature|cookie|password|credential|redirect|callback|action|mutation/i.test(key));
+    const reason=!history?'auxiliary or unknown':entry.responseStatus!==200?'unconfirmed':restricted?'restricted query':'';
+    if(reason){
+     const sample=label+' skipped ('+reason+')';
+     if(out.samples.length<8&&!out.samples.includes(sample))out.samples.push(sample);
+     continue;
     }
+    if(out.reads.size>=8&&!out.reads.has(url.href)){
+     out.overflow=true;
+     // Keep a newly seen route ahead of extra pages of one route.
+     const seen=new Set(),entries=[...out.reads];
+     if(entries.some(([,read])=>read.route===route))continue;
+     const duplicate=entries.find(([,read])=>{if(seen.has(read.route))return true;seen.add(read.route);return false;});
+     if(!duplicate)continue;
+     out.reads.delete(duplicate[0]);
+    }
+    out.reads.set(url.href,{label,route,search:url.search});
    }catch{}
   }
  }
@@ -44,11 +54,17 @@
   const now=counts(),load=id===initial&&observer?early:null;
   count(performance.getEntriesByType('resource'),id,now);
   const format=c=>[c.requests,c.exact,c.query,c.other].join('/');
-  const samples=[...new Set([...(load?.samples||[]),...now.samples])].slice(0,4);
+  const samples=[...new Set([...(load?.samples||[]),...now.samples])].slice(0,8);
+  const reads=new Map([...now.reads,...(load?.reads||[])]);
+  const limited=reads.size>8||now.overflow||load?.overflow;
   const report='fetch/exact/query/other '+format(now)+' · load '+(load?format(load):'n/a')+(full?' · buffer full':'')+
-   (samples.length?' · '+samples.join(' | '):'');
-  const candidate=load?.candidate?.rank>(now.candidate?.rank||0)?load.candidate:now.candidate;
-  return {report,route:candidate?.route};
+   (limited?' · additional reads skipped (8 limit)':'')+(samples.length?' · '+samples.join(' | '):'');
+  const first=new Map(),rest=[];
+  for(const read of reads.values()){
+   if(first.has(read.route))rest.push(read);
+   else first.set(read.route,read);
+  }
+  return {report,reads:[...first.values(),...rest].slice(0,8)};
  };
  if(!initial||typeof PerformanceObserver==='undefined')return;
  const markFull=()=>{full=true;};

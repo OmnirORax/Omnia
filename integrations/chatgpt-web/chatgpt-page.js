@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v62';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v63';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -3422,33 +3422,39 @@
   }
   return {detail:detail+' · no linked mapping'};
  }
- // Only the explicit check may repeat one observed history read. Never
- // synthesize authorization headers, follow redirects or retry a denial.
- async function checkObservedHistory(route,id,current){
-  if(!route)return 'no eligible read';
-  const signal=AbortSignal.timeout(10000);
+ // Share one deadline and decoded byte budget across distinct observed reads.
+ async function checkObservedHistory({route,search},id,current,budget){
+  const {signal}=budget;
   try{
-   const url=new URL('/'+route.replace(':chat',id),location.origin);
+   const url=new URL('/'+route.replace(':chat',id)+search,location.origin);
    if(!current()||url.origin!==location.origin)return 'link changed';
    const response=await fetch(url.href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',signal});
    if(!current())return 'link changed';
-   if(!response.ok)return 'HTTP '+response.status;
-   if(!response.headers.get('content-type')?.includes('application/json')||!response.body)return 'non-JSON response';
+   if(!response.ok){
+    if([401,403,429].includes(response.status))budget.stop='HTTP '+response.status;
+    void response.body?.cancel().catch(()=>{});
+    return 'HTTP '+response.status;
+   }
+   if(!response.headers.get('content-type')?.includes('application/json')||!response.body){void response.body?.cancel().catch(()=>{});return 'non-JSON response';}
    const reader=response.body.getReader(),decoder=new TextDecoder();
-   let size=0,json='';
+   let json='';
    for(;;){
     const {value,done}=await reader.read();
     if(done)break;
-    size+=value.byteLength;
-    if(!current()||size>16*1024*1024){await reader.cancel();return current()?'over 16 MiB limit':'link changed';}
+    budget.left-=value.byteLength;
+    if(!current()||budget.left<0){await reader.cancel();return current()?'over 16 MiB limit':'link changed';}
     json+=decoder.decode(value,{stream:true});
    }
    if(!current())return 'link changed';
    const data=JSON.parse(json+decoder.decode());
-   const summary=summarizeHistorySource(data?.conversation??data,id);
-   if(summary!=='unsupported response')return summary;
-   for(const key of ['turns','messages','items']){
-    if(Array.isArray(data?.[key]))return 'HTTP 200 · '+data[key].length+' '+key+' · '+(data.has_more===true?'more pages':'coverage unknown');
+   for(const body of [data,data?.conversation,data?.data,data?.data?.conversation]){
+    if(!body||typeof body!=='object')continue;
+    const summary=summarizeHistorySource(body,id);
+    if(summary!=='unsupported response')return summary;
+    if((body.conversation_id??body.id??id)!==id)continue;
+    for(const key of ['turns','messages','items']){
+     if(Array.isArray(body[key]))return 'HTTP 200 · '+body[key].length+' '+key+' · '+(body.has_more===true||body.next_cursor?'more pages':'coverage unknown');
+    }
    }
    return 'HTTP 200 · unsupported response';
   }catch{return signal.aborted?'timed out':'read failed';}
@@ -3459,6 +3465,28 @@
   if(!id||!current()||location.origin!=='https://chatgpt.com')return 'open a linked conversation';
   const source=globalThis.__omniumHistoryTiming?.(),timing=source?.report||'timing unavailable';
   const mounted=document.querySelectorAll('[data-message-author-role="user"]').length||historyHeadings().length;
+  const results=[];
+  const reads=source?.reads||[];
+  if(!reads.length)results.push('direct no eligible read');
+  else{
+   const budget={signal:AbortSignal.timeout(10000),left:16*1024*1024};
+   for(const [index,read] of reads.entries()){
+    if(!current())return 'link changed';
+    const reason=budget.stop||(budget.signal.aborted?'deadline':budget.left<=0?'byte limit':'');
+    const outcome=reason?'skipped ('+reason+')':await checkObservedHistory(read,id,current,budget);
+    results.push('read '+(index+1)+' '+read.label+' → '+outcome);
+   }
+  }
+  if(!current())return 'link changed';
+  try{results.push(pageHistorySource(id));}catch{results.push('page JSON unavailable');}
+  try{
+   const streamed=streamedHistorySource(id);
+   results.push('page stream · '+(streamed.summary?streamed.summary+' · ':'')+mounted+' mounted prompts · '+streamed.detail);
+  }catch{results.push('stream unavailable · '+mounted+' mounted prompts');}
+  results.push(timing);
+  return results.join(' | ');
+ }
+ function pageHistorySource(id){
   const scripts=document.querySelectorAll('script[type="application/json"]:not([src])');
   let budget=4*1024*1024,remaining=10000,checked=0,limited=false;
   // Bound both parsing and traversal. Never report arbitrary values or keys.
@@ -3474,7 +3502,7 @@
     const value=stack.pop();
     if(!value||typeof value!=='object')continue;
     if((value.conversation_id??value.id)===id&&value.mapping&&value.current_node){
-     return 'page JSON · '+summarizeHistorySource(value,id)+' · '+mounted+' mounted prompts · '+timing;
+     return 'page JSON · '+summarizeHistorySource(value,id);
     }
     for(const key in value){
      if(--remaining<=0){limited=true;break;}
@@ -3484,10 +3512,7 @@
    }
    if(limited)break;
   }
-  const streamed=streamedHistorySource(id);
-  if(streamed.summary?.startsWith('root reached'))return 'page stream · '+streamed.summary+' · '+mounted+' mounted prompts · '+streamed.detail;
-  const direct=await checkObservedHistory(source?.route,id,current);
-  return 'direct '+direct+' · no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'')+' · '+mounted+' mounted prompts · '+(streamed.summary?streamed.summary+' · ':'')+streamed.detail+' · '+timing;
+  return 'no matching page JSON · checked '+checked+'/'+scripts.length+(limited||scripts.length>32?' limited':'');
  }
  function conversationScroller(){
   const anchor=readTurns()[0]?.node||historyHeadings()[0]||visibleMatches(document,copySelector).filter(turnCopyCandidate)[0];
