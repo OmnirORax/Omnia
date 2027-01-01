@@ -4,6 +4,7 @@ import {createPathIcon} from '../ui/pathIcon.ts';
 import 'katex/dist/katex.min.css';
 import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
+import {chatPanelSession} from './chatPanelSession.ts';
 import {builderIconPath} from './builderIcon.ts';
 import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
 import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
@@ -1051,8 +1052,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   document.addEventListener('visibilitychange',acknowledgeReply);
   view.root.addEventListener('focusin',acknowledgeReply);
   view.root.addEventListener('pointerdown',()=>{if(!chatPanel.hidden)builderUnread.open(builderDocumentId);},true);
+  const panelSession=chatPanelSession(builderDocumentId);
   let chatConfigured=false;
-  function showChat(open:boolean){if(open&&managedDelta)return;
+  function showChat(open:boolean,remember=true){if(open&&managedDelta)return;
+    if(remember)panelSession.save(open);
     if(open&&chatPanel.hidden&&!chatting&&!voiceActive&&!voicePending&&aiMode!==defaultMode){aiMode=defaultMode;updateControls();}
     if(!open)builderDropdown.close();
     if(open&&!document.hidden)builderUnread.open(builderDocumentId);
@@ -2000,7 +2003,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
   function refreshAppearance(){
     const nextManaged=isConnectedDelta(read(),origin);
-    if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false);}}
+    if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta){unlinkBuilder(false);showChat(false,false);}}
     if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest){documentName=latest.label?.trim()||'';syncDocumentHeading();}
@@ -2113,7 +2116,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   // Restore an explicitly linked document after an Omnium page reload.
   // sessionStorage scopes this intent to this browser tab and explicit unlink clears it.
   try{if(sessionStorage.getItem(builderLinkKey)==='1')linkBuilder(false);}catch{}
-  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,show(){const wasPending=closePending;closePending=false;view.show();if(!document.hidden)builderUnread.open(builderDocumentId);if(wasPending){editor?.requestMeasure();refreshAppearance();}},refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
+  refreshAppearance();
+  if(localChat&&(panelSession.read()??connectedChat(read(),origin)))showChat(true,false);
+  queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,show(){const wasPending=closePending;closePending=false;view.show();if(!document.hidden)builderUnread.open(builderDocumentId);if(wasPending){editor?.requestMeasure();refreshAppearance();}},refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-u':'Underline','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};

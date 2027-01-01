@@ -318,3 +318,27 @@ test('older portal preserves main options and unwinds confirmed selections one m
  }
  assert.equal(escapes,3);
 });
+
+import {chatPanelSession} from '../src/text/chatPanelSession.ts';
+
+test('chat panel restores explicit open and closed choices independently per document',t=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ t.after(()=>{
+   if(original)Object.defineProperty(globalThis,'sessionStorage',original);
+   else delete globalThis.sessionStorage;
+ });
+ const data=new Map();
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+   getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)
+ }});
+ assert.equal(chatPanelSession('a').read(),undefined);
+ chatPanelSession('a').save(true);
+ chatPanelSession('b').save(false);
+ assert.equal(chatPanelSession('a').read(),true);
+ assert.equal(chatPanelSession('b').read(),false);
+ chatPanelSession('a').save(false);
+ assert.equal(chatPanelSession('a').read(),false);
+ Object.defineProperty(globalThis,'sessionStorage',{get(){throw Error('blocked');}});
+ chatPanelSession('a').save(true);
+ assert.equal(chatPanelSession('a').read(),undefined);
+});
