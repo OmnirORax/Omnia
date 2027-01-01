@@ -46,6 +46,17 @@ export function compatibleBoxInset(shape:BoxCoverage,insets=boxBorderInsets(shap
  const [a,b,c,d]=inner.radii,[e,f,g,h]=inner.radiiY??inner.radii;
  return a+b<=inner.width&&d+c<=inner.width&&e+h<=inner.height&&f+g<=inner.height;
 }
+export function fillBoxCoverage(ctx:CanvasRenderingContext2D,shape:BoxCoverage,x:number,y:number,ring=false){
+  const corner=(s:BoxCoverage)=>s.radiiY?s.radii.map((r,i)=>({x:r,y:s.radiiY![i]})):[...s.radii];
+  ctx.beginPath();ctx.roundRect(x,y,shape.width,shape.height,corner(shape));
+  if(ring){
+   const insets=boxBorderInsets(shape);
+   if(!insets.some(n=>n>0))return;
+   const inner=insetBoxCoverage(shape,insets);
+   if(inner.width>0&&inner.height>0)ctx.roundRect(x+insets[3],y+insets[0],inner.width,inner.height,corner(inner));
+  }
+  ctx.fill('evenodd');
+}
 /** Rasterize the actual paint, not the box bounding silhouette. Red is the
  * same coverage channel used by the shared glyph mask. Transparent interiors
  * of borders remain transparent even when a sibling fill overlaps them. */
@@ -55,16 +66,8 @@ export function rasterBoxCoverage(ctx:CanvasRenderingContext2D,items:readonly Ge
  ctx.fillStyle='#f00';
  for(const item of items){
   if(!(item.alpha>0))continue;
-  const {shape,x,y}=item;
-  const corner=(s:BoxCoverage)=>s.radiiY?s.radii.map((r,i)=>({x:r,y:s.radiiY![i]})):[...s.radii];
-  ctx.beginPath();ctx.roundRect(x,y,shape.width,shape.height,corner(shape));
-  if(item.ring){
-   const insets=boxBorderInsets(shape);
-   if(!insets.some(n=>n>0))continue;
-   const inner=insetBoxCoverage(shape,insets);
-   if(inner.width>0&&inner.height>0)ctx.roundRect(x+insets[3],y+insets[0],inner.width,inner.height,corner(inner));
-  }
-  ctx.globalAlpha=item.alpha;ctx.fill('evenodd');
+  ctx.globalAlpha=item.alpha;
+  fillBoxCoverage(ctx,item.shape,item.x,item.y,item.ring);
  }
  ctx.globalAlpha=1;
  // Pack the optional exclusion into green while preserving premultiplied red

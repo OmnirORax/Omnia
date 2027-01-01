@@ -39,3 +39,30 @@ test('date ink respects the browser locale and keeps the selected calendar day',
  field.matches=()=>true;
  assert.equal(widgetDisplayText(field),'');
 });
+
+import {readDocumentDecorations} from '../src/text/imagePixelPresentation.ts';
+import {rasterDocumentGlyphMask,sameGlyphMask} from '../src/text/documentGpuGlow.ts';
+
+test('checkbox rings and fills, fractional progress and wrapped link dots share document coverage without prose',()=>{
+ const rect={left:10,top:20,width:14,height:14};
+ const check={tagName:'SPAN',style:{borderRadius:'2px'},getBoundingClientRect:()=>rect};
+ const on={...check,firstElementChild:{getBoundingClientRect:()=>({left:13,top:23,width:8,height:8})}};
+ const bar={tagName:'PROGRESS',position:.67,getBoundingClientRect:()=>({...rect,width:102,height:8})};
+ const link={tagName:'A',getClientRects:()=>[{...rect,bottom:34,width:90},{...rect,bottom:54,width:45}]};
+ const root={querySelectorAll:()=>[check,on,bar,link]},old=globalThis.getComputedStyle;
+ globalThis.getComputedStyle=()=>({fontSize:'15px'});
+ try{
+  const read=()=>({x:0,y:0,width:140,height:80,runs:[],shapes:readDocumentDecorations(root,10,20)});
+  const layout=read();
+  assert.deepEqual(layout.shapes.map(s=>s.width),[14,14,8,102,67,90,45]);
+  assert.ok(sameGlyphMask(layout,read()));
+  const arcs=[],boxes=[],ctx={scale(){},beginPath(){},moveTo(){},fill(){},roundRect(...box){boxes.push(box)},arc(...arc){arcs.push(arc)}};
+  rasterDocumentGlyphMask({getContext:()=>ctx},layout,1);
+  assert.deepEqual(boxes.map(b=>b[2]),[14,12,14,12,8,102,100,67]);
+  assert.ok(arcs.every(([x,y,r])=>r===.75&&(y===14.75||y===34.75)&&x>0&&x<90));
+  assert.equal(arcs.length,49);
+  bar.position=0;assert.equal(read().shapes.length,6);
+  bar.position=1;assert.equal(read().shapes[4].width,100);
+  assert.equal(sameGlyphMask(layout,read()),false);
+ }finally{globalThis.getComputedStyle=old;}
+});

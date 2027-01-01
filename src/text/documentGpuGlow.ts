@@ -16,7 +16,8 @@ import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {createDocumentColorFields} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
-import type {PixelLayout} from './imagePixelPresentation.ts';
+import {fillBoxCoverage} from './spatialGeometryBatch.ts';
+import type {PixelLayout,DocumentPaintShape} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
@@ -41,7 +42,7 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
 type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-type PaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
+type PaintShape=DocumentPaintShape;
 type PaintVector={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
 export type MaskLayout=Bounds&{runs:GlyphRun[];shapes?:PaintShape[];vectors?:PaintVector[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
@@ -112,7 +113,7 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
 }
 export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
- return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&(a.shapes??[]).length===(b.shapes??[]).length&&(a.shapes??[]).every((old,i)=>{const next=(b.shapes??[])[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&old.elements.length===next.elements.length&&old.elements.every((element,index)=>element===next.elements[index]);})&&(a.vectors??[]).length===(b.vectors??[]).length&&(a.vectors??[]).every((old,i)=>{const next=(b.vectors??[])[i];return old.owner===next.owner&&old.d===next.d&&old.a===next.a&&old.b===next.b&&old.c===next.c&&old.dY===next.dY&&old.e===next.e&&old.f===next.f&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
+ return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&(a.shapes??[]).length===(b.shapes??[]).length&&(a.shapes??[]).every((old,i)=>{const next=(b.shapes??[])[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&old.radius===next.radius&&old.border===next.border&&old.dots===next.dots&&old.elements.length===next.elements.length&&old.elements.every((element,index)=>element===next.elements[index]);})&&(a.vectors??[]).length===(b.vectors??[]).length&&(a.vectors??[]).every((old,i)=>{const next=(b.vectors??[])[i];return old.owner===next.owner&&old.d===next.d&&old.a===next.a&&old.b===next.b&&old.c===next.c&&old.dY===next.dY&&old.e===next.e&&old.f===next.f&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
   return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
@@ -201,8 +202,21 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  ctx.fillStyle='#f00';
  for(const shape of layout.shapes??[]){
   const x=shape.x-layout.x,y=shape.y-layout.y;
-  ctx.fillRect(x,y,shape.width,shape.height);
-  filled?.fillRect(x,y,shape.width,shape.height);
+  const {width,height,radius,border=0}=shape;
+  if(shape.dots){
+   const count=Math.max(1,Math.floor(width/(height*1.8))),step=width/count;
+   for(const painter of painters){
+    painter.beginPath();
+    for(let i=0;i<count;i++){
+     const cx=x+(i+.5)*step,cy=y+height/2;
+     painter.moveTo(cx+height/2,cy);painter.arc(cx,cy,height/2,0,Math.PI*2);
+    }
+    painter.fill();
+   }
+  }else if(radius!==undefined){
+   const box={width,height,border,radii:[radius,radius,radius,radius]};
+   for(const painter of painters)fillBoxCoverage(painter,box,x,y,border>0);
+  }else for(const painter of painters)painter.fillRect(x,y,width,height);
  }
  for(const vector of layout.vectors??[]){
   const path=new Path2D(vector.d);
@@ -494,7 +508,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if(!maskLayout||measuredViewportWidth!==width||!glyphMaskCovers(maskLayout,position,pad)){
    suspend();refreshLayout();return;
   }
-  if(!maskLayout.runs.length){suspend();return;}
+  const geometry=maskLayout.shapes?.length||maskLayout.vectors?.length;
+  if(!maskLayout.runs.length&&!geometry){suspend();return;}
   try{
    surface??=createGlyphPaintSurface(layer,fail,()=>{lastKey='';requestPosition();});
    const {renderer,canvas,composite}=surface;
@@ -515,7 +530,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     maskRatio=ratio;
     marksDirty=true;
    }
-   if(!drawn.length){suspend();return;}
+   if(!drawn.length&&!geometry){suspend();return;}
    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX-pad,screenY-pad,sizeX,sizeY,outputRatio,maskRatio);
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;

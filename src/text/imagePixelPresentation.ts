@@ -1,6 +1,6 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
-export type DocumentPaintShape={elements:HTMLElement[];x:number;y:number;width:number;height:number};
+export type DocumentPaintShape={elements:HTMLElement[];radius?:number;border?:number;dots?:boolean;x:number;y:number;width:number;height:number};
 export type DocumentVectorPath={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
 export type PixelLayout={
  point:{left:number;top:number};
@@ -32,6 +32,36 @@ export function readDocumentTableBorders(root:ParentNode,left:number,top:number)
   if(style.borderRightStyle!=='none')add(cell,rect.right-rightWidth,rect.top,rightWidth,rect.height);
  }
  return [...shapes.values()];
+}
+
+// Keep native hit targets and semantics. Only their visible geometry joins the ink mask.
+export function readDocumentDecorations(root:ParentNode,left:number,top:number){
+ const shapes:DocumentPaintShape[]=[];
+ for(const element of root.querySelectorAll<HTMLElement>('.document-choice-indicator, .document-response-progress, a.document-external-link:not(.document-file-artifact), a.document-file-inline')){
+  if(element.tagName==='A'){
+   const diameter=Math.max(1,parseFloat(getComputedStyle(element).fontSize)*.1);
+   for(const rect of element.getClientRects()){
+    if(rect.width>=diameter&&rect.height>0)shapes.push({elements:[element],dots:true,x:rect.left-left,y:rect.bottom-top,width:rect.width,height:diameter});
+   }
+   continue;
+  }
+  const rect=element.getBoundingClientRect(),{width,height}=rect;
+  if(width<=0||height<=0)continue;
+  const x=rect.left-left,y=rect.top-top,elements=[element];
+  if(element.tagName==='PROGRESS'){
+   const fraction=(element as HTMLProgressElement).position;
+   if(fraction<0)continue;
+   shapes.push({elements,x,y,width,height,radius:height/2,border:1});
+   const span=(width-2)*fraction;
+   if(span>0&&height>2)shapes.push({elements,x:x+1,y:y+1,width:span,height:height-2,radius:(height-2)/2});
+  }else{
+   const round=element.style.borderRadius==='50%';
+   shapes.push({elements,x,y,width,height,radius:round?height/2:2,border:1});
+   const fill=element.firstElementChild?.getBoundingClientRect();
+   if(fill?.width&&fill.height)shapes.push({elements,x:fill.left-left,y:fill.top-top,width:fill.width,height:fill.height,radius:round?fill.height/2:1});
+  }
+ }
+ return shapes;
 }
 
 /** Collect KaTeX's SVG-rendered tall matrix fences as vector paths. */
@@ -71,7 +101,7 @@ export function createDocumentPixelPainter(){
     const rect=multiple?element.getBoundingClientRect():rects[0];
     if(rect)runs.push({element,x:left-rect.left,y:top-rect.top,width:rect.width,height:rect.height,wrapped:multiple});
    }
-   return {point:{left,top},runs,wrapped,shapes:readDocumentTableBorders(view.contentDOM,left,top),vectors:readDocumentMathVectors(view.contentDOM,left,top)};
+   return {point:{left,top},runs,wrapped,shapes:[...readDocumentTableBorders(view.contentDOM,left,top),...readDocumentDecorations(view.contentDOM,left,top)],vectors:readDocumentMathVectors(view.contentDOM,left,top)};
   },
   clear(){stopPosition?.();stopPosition=undefined;activeView=undefined;},
  };

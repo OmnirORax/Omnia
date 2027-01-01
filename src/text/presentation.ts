@@ -143,7 +143,7 @@ const documentLinkEvents=EditorView.domEventHandlers({
 
 });
 const documentLinkTheme=EditorView.theme({
- '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(3px, 0.19em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.26em',cursor:'pointer'},
+ '.document-external-link':{color:'var(--document-text-color, inherit)',textDecoration:'underline dotted var(--document-text-color,currentColor)',textDecorationThickness:'max(1px, 0.10em)',textDecorationSkipInk:'none',textUnderlineOffset:'0.26em',cursor:'pointer'},
  '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)':{display:'inline-flex',alignItems:'center',gap:'0.4em',padding:'0.22em 0.55em',marginInline:'0.12em',border:'1px solid currentColor',borderRadius:'0.45em',textDecoration:'none',fontWeight:'600',maxWidth:'100%',overflowWrap:'anywhere'},
  '.document-external-link.document-file-artifact:not(.document-file-inline):not(.document-file-card)::before':{content:'"↧"',fontWeight:'700'},
  '.document-external-link.document-file-inline':{fontWeight:'inherit',padding:'0',margin:'0',border:'none'},
@@ -195,7 +195,7 @@ class ResponseProgress extends WidgetType {
  eq(other:ResponseProgress){return this.percent===other.percent;}
  toDOM(){
   const bar=document.createElement('progress');bar.max=100;bar.value=this.percent;
-  bar.setAttribute('aria-label','Progress');bar.style.cssText='max-width:100%;accent-color:currentColor';
+  bar.setAttribute('aria-label','Progress');bar.className='document-response-progress';bar.style.cssText='max-width:100%;height:.55em;vertical-align:middle;accent-color:currentColor';
   return bar;
  }
 }
@@ -438,7 +438,7 @@ class DocumentResponseWidget extends WidgetType {
   span.append(content);
   const label=widgetLabel(w.label);
   if(w.kind==='choice'){
-   const indicator=document.createElement('span');indicator.setAttribute('aria-hidden','true');
+   const indicator=document.createElement('span');indicator.className='document-choice-indicator';indicator.setAttribute('aria-hidden','true');
    indicator.style.cssText='display:inline-grid;place-items:center;box-sizing:border-box;width:1em;height:1em;flex:none;border:1px solid currentColor;border-radius:'+(w.variant==='radio'?'50%':'2px');
    if(w.checked!==false){
     const fill=document.createElement('span');fill.className='dom-checkbox-fill';fill.style.cssText='grid-area:auto;width:60%;height:'+(w.checked==='mixed'?'20%':'60%')+';border-radius:'+(w.variant==='radio'?'50%':'1px');indicator.append(fill);
