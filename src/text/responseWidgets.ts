@@ -6,8 +6,8 @@ export type ResponseWidget=WidgetBase&(
  {kind:'choice';variant:'checkbox'|'radio'|'switch';checked:boolean|'mixed'}|
  {kind:'slider';min:number;max:number;value:number;step?:number;valueText?:string}|
  {kind:'dropdown';value:string;options:Option[];optionsKnown:boolean}|
- {kind:'action';variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
- {kind:'input';variant:'text'|'textarea'|'number'|'password'|'search'|'email'|'url'|'tel'|'date'|'time'|'datetime-local'|'month'|'week';value:string;placeholder:string;required:boolean;invalid:boolean;min?:string;max?:string;step?:string}
+ {kind:'action';tooltip?:string;variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
+ {kind:'input';readOnly?:boolean;variant:'text'|'textarea'|'number'|'password'|'search'|'email'|'url'|'tel'|'date'|'time'|'datetime-local'|'month'|'week';value:string;placeholder:string;required:boolean;invalid:boolean;min?:string;max?:string;step?:string}
 );
 const prefix='omnium-widget:';
 const short=(value:unknown):value is string=>typeof value==='string'&&value.length<=240&&!/[\x00-\x1f\x7f]/.test(value);
@@ -31,11 +31,11 @@ export function parseResponseWidget(destination:string,title:string):ResponseWid
    return {...base,kind:'dropdown',value:w.value,options:w.options.map((o:Option)=>({label:o.label,value:o.value,selected:o.selected,disabled:o.disabled})),optionsKnown:w.optionsKnown};
   if(w.kind==='action'&&['button','disclosure','tab','toggle'].includes(w.variant)&&typeof w.busy==='boolean'&&
    (w.selected===undefined||typeof w.selected==='boolean'))
-   return {...base,kind:'action',variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
+   return {...base,kind:'action',...(short(w.tooltip)&&w.tooltip?{tooltip:w.tooltip}:{}),variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
   if(w.kind==='input'&&['text','textarea','number','password','search','email','url','tel','date','time','datetime-local','month','week'].includes(w.variant)&&
    inputValue(w.value)&&!(w.variant==='password'&&w.value!=='')&&short(w.placeholder)&&typeof w.required==='boolean'&&typeof w.invalid==='boolean'&&
    [w.min,w.max,w.step].every(v=>v===undefined||short(v)))
-   return {...base,kind:'input',variant:w.variant,value:w.value,placeholder:w.placeholder,required:w.required,invalid:w.invalid,
+   return {...base,kind:'input',...(w.readOnly===true?{readOnly:true}:{}),variant:w.variant,value:w.value,placeholder:w.placeholder,required:w.required,invalid:w.invalid,
     ...(w.min!==undefined?{min:w.min}:{}),...(w.max!==undefined?{max:w.max}:{}),...(w.step!==undefined?{step:w.step}:{})};
  }catch{return;}
 }
@@ -118,4 +118,48 @@ export function widgetDisplayText(field:HTMLInputElement|HTMLTextAreaElement){
  if(field.matches(':focus')||['date','time','datetime-local','month','week'].includes(field.type))return '';
  if(field.type==='password')return field.value?'':field.placeholder;
  return field.value||field.placeholder;
+}
+
+// Keep unchanged controls and scroll anchors in the editor. An edit elsewhere
+// in the reply must not stall every subsequent counter, panel or copy field.
+export function responseWidgetContentChanges(source:string,before:string,after:string){
+ const changes:{from:number;to:number;insert:string}[]=[];
+ if(!before||!after||before===after||Math.max(before.length,after.length)>160_000)return changes;
+ const markers=(text:string)=>{
+  const map=new Map<string,RegExpMatchArray|null>();
+  for(const m of text.matchAll(/\[(?:\\.|[^\]\\])*\]\(<(omnium-widget:widget-[a-z0-9-]+)> "(omnium-widget:[^"\r\n]+)"\)/g)){
+   map.set(m[1],map.has(m[1])?null:m);
+  }
+  return map;
+ };
+ const original=markers(before),next=markers(after),local=markers(source);
+ const end=(m:RegExpMatchArray)=>m.index!+m[0].length;
+ const patch=(from:number,to:number,old:string,insert:string)=>{
+  if(old===insert||from<0||source.slice(from,to)!==old)return;
+  let left=0,right=0;
+  while(left<old.length&&old[left]===insert[left])left++;
+  while(right<Math.min(old.length,insert.length)-left&&old[old.length-1-right]===insert[insert.length-1-right])right++;
+  changes.push({from:from+left,to:to-right,insert:insert.slice(left,insert.length-right)});
+ };
+ let a=0,b=0,c=0,skipGap=false;
+ for(const [id,m] of original){
+  if(!next.has(id))continue;
+  const n=next.get(id),s=local.get(id);
+  if(!m||!n||s===null)return [];
+  // A transient field may already be gone. Neither adjacent gap is safe.
+  if(!s){skipGap=true;continue;}
+  if(s.index!<c||n.index!<b)return [];
+  const kind=parseResponseWidget(id,m[2])?.kind;
+  if(!kind||parseResponseWidget(id,s[2])?.kind!==kind||parseResponseWidget(id,n[2])?.kind!==kind)return [];
+  const old=before.slice(a,m.index);
+  if(!skipGap)patch(a?c:s.index!-old.length,s.index!,old,after.slice(b,n.index));
+  if(m[0]!==n[0]&&s[0]!==n[0])changes.push({from:s.index!,to:end(s),insert:n[0]});
+  skipGap=false;a=end(m);b=end(n);c=end(s);
+ }
+ if(a){if(!skipGap)patch(c,c+before.length-a,before.slice(a),after.slice(b));}
+ else{
+  const exact=responseWidgetContentChange(source,before,after);
+  if(exact)changes.push(exact);
+ }
+ return changes;
 }

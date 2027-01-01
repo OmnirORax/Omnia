@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v52';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v53';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -743,6 +743,9 @@
      if(['action','input'].includes(state.kind)&&previous[0]===state.kind&&previous[2]===state.variant){entry.key=key;entry.keys[entry.index]=key;return state;}
     }}finally{responseWidgetScope=previous;}
   }
+  // Read-only copy fallbacks are transient. A later copy can mount an
+  // identically labelled field beside a completely different button.
+  if(entry.node?.readOnly&&sandboxOrigin(globalThis.location?.origin))return;
   const widgets=scopedWidgets(root);
   let candidate=widgets.find(widget=>widget.node===entry.node&&widget.key===entry.key);
   if(!candidate){
@@ -1134,7 +1137,7 @@
  function widgetLabel(node,fallback){
   const labelledBy=(node.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById?.(id)).filter(visible).map(label=>label.textContent).join(' ');
   const htmlLabel=[...(node.labels||[])].filter(visible).map(label=>label.textContent).join(' ');
-  return widgetString(node.getAttribute('aria-label')||labelledBy||htmlLabel||node.closest('label')?.textContent||node.getAttribute('title')||fallback)||fallback;
+  return widgetString(node.getAttribute('aria-label')||labelledBy||htmlLabel||node.closest('label')?.textContent||node.textContent?.trim()&&node.matches('button,[role="tab"]')&&fallback||node.getAttribute('title')||fallback)||fallback;
  }
  const responseWidgetAdapters=[
   {kind:'choice',selector:'input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"],[role="switch"]',read(node){
@@ -1172,14 +1175,15 @@
    const secret=variant==='password'||/^(?:current-password|new-password|one-time-code|cc-)/i.test(node.getAttribute('autocomplete')||'');
    const value=secret?'':String(node.value??node.getAttribute('value')??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').slice(0,4096);
    const attrs={};for(const key of ['min','max','step']){const attr=node.getAttribute(key);if(attr!==null)attrs[key]=widgetString(attr);}
-   return {variant:secret?'password':variant,value,placeholder:widgetString(node.getAttribute('placeholder')),required:node.required===true||node.getAttribute('aria-required')==='true'||node.hasAttribute('required'),invalid:node.getAttribute('aria-invalid')==='true'||Boolean(node.validity&&!node.validity.valid),...attrs};
+   return {...(node.readOnly===true||node.hasAttribute('readonly')?{readOnly:true}:{}),variant:secret?'password':variant,value,placeholder:widgetString(node.getAttribute('placeholder')),required:node.required===true||node.getAttribute('aria-required')==='true'||node.hasAttribute('required'),invalid:node.getAttribute('aria-invalid')==='true'||Boolean(node.validity&&!node.validity.valid),...attrs};
   }},
   {kind:'action',selector:actionWidgetSelector,read(node){
    const role=node.getAttribute('role'),expanded=node.getAttribute('aria-expanded'),pressed=node.getAttribute('aria-pressed'),selected=node.getAttribute('aria-selected');
    const details=node.tagName==='SUMMARY'?node.closest('details'):null;
    const variant=details||['true','false'].includes(expanded)?'disclosure':role==='tab'?'tab':['true','false'].includes(pressed)?'toggle':'button';
    const state=details?details.hasAttribute('open'):variant==='disclosure'?expanded==='true':variant==='tab'?selected==='true':variant==='toggle'?pressed==='true':undefined;
-   return {variant,busy:node.getAttribute('aria-busy')==='true'||node.getAttribute('data-loading')==='true',...(state!==undefined?{selected:state}:{})};
+   const tooltip=widgetString(node.getAttribute('data-tooltip')||node.getAttribute('title'));
+   return {variant,...(tooltip?{tooltip}:{}),busy:node.getAttribute('aria-busy')==='true'||node.getAttribute('data-loading')==='true',...(state!==undefined?{selected:state}:{})};
   }}
  ];
  function responseWidget(node,remember=true){
@@ -1187,7 +1191,8 @@
   // Only controls in a recognizable reply body; never conversation chrome,
   // composer inputs, source/file controls, activity controls or Markdown tasks.
   const body=responseWidgetScope?.contains(node)?responseWidgetScope:node.closest(contentSelector)||node.closest('[data-message-author-role="assistant"]');
-  if(!body||node.closest('[data-message-author-role="user"],[data-turn="user"],nav,aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',[data-file-id],[data-file-name]'))return;
+  const sandboxTab=node.matches('[role="tab"]')&&sandboxOrigin(globalThis.location?.origin)&&node.closest('[role="tablist"]');
+  if(!body||(!sandboxTab&&node.closest('nav'))||node.closest('[data-message-author-role="user"],[data-turn="user"],aside,header,footer,[role="toolbar"],[role="menu"],[role="dialog"],pre,code,'+citationSelector+',[data-file-id],[data-file-name]'))return;
   if(node.matches('input[type="checkbox"]')&&node.closest('li')&&(node.parentElement===node.closest('li')||node.closest('.task-list-item')))return;
   const adapter=responseWidgetAdapters.find(candidate=>node.matches(candidate.selector));
   if(!adapter)return;
@@ -1365,7 +1370,7 @@
   if(typeof MutationObserver!=='undefined'){
    view.observer=new MutationObserver(()=>{view.dirty=true;});
    for(const root of roots)view.observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,
-    attributeFilter:['hidden','open','aria-expanded','aria-pressed','aria-selected','aria-hidden','disabled']});
+    attributeFilter:['aria-valuenow','aria-valuemax','aria-valuemin','hidden','open','aria-expanded','aria-pressed','aria-selected','aria-hidden','disabled']});
   }
  }
  function updateSandbox(result,force=false){
@@ -1383,7 +1388,9 @@
    if(!after||after===view.text||after.length>160000)return result;
    rememberReplyWidgets({id:responseWidgetSession},after,view.roots);
    result.content={before:view.text,after};
-   view.text=after;view.states=markerSnapshots(after);
+   const states=markerSnapshots(after);
+   for(const id of view.states.keys())if(!states.has(id))liveWidgets.delete(id);
+   view.text=after;view.states=states;
   }finally{capturedWidgets.clear();}
   return result;
  }
@@ -1545,7 +1552,7 @@
  const mediaButton=node=>node.matches('button,[role="button"]')&&[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
  const hasReplyMedia=node=>node.matches(mediaSelector)&&layoutVisible(node)||[...node.querySelectorAll(mediaSelector)].some(layoutVisible);
  const semanticSelector='span[style],span[class],mark,small,[data-testid*="badge" i],h1,h2,h3,h4,h5,h6,strong,b,em,i,s,del,strike,a,[role="link"],button[aria-label="Download file"],[data-file-id],[data-file-name],[data-testid*="file" i],[data-testid*="artifact" i],pre,code,ul,ol,li,blockquote,table,hr,br,img,audio,video,iframe,'+mathSelector+','+citationSelector+','+responseWidgetSelector;
- const blockTag=/^(DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
+ const blockTag=/^(DETAILS|DIV|P|SECTION|ARTICLE|H[1-6]|PRE|UL|OL|LI|BLOCKQUOTE|TABLE|HR)$/;
  const excluded=node=>!layoutVisible(node)||node.matches(chromeOnly+',script,style,svg,button,input,[aria-hidden="true"],[hidden],.sr-only');
  const mdEscape=value=>value.replace(/([\\`*_~])/g,'\\$1');
  // Merge equivalent formatting at inline sibling boundaries, including
@@ -1789,7 +1796,7 @@
    const choices=[...node.querySelectorAll('input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"],[role="switch"]')];
    if(choices.length===1){const state=responseWidget(choices[0]);if(state&&widgetString(node.textContent)===state.label)return responseWidgetMarkdown(choices[0]);}
   }
-  if(excluded(node)){
+  if(excluded(node)&&!(node.matches('nav[role="tablist"],div[role="status"],span[role="status"]')&&sandboxOrigin(globalThis.location?.origin)&&visible(node)&&!node.matches('[hidden],.sr-only'))){
    if(node.matches('button,[role="button"]')&&layoutVisible(node)){
     const file=fileArtifactMarkdown(node);
     if(file)return file;
@@ -1832,6 +1839,29 @@
    const value=coloredTextMarkdown(node,children().replace(/([\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu,'$1_'));
    const body=value.trim();return body?value.slice(0,value.indexOf(body))+marker+body+marker+value.slice(value.indexOf(body)+body.length):value;
   };
+  // Encode presentation only for the linked visualization, never import its HTML.
+  if(responseWidgetScope&&sandboxOrigin(globalThis.location?.origin)){
+   if(tag==='DETAILS'){
+    const summary=[...node.children].find(child=>child.tagName==='SUMMARY');
+    const header=summary?markdown(summary):'';
+    if(!node.hasAttribute('open'))return header;
+    const body=[...node.childNodes].filter(child=>child!==summary).map(child=>child.tagName==='DETAILS'?'\n\n'+markdown(child)+'\n\n':markdown(child)).join('').trim();
+    return header+(body?'\n\n'+body.split('\n').map(line=>line?'[](omnium-surface:indent)'+line:line).join('\n'):'');
+   }
+   if(node.matches('[role="progressbar"]')&&node.hasAttribute('aria-valuenow')){
+    const min=Number(node.getAttribute('aria-valuemin')??0),max=Number(node.getAttribute('aria-valuemax')??100),value=Number(node.getAttribute('aria-valuenow'));
+    if(Number.isFinite(value)&&Number.isFinite(max-min)&&max>min){
+     const percent=Math.round(100*Math.max(0,Math.min(1,(value-min)/(max-min))));
+     return '['+percent+'%](omnium-surface:progress-'+percent+')';
+    }
+   }
+   if(tag==='DIV'&&node.matches('[class~="card"]')){
+    const body=blocks().trim();
+    if(body&&!body.includes('```'))return '[](omnium-surface:card)'+body.replace(/\n+/g,' · ');
+    return body;
+   }
+   if(node.matches('[role="tablist"]'))return [...node.children].map(markdown).filter(Boolean).join(' ');
+  }
   if(/^H[1-6]$/.test(tag))return '#'.repeat(Number(tag[1]))+' '+children().trim();
   if(tag==='STRONG'||tag==='B')return wrap('**');
   if(tag==='EM'||tag==='I')return wrap('*');

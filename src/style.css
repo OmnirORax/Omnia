@@ -499,3 +499,4 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 [data-document-color-field-active] .document-response-widget :is(input,textarea):has(~ .document-control-ink [data-gpu-glow-glyph])::placeholder{
  -webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;
 }
+.cm-line.document-response-card{border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:.5em;padding:.45em .7em;background:color-mix(in srgb,currentColor 5%,transparent)}

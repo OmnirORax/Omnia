@@ -2,7 +2,7 @@ import {localPreview,previewSha,switchBuilderPreview} from './builderPreview.ts'
 import {documentPalette} from './palettePresentation.ts';
 import {documentPaintRuns} from './paintRuns.ts';
 import {refreshDocumentMath,renderDocumentMath} from './mathPresentation.ts';
-import {widgetDisplayText,parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetContentChange,type ResponseWidget} from './responseWidgets.ts';
+import {widgetDisplayText,parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetContentChanges,type ResponseWidget} from './responseWidgets.ts';
 import {parseFileArtifactTitle,parseResponseTextAppearance,fileArtifactIcon,type FileArtifactMetadata} from './fileArtifacts.ts';
 import {activateBuilderFile,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,activateBuilderWidget,editBuilderWidget} from './webBuilder.ts';
 import {bindDropdown} from '../ui/dropdown.ts';
@@ -185,6 +185,20 @@ function widgetLabel(text:string){
  });
  return label;
 }
+class ResponseIndent extends WidgetType {
+ eq(){return true;}
+ toDOM(){const spacer=document.createElement('span');spacer.style.cssText='display:inline-block;width:1.4em';return spacer;}
+}
+class ResponseProgress extends WidgetType {
+ readonly percent:number;
+ constructor(percent:number){super();this.percent=percent;}
+ eq(other:ResponseProgress){return this.percent===other.percent;}
+ toDOM(){
+  const bar=document.createElement('progress');bar.max=100;bar.value=this.percent;
+  bar.setAttribute('aria-label','Progress');bar.style.cssText='max-width:100%;accent-color:currentColor';
+  return bar;
+ }
+}
 class DocumentResponseWidget extends WidgetType {
  private dropdowns=new WeakMap<HTMLElement,()=>void>();
  readonly snapshot:ResponseWidget;
@@ -215,7 +229,7 @@ class DocumentResponseWidget extends WidgetType {
  private createControl(view:EditorView){
   const w=this.snapshot;
   const span=document.createElement('span');span.className='document-response-widget';span.dataset.widgetKind=w.kind;
-  const interactive=!w.disabled;
+  const interactive=!w.disabled||w.kind==='input'&&w.readOnly;
   if(interactive){span.contentEditable='false';span.dataset.inputOwner='';span.dataset.uiControl='';}
   span.title=interactive?'Change this control in the linked ChatGPT reply':'Saved '+w.kind+' state (not interactive)'+(w.disabled?' · source disabled':'');
   span.style.cssText='display:inline-flex;align-items:center;gap:0.4em;max-width:100%;overflow-wrap:anywhere;vertical-align:middle';
@@ -245,19 +259,26 @@ class DocumentResponseWidget extends WidgetType {
     button.append(widgetLabel((w.variant==='disclosure'?(w.selected?'▾ ':'▸ '):'')+w.label));
     if(w.selected===true)button.style.background='color-mix(in srgb,currentColor 15%,transparent)';
     if(w.busy)button.setAttribute('aria-busy','true');
+    if(w.tooltip)button.title=w.tooltip;
     button.addEventListener('mousedown',event=>event.stopPropagation());
     button.addEventListener('click',async event=>{
      event.preventDefault();event.stopPropagation();if(pending||button.disabled)return;
      button.disabled=true;await run('activate',()=>activateBuilderWidget(w.id,builderDocumentId(view)));button.disabled=w.disabled||w.busy;
     });
     span.append(button,status);
+    if(w.tooltip){
+     const hint=widgetLabel(w.tooltip);hint.hidden=true;hint.setAttribute('role','tooltip');
+     button.addEventListener('click',()=>{hint.hidden=!hint.hidden;});
+     button.addEventListener('blur',()=>{hint.hidden=true;});
+     span.append(hint);
+    }
    }else{
     const field=w.variant==='textarea'?document.createElement('textarea'):document.createElement('input');
     if(field instanceof HTMLInputElement){field.type=w.variant==='textarea'?'text':w.variant;for(const attr of ['min','max','step'] as const){if(w[attr]!==undefined)field.setAttribute(attr,w[attr]!);}}
     else field.rows=2;
     field.className='document-widget-input';field.setAttribute('aria-label',w.label);
     field.style.cssText='font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:0.35em;padding:0.1em 0.3em;width:12em;max-width:100%;';
-    field.value=w.value;field.placeholder=w.placeholder;field.disabled=w.disabled;field.required=w.required;field.maxLength=4096;
+    field.value=w.value;field.placeholder=w.placeholder;field.readOnly=!!w.readOnly;field.disabled=w.disabled&&!w.readOnly;field.required=w.required;field.maxLength=4096;
     if(w.variant==='password')field.autocomplete='off';
     if(w.invalid)field.setAttribute('aria-invalid','true');
     // Keep the focused DOM node and selection alive while the remote editor
@@ -269,9 +290,9 @@ class DocumentResponseWidget extends WidgetType {
      if(disposed||focused||pending)return;
      release();
      if(!view.dom.isConnected)return;
-     const change=patch&&responseWidgetContentChange(view.state.doc.toString(),patch.before,patch.after);
+     const edits=patch&&responseWidgetContentChanges(view.state.doc.toString(),patch.before,patch.after);
      patch=undefined;
-     if(change)view.dispatch({changes:change,annotations:Transaction.addToHistory.of(false)});
+     if(edits?.length)view.dispatch({changes:edits,annotations:Transaction.addToHistory.of(false)});
      const changes=responseWidgetChanges(view.state.doc.toString(),states);states=[];
      if(changes.length)view.dispatch({changes,annotations:Transaction.addToHistory.of(false)});
     };
@@ -311,6 +332,17 @@ class DocumentResponseWidget extends WidgetType {
     field.addEventListener('keydown',event=>{event.stopPropagation();if((event as KeyboardEvent).key==='Enter'&&!composing&&w.variant!=='textarea'){event.preventDefault();field.blur();}});
     const holder=document.createElement('span');holder.className='document-field-holder';
     holder.append(field);span.append(holder,status);
+    if(w.readOnly&&!w.value.length)field.disabled=true;
+    if(w.readOnly&&w.value&&w.variant==='textarea'){
+     const copy=document.createElement('button');copy.type='button';copy.className='document-widget-action';
+     copy.append(widgetLabel('Copy'));copy.setAttribute('aria-label','Copy '+w.label);
+     copy.addEventListener('click',async event=>{
+      event.stopPropagation();event.preventDefault();
+      try{await navigator.clipboard.writeText(field.value);status.textContent='Copied';}
+      catch{field.focus({preventScroll:true});field.select();status.textContent='Select and copy';}
+     });
+     span.append(copy);
+    }
     this.dropdowns.set(span,()=>{disposed=true;clearTimeout(timer);release();});
     return span;
    }
@@ -795,6 +827,14 @@ export function documentPresentation(read: () => World) {
               const editing=view.state.selection.ranges.some(range=>range.from<node.to&&range.to>node.from);
               if(!editing&&node.name==='Link'){
                 const url=node.node.getChild('URL'),title=node.node.getChild('LinkTitle');
+                const surface=url&&!title&&/^omnium-surface:(card|indent|progress-(100|[1-9]?[0-9]))$/.exec(doc.sliceString(url.from,url.to));
+                if(surface){
+                  const line=doc.lineAt(node.from);
+                  if(surface[1]==='card')ranges.push(Decoration.line({class:'document-response-card'}).range(line.from));
+                  const widget=surface[2]?new ResponseProgress(Number(surface[2])):surface[1]==='indent'?new ResponseIndent():undefined;
+                  ranges.push(Decoration.replace({widget}).range(node.from,node.to));
+                  return false;
+                }
                 const snapshot=url&&title?parseResponseWidget(doc.sliceString(url.from,url.to).replace(/^<|>$/g,''),doc.sliceString(title.from+1,title.to-1)):undefined;
                 if(snapshot){
                   ranges.push(Decoration.replace({widget:new DocumentResponseWidget(snapshot)}).range(node.from,node.to));

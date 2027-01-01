@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {isOmnium,isChatGPT,isPairedSource,isPairedResult,validPrompt,validRequest,validAttachments,conversationPath,isSyncResult,SYNC_PORT_NAME,PORT_NAME,MAX_TEXT} from '../integrations/chatgpt-web/bridge-protocol.mjs';
 import {sendBuilder,subscribeBuilder,createBuilderTab,branchBuilderResponse,stopBuilderManual,stopBuilderNative,abandonBuilderManual,importBuilderHistory,activateBuilderFile,toggleBuilderActivity,toggleBuilderTaskActivity,selectBuilderWidget,setBuilderWidgetValue,openBuilderWidgetOptions,chooseBuilderWidgetOption,holdBuilderWidgetRefresh,isBuilderDiagnosticProgress,retainBuilderActivityTree,BUILDER_BRIDGE_REVISION,BUILDER_EXTENSION_ID} from '../src/text/webBuilder.ts';
 import {builderResponseRanges,builderHistoryInsertions,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn} from '../src/text/builderResponseActions.ts';
-import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue,responseWidgetContentChange} from '../src/text/responseWidgets.ts';
+import {parseResponseWidget,responseWidgetValue,responseWidgetChanges,responseWidgetIds,responseSliderPointerValue,responseWidgetContentChange,responseWidgetContentChanges} from '../src/text/responseWidgets.ts';
 import {bindFileDrop} from '../src/text/attachmentDrop.ts';
 const manifest=JSON.parse(readFileSync(new URL('../integrations/chatgpt-web/manifest.json',import.meta.url),'utf8'));
 const builderPageSource=readFileSync(new URL('../integrations/chatgpt-web/chatgpt-page.js',import.meta.url),'utf8');
@@ -3003,4 +3003,68 @@ test('Current and Last N narrow a partial import only before a confirmed selecte
  }
  assert.equal(builderHistoryReconciliation(source,turns.slice(-1),all.ownership,true,5).removed,0);
  assert.equal(builderHistoryReconciliation(source,[{prompt:'missing',response:'unknown'}],all.ownership,true,1).removed,0);
+});
+
+test('localized output updates retain edits, control positions and adjacent copy fields',()=>{
+ const button=id=>'[Run](<omnium-widget:widget-'+id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify({version:1,id:'widget-'+id,kind:'action',variant:'button',label:'Run',disabled:false,busy:false}))+'")';
+ const a=button('a'),b=button('b'),c=button('c');
+ const before=a+'Runs 0'+b+'Alpha'+c+'Idle',after=a+'Runs 1'+b+'Beta'+c+'Idle';
+ const source='Intro '+before.replace('Alpha','Edited');
+ const at=source.indexOf('0'+b);
+ assert.deepEqual(responseWidgetContentChanges(source,before,after),[{from:at,to:at+1,insert:'1'}]);
+ assert.deepEqual(responseWidgetContentChanges(source+source,before,after),[]);
+ const field=id=>'[Copy](<omnium-widget:widget-'+id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify({version:1,id:'widget-'+id,kind:'input',label:'Select and copy',disabled:true,readOnly:true,variant:'textarea',value:'Draft',placeholder:'',invalid:false,required:false}))+'")';
+ const apply=(s,x,y)=>responseWidgetContentChanges(s,x,y).reverse().reduce((v,e)=>v.slice(0,e.from)+e.insert+v.slice(e.to),s);
+ const first=before.replace(b,b+field('1')),again=before.replace(b,b+field('2'));
+ assert.equal(apply(before,before,first),first);
+ assert.equal(apply(first,first,again),again);
+ assert.equal(apply(again,again,before),before);
+ assert.equal(apply(before,first,first.replace('Runs 0','Runs 1')),before.replace('Runs 0','Runs 1'));
+});
+
+test('sandbox keeps cards, nested disclosures, tabs, tooltip text and progress semantics',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const text=(tag,label,attrs={})=>{const el=new FixtureNode(tag,attrs);el.innerText=label;return el;};
+ const inner=new FixtureNode('details',{},[text('summary','Nested'),text('p','Hidden text')]);
+ const details=new FixtureNode('details',{open:''},[text('summary','Outer'),inner]);
+ const tab=text('button','Interact',{role:'tab','aria-selected':'true','data-tooltip':'Switch view'});
+ const body=new FixtureNode('body',{},[details,new FixtureNode('nav',{role:'tablist'},[tab]),text('div','Draft',{class:'card'}),new FixtureNode('div',{role:'progressbar','aria-valuenow':'1','aria-valuemax':'3'})]);
+ const window={},top={frames:[window]};
+ let receive;
+ runInNewContext(pageSource,{window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout});
+ const r=await new Promise(resolve=>receive({type:'omnium-visualization',origin,indices:[0],operation:'read'},{id:'bridge'},resolve));
+ assert.match(r.text,/omnium-surface:indent\)\[Nested/);
+ assert.doesNotMatch(r.text,/Hidden text/);
+ assert.match(r.text,/omnium-surface:card\)Draft/);
+ assert.match(r.text,/omnium-surface:progress-33/);
+ const markers=[...r.text.matchAll(/<omnium-widget:([^>]+)> "(omnium-widget:[^"]+)"/g)];
+ const state=markers.map(m=>parseResponseWidget('omnium-widget:'+m[1],m[2])).find(w=>w?.variant==='tab');
+ assert.equal(state?.tooltip,'Switch view');assert.equal(state.selected,true);
+});
+
+test('repeating copy replaces the read-only fallback without rebinding a different draft by label',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const id=new FixtureNode('button',{'aria-label':'Copy ID'}),draft=new FixtureNode('button',{'aria-label':'Copy draft'});
+ const body=new FixtureNode('body',{},[id,draft]),window={},top={frames:[window]};
+ let receive,field;
+ for(const button of [id,draft])button.click=()=>{
+  if(field)field.isConnected=false;
+  field=new FixtureTextarea({'aria-label':'Select and copy',readonly:''});field.parent=body;field.readOnly=true;
+  field.value=button===id?'A91':'Draft text';
+  body.children=button===id?[id,field,draft]:[id,draft,field];
+ };
+ runInNewContext(pageSource,{window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout});
+ const call=(operation,payload)=>new Promise(resolve=>receive({type:'omnium-visualization',origin,indices:[0],operation,payload},{id:'bridge'},resolve));
+ let doc=(await call('read')).text;
+ const [first,second]=responseWidgetIds(doc),fields=new Set();
+ for(const widgetId of [first,first,second]){
+  const {content}=await call('action',{action:'activate',widgetId});
+  assert.equal(content.before,doc);
+  const changes=responseWidgetContentChanges(doc,content.before,content.after);
+  for(const edit of changes.reverse())doc=doc.slice(0,edit.from)+edit.insert+doc.slice(edit.to);
+  assert.equal(doc,content.after);
+  const ids=responseWidgetIds(doc);assert.equal(ids.length,3);fields.add(ids[widgetId===first?1:2]);
+  assert.match(decodeURIComponent(doc),/"readOnly":true/);
+ }
+ assert.equal(fields.size,3);assert.match(decodeURIComponent(doc),/Draft text/);
 });
