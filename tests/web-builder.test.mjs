@@ -217,6 +217,13 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
  if(fileInput){fileInput.multiple=true;fileInput.files=[];}
  const wrapper=new FixtureNode(form?'form':'div',{},[...fields,...specialized,...(fileInput?[fileInput]:[]),send]);
  if(fileInput)fileInput.onDispatch=event=>{if(event.type==='change'){uploadAt=clock;uploadDraft=committedPrompt;if(loseTextOnUpload){fields[0].innerText='';committedPrompt='';}for(const file of fileInput.files){const chip=new FixtureNode('button',{'aria-label':hideAttachmentNames?'Remove attachment':'Remove '+file.name});wrapper.children.push(chip);chip.parent=wrapper;}}};
+ if(Array.isArray(sendAttrs)){
+  send.attrs=sendAttrs[0];
+  for(const attrs of sendAttrs.slice(1)){
+   const extra=new FixtureNode('button',attrs);extra.parent=wrapper;
+   extra.click=()=>assert.fail('wrong Send control');wrapper.children.push(extra);
+  }
+ }
  const root=new FixtureNode('main',{},delay?[]:[...prior,wrapper]);
  const bodyRoot=new FixtureNode('body',{},[root]);
  if(virtualHistory==='long'){
@@ -781,6 +788,22 @@ test('standalone unique chat textbox can be recognized without a visible send co
  const result=await pageFixture({fields:[input],form:false,sendAttrs:{title:'Send message'},sendAfterInput:true});
  assert.equal(result.sent,1);assert.equal(result.result.type,'complete');
 });
+test('resolve a single enabled composer Send across shortcut labels and disabled duplicates',async()=>{
+ for(const sendAttrs of [{'aria-label':'Send message (Enter)'},{'title':'Send prompt'},[{'aria-label':'Send'},{'aria-label':'Send','aria-disabled':'true'}]]){
+  const result=await pageFixture({fields:[new FixtureTextarea()],sendAttrs});
+  assert.equal(result.sent,1,result.result.message);
+ }
+});
+test('blocked Send explains the local gate without exposing prompt content',async()=>{
+ for(const [sendAttrs,reason] of [[{'aria-label':'Send','aria-disabled':'true'},'disabled'],[[{'aria-label':'Send'},{'aria-label':'Send'}],'ambiguous'],[{id:'composer-submit-button','aria-label':'Start voice mode'},'unrecognized']]){
+  const result=await pageFixture({fields:[new FixtureTextarea()],prompt:'PRIVATE_DRAFT',sendAttrs});
+  assert.equal(result.sent,0);
+  assert.ok(result.result.message.includes('gate='+reason),result.result.message);
+  assert.match(result.result.message,/draft=exact/);
+  assert.doesNotMatch(result.result.message,/PRIVATE_DRAFT/);
+ }
+});
+
 test('scoped form submit is accepted after insertion, but an unknown toolbar button is not',async()=>{
  const input=new FixtureTextarea();
  const submitted=await pageFixture({fields:[input],sendAttrs:{type:'submit'},sendAfterInput:true});

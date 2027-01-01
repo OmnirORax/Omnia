@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v37';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v38';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -49,26 +49,43 @@
  }
  function inputLabel(node){return node.getAttribute('aria-label')||node.getAttribute('placeholder')||node.getAttribute('data-placeholder')||'';}
  function unrelatedInput(node){return /search|filter|rename|title|canvas|document editor/i.test(inputLabel(node))||node.getAttribute('role')==='searchbox';}
- function sendButton(box){
-  // The home composer can reuse its submit-control identity for voice until
-  // the framework has processed the draft. Never click a non-Send mode.
-  const isSend=node=>{
-   const label=(node.getAttribute('aria-label')||node.getAttribute('title')||'').trim();
-   return !label||/^(send|submit)( (prompt|message))?$/i.test(label);
-  };
+ const sendLabel=node=>(node.getAttribute('aria-label')||node.getAttribute('title')||'').trim();
+ const sendAction=/^(send|submit)( (prompt|message))?(?:\s*\((?:ctrl\+|cmd\+)?(?:enter|return)\))?$/i;
+ const sendDisabled=node=>node.disabled||node.hasAttribute('disabled')||node.getAttribute('aria-disabled')==='true';
+ function sendButton(box,diagnostic){
   const region=box.closest(composerRegion);
-  const local=region?visibleMatches(region,sendSelector).filter(isSend):[];
-  // A replacement composer / ambiguous toolbar is never clicked.
-  if(local.length)return one(local);
-  const global=visibleMatches(document,sendSelector).filter(isSend);
-  if(global.length)return composer()===box?one(global):undefined;
-  // A genuine submit button is acceptable only inside the same form, not
-  // an unidentified toolbar button or a voice/attachment control.
+  const localSelector=sendSelector+',button[aria-label^="Send" i],button[title^="Send" i]';
+  const isSend=node=>!node.matches(stopSelector)&&(!sendLabel(node)||sendAction.test(sendLabel(node)));
+  const resolve=(buttons,scope)=>{
+   const enabled=buttons.filter(node=>!sendDisabled(node));
+   if(diagnostic)Object.assign(diagnostic,{scope,matches:buttons.length,enabled:enabled.length,
+    gate:!buttons.length?'unrecognized':!enabled.length?'disabled':enabled.length>1?'ambiguous':'ready'});
+   // Preserve the single disabled control for idle detection, never submission.
+   return one(enabled)||one(buttons);
+  };
+  const local=region?visibleMatches(region,localSelector).filter(isSend):[];
+  if(local.length)return resolve(local,'composer');
+  const global=visibleMatches(document,sendSelector).filter(node=>isSend(node)&&!node.closest(contentSelector+','+wrapperSelector));
+  if(global.length)return composer()===box?resolve(global,'page'):undefined;
   const form=box.closest('form');
-  return form?one(visibleMatches(form,'button[type="submit"],input[type="submit"]').filter(node=>{
-   const label=node.getAttribute('aria-label')||node.getAttribute('title')||'';
-   return !node.matches(stopSelector)&&(!label||/^(send|submit)( prompt| message)?$/i.test(label));
-  })):undefined;
+  return resolve(form?visibleMatches(form,'button[type="submit"],input[type="submit"]').filter(isSend):[],'form');
+ }
+ function sendFailure(expected){
+  const box=composer();
+  if(!box)return 'gate=composer missing or ambiguous';
+  const actual=draftKey(draftText(box)),detail={};
+  sendButton(box,detail);
+  const region=box.closest(composerRegion);
+  const buttons=region?visibleMatches(region,'button,input[type="submit"]'):[];
+  // Never include draft text, attachment names or unrelated toolbar labels.
+  const controls=buttons.filter(node=>node.matches(sendSelector+',button[type="submit"],input[type="submit"]')||
+   /^(send|submit|voice|start voice|stop)\b/i.test(sendLabel(node))).slice(0,5).map(node=>{
+    const label=sendLabel(node),id=node.getAttribute('data-testid')||node.id||'';
+    const action=sendAction.test(label)?label:label.match(/^(send|submit|voice|start voice|stop)\b/i)?.[0];
+    return {id:/^(composer-)?(send|submit|stop)-button$/.test(id)?id:'',label:action||(label?'other':''),disabled:Boolean(sendDisabled(node))};
+   });
+  return 'gate='+(actual!==expected?'draft':detail.gate)+', draft='+(actual===expected?'exact':actual?'changed':'empty')+
+   ', scope='+detail.scope+', matches='+detail.matches+', enabled='+detail.enabled+', buttons='+buttons.length+', controls='+JSON.stringify(controls);
  }
  // One native Stop resolver owns both state and activation.
  function composerStops(){
@@ -2142,7 +2159,7 @@
     if(draft&&draft!==expected)throw Error('ChatGPT composer contains a different draft. Nothing was submitted.');
     if(changed&&!filesReady&&expected&&!draft){await putPrompt(job,box,prompt);continue;}
     const button=sendButton(box);
-    if(draftKey(draftText(box))===expected&&button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&(!filesReady||filesReady(box))){
+    if(draftKey(draftText(box))===expected&&button&&!sendDisabled(button)&&(!filesReady||filesReady(box))){
      if(stableBox!==box||stableButton!==button||stableAt===undefined){stableAt=Date.now();stableBox=box;stableButton=button;}
      if(Date.now()-stableAt>=settleMs)return {box,button};
     }else stableAt=undefined;
@@ -2150,7 +2167,7 @@
    await pause(100);
   }
   if(active!==job)return;
-  throw Error(filesReady?'ChatGPT did not retain the complete text and attachments in a stable, sendable draft. Nothing was submitted; check the paired tab.':'Prompt inserted, but no unique enabled ChatGPT Send control was found for the complete text draft. Nothing was submitted; check the paired tab.');
+  throw Error(filesReady?'ChatGPT did not retain the complete text and attachments in a stable, sendable draft. Nothing was submitted; check the paired tab.':'Prompt inserted, but no unique enabled ChatGPT Send control was found for the complete text draft ('+sendFailure(expected)+'). Nothing was submitted; check the paired tab.');
  }
  // Resolve a completed response using both sides of the document turn.
  // Never fall back to the latest toolbar for a supplied historical target.
@@ -2357,7 +2374,7 @@
    if(!finished||active!==job)return;
    const {button}=finished;
    box=finished.box;
-   if(composer()!==box||generating()||draftKey(draftText(box))!==draftKey(prompt)||sendButton(box)!==button||button.disabled||button.getAttribute('aria-disabled')==='true'||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
+   if(composer()!==box||generating()||draftKey(draftText(box))!==draftKey(prompt)||sendButton(box)!==button||sendDisabled(button)||(filesReady&&!filesReady(box)))throw Error('ChatGPT draft changed just before submission. Nothing was submitted.');
    job.promptEditor=box;
    button.click();
    void report(job,'progress',{message:'Prompt submitted; waiting for ChatGPT…',phase:'submitted'});
