@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v57';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v58';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -1193,7 +1193,11 @@
    const variant=details||['true','false'].includes(expanded)?'disclosure':role==='tab'?'tab':['true','false'].includes(pressed)?'toggle':'button';
    const state=details?details.hasAttribute('open'):variant==='disclosure'?expanded==='true':variant==='tab'?selected==='true':variant==='toggle'?pressed==='true':undefined;
    const tooltip=widgetString(node.getAttribute('data-tooltip')||node.getAttribute('title'));
-   return {variant,...(tooltip?{tooltip}:{}),busy:node.getAttribute('aria-busy')==='true'||node.getAttribute('data-loading')==='true',...(state!==undefined?{selected:state}:{})};
+   // The accessible name identifies the action. Its visible symbol can differ.
+   const face=node.getAttribute('aria-label')?normalized(node.textContent):'';
+   const symbol=/^[\p{S}\p{P}\uFE0F]{1,8}$/u.test(face)?face:
+    !face&&node.hasAttribute('aria-label')&&node.querySelector('[data-lucide="pin"],[class~="lucide-pin"]')?'📌':'';
+   return {variant,...(symbol?{symbol}:{}),...(tooltip?{tooltip}:{}),busy:node.getAttribute('aria-busy')==='true'||node.getAttribute('data-loading')==='true',...(state!==undefined?{selected:state}:{})};
   }}
  ];
  function responseWidget(node,remember=true){

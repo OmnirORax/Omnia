@@ -3202,3 +3202,24 @@ test('missed website gesture recovers one late playground after a long-lived lin
  const stopped=await pageFixture({...options,fields:[new FixtureTextarea()],manualMode:'abandon-web'});
  assert.equal(stopped.reports.filter(r=>r.phase==='manual-start').length,1);
 });
+
+test('playground buttons keep their visible glyph, accessible name and both sides of a toggle change',async()=>{
+ const origin='https://codex-inline-visualization-123.web-sandbox.oaiusercontent.com';
+ const controls=[['Previous slide','←'],['Next slide','→'],['Decrement','−'],['Increment','+']].map(([label,symbol])=>{
+  const button=new FixtureNode('button',{'aria-label':label});button.innerText=symbol;return button;
+ });
+ const small=new FixtureNode('button',{'aria-pressed':'true'}),large=new FixtureNode('button',{'aria-pressed':'false'});
+ small.innerText='Small';large.innerText='Large';
+ large.click=()=>{small.attrs['aria-pressed']='false';large.attrs['aria-pressed']='true';};
+ const body=new FixtureNode('body',{},[...controls,small,large]),window={},top={frames:[window]};
+ let receive;
+ runInNewContext(pageSource,{window,top,location:{origin,pathname:'/'},chrome:{runtime:{id:'bridge',onMessage:{addListener(fn){receive=fn;}}}},document:{body,querySelectorAll:()=>[],getElementById:()=>null},getComputedStyle:()=>({visibility:'visible',display:'block'}),URL,setTimeout,clearTimeout});
+ const call=(operation,payload)=>new Promise(resolve=>receive({type:'omnium-visualization',origin,indices:[0],operation,payload},{id:'bridge'},resolve));
+ const read=text=>[...text.matchAll(/<(omnium-widget:[^>]+)> "(omnium-widget:[^"]+)"/g)].map(m=>parseResponseWidget(m[1],m[2]));
+ const initial=await call('read'),states=read(initial.text);
+ assert.deepEqual(states.slice(0,4).map(w=>[w.label,w.symbol]),[['Previous slide','←'],['Next slide','→'],['Decrement','−'],['Increment','+']]);
+ assert.deepEqual(states.slice(-2).map(w=>w.selected),[true,false]);
+ const reply=await call('action',{action:'activate',widgetId:states.at(-1).id});
+ assert.equal(reply.accepted,true);
+ assert.deepEqual(read(reply.content.after).slice(-2).map(w=>[w.label,w.selected]),[['Small',false],['Large',true]]);
+});

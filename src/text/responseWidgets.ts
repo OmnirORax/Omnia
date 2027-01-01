@@ -6,7 +6,7 @@ export type ResponseWidget=WidgetBase&(
  {kind:'choice';variant:'checkbox'|'radio'|'switch';checked:boolean|'mixed'}|
  {kind:'slider';min:number;max:number;value:number;step?:number;valueText?:string}|
  {kind:'dropdown';multiple?:true;value:string;options:Option[];optionsKnown:boolean}|
- {kind:'action';tooltip?:string;variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
+ {kind:'action';symbol?:string;tooltip?:string;variant:'button'|'disclosure'|'tab'|'toggle';selected?:boolean;busy:boolean}|
  {kind:'input';readOnly?:boolean;variant:'text'|'textarea'|'number'|'password'|'search'|'email'|'url'|'tel'|'date'|'time'|'datetime-local'|'month'|'week';value:string;placeholder:string;required:boolean;invalid:boolean;min?:string;max?:string;step?:string}
 );
 const prefix='omnium-widget:';
@@ -31,7 +31,7 @@ export function parseResponseWidget(destination:string,title:string):ResponseWid
    return {...base,kind:'dropdown',...(w.multiple===true?{multiple:true as const}:{}),value:w.value,options:w.options.map((o:Option)=>({label:o.label,value:o.value,selected:o.selected,disabled:o.disabled})),optionsKnown:w.optionsKnown};
   if(w.kind==='action'&&['button','disclosure','tab','toggle'].includes(w.variant)&&typeof w.busy==='boolean'&&
    (w.selected===undefined||typeof w.selected==='boolean'))
-   return {...base,kind:'action',...(short(w.tooltip)&&w.tooltip?{tooltip:w.tooltip}:{}),variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
+   return {...base,kind:'action',...(short(w.symbol)&&/^[\p{S}\p{P}\uFE0F]{1,8}$/u.test(w.symbol)?{symbol:w.symbol}:{}),...(short(w.tooltip)&&w.tooltip?{tooltip:w.tooltip}:{}),variant:w.variant,busy:w.busy,...(w.selected!==undefined?{selected:w.selected}:{})};
   if(w.kind==='input'&&['text','textarea','number','password','search','email','url','tel','date','time','datetime-local','month','week'].includes(w.variant)&&
    inputValue(w.value)&&!(w.variant==='password'&&w.value!=='')&&short(w.placeholder)&&typeof w.required==='boolean'&&typeof w.invalid==='boolean'&&
    [w.min,w.max,w.step].every(v=>v===undefined||short(v)))

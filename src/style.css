@@ -494,6 +494,13 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 /* Pickup feedback follows the pointer across all surfaces until placement or cancellation. */
 :root[data-window-repositioning], :root[data-window-repositioning] * { cursor: move !important; }
 
+/* Keep selected ink visible when the spatial renderer owns the button background. */
+.document-response-widget .document-widget-action:is([aria-pressed=true],[aria-selected=true]) { position:relative; }
+.document-response-widget .document-widget-action:is([aria-pressed=true],[aria-selected=true])::before {
+ content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit;
+ background:color-mix(in srgb,var(--omnium-accent,currentColor) 42%,transparent);
+ box-shadow:inset 0 -2px currentColor;
+}
 /* Measure native widget values without adding a second visible or accessible label. */
 .document-field-holder{position:relative;display:inline-grid;min-width:0;max-width:100%}
 .document-control-ink{position:absolute;inset:1px;display:flex;align-items:center;justify-content:center;pointer-events:none;user-select:none;opacity:0;white-space:pre}

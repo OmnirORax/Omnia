@@ -271,8 +271,9 @@ class DocumentResponseWidget extends WidgetType {
     if(w.variant==='tab'){button.setAttribute('role','tab');button.setAttribute('aria-selected',String(w.selected));}
     else if(w.variant==='disclosure'){button.setAttribute('aria-expanded',String(w.selected));}
     else if(w.variant==='toggle')button.setAttribute('aria-pressed',String(w.selected));
-    button.append(widgetLabel((w.variant==='disclosure'?(w.selected?'▾ ':'▸ '):'')+w.label));
-    if(w.selected===true)button.style.background='color-mix(in srgb,currentColor 15%,transparent)';
+    if(w.symbol){button.setAttribute('aria-label',w.label);button.title=w.label;}
+    button.append(widgetLabel(w.symbol||((w.variant==='disclosure'?(w.selected?'▾ ':'▸ '):'')+w.label)));
+    if(w.variant==='disclosure'&&w.selected)button.style.background='color-mix(in srgb,currentColor 15%,transparent)';
     if(w.busy)button.setAttribute('aria-busy','true');
     if(w.tooltip)button.title=w.tooltip;
     button.addEventListener('mousedown',event=>event.stopPropagation());
