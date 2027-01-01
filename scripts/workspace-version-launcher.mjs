@@ -350,6 +350,15 @@ async function pullInfo(root,number,fetcher){
  return mergeInfo(root,number);
 }
 async function orderedCommits(root,{base,head,total}){
+ // Metadata can advance while a historical checkout stays pinned. Fetch
+ // missing endpoints without moving HEAD, tracking branches or FETCH_HEAD.
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ const missing=[];
+ for(const sha of [base,head]){
+  try{await gitAsync('git',['cat-file','-e',sha+'^{commit}'],options);}
+  catch{missing.push(sha);}
+ }
+ if(missing.length)await gitAsync('git',['fetch','--no-tags','--no-write-fetch-head','origin',...missing],options);
  const {stdout}=await gitAsync('git',['rev-list','--reverse','--topo-order',base+'..'+head],{cwd:root,timeout:5000});
  const commits=stdout.trim().split(/\s+/);
  assert(commits.length===total&&commits.at(-1)===head,'Incomplete PR history. Refresh or enter a SHA.');
@@ -365,8 +374,6 @@ export async function pullCommit(root,number,index,fetcher=fetch,resolve=resolve
  const info=await pullInfo(root,number,fetcher);
  assert(Number.isSafeInteger(index)&&index>=1&&index<=info.total,'Choose a commit from 1 to '+info.total+'.');
  assert(await resolve(root,number)===info.head,'The PR changed during lookup. Retry.');
- // A SHA-only fetch may have omitted a newer base branch tip.
- try{commit(root,info.base);}catch{fetchOrigin(root);}
  return (await orderedCommits(root,info))[index-1];
 }
 export function revisionAddress(href,revision,position){
@@ -457,6 +464,13 @@ export function switchPage(revision,instance,token){
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
+// Only the browser can distinguish F5 on an old tab from typing a new SHA.
+function routeDisplayedEdit(){
+ const url=new URL(location.href),params=url.searchParams;
+ params.delete('commit');
+ if(performance.getEntriesByType('navigation')[0]?.type==='reload')params.delete('sha');
+ location.replace(url.href);
+}
 export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,resolvePull=resolvePullHead,lookupCommit=pullCommit,lookupPosition=pullPosition}){
  let displayed;
  const token=randomUUID(),instance=randomUUID();let switching=false;
@@ -500,6 +514,12 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
        const sha=params.get('sha')?.trim().toLowerCase();
        if(sha&&sha!==revision.slice(0,7)){
         assert(/^[a-f0-9]{4,40}$/.test(sha),'Expected a commit SHA of 4 to 40 hexadecimal characters.');
+        if(value){
+         res.setHeader('Cache-Control','no-store');
+         res.setHeader('Content-Type','text/html; charset=utf-8');
+         res.end('<!doctype html><script>('+routeDisplayedEdit.toString()+')()</script>');
+         return;
+        }
         return pin(sha);
        }
       }
@@ -512,7 +532,7 @@ export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,r
        if(value!=='latest'&&value!==displayed){
         const match=/^(\d+)(?:\/(\d+))?$/.exec(value);
         assert(match,'Use a commit number, x/total or latest.');
-        const unchangedHead=following&&!displayed&&params.has('sha')&&match[1]===match[2];
+        const unchangedHead=following&&params.has('sha')&&match[1]===match[2];
         if(!unchangedHead)return pin(await lookupCommit(root,pr,Number(match[1])));
        }
       }

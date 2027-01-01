@@ -290,6 +290,15 @@ test('PR refresh follows a moving origin head, fetches only missing objects and 
  const first=commit('first');
  assert.equal(await resolvePullHead(local,'42'),first);
  const second=commit('second');
+ // Remote metadata names a newer head than the local preview has fetched.
+ git(local,'remote','set-url','origin','https://github.com/example/project.git');
+ const newer=async()=>{
+  git(local,'remote','set-url','origin',origin);
+  return {ok:true,json:async()=>({commits:2,base:{sha:base},head:{sha:second}})};
+ };
+ assert.throws(()=>execFileSync('git',['cat-file','-e',second],{cwd:local,stdio:'ignore'}));
+ assert.equal(await pullPosition(local,'42',first,newer),'1/2');
+ git(local,'remote','set-url','origin',origin);
  assert.notEqual(first,second);
  assert.equal(await resolvePullHead(local,'42'),second);
  git(local,'remote','set-url','origin','https://github.com/example/project.git');
@@ -441,4 +450,27 @@ test('PR refresh recovers stale pull refs using only the verified origin branch 
  await assert.rejects(resolvePullHead(dir,'42',run,metadata('fork/project')),/verified branch tip/);
  converge=true;reads=0;
  assert.equal(await resolvePullHead(dir,'42',run,async()=>{throw Error('offline');}),B);
+});
+
+test('F5 on an older displayed SHA follows the PR; a typed edit pins it',async()=>{
+ let middleware;
+ launcherPlugin({},B,{},{revision:B,root:'.',onSwitch(){},resolvePull:async()=>B})
+  .configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function request(url){
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
+  await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':'same-origin'}},res,()=>{res.next=true;});
+  return res;
+ }
+ const path='/?pr=143&sha=aaaaaaa&commit=375/375&flag=test';
+ const response=await request(path);
+ const script=response.body.match(/<script>([\s\S]+)<\/script>/)[1];
+ function destination(type){
+  let dest;
+  const location={href:'http://127.0.0.1:5174'+path,replace:href=>{dest=new URL(href);}};
+  new Function('location','performance',script)(location,{getEntriesByType:()=>[{type}]});
+  return dest.pathname+dest.search;
+ }
+ assert.equal(destination('reload'),'/?pr=143&flag=test');
+ assert.equal((await request(destination('reload'))).next,true);
+ assert.equal((await request(destination('navigate'))).headers.Location,'/?flag=test&fromPR=143&rev=aaaaaaa');
 });
