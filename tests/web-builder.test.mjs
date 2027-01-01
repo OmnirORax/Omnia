@@ -418,6 +418,14 @@ async function pageFixture({fields,form=true,sendAttrs={'data-testid':'send-butt
    const hidden=el('input','',{type:'range','aria-label':'Hidden','value':'2'});hidden.hidden=true;
    const toolbar=el('div','',{role:'toolbar'},[el('button','',{'role':'switch','aria-label':'Chrome','aria-checked':'true'})]);
    answer.children=[el('p','Before'),checkbox,slider,select,hidden,toolbar,el('p','After')];
+   if(widgets.startsWith?.('frame-')){
+    const frame=el('iframe','',{sandbox:'',srcdoc:'private-source'});
+    if(widgets==='frame-readable')frame.contentDocument={readyState:'complete',body:el('body','',{},[el('p','Playground'),checkbox,slider,select])};
+    if(widgets==='frame-empty')frame.contentDocument={readyState:'loading',body:el('body')};
+    if(widgets==='frame-blocked')Object.defineProperty(frame,'contentDocument',{get(){throw new Error('denied');}});
+    const wrapper=el('div','',{class:widgets==='frame-other'?'other':'isolate !-m-[var(--visualize-paint-gutter)]'},[el('div','',{role:'group'},[frame])]);
+    answer.children=[el('p','Before'),wrapper,el('p','After')];
+   }
    if(widgets==='expanded'){
     const field=el('input','',{type:'text','aria-label':'Name',value:'hello'});
     const secret=el('input','',{type:'password','aria-label':'Secret',value:'secret-fixture'});
@@ -2001,6 +2009,36 @@ test('unmarked response interval captures widget state and diagnoses the actual 
   assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Amount'&&c.recognized==='slider'));
   assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Chrome'&&c.recognized===null));
   assert.ok(final.controls.some(c=>c.attrs['aria-label']==='Hidden'&&!c.visible));
+ }
+});
+
+test('history import keeps visualization prose and blocked frames in reply order',async()=>{
+ for(const plain of [false,true]){
+  const {prior}=historicalFixture(plain),answer=prior[3].children[0];
+  const frame=new FixtureNode('iframe'),blocked=new FixtureNode('iframe');
+  const label=new FixtureNode('p');label.innerText='Inside playground';
+  frame.contentDocument={body:new FixtureNode('body',{},[label])};
+  const wrapper=new FixtureNode('div',{class:'visualize-paint-gutter'},[frame,blocked]);
+  answer.children.push(wrapper);wrapper.parent=answer;
+  const {history}=await pageFixture({fields:[new FixtureTextarea()],prior,manualMode:'import',importScope:'all'});
+  assert.match(history.at(-1).response,/second answer.*Inside playground.*visualization unavailable/s);
+ }
+});
+
+test('live visualization frames preserve position, readable widgets and explicit inaccessible states',async()=>{
+ for(const access of ['readable','blocked','unavailable','empty','other']){
+  const {result,reports}=await pageFixture({fields:[new FixtureTextarea()],turnLayout:'plainBoundary',widgets:'frame-'+access});
+  assert.equal(result.type,'complete',result.message);
+  assert.ok(result.text.startsWith('Before')&&result.text.endsWith('After'),result.text);
+  const diag=reports.filter(r=>r.message?.startsWith('LIVE DIAG widget-dom ')).map(r=>JSON.parse(r.message.slice('LIVE DIAG widget-dom '.length))).findLast(d=>d.route==='plain-final');
+  assert.equal(diag.controls.find(c=>c.tag==='IFRAME')?.frame?.access,access==='other'?undefined:access);
+  assert.doesNotMatch(result.text+JSON.stringify(diag),/private-source/);
+  if(access==='readable'){
+   assert.match(result.text,/Playground/);
+   assert.equal(diag.serialized,3,result.text);
+   assert.ok(reports.some(r=>r.message?.includes('widget-bind')&&r.message.includes('"bound":3')));
+  }else if(access==='other')assert.doesNotMatch(result.text,/visualization/);
+  else assert.match(result.text,access==='empty'?/visualization loading/:/visualization unavailable/);
  }
 });
 

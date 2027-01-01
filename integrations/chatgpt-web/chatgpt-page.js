@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v30';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v31';
  let active,sync,activityJob,lastCompletedTurn;
  const activityControlIds=new WeakMap();let activityControlSequence=0;
  const activityControlById=new Map();
@@ -681,6 +681,8 @@
  }
  function sameWidgetKeys(widgets,keys){return widgets.length===keys.length&&widgets.every((widget,i)=>widget.key===keys[i]);}
  function recoverWidgetRoot(entry){
+  const frame=visualizationFrames.get(entry.root);
+  if(frame&&(!visible(frame)||visualizationFrame(frame)?.body!==entry.root))return;
   if(entry.root?.isConnected)return entry.root;
   for(const anchor of entry.anchors){
    if(!anchor.parent.isConnected)continue;
@@ -1180,6 +1182,32 @@
   const label=mdEscape(widget.label+' · '+value).replace(/[\[\]]/g,'\\$&');
   return '['+label+'](<omnium-widget:'+widget.id+'> "omnium-widget:'+encodeURIComponent(JSON.stringify(widget)).replace(/"/g,'%22')+'")';
  }
+ // Only enter ChatGPT visualization frames, never arbitrary embedded pages.
+ const visualizationFrames=new WeakMap();
+ function visualizationFrame(node){
+  if(node.tagName!=='IFRAME'||!node.closest('[class*="visualize-paint-gutter"]'))return;
+  const src=node.getAttribute('src')||'';
+  const info={source:node.hasAttribute('srcdoc')?'srcdoc':src?(/^([a-z]+):/i.exec(src)?.[1]||'relative'):'blank',
+   sandboxed:node.hasAttribute('sandbox'),allowSameOrigin:node.hasAttribute('sandbox')?
+    node.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin'):undefined,access:'unavailable'};
+  try{
+   if(/^https?:/i.test(src))info.origin=new URL(src).origin;
+   const doc=node.contentDocument;
+   if(!doc)return {info};
+   info.ready=doc.readyState;
+   const body=doc.body;
+   info.access=body?.childNodes.length?'readable':'empty';
+   return {info,body,node};
+  }catch{info.access='blocked';return {info};}
+ }
+ function visualizationMarkdown(frame){
+  if(!frame.body||frame.info.access!=='readable')return frame.info.access==='empty'?
+   '(Interactive visualization loading)':'(Interactive visualization unavailable in Omnium)';
+  const body=frame.body;
+  visualizationFrames.set(body,frame.node);
+  const text=replyContentText(body).trim();
+  return text||mdEscape((body.innerText||'').trim())||'(Interactive visualization)';
+ }
  // Report the same narrow reply roots used by the serializer, including
  // public semantics of controls we cannot yet recognize. No clicks, private
  // component state, input text, HTML dumps, or whole-page scans.
@@ -1195,7 +1223,7 @@
    const root=valid.find(root=>root.contains(node));
    const previous=responseWidgetScope;responseWidgetScope=root;
    let recognized;try{recognized=responseWidget(node,false)?.kind||null;}finally{responseWidgetScope=previous;}
-   return {tag:node.tagName,attrs,visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
+   return {tag:node.tagName,attrs,frame:visualizationFrame(node)?.info,visible:visible(node),matched:node.matches(responseWidgetSelector),recognized,
     text:node.matches('input,textarea')?'':widgetString(node.textContent).slice(0,90),
     className:String(node.className||'').slice(0,120),parent:node.parentElement?.tagName,parentClass:String(node.parentElement?.className||'').slice(0,120),shadow:!!node.shadowRoot};
   });
@@ -1538,6 +1566,10 @@
    return /^(https?:\/\/|mailto:)/i.test(href)&&label?value.slice(0,value.indexOf(label))+'['+label+']('+href.replace(/[\s()]/g,ch=>encodeURIComponent(ch))+')'+value.slice(value.indexOf(label)+label.length):value;
   }
   if(tag==='IFRAME'){
+   if(responseWidgetScope&&!visualizationFrames.has(responseWidgetScope)){
+    const frame=visualizationFrame(node);
+    if(frame)return '\n\n'+visualizationMarkdown(frame)+'\n\n';
+   }
    const allowedHosts=new Set(['youtube.com','www.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com','player.vimeo.com','www.dailymotion.com','player.twitch.tv']);
    try{
     const url=new URL(node.getAttribute('src')||'',location.href),host=url.hostname.toLowerCase();
@@ -1618,6 +1650,7 @@
    const line=row=>'| '+Array.from({length:width},(_,i)=>row[i]||'').join(' | ')+' |';
    return [line(rows[0]),line(Array(width).fill('---')),...rows.slice(1).map(line)].join('\n');
   }
+  if(tag==='BODY')return blocks();
   if(blockTag.test(tag))return coloredTextMarkdown(node,blocks());
   return coloredTextMarkdown(node,children());
  }
@@ -1627,7 +1660,7 @@
   if(!layoutVisible(node)||nativeTurnToolbar(node))return '';
   if(formatted&&node.matches(responseWidgetSelector)){const widget=responseWidgetMarkdown(node);if(widget)return widget;}
   if(node.matches(chromeOnly))return formatted?markdown(node):'';
-  if(formatted&&(node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
+  if(formatted&&(node.tagName==='BODY'||node.matches(semanticSelector)||node.querySelector(semanticSelector)))return markdown(node);
   // Fast path: normal rendered prose. Recursion is limited to the small
   // selected response branch, and only needed to remove nested controls.
   if(visible(node)&&!node.querySelector(chromeOnly))return textOf(node);
