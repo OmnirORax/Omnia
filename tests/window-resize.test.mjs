@@ -289,14 +289,18 @@ test('Ctrl over a bar or edge locks the operation before sweeping across other w
   fire('pointermove',{clientX:470,clientY:170});
  }
  sweep(a.heading,126);
+ const move=getSpatialValueDrag();
+ assert.equal(move.adapter.actual(),50);
+ move.adapter.input(70);move.selectAxis('y');move.adapter.input(90);
  assert.deepEqual(a.rect(),[70,90,200,160]);assert.deepEqual(b.rect(),[420,90,200,160]);
- fire('keydown',{key:'Escape'});
+ move.finish(true);
  sweep(a.root,101);
+ const resize=getSpatialValueDrag();
+ assert.equal(resize.adapter.actual(),160);resize.adapter.input(180);
  assert.deepEqual(a.rect(),[50,90,200,180]);
  assert.deepEqual(b.rect(),[400,90,200,170]);
  assert.deepEqual(neighbor.rect(),[400,260,200,160]);
- fire('keydown',{key:'Shift'});
- getSpatialValueDrag().adapter.input(200);
+ resize.adapter.input(200);
  assert.deepEqual(a.rect(),[50,80,200,200]);assert.deepEqual(b.rect(),[400,80,200,180]);
  getSpatialValueDrag().finish(false);
  assert.equal(records.length,2);assert.equal(b.root.getAttribute('data-window-selected'),null);
@@ -309,10 +313,14 @@ test('Ctrl side and corner sweeps retain the grabbed axes and cancel together',(
   a.hover({target:a.root,clientX:279,clientY:y});fire('keydown',{key:'Control'});
   fire('pointermove',{clientX:450,clientY:180});fire('keydown',{key:'Control'});
   fire('pointermove',{clientX:460,clientY:190});
-  const vertical=y===259;
+  const vertical=y===259,slider=getSpatialValueDrag();
+  assert.equal(slider.adapter.actual(),200);
+  slider.adapter.input(220);
+  assert.equal(slider.selectAxis('y'),vertical);
+  if(vertical)slider.adapter.input(180);
   assert.deepEqual(a.rect(),[70,vertical?90:100,220,vertical?180:160]);
   assert.deepEqual(b.rect(),[420,vertical?90:100,220,vertical?180:160]);
-  fire('keydown',{key:'Escape'});
+  slider.finish(true);
   assert.deepEqual(a.rect(),[80,100,200,160]);assert.deepEqual(b.rect(),[430,100,200,160]);
   assert.equal(records.length,0);
  }

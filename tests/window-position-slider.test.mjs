@@ -62,6 +62,24 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   key('ArrowUp');wheel(1);assert.equal(root.style.top,'45px');
   wheel(-1);assert.equal(root.style.top,'280px');
   key('Escape');delete doc.querySelectorAll;
+  // Ctrl on a title child locks movement, even when the sweep ends on another window.
+  const peer=obstacle(400,80,150,80),caption=new Element(),eventsByType={};
+  heading.parentElement=root;caption.parentElement=heading;heading.append(caption);
+  for(const item of [root,peer])Object.assign(item,{getClientRects:()=>[1],setAttribute(){},removeAttribute(){},getAttribute:()=>null});
+  root.addEventListener=(type,fn)=>eventsByType[type]=fn;
+  const stopResize=windowResize(root,()=>{}),stopPeer=windowDrag(peer,new Element());
+  doc.elementFromPoint=()=>peer;
+  eventsByType.pointermove({target:caption,buttons:0,clientX:150,clientY:100});
+  key('Control',{ctrlKey:true});
+  send('pointermove',{target:peer,clientX:401,clientY:81,buttons:0});
+  key('Control',{ctrlKey:true});
+  assert.equal(getSpatialValueDrag()?.adapter.actual(),100);
+  wheel(-1);assert.equal(root.style.left,'350px');assert.equal(peer.style.left,'650px');
+  key('Escape');assert.equal(getSpatialValueDrag(),undefined);
+  send('pointerdown',{target:caption,ctrlKey:true});send('pointerup',{target:caption,buttons:0});
+  send('pointermove',{target:peer,clientX:440,clientY:120,buttons:0});key('Control',{ctrlKey:true});
+  wheel(1);assert.equal(root.style.left,'0px');assert.equal(peer.style.left,'300px');key('Escape');
+  stopResize();stopPeer();doc.elementFromPoint=()=>backdrop;
   dispose();
   // The same wheel and axis keys now operate on dimensions during resize.
   const frame=new Element(),events={},savedSizes=[];

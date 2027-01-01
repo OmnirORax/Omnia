@@ -224,7 +224,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    for(const member of members){
     if(!linked.has(member))groups.push([{...pickup(member,resizable.get(member)!),direction:corner}]);
    }
-   begin(groups,corner,point.x,point.y,true);
+   begin(groups,corner,point.x,point.y,true,true);
   }};
  });
  root.addEventListener('pointerdown',event=>{

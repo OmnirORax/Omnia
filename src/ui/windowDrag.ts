@@ -9,7 +9,7 @@ const pickups=new WeakMap<HTMLElement,(event:PointerEvent,partners:Partner[])=>v
 export const windowPickup=(root:HTMLElement)=>pickups.get(root);
 
 type Point={x:number;y:number};
-type Selectable={heading:HTMLElement;record:(before:string)=>void;lift:(point:Point,partners:Partner[])=>void};
+type Selectable={heading:HTMLElement;record:(before:string)=>void;lift:(point:Point,partners:Partner[],slider:boolean)=>void};
 const selectable=new WeakMap<HTMLElement,Selectable>();
 let movingGroup:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
 let selection:{members:Set<HTMLElement>;cancel:()=>void}|undefined;
@@ -34,13 +34,20 @@ export function clearWindowSelection(root:HTMLElement){
  for(const member of movingGroup.members)member.removeAttribute('data-window-selected');
  movingGroup=undefined;
 }
+// Resolve once, before the sweep crosses other handles. Blank space has no operation.
+function handlePlan(root:HTMLElement,heading:HTMLElement,event:PointerEvent,shift:boolean){
+ const plan=selectionOperation.get(root)?.(event,shift);
+ if(plan)return plan;
+ const target=event.target;
+ if(target instanceof Element&&heading instanceof Element&&heading.contains(target)&&!target.closest('button,input,select,textarea,a,[role=button],[contenteditable]'))return {};
+}
 export function selectHoveredWindow(root:HTMLElement,pointer:PointerEvent,key:KeyboardEvent){
  const item=selectable.get(root);
  if(!item||selection||getWindowGesture()||key.repeat||key.altKey||key.metaKey||key.defaultPrevented)return;
  const target=pointer.target;
  if(!(target instanceof Element)||windowAt(target)!==root)return;
- const plan=selectionOperation.get(root)?.(pointer,key.shiftKey);
- if(!plan&&(!item.heading.contains(target)||target.closest('button,input,select,textarea,a,[role=button],[contenteditable]')))return;
+ const plan=handlePlan(root,item.heading,pointer,key.shiftKey);
+ if(!plan)return;
  key.preventDefault();key.stopImmediatePropagation();
  selectWindows(root,pointer,plan);
 }
@@ -64,7 +71,8 @@ function swapSelected(event:KeyboardEvent){
   second.record(beforeB);
  });
 }
-function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:SelectionPlan={}){
+function selectWindows(first:HTMLElement,event:PointerEvent,plan?:SelectionPlan){
+ const {peers,resize}=plan??{};
  const members=new Set<HTMLElement>();
  let point={x:event.clientX,y:event.clientY};
  function add(root?:HTMLElement){
@@ -102,7 +110,7 @@ function selectWindows(first:HTMLElement,event:PointerEvent,{peers,resize}:Selec
   }
   stop();
   if(resize)resize(point,members);
-  else selectable.get(first)!.lift(point,partners);
+  else selectable.get(first)!.lift(point,partners,!!plan);
   movingGroup={members,cancel:()=>getWindowGesture()?.finish(true)};
  }
  selection={members,cancel};
@@ -210,7 +218,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  heading.onpointerdown=event=>begin(event);
  if(!options){
   pickups.set(root,begin);
-  selectable.set(root,{heading,record:record??(()=>{}),lift:(point,partners)=>lift(point,partners,true)});
+  selectable.set(root,{heading,record:record??(()=>{}),lift:(point,partners,slider)=>lift(point,partners,true,slider)});
  }
  const move=(event:PointerEvent)=>{
   if(!active)return;
@@ -226,7 +234,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(selection){consume(event);return;}
   if(options||!event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||active||getWindowGesture()||event.defaultPrevented)return;
   if(event.target instanceof Element&&windowAt(event.target)===root){
-   const plan=selectionOperation.get(root)?.(event,event.shiftKey);
+   const plan=handlePlan(root,heading,event,event.shiftKey);
    if(!plan&&!blank(event.target,root,heading))return;
    consume(event);selectWindows(root,event,plan);
   }
