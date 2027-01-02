@@ -38,8 +38,9 @@ export const DOCUMENT_FONT_SIZE={...FONT_SIZE,initial:13} as const;
 export const documentFontPixels=(paint:Paint={},offset=0)=>Math.max(DOCUMENT_FONT_SIZE.min,Math.min(DOCUMENT_FONT_SIZE.max,(paint.documentFontSize??DOCUMENT_FONT_SIZE.initial)+offset));
 export const documentFontScale=(renderedSize:number)=>renderedSize/DOCUMENT_FONT_SIZE.initial;
 export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
-const BOLD_SIZE_OFFSET={min:0,max:6} as const;
-export const boldSizeOffset=property({key:'boldSizeOffset',label:'Bold size +',kind:'number',...BOLD_SIZE_OFFSET,step:.01,unit:'px'});
+// Preserve older documents saved above the current +5 px slider limit.
+const MAX_SAVED_BOLD_OFFSET=6;
+export const boldSizeOffset=property({key:'boldSizeOffset',label:'Bold size +',kind:'number',min:0,max:5,step:.01,unit:'px'});
 export const embolden = property({key:'embolden',label:'Bold strength',kind:'number',min:0,max:10,step:.25});
 export function fontOptions(paint?:Paint,library:readonly ImportedFont[]=[]){
  const options=new Map<string,ImportedFont>([...FONT_OPTIONS,{id:DEFAULT_TEXT_FONT,label:'A Optimus'},...library].map(option=>[option.id,option]));
@@ -66,7 +67,7 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
     paint.documentFontSize!==undefined&&(!text||!Number.isInteger(paint.documentFontSize)||paint.documentFontSize<DOCUMENT_FONT_SIZE.min||paint.documentFontSize>DOCUMENT_FONT_SIZE.max) ||
     paint.fontName!==undefined&&(!text||typeof paint.fontName!=='string'||!paint.fontName.trim()||paint.fontName.length>160) ||
     paint.font!==undefined&&(!text||!FONT_OPTIONS.some(font=>font.id===paint.font)&&!isImportedFont(paint.font)) ||
-    paint.boldSizeOffset!==undefined&&(!text||!Number.isFinite(paint.boldSizeOffset)||paint.boldSizeOffset<BOLD_SIZE_OFFSET.min||paint.boldSizeOffset>BOLD_SIZE_OFFSET.max) ||
+    paint.boldSizeOffset!==undefined&&(!text||!Number.isFinite(paint.boldSizeOffset)||paint.boldSizeOffset<0||paint.boldSizeOffset>MAX_SAVED_BOLD_OFFSET) ||
     paint.embolden!==undefined&&(!text||!Number.isFinite(paint.embolden)||paint.embolden<0||paint.embolden>10))throw Error('Invalid visual properties.');
 }
 export function validateAppearance(value: Appearance | undefined,previous?:Appearance) {

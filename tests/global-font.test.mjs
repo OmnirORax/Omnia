@@ -11,6 +11,9 @@ test('document bold size accepts subpixel offsets without changing font size or 
  const store=createStore({getItem:()=>null,setItem:(_key,value)=>saved=value});
  const read=()=>readPaint(store.world,'text');
  assert.equal(read().boldSizeOffset,0);
+ const slider=visualProperties(true,read()).find(p=>p.key==='boldSizeOffset');
+ assert.equal(slider.max,5);
+ validatePaint({boldSizeOffset:slider.max},true);
  const {fontSize,documentFontSize,embolden}=read();
  store.change(world=>{addStructure(world,[0,0,0],1);writePaint(world,'text',[],{boldSizeOffset:.5});});
  const origin=store.world.nodes[0].origin;
