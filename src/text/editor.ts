@@ -134,7 +134,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let builderConnectionLabel='',builderConversationTitle='';
   let stopBuilderSync:(()=>void)|undefined,builderLinked=false,builderLinkWanted=false,builderLinkRetry:ReturnType<typeof setTimeout>|undefined;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
-  const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
+  const composer=document.createElement('div');composer.className='document-chat-composer';
   const draftHost=document.createElement('div');draftHost.className='document-content document-chat-draft';
   releaseDraftDrop=localChat?bindFileDrop(view.root,files=>{void addAttachmentFiles(files);}):undefined;
   let draftPalettePaint:ReturnType<typeof createDocumentPalettePaint>|undefined;
@@ -944,12 +944,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     await addAttachmentFiles(files);
   };
 
-  // Keep the draft and send action together when the history controls need another line.
+  // The draft takes the full line. Only the actions wrap in narrow windows.
+  const actions=document.createElement('div');actions.className='document-tools document-chat-actions';
   const promptRow=document.createElement('div');promptRow.className='document-prompt-row';
   const historyRow=document.createElement('div');historyRow.className='document-history-row';
-  promptRow.append(attach,picker,draftHost,send);
+  promptRow.append(attach,picker,send);
   historyRow.append(builderImportRoot,builderTabRoot);
-  composer.append(promptRow,historyRow);
+  actions.append(promptRow,historyRow);
+  composer.append(draftHost,actions);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
   const builderDiagnosticsSummary=document.createElement('summary');builderDiagnosticsSummary.textContent='Builder diagnostics · waiting for a run';
   const builderDiagnosticsLatest=document.createElement('div');builderDiagnosticsLatest.className='document-builder-diagnostics-latest';
@@ -1173,7 +1175,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   categories.addEventListener('keydown',event=>event.stopPropagation());
   categoryBodies.addEventListener('keydown',event=>event.stopPropagation());
   view.body.append(activityOutput);
-  chatPanel.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
+  const chatOptions=document.createElement('div');chatOptions.className='document-chat-options';
+  chatOptions.append(controls,categories,categoryBodies,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview);
+  chatPanel.append(chatOptions,composer);
   if(localChat){
     const edge=view.root.querySelector(':scope > .panel-edge')!;
     edge.append(chatSubtitle);

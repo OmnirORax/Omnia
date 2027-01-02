@@ -335,17 +335,25 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 :root[data-window-pointer-bypass] [data-registered-window],
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
 
-.document-chat-composer { flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; }
+/* Output gets the remaining space. The draft grows by wrapped lines until
+   the document is full, then CodeMirror scrolls inside the available height. */
+.node-document-panel > .panel-body:has(> .document-chat-panel:not([hidden])) > .document-content { min-height:0; overflow:clip; }
+.document-chat-panel:not([hidden]) { display:contents; }
+.document-chat-options { flex:none; min-width:0; max-height:45%; overflow:auto; scrollbar-width:none; }
+.document-chat-composer { display:flex; flex-direction:column; flex:0 1 auto; min-width:0; min-height:0; }
+.document-chat-actions { flex-wrap:wrap; align-items:center; gap:4px; padding:3px 40px 2px 7px; min-height:32px; }
 .document-prompt-row, .document-history-row { display:flex; align-items:center; gap:8px; min-width:0; }
-.document-prompt-row { flex:1 1 calc(8ch + 84px); }
+.document-prompt-row { flex:none; gap:4px; }
 .document-history-row { margin-left:auto; max-width:100%; }
 .document-history-row > span:first-child { display:flex; align-items:center; gap:2px; min-width:0; flex-wrap:wrap; }
 .document-history-row > .omnium-dropdown { flex:none; }
-.document-chat-composer .document-chat-draft:has(.cm-editor) { flex:1; min-width:0; min-height:0; border:1px solid transparent; border-radius:4px; padding:2px 4px; box-sizing:border-box; min-height:30px; display:flex; flex-direction:column; justify-content:center; box-shadow:var(--visual-text-border-shadow,none) !important; }
-.document-chat-draft .cm-editor { max-height:25vh; }
-.document-chat-draft .cm-content { padding-block:0; }
-.document-chat-draft .cm-line { padding-inline:2px; }
-.document-chat-draft .cm-content { min-height:1lh; }
+.document-chat-composer .document-chat-draft:has(.cm-editor) {
+  display:flex; flex-direction:column; flex:0 1 auto; min-width:0; min-height:calc(1lh + 11px);
+  padding:5px 7px; border:0; border-top:1px solid currentColor; border-radius:0;
+}
+.node-document-panel .document-chat-draft .cm-editor { height:auto; flex:0 1 auto; min-height:0; }
+.document-chat-draft .cm-scroller { flex:1 1 auto; height:auto; min-height:0; }
+.document-chat-draft .cm-content { min-height:1lh; padding-block:0; }
 .document-chat-draft .cm-placeholder { color:inherit; -webkit-text-fill-color:inherit; text-shadow:inherit; font:inherit; opacity:1; }
 .document-content:not(.document-chat-draft) .cm-content { min-height:120px; }
 .document-chat-composer button { flex:none; align-self:center; }
@@ -353,8 +361,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
 .document-chat-controls select { flex:1 1 85px; min-width:0; }
 
-.document-chat-panel::-webkit-scrollbar { display:none; }
-.document-chat-panel { flex:0 1 auto; min-height:0; overflow:auto; scrollbar-width:none; padding-bottom:36px; }
+.document-chat-options::-webkit-scrollbar { display:none; }
 .document-chat-panel[hidden] { display:none; }
 .node-document-panel .document-chat-toggle { position:absolute; right:8px; bottom:8px; z-index:5; width:32px; height:32px; display:grid; place-items:center; padding:4px; border:1px solid currentColor; border-radius:50%; color:inherit; background:var(--panel-bg, #222); cursor:pointer; }
 .document-chat-toggle svg { width:100%; height:100%; }
