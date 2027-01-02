@@ -738,7 +738,7 @@ export function documentPresentation(read: () => World) {
     destroy(){this.view.dom.removeEventListener('keydown',this.openFocusedLink,true);this.view.dom.removeEventListener('click',this.openFileLink,true);}
     update(update: import('@codemirror/view').ViewUpdate) {
       const collapseChanged=update.transactions.some(tr=>tr.effects.some(effect=>effect.is(setOneMessageCollapsed)||effect.is(setAllMessagesCollapsed)));
-      if (collapseChanged || update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
+      if (collapseChanged || update.focusChanged || update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
       // display:none changes complete CodeMirror line geometry. Re-measure after
       // fold transitions so expanding restores lines previously removed from viewport.
       if(collapseChanged)update.view.requestMeasure();
@@ -913,7 +913,10 @@ export function documentPresentation(read: () => World) {
           if(node.name==='Underline'&&node.to-node.from>7)
             ranges.push(Decoration.mark({class:'document-underline'}).range(node.from+3,node.to-4));
           if(roleLines.some(line=>node.from>=line.from&&node.to<=line.to)||!formattingMarker.test(node.name)||node.to<=node.from)return;
-          const active=selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
+          const span=node.name==='EmphasisMark'?node.node.parent:null;
+          const active=span
+            ? view.hasFocus&&view.state.selection.ranges.some(r=>r.from<span.to&&r.to>span.from)
+            : selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
           if (!active) {
             let to=node.to;
             if(node.name==='HeaderMark'&&node.from===view.state.doc.lineAt(node.from).from){

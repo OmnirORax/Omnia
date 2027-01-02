@@ -209,6 +209,10 @@ test('authored bold thickens native glyph coverage while global UI ink stays sep
   fontWeight:'400',fontSize:'16px',fontStyle:'normal',fontFamily:'sample',direction:'ltr',fontKerning:'auto',letterSpacing:'normal',wordSpacing:'normal'};
  const rect={left:0,top:0,width:20,height:16};
  const bold=measureGlyphRun({},'abcd',rect,style,0,0,true);
+ const zero={...style,fontSize:'17px',webkitTextStrokeWidth:'0px',getPropertyValue:key=>key==='--document-run-bold-weight'?'normal':'0'};
+ const plain={...zero,getPropertyValue:()=>''};
+ const element={};
+ assert.deepEqual(measureGlyphRun(element,'abcd',rect,zero,0,0,true),measureGlyphRun(element,'abcd',rect,plain,0,0,true));
  const ui=measureGlyphRun({},'abcd',rect,{...style,getPropertyValue:()=>'',webkitTextStrokeWidth:'0px'},0,0,true,8);
  const strokes=[];
  const context={scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),fillText(){},

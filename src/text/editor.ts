@@ -2114,8 +2114,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       surface.style.setProperty('--document-math-shadow',nativeMathShadow);
       const singleFace=!!paint.font&&isImportedFont(paint.font);
       surface.style.setProperty('--document-bold-offset',`${paint.boldSizeOffset??0}px`);
-      surface.style.setProperty('--document-bold-weight',singleFace?'normal':'bold');
       const stroke=documentBoldStroke(paint.embolden,singleFace);
+      surface.style.setProperty('--document-bold-weight',stroke.opacity&&!singleFace?'bold':'normal');
       surface.style.setProperty('--document-bold-stroke',`${stroke.widthEm}em color-mix(in srgb, currentColor ${stroke.opacity*100}%, transparent)`);
       surface.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
     }

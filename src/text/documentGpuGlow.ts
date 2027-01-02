@@ -92,9 +92,11 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
  if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
- const documentBold=!!style.getPropertyValue('--document-run-bold-weight');
+ const boldOpacity=style.getPropertyValue('--document-run-bold-weight')
+  ? Number(style.getPropertyValue('--document-bold-stroke-opacity')):0;
+ const documentBold=boldOpacity>0;
  const strokeOpacity=documentBold
-  ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))
+  ? boldOpacity
   : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
  const fontSize=parseFloat(style.fontSize);
  // Keep global UI bold in the soft channel, separate from authored document ink.

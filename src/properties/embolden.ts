@@ -1,10 +1,11 @@
 export const CONTOUR_EMBOLDEN_STROKE_EM=.04;
 export const MAX_EMBOLDEN_STROKE_OPACITY=.4;
 export const MAX_DOCUMENT_BOLD_STROKE_OPACITY=.5;
-// Keep native bold metrics fixed. Imported single-face fonts need a base stroke.
+// Imported single-face fonts need a base stroke only while bold is enabled.
 export function documentBoldStroke(amount=0,singleFace=false){
   const strength=Math.max(0,Math.min(10,amount))/10;
-  return {widthEm:((singleFace?3:0)+strength*5)/100,opacity:singleFace||strength>0?1:0};
+  if(!strength)return {widthEm:0,opacity:0};
+  return {widthEm:((singleFace?3:0)+strength*5)/100,opacity:1};
 }
 export function uiBoldStroke(amount=0){
   const strength=Math.max(0,Math.min(10,amount))/10;

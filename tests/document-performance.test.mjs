@@ -24,3 +24,29 @@ test('document presentation registers and removes its keyboard and file-link lis
   instance.destroy();
   assert.deepEqual(calls,[['add','keydown',instance.openFocusedLink,true],['add','click',instance.openFileLink,true],['remove','keydown',instance.openFocusedLink,true],['remove','click',instance.openFileLink,true]]);
 });
+
+test('emphasis markers follow the edited span on the same line and disappear on blur',()=>{
+ const doc='**one** and *two* and `**literal**`';
+ const state=EditorState.create({doc,selection:EditorSelection.cursor(3),extensions:[markdown(),glyphField]});
+ const view={state,hasFocus:true,dom:new EventTarget(),visibleRanges:[{from:0,to:doc.length}]};
+ const instance=decorationPlugin(()=>emptyWorld()).create(view);
+ const hidden=()=>{
+   const ranges=[];
+   instance.decorations.between(0,doc.length,(from,to)=>{ranges.push([from,to]);});
+   return ranges;
+ };
+ assert.deepEqual(hidden(),[[12,13],[16,17]]);
+ view.state=state.update({selection:{anchor:7}}).state;
+ instance.update({view,startState:state,state:view.state,transactions:[],selectionSet:true});
+ const both=[[0,2],[5,7],[12,13],[16,17]];
+ assert.deepEqual(hidden(),both);
+ view.state=state;
+ instance.update({view,startState:state,state,transactions:[],selectionSet:true});
+ assert.deepEqual(hidden(),[[12,13],[16,17]]);
+ view.hasFocus=false;
+ instance.update({view,startState:state,state,transactions:[],focusChanged:true});
+ assert.deepEqual(hidden(),both);
+ view.hasFocus=true;
+ instance.update({view,startState:state,state,transactions:[],focusChanged:true});
+ assert.deepEqual(hidden(),[[12,13],[16,17]]);
+});
