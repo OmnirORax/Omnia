@@ -1,5 +1,5 @@
 import {builderTitles} from './text/builderTitles.ts';
-import {builderUnread} from './text/builderUnread.ts';
+import {builderUnread,unreadNodeGlow} from './text/builderUnread.ts';
 import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
 import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
@@ -229,7 +229,25 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(gesture?.mode==='move'||drive.active||relocating.size)refreshWindowOcclusionAndPresent();
       let visibleUnread=false;
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for (const [id,visual] of visuals) {orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);const unread=visual.group.visible&&builderUnread.has(id);visibleUnread||=unread;const marked=selectionMarked(id)||unread;if(marked||visual.body.userData.selectionPulse){visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);visual.body.userData.selectionPulse=marked;}}
+      const flash=reduced.matches?1:carrierPulse*carrierPulse;
+      for (const [id,visual] of visuals) {
+        orientNodeContent(visual.presentation.quaternion,camera.quaternion,visual.group.quaternion,contentsFaceCamera);
+        const unread=visual.group.visible&&builderUnread.has(id);
+        visibleUnread||=unread;
+        const data=visual.group.userData;
+        if(unread||data.unreadGlow){
+          const glow=unreadNodeGlow(visual.actual.glow??defaults.glow,unread?flash:0);
+          data.glowIntensity=glow;
+          visual.body.material.userData.edgeGlow.value=glow;
+          data.unreadGlow=unread;
+        }
+        const marked=selectionMarked(id);
+        if(marked||visual.body.userData.selectionPulse){
+          visual.body.scale.setScalar(scale*(marked?1+carrierPulse*.08:1));
+          visual.body.material.color.set(visual.actual.color).multiplyScalar(marked?(.8+carrierPulse*.4):1);
+          visual.body.userData.selectionPulse=marked;
+        }
+      }
       for (const child of edges.children) if (child instanceof T.Mesh && child.userData.isLabel && child.userData.ends) {
         const [a,b] = child.userData.ends as T.Vector3[], p = a.clone().project(camera), q = b.clone().project(camera);
         let angle = Math.atan2((q.x - p.x) * camera.aspect, q.y - p.y); const reversed = angle > Math.PI / 2 || angle < -Math.PI / 2;
@@ -243,7 +261,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       for(const visual of visuals.values())if(visual.object?.userData.omnic&&visual.object.visible)visual.object.quaternion.identity();
       refreshContours();resolveContentPush();
       const outlinePulse=reduced.matches?.5:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
-      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar((selectionMarked(id)||builderUnread.has(id))?1+outlinePulse*.1:1);outline.material.opacity=1;}
+      for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);outline.material.opacity=1;}
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
       const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}

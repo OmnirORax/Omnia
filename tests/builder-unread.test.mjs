@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBuilderUnread} from '../src/text/builderUnread.ts';
+import {createBuilderUnread,unreadNodeGlow} from '../src/text/builderUnread.ts';
 
 test('open document pulses only its chat icon until viewed or closed',()=>{
  const state=createBuilderUnread(),icon=[],paint=active=>icon.push(active);
@@ -25,4 +25,16 @@ test('deferred close retains only the node pulse, with independent acknowledgmen
  state.open('b');
  assert.ok(state.has('a'));assert.deepEqual(icon,[true]);
  state.clear();assert.deepEqual(icon,[true,false]);assert.ok(!state.has('a'));
+});
+
+test('unread glow flashes from zero and returns to the current node setting on acknowledgment',()=>{
+ const state=createBuilderUnread();
+ const glow=(base,flash)=>unreadNodeGlow(base,state.has('a')?flash:0);
+ state.complete('a',false);
+ assert.equal(glow(0,1),2);
+ assert.equal(glow(.35,0),.35);
+ assert.ok(glow(.35,.5)>glow(.35,0));
+ assert.ok(glow(2,1)>glow(2,.5));
+ state.open('a');
+ assert.equal(glow(.8,1),.8);
 });

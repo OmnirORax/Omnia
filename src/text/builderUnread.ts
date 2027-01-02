@@ -34,3 +34,8 @@ export function createBuilderUnread(){
  };
 }
 export const builderUnread=createBuilderUnread();
+
+// Render-only boost. Keep a visible peak even when the node has no authored glow.
+export function unreadNodeGlow(base:number,flash:number){
+ return base+Math.max(2,base*3)*flash;
+}
