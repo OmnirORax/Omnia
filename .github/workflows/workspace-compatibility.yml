@@ -32,6 +32,11 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Guard Builder bridge release
+        if: github.event_name == 'push'
+        env:
+          BUILDER_PREVIOUS_SHA: ${{ github.event.before }}
+        run: node --test tests/builder-bridge-version.test.mjs
       - run: npm ci
       - name: Compare exact revisions
         env:

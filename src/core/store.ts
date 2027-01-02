@@ -1,4 +1,4 @@
-import {validateNodeText,type NodeText} from '../text/model.ts';
+import {normalizeText,validateNodeText,type NodeText,type TextPart} from '../text/model.ts';
 import { emptyWorld, validateWorld,locate,type Origin,type World } from './model.ts';
 import {rememberImportedFont} from './appearance.ts';
 import { WEBSITE_DEFAULTS } from './websiteDefaults.ts';
@@ -181,11 +181,19 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       else validateWorld(candidate,previous);
       commitCandidate(candidate,group);
     },
-    changeDocument(origin:Origin,text:NodeText,group?:string){
+    changeDocument(origin:Origin,text:NodeText,group?:string,generated?:{from:number;insert:string}){
       const previous=history.present,node=locate(previous,origin);if(!node)throw Error('This node was removed. Copy the document before closing.');
       validateNodeText(text,new Set(previous.nodes.map(node=>JSON.stringify(node.origin))));
       const updated={...node,text:structuredClone(text),...(node.variantOf?{overrides:[...new Set([...(node.overrides??[]),'text'])]}:{})};
-      commitCandidate({...previous,nodes:previous.nodes.map(value=>value===node?updated:value)},group,'document');
+      const candidate={...previous,nodes:previous.nodes.map(value=>value===node?updated:value)};
+      if(generated&&journal&&!node.variantOf){
+        const before=node.text,old=before?.content??[],prefix:TextPart[]=[],removed:TextPart[]=[];let offset=0;
+        for(const part of old){const size=typeof part==='string'?part.length:1,cut=Math.max(0,Math.min(size,generated.from-offset));if(typeof part==='string'){if(cut)prefix.push(part.slice(0,cut));if(cut<size)removed.push(part.slice(cut));}else (cut?prefix:removed).push(part);offset+=size;}
+        const transform=(value:unknown)=>{const prior=(value as NodeText|undefined)?.content??[];if(!removed.length)return normalizeText([...prior,generated.insert]);
+          const parts=[...prior];let matches=true;for(const part of [...removed].reverse()){const last=parts.pop();if(typeof part==='string'&&typeof last==='string'&&last.endsWith(part)){if(last.length>part.length)parts.push(last.slice(0,-part.length));}else if(!sameValue(last,part)){matches=false;break;}}
+          return normalizeText([...(matches?parts:prior),generated.insert]);};
+        history=retainVersion(startHistory(candidate));journal.rebase('workspace',['nodes',JSON.stringify(origin),'text'],transform,before,text,branchSnapshot(candidate));publish(false,'document');
+      }else commitCandidate(candidate,group,'document');
     },
     undo() {if(journal){journal.travel('undo');return;} const next = undoHistory(history); if (next !== history) { history = retainVersion({...next,present:withCamera(next.present,history.present.camera)}); publish(); } },
     redo() {if(journal){journal.travel('redo');return;} const next = redoHistory(history); if (next !== history) { history = retainVersion({...next,present:withCamera(next.present,history.present.camera)}); publish(); } },

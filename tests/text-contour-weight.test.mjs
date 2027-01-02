@@ -30,6 +30,36 @@ test('glyph masks keep the native fill and additional bold in separate channels'
 
 });
 
+test('table border geometry enters the shared document glyph coverage mask',()=>{
+ const rectangles=[];
+ const context={scale(){},fillRect(...rect){rectangles.push(rect);}};
+ const canvas={getContext:()=>context};
+ const layout={x:2,y:3,width:40,height:20,runs:[],shapes:[{elements:[],x:7,y:9,width:1,height:12}]};
+ assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[]);
+ assert.deepEqual(rectangles,[[5,6,1,12]]);
+ assert.equal(canvas.width,80);assert.equal(canvas.height,40);
+});
+
+test('SVG matrix fence paths rasterize into the shared AC coverage mask',()=>{
+ const calls=[];
+ const context={scale(){},save(){},restore(){},setTransform(...matrix){calls.push({type:'transform',matrix});},
+  fill(path){calls.push({type:'fill',path:path.value,color:this.fillStyle});}};
+ const canvas={getContext:()=>context};
+ const owner={};
+ const previous=globalThis.Path2D;
+ globalThis.Path2D=class{constructor(value){this.value=value;}};
+ try{
+  const layout={x:4,y:6,width:80,height:50,runs:[],vectors:[{
+   owner,d:'M0 0 L2 0 L2 20 Z',a:1,b:0,c:0,dY:1,e:12,f:18,x:12,y:18,width:2,height:20,
+  }]};
+  assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[]);
+  assert.deepEqual(calls,[
+   {type:'transform',matrix:[2,0,0,2,16,24]},
+   {type:'fill',path:'M0 0 L2 0 L2 20 Z',color:'#f00'},
+  ]);
+ }finally{if(previous===undefined)delete globalThis.Path2D;else globalThis.Path2D=previous;}
+});
+
 test('both contour passes use the same radius and restore renderer state',()=>{
  const original={},calls=[];
  const renderer={getRenderTarget:()=>original,setRenderTarget(target){this.target=target;},render(mesh){
@@ -171,4 +201,24 @@ test('glyph runs expose their measured CSS font size',()=>{
   direction:'ltr',fontKerning:'auto',letterSpacing:'normal',wordSpacing:'normal'};
  const glyph=measureGlyphRun({},'sample',{left:0,top:0,width:24,height:24},style,0,0,true);
  assert.equal(glyph.fontSize,24);
+});
+
+test('authored bold thickens native glyph coverage while global UI ink stays separate',()=>{
+ const style={textTransform:'none',fontVariantCaps:'normal',fontFeatureSettings:'normal',fontVariationSettings:'normal',
+  webkitTextStrokeWidth:'1.12px',getPropertyValue:key=>key==='--document-run-bold-weight'?'normal':'1',
+  fontWeight:'400',fontSize:'16px',fontStyle:'normal',fontFamily:'sample',direction:'ltr',fontKerning:'auto',letterSpacing:'normal',wordSpacing:'normal'};
+ const rect={left:0,top:0,width:20,height:16};
+ const bold=measureGlyphRun({},'abcd',rect,style,0,0,true);
+ const zero={...style,fontSize:'17px',webkitTextStrokeWidth:'0px',getPropertyValue:key=>key==='--document-run-bold-weight'?'normal':'0'};
+ const plain={...zero,getPropertyValue:()=>''};
+ const element={};
+ assert.deepEqual(measureGlyphRun(element,'abcd',rect,zero,0,0,true),measureGlyphRun(element,'abcd',rect,plain,0,0,true));
+ const ui=measureGlyphRun({},'abcd',rect,{...style,getPropertyValue:()=>'',webkitTextStrokeWidth:'0px'},0,0,true,8);
+ const strokes=[];
+ const context={scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),fillText(){},
+  strokeText(){strokes.push([this.strokeStyle,this.lineWidth,this.globalAlpha]);}};
+ rasterDocumentGlyphMask({getContext:()=>context},{x:0,y:0,width:40,height:20,runs:[bold,ui]},1);
+ assert.deepEqual(strokes[0],['#f00',1.12,1]);
+ assert.equal(strokes[1][0],'#00f');
+ assert.equal(bold.width,ui.width);
 });

@@ -1,10 +1,9 @@
 import {shortcutFocusOverrideActive} from './shortcutFocusOverride.ts';
 type WindowRoot = Pick<HTMLElement, 'contains' | 'isConnected'>;
-type HorizontalEdge='left'|'right';
 /** One Escape closes one live window. Outside presses leave it registered. */
 export function createWindowDismissal() {
   let sequence = 0;
-  const entries = new Map<WindowRoot, { close: () => unknown; order: number; priority: number; escape: boolean;confirm?:()=>unknown;moveHorizontal?:(edge:HorizontalEdge)=>unknown }>();
+  const entries = new Map<WindowRoot, { close: () => unknown; order: number; priority: number; escape: boolean;confirm?:()=>unknown }>();
   // One shared target resolver for every window operation. The pointer's
   // hovered window wins; recency is only the fallback when nothing is hovered.
   const top=()=>{
@@ -15,8 +14,8 @@ export function createWindowDismissal() {
     return deepest.sort((a,b)=>b[1].priority-a[1].priority||b[1].order-a[1].order)[0];
   };
   return {
-    register(root: WindowRoot, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown,moveHorizontal?:(edge:HorizontalEdge)=>unknown) {
-      const entry = { close, order: ++sequence, priority, escape,confirm,moveHorizontal }; entries.set(root, entry);
+    register(root: WindowRoot, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown) {
+      const entry = { close, order: ++sequence, priority, escape,confirm }; entries.set(root, entry);
       return () => { if (entries.get(root) === entry) entries.delete(root); };
     },
     activate(target: Node) {
@@ -28,7 +27,6 @@ export function createWindowDismissal() {
     },
     topElement(){return top()?.[0] as HTMLElement|undefined;},
     hoveredElement(){return top()?.[0] as HTMLElement|undefined;},
-    moveHorizontal(edge:HorizontalEdge){const entry=top()?.[1];if(!entry?.moveHorizontal)return false;entry.moveHorizontal(edge);return true;},
     owns(target:Node){return !!top()?.[0].contains(target);},
     confirmWithin(root:WindowRoot){const active=top();if(!active?.[1].confirm||!root.contains(active[0] as Node))return false;active[1].confirm();return true;},
     canConfirm(){return !!top()?.[1].confirm;},
@@ -52,7 +50,7 @@ export function createWindowConfirmation(windows:Pick<ReturnType<typeof createWi
 const windows = createWindowDismissal();
 const focusConfirmationOwner=(root:HTMLElement)=>{if(!root.hasAttribute('tabindex'))root.tabIndex=-1;root.focus({preventScroll:true});};
 let listening = false;
-export function registerWindow(root: HTMLElement, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown,moveHorizontal?:(edge:HorizontalEdge)=>unknown) {
+export function registerWindow(root: HTMLElement, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown) {
   if (!listening) {
     listening = true;
     window.addEventListener('keydown',event=>{if(!event.repeat&&(event.code==='CapsLock'||event.key==='CapsLock')&&(shortcutFocusOverrideActive()||document.documentElement.hasAttribute('data-window-pointer-bypass')))document.documentElement.toggleAttribute('data-window-pointer-bypass');},true);
@@ -69,18 +67,12 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
     window.addEventListener('pointerdown', activate, true);
     window.addEventListener('focusin', activate, true);
     const confirmation=createWindowConfirmation(windows,nativeInput);
-    window.addEventListener('keydown',event=>{
-      if(event.defaultPrevented||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||nativeInput(event.target))return;
-      if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
-      if(!windows.moveHorizontal(event.key==='ArrowLeft'?'left':'right'))return;
-      event.preventDefault();event.stopImmediatePropagation();
-    },true);
     window.addEventListener('keydown',confirmation.keydown,true);window.addEventListener('keyup',confirmation.keyup,true);window.addEventListener('blur',confirmation.cancel);
   }
   // Opening any registered window exits temporary Caps Lock window hiding.
   document.documentElement.removeAttribute('data-window-pointer-bypass');
   root.setAttribute('data-registered-window','');
-  const dispose=windows.register(root, close, priority, escape,confirm,moveHorizontal);
+  const dispose=windows.register(root, close, priority, escape,confirm);
   // Replacing a focused stage must give Enter to the new confirmation owner.
   if(confirm&&root.isConnected&&windows.owns(root)&&!root.contains(document.activeElement))focusConfirmationOwner(root);
   return ()=>{dispose();root.removeAttribute('data-registered-window');};

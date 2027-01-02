@@ -1,6 +1,5 @@
 import {makeRoomForPanel,registerFloatingPlacement,scheduleWindowPlacement} from '../../../ui/panel.ts';
 import {registerWindow} from '../../../ui/windowDismissal.ts';
-import {horizontalWindowEdge,otherWindowBounds} from '../../../ui/windowExpansion.ts';
 import {residentRenderSlice} from './renderSubscriptions';
 import { activateFrameContext } from "./ActiveContext";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -111,18 +110,8 @@ export function FloatingWindow({
   const [z, raise] = useWindowLayer();
   useLayoutEffect(()=>{
     if(!element||saved.closed)return;
-    return registerWindow(element,()=>ui.frameActions.get(key)?.onClose?.(),0,dismissOnEscape,undefined,edge=>{
-      const frame=element.closest<HTMLElement>('.floating-window');
-      if(!frame||owner||stacked||dockFill)return;
-      const rect=frame.getBoundingClientRect(),target=horizontalWindowEdge({left:available.x,top:available.y,width:available.width,height:available.height},rect,edge,otherWindowBounds(frame)),x=target.left;
-      if(Math.abs(x-rect.left)<1)return;
-      ui.update(layout=>{
-        const current=layout.windows[id]??initial;
-        const next=fitWindow({...current,x},window.innerWidth,window.innerHeight);
-        return {...layout,windows:{...layout.windows,[id]:next}};
-      });
-    });
-  },[element,key,saved.closed,dismissOnEscape,owner,stacked,dockFill,available.x,available.width,ui.update]);
+    return registerWindow(element,()=>ui.frameActions.get(key)?.onClose?.(),0,dismissOnEscape);
+  },[element,key,saved.closed,dismissOnEscape]);
   useLayoutEffect(() => {
     if (!element || owner || saved.closed || saved.collapsed) return;
     const frame = element.closest<HTMLElement>('.floating-window');

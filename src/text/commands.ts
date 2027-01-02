@@ -41,14 +41,22 @@ export function list(kind: 'bullet' | 'numbered' | 'cycle'): StateCommand {
 }
 export const wrap = (mark: string, end = mark): StateCommand => ({ state, dispatch }) => {
   const edits: Edit[] = [], destinations: { anchor: number; head: number }[] = []; let offset = 0;
+  const format=mark==='**'?'StrongEmphasis':mark==='*'?'Emphasis':mark==='<u>'?'Underline':undefined;
   const ranges = state.selection.ranges.map(range=>{
-    if(range.empty&&(mark==='**'||mark==='*')){
+    // A double-click often selects a trailing space. Markdown won't parse **word **.
+    if(!range.empty&&mark==='**'){
+      const selected=state.sliceDoc(range.from,range.to);
+      const from=range.to-selected.trimStart().length,to=range.from+selected.trimEnd().length;
+      if(from<to&&(from!==range.from||to!==range.to))
+        return range.anchor<=range.head?EditorSelection.range(from,to):EditorSelection.range(to,from);
+    }
+    if(range.empty&&format){
       for(let node=syntaxTree(state).resolveInner(range.head,-1);node;node=node.parent!){
-        if(node.name===(mark==='**'?'StrongEmphasis':'Emphasis')&&state.sliceDoc(node.from,node.from+mark.length)===mark&&range.head>=node.from+mark.length&&range.head<=node.to-end.length)
+        if(node.name===format&&state.sliceDoc(node.from,node.from+mark.length)===mark&&range.head>=node.from+mark.length&&range.head<=node.to-end.length)
           return EditorSelection.range(node.from,node.to);
       }
     }
-    if(mark!=='**'&&mark!=='*')return range;
+    if(!format)return range;
     const word=state.wordAt(range.from);
     if(!word||range.to>word.to)return range;
     return EditorSelection.range(range.anchor<=range.head?word.from:word.to,range.anchor<=range.head?word.to:word.from);

@@ -69,3 +69,35 @@ export function trackWindowViewport(root:HTMLElement){
   viewport?.removeEventListener?.('resize',resize);
  };
 }
+
+// Snapshot the connected free span once at pickup. No layout reads during motion.
+export function freeSpan(box:Viewport,view:Viewport,neighbors:Viewport[],horizontal:boolean){
+ const start=horizontal?'left':'top',size=horizontal?'width':'height';
+ const cross=horizontal?'top':'left',span=horizontal?'height':'width';
+ let low=view[start],high=low+view[size];
+ for(const other of neighbors){
+  if(other.width<=0||other.height<=0||other[cross]>=box[cross]+box[span]||other[cross]+other[span]<=box[cross])continue;
+  if(other[start]>=box[start]+box[size])high=Math.min(high,other[start]);
+  if(other[start]+other[size]<=box[start])low=Math.max(low,other[start]+other[size]);
+ }
+ return {low,high};
+}
+
+/** Gesture values stay synchronous for slider math. Paint only the latest bounds
+ * per frame, flushing before history takes its snapshot and dropping on Escape. */
+export function windowGeometryFrame(apply:()=>void){
+ let pending:number|undefined;
+ function paint(){pending=undefined;apply();}
+ return {
+  request(){
+   if(pending!==undefined)return;
+   if(typeof requestAnimationFrame==='undefined')paint();
+   else pending=requestAnimationFrame(paint);
+  },
+  finish(cancel:boolean){
+   if(pending===undefined)return;
+   cancelAnimationFrame(pending);pending=undefined;
+   if(!cancel)apply();
+  }
+ };
+}

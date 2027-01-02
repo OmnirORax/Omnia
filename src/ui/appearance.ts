@@ -13,7 +13,7 @@ import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION,BUTTON_CONTOUR_SELECTOR} from '../composer/runtime/appearance/registry.ts';
-import { BACKGROUND_DEFAULTS, renderedTextPaint, resolvedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
+import { BACKGROUND_DEFAULTS, renderedTextPaint, resolvedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint,type ResolvedPaint } from '../properties/visual.ts';
 import { setEmboldenStroke } from '../properties/embolden.ts';
 
 export function setDOMTextPaint(target:{color:string;fontFamily:string;textShadow:string},paint:Paint={}){
@@ -40,9 +40,21 @@ function nativeGlowPaint(rgb:readonly number[],profile:ACGlowSettings,inherited?
  return {glowColor:hex(inherited?hue:setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:profile.spread};
 }
 export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text',preview?:{channel:MotifColorChannel;source:PaintSource;leaf?:GlowLeaf}){
+ const autoFill=preview?true:fillChannel==='checkbox'?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text');
+ return resolveNativeACTextPaint(paint,palette,!!rule?.enabled,autoFill,ruleAutoGlow(rule,'glyphGlow'),fillChannel,preview);
+}
+/** Document inheritance has already resolved automatic vs authored fill and glow.
+ * Use the same native AC carrier for math shapes whose geometry cannot be painted
+ * by the document's spatial text mask. */
+export function nativeDocumentTextPaint(paint:ResolvedPaint){
+ const palette=paint.palette??paint.fieldPalette;
+ if(!palette||palette.debugPattern)return renderedTextPaint(paint);
+ return resolveNativeACTextPaint(paint,palette,true,!!paint.palette,!paint.fixedGlow,'text');
+}
+function resolveNativeACTextPaint(paint:Paint|undefined,palette:TextPalette|undefined,enabled:boolean,autoFill:boolean,autoGlow:boolean,fillChannel:'text'|'checkbox',preview?:{channel:MotifColorChannel;source:PaintSource;leaf?:GlowLeaf}){
  const base=renderedTextPaint(paint,false);
  const emission=activeUiEmission(palette),glow=activeACGlow(emission);
- if(!palette?.colors.length||!emission||!glow||!rule?.enabled)return base;
+ if(!palette?.colors.length||!emission||!glow||!enabled)return base;
  const rawSource=(channel:MotifColorChannel)=>{
   const selected=((preview?preview.source==='motif':motifMapped(palette,channel))?palette.colors[0]:palette.dominantColor)??palette.colors[0];
   return paletteRGB(selected).map(v=>v/255);
@@ -51,11 +63,10 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
  const previewGlow=preview?.leaf?glowLeafProfile(palette,preview.source,preview.leaf):glow;
- const autoFill=preview?true:fillChannel==='checkbox'?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text');
  const previewChannel=preview?.channel as PaintLeaf|undefined;
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
-  const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
+  const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',autoGlow)??glow:glow;
   const material=previewChannel==='background'?backgroundInkMaterial(palette):tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(preview?.channel??fillChannel);
   const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:nativeRadiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
@@ -64,7 +75,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   const limit=fillChannel==='text'&&(!previewChannel||previewChannel==='text')?material?.textColorLimit:undefined;
   color=hex(limit?.enabled?limitACEmissionColor(adjusted,adjusted,limit):adjusted);
  }
- if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ if(!preview&&!autoGlow)return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const profile=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
  const inherited=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?nativeWindowContourColor(palette,mappedGlow):undefined;
@@ -94,7 +105,11 @@ const scrollbarCSS=`
  :root[data-visual-text],:root[data-visual-text] *{scrollbar-color:auto !important}
  :root[data-visual-text] ::-webkit-scrollbar{width:12px;height:12px;background:transparent}
  :root[data-visual-text] ::-webkit-scrollbar-track,:root[data-visual-text] ::-webkit-scrollbar-corner,:root[data-visual-text] ::-webkit-scrollbar-button{background:transparent}
- :root[data-visual-text] ::-webkit-scrollbar-thumb{background:var(--document-text-color,var(--visual-text-color));box-shadow:var(--document-text-shadow,var(--visual-text-textShadow));border-radius:6px}
+ :root[data-visual-text] ::-webkit-scrollbar-thumb{background:var(--document-text-color,var(--visual-text-color));box-shadow:var(--document-text-shadow,var(--visual-text-textShadow));border-radius:6px;border:3px solid transparent;background-clip:padding-box}
+ /* Reuse the native icon field. Fixed coordinates follow the thumb without scroll listeners. */
+ :root[data-visual-text][data-spatial-native-field] :is(.panel,.panel *,#tools,#tools *,[data-ui-paint-owner="document"] .cm-scroller)::-webkit-scrollbar-thumb{
+  background-image:var(--omnium-native-spatial-field);background-size:100vw 100vh;background-attachment:fixed;
+ }
 }`;
 let palettePaint:ReturnType<typeof createPalettePaint>|undefined;
 const buttonSurface=TARGETS.find(target=>target.id==='ui.buttons.background')!.binding!.selector!;

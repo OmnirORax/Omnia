@@ -1,3 +1,5 @@
+import {defaultWindowPulse,windowPulseControls,pulseWindow} from '../properties/windowPulse.ts';
+import {autocorrectEnabled,correctLastSelection,setAutocorrect} from '../text/autocorrect.ts';
 import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
@@ -33,7 +35,7 @@ import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
 type Host = { exposeIntensity?:(origin?:Origin)=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
-export const SCENE_TABS=[['image','AC'],['font','Text'],['waves','Waves'],['ripples','Ripples'],['refraction','Refraction'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image'],['experiments','Experiments']]as const;
+export const SCENE_TABS=[['image','AC'],['font','Text'],['waves','Waves'],['ripples','Ripples'],['refraction','Refraction'],['world','World'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image'],['experiments','Experiments']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = initialTab==='prompt'||initialTab==='experiments'?host.selected()[0]:undefined;
@@ -73,6 +75,22 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     if(emitter)body.append(emitter.tail,emitter.header);
+  }
+  function worldControls(){
+    clear();
+    const label=document.createElement('label'),toggle=document.createElement('input');
+    toggle.type='checkbox';label.append('Hide nodes behind windows',toggle);body.append(label);
+    const sync=()=>{toggle.checked=host.read().settings?.hideNodesBehindWindows!==false;};
+    toggle.onchange=()=>attempt(()=>{
+      try{
+        host.change(world=>{
+          world.settings??={latticeScale:1,names:'expanded'};
+          if(toggle.checked)delete world.settings.hideNodesBehindWindows;
+          else world.settings.hideNodesBehindWindows=false;
+        });
+      }finally{sync();}
+    });
+    subscriptions.push(host.subscribe(sync));sync();
   }
   function experiments(){
     clear();if(!target&&host.selected().length)target=host.selected()[0];destination(experiments);
@@ -164,6 +182,20 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const form = document.createElement('form'), values: { key: string; get: () => Value; input: HTMLInputElement|HTMLSelectElement }[] = [];
     const syncs:(()=>void)[]=[];
     const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    if(group==='pulse'){
+      const read=()=>host.read().settings?.windowPulse??defaultWindowPulse;
+      let sample:Animation|undefined;
+      subscriptions.push(()=>sample?.cancel());
+      for(const {key,label,min,max,step} of windowPulseControls){
+        slider(label,min,max,()=>read()[key],n=>host.change(world=>{
+          world.settings??={latticeScale:1,names:'expanded'};
+          world.settings.windowPulse={...(world.settings.windowPulse??defaultWindowPulse),[key]:n};
+        }),{step,preferenceId:'windows:pulse:'+key,preview:n=>{
+          if(n===undefined){sample?.cancel();sample=undefined;return;}
+          sample=pulseWindow(view.root,{...read(),[key]:n},sample);
+        }});
+      }
+    }
     const readScene=()=>host.read().scene??defaultScene();
     const addNumeric=(p:Property,read:()=>number,edit:(settings:SceneSettings,n:number)=>void,livePreview:boolean)=>{
       if(p.kind!=='number'||p.min===undefined||p.max===undefined)return false;
@@ -275,8 +307,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   }
   function fonts() {
     clear();
-    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','color'],true);
+    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','boldSizeOffset','color'],true);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
+    const correction=field({key:'document.autocorrect',label:'Autocorrect',kind:'toggle'},autocorrectEnabled(),true);
+    correction.row.title='Correct common English typos as you type in documents.';
+    correction.input.onchange=()=>setAutocorrect(Boolean(correction.value()));
+    body.append(correction.row);
+    button('Autocorrect selection',async()=>host.feedback(await correctLastSelection()));
     uiEmissionControls(host,body,subscriptions,attempt,'text');
   }
   function audio() {
@@ -298,7 +335,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const statusUpdate = () => { output.textContent = sceneAudioSnapshot().status; };
     const unsubscribe = subscribeSceneAudio(() => { if (!output.isConnected) unsubscribe(); else statusUpdate(); }); subscriptions.push(unsubscribe); statusUpdate();
   }
-  const show=(tab:SceneTab)=>{currentTab=tab;view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')autoColors();else if(tab==='experiments')experiments();else if(tab==='prompt')attempt(images);else if(tab==='font')fonts();else if(tab==='audio')audio();else if(tab==='ripples')ripples();else if(tab==='refraction')ripples('movement','refraction');else controls(tab);};
+  const show=(tab:SceneTab)=>{currentTab=tab;view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')autoColors();else if(tab==='world')worldControls();else if(tab==='experiments')experiments();else if(tab==='prompt')attempt(images);else if(tab==='font')fonts();else if(tab==='audio')audio();else if(tab==='ripples')ripples();else if(tab==='refraction')ripples('movement','refraction');else controls(tab);};
   for(const [tab,label]of SCENE_TABS)button(label,()=>show(tab),navigation);
   show(initialTab);return view;
 }

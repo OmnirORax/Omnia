@@ -1,3 +1,6 @@
+import {builderTitles} from './text/builderTitles.ts';
+import {builderUnread} from './text/builderUnread.ts';
+import {finishBuilderPreview} from './text/builderPreview.ts';
 import {acTextureGlowEnabled} from './properties/uiEmission.ts';
 import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
@@ -9,6 +12,7 @@ import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGl
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
+import {nextMenuLayer} from './composer/runtime/ui/layers.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
@@ -22,7 +26,7 @@ import {reconnectBinder} from './core/connections';
 import {WORLD_GESTURES,DOCUMENT_GESTURES} from './ui/gestureShortcuts';
 import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
 import {activeWindowElement} from './ui/windowDismissal.ts';
-import {activateWindowExpansion,selectCollateralExpansion,restoreCollateralExpansion,toggleWindowScreenCover} from './ui/windowExpansion.ts';
+import {activateWindowExpansion,selectCollateralExpansion,restoreCollateralExpansion} from './ui/windowExpansion.ts';
 import {shortcutWindow} from './ui/shortcutWindow';
 import {shortcutFocusOverrideActive,toggleShortcutFocusOverride,isShortcutFocusToggle} from './ui/shortcutFocusOverride.ts';
 // PageDown toggles global Omnium shortcut routing without moving DOM focus.
@@ -34,10 +38,9 @@ window.addEventListener('keydown',event=>{
 // ahead of the general world shortcut dispatcher so function-key handling
 // cannot be swallowed by its context/typing guards.
 window.addEventListener('keydown',event=>{
- if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.metaKey||event.altKey||event.ctrlKey&&event.shiftKey||capturingShortcut())return;
+ if((event.code!=='F2'&&event.key!=='F2')||event.repeat||event.defaultPrevented||event.metaKey||event.altKey||event.ctrlKey||capturingShortcut())return;
  const active=activeWindowElement();
- if(event.ctrlKey){if(!toggleWindowScreenCover(active))return;}
- else if(event.shiftKey){if(!selectCollateralExpansion(active))return;}else if(!restoreCollateralExpansion()&&!activateWindowExpansion(active))return;
+ if(event.shiftKey){if(!selectCollateralExpansion(active))return;}else if(!restoreCollateralExpansion(false)&&!activateWindowExpansion(active))return;
  event.preventDefault();event.stopImmediatePropagation();
 },true);
 
@@ -55,7 +58,7 @@ import {viewHistory,VIEW_CLOSE,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
 import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
-import {windowDrag} from './ui/windowDrag';
+import {windowDrag,bindWindowPulse} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
 import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
@@ -233,6 +236,7 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value),removeItem:(key:string)=>localStorage.removeItem(key) };
 const store = createStore(storage,universalHistory,newWebsiteWorld);
+bindWindowPulse(()=>store.presentationWorld.settings?.windowPulse);
 const connectedChatSession=createConnectedChatSession(storage,item=>
  connectedChat(store.world,item.owner)?.sources.some(({node})=>JSON.stringify(node.origin)===item.proposal.node)??false
 );
@@ -308,12 +312,36 @@ systemMessageLogHeader.append(systemMessageLogTitle,systemMessageLogClose);
 const systemMessageLogEntries=document.createElement('ol');systemMessageLogEntries.setAttribute('role','log');systemMessageLogEntries.setAttribute('aria-live','off');
 systemMessageLog.append(systemMessageLogHeader,systemMessageLogEntries);document.body.append(systemMessageLog);
 let systemMessageTimer:ReturnType<typeof setTimeout>|undefined;
+async function copySystemMessage(text:string,fromLog=false){
+ const timer=systemMessageTimer;
+ try{await navigator.clipboard.writeText(text);}
+ catch(error){showTransientCursorReadout(String(error),cursorPosition());return;}
+ if(fromLog)systemMessageLog.hidden=true;
+ if(timer===systemMessageTimer&&statusText.data===text&&message===text)showSystemMessage('');
+ showTransientCursorReadout('Copied',cursorPosition());
+}
+function openSystemMessageLog(){
+ systemMessageLog.style.zIndex=String(nextMenuLayer());
+ systemMessageLog.hidden=false;
+ systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
+}
+status.title='Click to open system log · Right-click to copy';
+status.addEventListener('click',event=>{
+ if(event.button!==0||status.hidden||!statusText.data||event.target===reloadModuleButton)return;
+ event.stopPropagation();
+ openSystemMessageLog();
+});
+status.addEventListener('contextmenu',event=>{
+ if(status.hidden||!statusText.data||event.target===reloadModuleButton)return;
+ event.preventDefault();event.stopPropagation();
+ copySystemMessage(statusText.data);
+});
 function showSystemMessage(text:string){
  if(!text){message='';clearTimeout(systemMessageTimer);statusText.data=store.message||'';status.hidden=!statusText.data;return;}
  message=text;status.hidden=false;statusText.data=text;
  const now=new Date(),time=now.toLocaleTimeString();
  const item=document.createElement('li'),stamp=document.createElement('time'),content=document.createElement('span');
- stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.title='Click to copy message';item.style.cursor='pointer';item.onclick=()=>{void navigator.clipboard.writeText(text).then(()=>showTransientCursorReadout('Copied',cursorPosition())).catch(error=>showTransientCursorReadout(String(error),cursorPosition()));};item.append(stamp,content);systemMessageLogEntries.append(item);if(!systemMessageLog.hidden)item.scrollIntoView({block:'nearest'});
+ stamp.dateTime=now.toISOString();stamp.textContent=time;content.textContent=text;item.title='Click to copy message';item.style.cursor='pointer';item.onclick=()=>copySystemMessage(text,true);item.append(stamp,content);systemMessageLogEntries.append(item);if(!systemMessageLog.hidden)item.scrollIntoView({block:'nearest'});
  clearTimeout(systemMessageTimer);
  systemMessageTimer=setTimeout(()=>{if(statusText.data===text){message='';statusText.data=store.message||'';status.hidden=!statusText.data;}},4500);
 }
@@ -323,8 +351,8 @@ window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
    (event.key!=='<'&&event.code!=='IntlBackslash')||
    target?.closest('input,textarea,select,[contenteditable="true"],.cm-editor,[data-input-owner]'))return;
- event.preventDefault();event.stopImmediatePropagation();systemMessageLog.hidden=!systemMessageLog.hidden;
- if(!systemMessageLog.hidden)systemMessageLogEntries.lastElementChild?.scrollIntoView({block:'nearest'});
+ event.preventDefault();event.stopImmediatePropagation();
+ if(systemMessageLog.hidden)openSystemMessageLog();else systemMessageLog.hidden=true;
 },true);
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
@@ -530,6 +558,7 @@ function pickScreenColor(){
 }
 // Status-only browser input diagnostics must not rebuild the scene or forms.
 window.addEventListener(SYSTEM_MESSAGE,event=>{showSystemMessage((event as CustomEvent<string>).detail);});
+void finishBuilderPreview();
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function nativeSliderSettings(world:World){
  const rule=world.appearance?.imageColors?.default;
@@ -561,8 +590,13 @@ const view = (() => {
       hover(origin,edge){selection.hover(edge??origin);return selectedOrigins();},
       pick, picking: () => selection.requesting,
       range(origins, extend) { if (!selection.requesting) { selection.hover(undefined);selection.set(extend ? [...selection.committed.filter(isNode), ...origins] : origins);followSelectionOrigin();refresh(); } },
-      clear() { if (selection.requesting) return; viewHistory.hideMenu(true); selection.clear(); refresh(); },
-      menu(origin, point, edge) { if (selection.requesting) {if(edge)selection.cancel();else return;} message = ''; if(edge)selection.set([edge]);else if(origin)selection.set(selection.has(origin)?selectedOrigins():[origin]);else if(selection.committed.length<2)selection.clear(); menuPoint = point; refresh(); context(undefined,origin,edge); },
+      clear() {
+        if (selection.requesting) return;
+        // Both menu teardown and selection refresh update the entire world.
+        if (viewHistory.state.menu || !tools.hidden) viewHistory.hideMenu(true);
+        if (selection.targets.length) { selection.clear(); refresh(); }
+      },
+      menu(origin, point, edge) { if (selection.requesting) {if(edge)selection.cancel();else return;} if(edge)selection.set([edge]);else if(origin)selection.set(selection.has(origin)?selectedOrigins():[origin]);else if(selection.committed.length<2)selection.clear(); menuPoint = point; refresh(); context(undefined,origin,edge); },
       navigationSettings:()=>openNavigation(),
       rotateCommit(nodes,frame){store.change(world=>{if(nodes.size){applyGroupTargets(world,new Map([...nodes].map(([id,n])=>[id,n.position])));for(const node of world.nodes){const next=nodes.get(key(node.origin));if(next)node.orientation={...next.orientation};}}if(frame){const found=world.axes?.find(f=>f.id===frame.id);if(!found&&frame.id==='@user'){const basis=view!.frameBasis();const created=setSpatialOrigin(world,undefined,frame.state.origin,basis.right,basis.up);Object.assign(created,frame.state,{directed:true});}else if(!found)throw Error('The frame was removed.');else Object.assign(found,frame.state,{directed:true});}});},
       transform(origins,rotation,pivot,layout){store.change(world=>transformNodes(world,origins,rotation,pivot,layout));},
@@ -635,7 +669,7 @@ function refresh(reason?:'document') {
 }
 store.subscribe(refresh);
 store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
-store.subscribeReplace(()=>{connectedChatSession.clear();worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
+store.subscribeReplace(()=>{builderTitles.clear();builderUnread.clear();connectedChatSession.clear();worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
 universalHistory.subscribe(requestFormSync,owners=>!owners?.every(owner=>owner==='ui.geometry'||owner.startsWith('panel:')));
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
   disposeTools?.();disposeTools=undefined;tools.replaceChildren(); tools.hidden = false;
@@ -922,7 +956,7 @@ function searchActions():SearchAction[]{return [
  {label:'Pick screen color',keywords:'eyedropper color picker window background sample pixel',run:pickScreenColor},
  immersiveAction(),xrAction(),
  ...spaceActions(),
- ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
+ ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='world'?'hide nodes contents behind windows occlusion':tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
  ...VISUAL_TARGETS.map(([target,label])=>({label:`Visuals · ${label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global node sphere body':target==='text'?'font import typeface':target==='background'?'background ui surfaces':''}`,run:()=>openVisualSettings(target,[...selectedOrigins()],label),available:(target!=='nodes'&&target!=='nodeText')||!!selectedOrigins().length})),
  ...CAMERA_ACTIONS.map(([id,label])=>({label:`Camera · ${label}`,keywords:`camera navigation ${id}`,run:()=>view?.camera(id)})),
  {label:'Workspace · import / export / restore',keywords:'workspace file json backup download upload everything cloud private shared draft save load',run:openWorkspace},
@@ -1064,14 +1098,16 @@ const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDoc
 let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string,linkedFocus?:LinkedFocus) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
+  // Exit Caps window hiding immediately, including while the editor module loads.
+  if(locate(store.world,origin))document.documentElement.removeAttribute('data-window-pointer-bypass');
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();restoreCollateralExpansion();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
+  if (existing?.root.isConnected) { close();restoreCollateralExpansion();existing.show();revealDocumentPanel(existing.root);if(query)existing.revealSearchMatch(query);if(linkedFocus)existing.revealLinked(linkedFocus);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;if(linkedFocus)pending.linkedFocus=linkedFocus;return;}
   const opening={query,linkedFocus};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
   void loadEditor(()=>import('./text/editor.ts')).then(({ editDocument }) => {
     if (epoch !== documentEpoch || !locate(store.world, origin)||restore&&!viewHistory.wants(restore)) return;
-    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, (text,isolated) => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,isolated?undefined:`document:${id}`);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},session:connectedChatSession,canReview:node=>documents.get(node)?.canApplyAiEdit()??true,open:(source,focus)=>openDocument(source,undefined,undefined,focus),highlight:origins=>{selection.hover(undefined);selection.set(origins.filter(origin=>!!locate(store.presentationWorld,origin)));refresh();},add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){if(!restore)restoreCollateralExpansion();viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);if(opening.linkedFocus)document.revealLinked(opening.linkedFocus);}},actionId);
+    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, (text,isolated,generated) => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,isolated?undefined:`document:${id}`,generated);}, feedback, () => documents.delete(id),{change:edit=>{if(store.presentationWorld!==store.world)throw Error('Return to B to edit connected context.');store.change(edit);},session:connectedChatSession,canReview:node=>documents.get(node)?.canApplyAiEdit()??true,open:(source,focus)=>openDocument(source,undefined,undefined,focus),highlight:origins=>{selection.hover(undefined);selection.set(origins.filter(origin=>!!locate(store.presentationWorld,origin)));refresh();},add:after=>requestNode(source=>store.change(world=>{addConnectedSource(world,origin,source,after);}))});documents.set(id,document);if(document){if(!restore)restoreCollateralExpansion();viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);if(opening.linkedFocus)document.revealLinked(opening.linkedFocus);}},actionId);
   }).catch(error => {viewHistory.failed(restore,error);feedback(error instanceof Error ? error.message : String(error));}).finally(() => openingDocuments.delete(id));
 }
 

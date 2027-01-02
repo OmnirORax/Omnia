@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableWindowBounds,centeredWindowBounds,createWindowExpansion,activateWindowExpansion} from '../src/ui/windowExpansion.ts';
+import {availableWindowBounds,centeredWindowBounds,createWindowExpansion,activateWindowExpansion,restoreCollateralExpansion} from '../src/ui/windowExpansion.ts';
 const box=(left,top,width,height)=>({left,top,width,height});
 const view=box(8,0,984,700);
 test('finds the largest available area and centers the normal-size window within it',()=>{
@@ -18,16 +18,17 @@ test('uses all free space in two dimensions without crossing any obstructing win
 test('document expansion is repeatable and records each geometry change through its owner',()=>{
  const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
  let current=box(350,0,246,700),records=[];
- const root={style:{cssText:'initial'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
- const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ const root={style:{cssText:'initial'},isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect:()=>current};
+ const neighbor={isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
  try{
   const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));});
   toggle();assert.deepEqual(current,box(308,0,684,700));
+  toggle();assert.equal(root.style.width,'984px');
   toggle();assert.deepEqual(current,box(486,0,328,700));
   toggle();assert.deepEqual(current,box(308,0,684,700));
   assert.equal(records.length,3);
- }finally{Object.assign(globalThis,previous);}
+ }finally{restoreCollateralExpansion();Object.assign(globalThis,previous);}
 });
 
 test('a fresh toggle closure detects an expanded window and recenters it from CSS geometry after reload',()=>{
@@ -38,8 +39,8 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
   set(target,key,value){if(key==='cssText'){for(const name of Object.keys(props))delete props[name];Object.assign(props,JSON.parse(value));return true;}props[key]=String(value);return true;}
  });
  const normal=box(350,0,246,700),expanded=box(308,0,684,700);
- const root={style,isConnected:true,contains:()=>false,getBoundingClientRect(){return props.width?box(parseFloat(props.left),parseFloat(props.top),parseFloat(props.width),parseFloat(props.height)):normal;}};
- const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ const root={style,isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect(){return props.width?box(parseFloat(props.left),parseFloat(props.top),parseFloat(props.width),parseFloat(props.height)):normal;}};
+ const neighbor={isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  let current=expanded,records=[];
  Object.assign(globalThis,{
   document:{querySelectorAll:()=>[root,neighbor]},
@@ -50,6 +51,7 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
   const toggle=createWindowExpansion(root,()=>view,before=>{
    records.push(before);current=box(...['left','top','width','height'].map(key=>parseFloat(root.style[key])));
   });
+  toggle();assert.equal(root.style.width,'984px');
   toggle();
   assert.deepEqual(current,box(486,0,328,700));
   assert.equal(root.style.maxWidth,'calc(100vw - 16px)');
@@ -57,7 +59,7 @@ test('a fresh toggle closure detects an expanded window and recenters it from CS
   toggle();
   assert.deepEqual(current,expanded);
   assert.equal(records.length,2);
- }finally{Object.assign(globalThis,previous);}
+ }finally{restoreCollateralExpansion();Object.assign(globalThis,previous);}
 });
 
 test('F2 activation clicks the actual frame-toggle control, including inside document windows',()=>{
@@ -70,28 +72,16 @@ test('F2 activation clicks the actual frame-toggle control, including inside doc
 test('shared expansion bypasses both CSS size caps and restores them on collapse',()=>{
  const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
  let current=box(350,0,246,700),records=[];
- const root={style:{cssText:'initial',maxWidth:'calc(100vw - 16px)',maxHeight:'calc(100dvh - 16px)'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
- const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ const root={style:{cssText:'initial',maxWidth:'calc(100vw - 16px)',maxHeight:'calc(100dvh - 16px)'},isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect:()=>current};
+ const neighbor={isConnected:true,setAttribute(){},removeAttribute(){},contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
  Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
  try{
   const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));});
   toggle();assert.equal(root.style.maxHeight,'none');assert.equal(root.style.maxWidth,'none');assert.deepEqual(current,box(308,0,684,700));
+  toggle();assert.equal(root.style.width,'984px');
   toggle();assert.equal(root.style.maxHeight,'calc(100dvh - 16px)');assert.equal(root.style.maxWidth,'calc(100vw - 16px)');assert.deepEqual(current,box(486,0,328,700));
   assert.equal(records.length,2);
- }finally{Object.assign(globalThis,previous);}
-});
-
-test('horizontal arrow placement reuses expansion free-space bounds between neighboring windows',async()=>{
- const {horizontalWindowEdge}=await import('../src/ui/windowExpansion.ts');
- const current=box(350,170,246,280),view=box(8,0,984,700),neighbors=[box(8,0,300,700),box(850,0,142,700)];
- assert.deepEqual(horizontalWindowEdge(view,current,'left',neighbors),box(308,170,246,280));
- assert.deepEqual(horizontalWindowEdge(view,current,'right',neighbors),box(604,170,246,280));
-});
-test('horizontal arrow placement falls back to viewport edges when no neighboring windows exist',async()=>{
- const {horizontalWindowEdge}=await import('../src/ui/windowExpansion.ts');
- const current=box(240,170,360,280),view=box(40,20,900,640);
- assert.deepEqual(horizontalWindowEdge(view,current,'left'),box(40,170,360,280));
- assert.deepEqual(horizontalWindowEdge(view,current,'right'),box(580,170,360,280));
+ }finally{restoreCollateralExpansion();Object.assign(globalThis,previous);}
 });
 
 test('newcomers reserve space even when existing panels fill the viewport',async()=>{

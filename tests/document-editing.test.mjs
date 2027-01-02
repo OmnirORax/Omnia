@@ -1,3 +1,8 @@
+import {EditorView} from '@codemirror/view';
+import {documentUnderline} from '../src/text/underline.ts';
+import {rememberCorrectionTarget,correctLastSelection,documentAutocorrect,setAutocorrect,readAutocorrect} from '../src/text/autocorrect.ts';
+import {markdownHTML} from '../src/text/markdown.ts';
+import {syntaxTree} from '@codemirror/language';
 import {documentBrackets} from '../src/text/brackets.ts';
 import {insertBracket,deleteBracketPair} from '@codemirror/autocomplete';
 import { test } from 'node:test';
@@ -12,7 +17,7 @@ import { wrap, heading, list, moveLines, deleteLines, deleteParagraph, capitaliz
 const glyph={glyph:'{"born":1,"at":[0,0,0]}',word:'shape'};
 function editor(content, ranges=[[0,0]]) {
  const source=toSource({version:1,content});
- let state=EditorState.create({doc:source.text,selection:EditorSelection.create(ranges.map(([a,h])=>EditorSelection.range(a,h))),extensions:[EditorState.allowMultipleSelections.of(true),glyphField.init(()=>source.glyphs),glyphHistory,history(),documentBrackets,markdown({extensions:[Strikethrough,TaskList]})]});
+ let state=EditorState.create({doc:source.text,selection:EditorSelection.create(ranges.map(([a,h])=>EditorSelection.range(a,h))),extensions:[EditorState.allowMultipleSelections.of(true),glyphField.init(()=>source.glyphs),glyphHistory,history(),documentBrackets,documentAutocorrect,markdown({extensions:[Strikethrough,TaskList,documentUnderline]})]});
  return {get state(){return state},dispatch(tr){state=tr.state},run(command){return command(this)},select(ranges){state=state.update({selection:EditorSelection.create(ranges.map(([a,h])=>EditorSelection.range(a,h)))}).state},text(){return fromSource(sliceSource(state))}};
 }
 test('existing mixed documents and literal object-replacement characters round-trip unchanged',()=>{
@@ -246,4 +251,104 @@ test('delimiter wrapping works at multiple selections without changing unselecte
  const e=editor(['one and two'],[[0,3],[8,11]]);e.dispatch(insertBracket(e.state,'*'));assert.equal(e.state.doc.toString(),'*one* and *two*');assert.deepEqual(e.state.selection.ranges.map(r=>e.state.sliceDoc(r.from,r.to)),['one','two']);
  e.dispatch(insertBracket(e.state,'*'));assert.equal(e.state.doc.toString(),'**one** and **two**');
  for(const marker of ['*','_','~','"',"'",'`','$','{','<']){const caret=editor(['word'],[[2,2]]);assert.equal(insertBracket(caret.state,marker),null);}
+});
+
+test('underline toggles on a phrase, preserves glyphs and nests with bold',()=>{
+ const e=editor(['**one** ',glyph],[[9,0]]),toggle=wrap('<u>','</u>');
+ e.run(toggle);
+ assert.equal(e.state.doc.toString(),'<u>**one** \ufffc</u>');
+ assert.match(syntaxTree(e.state).toString(),/Underline\(UnderlineMark,StrongEmphasis/);
+ assert.match(markdownHTML(e.text(),()=>''),/<u .*class="document-underline"><strong /);
+ e.run(toggle);assert.deepEqual(e.text().content,['**one** ',glyph]);
+ e.run(undo);e.select([[5,5]]);e.run(toggle);
+ assert.deepEqual(e.text().content,['**one** ',glyph]);
+ assert.doesNotMatch(syntaxTree(editor(['`<u>code</u>`']).state).toString(),/Underline/);
+});
+test('autocorrect is opt-in, case aware, undoable and confined to typed prose',()=>{
+ const values=new Map(),storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}});
+ function type(text,userEvent='input.type',at=text.length){
+  const e=editor([text],[[at,at]]);
+  e.dispatch(e.state.update({changes:{from:at,insert:' '},selection:{anchor:at+1},userEvent}));
+  return e;
+ }
+ try{
+  assert.equal(readAutocorrect(),false);
+  assert.equal(type('teh').state.doc.toString(),'teh ');
+  setAutocorrect(true);assert.equal(readAutocorrect(),true);
+  const e=type('Didnt');assert.equal(e.state.doc.toString(),"Didn't ");
+  assert.equal(e.state.selection.main.head,7);
+  e.run(undo);assert.equal(e.state.doc.toString(),'Didnt');
+  for(const event of ['input.paste','input.type.compose','input'])assert.equal(type('teh',event).state.doc.toString(),'teh ');
+  for(const text of ['https://teh','TEH','a_teh','```js\nteh'])assert.equal(type(text).state.doc.toString(),text+' ');
+  assert.equal(type('`teh`','input.type',4).state.doc.toString(),'`teh `');
+ }finally{
+  setAutocorrect(false);
+  if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage;
+ }
+});
+test('bold excludes surrounding whitespace from its markers in either direction',()=>{
+ for(const range of [[0,5],[5,0]]){
+  const e=editor([' one two'],[range]);
+  e.run(wrap('**'));assert.equal(e.state.doc.toString(),' **one** two');
+  assert.match(syntaxTree(e.state).toString(),/StrongEmphasis/);
+  e.run(wrap('**'));assert.equal(e.state.doc.toString(),' one two');
+ }
+});
+
+function focusForCorrection(e){
+ Object.assign(e,{dom:{isConnected:true,getClientRects:()=>[{}]},contentDOM:{isContentEditable:true},focus(){}});
+ rememberCorrectionTarget(e);
+ return e;
+}
+test('selection correction works with typing correction off and preserves markup and glyphs in one undo',async()=>{
+ const content=['**Teh** didnt ',glyph,' adn `teh` [teh](https://teh.com)\n\n```\nteh\n```'];
+ const e=focusForCorrection(editor(content));
+ e.select([[e.state.doc.length,0]]);
+ assert.equal(await correctLastSelection(),'Corrected 3 words.');
+ assert.deepEqual(e.text().content,['**The** didn\'t ',glyph,' and `teh` [teh](https://teh.com)\n\n```\nteh\n```']);
+ assert.equal(e.state.selection.main.anchor,e.state.doc.length);
+ assert.equal(e.state.selection.main.head,0);
+ assert.equal(await correctLastSelection(),'No corrections found.');
+ e.run(undo);assert.deepEqual(e.text().content,content);
+});
+test('only whole words in the last focused editable selection are corrected',async()=>{
+ const first=focusForCorrection(editor(['teh'],[[0,3]]));
+ const e=focusForCorrection(editor(['ateh teh adn teh'],[[1,4],[5,8],[13,16]]));
+ await correctLastSelection();
+ assert.equal(first.state.doc.toString(),'teh');
+ assert.equal(e.state.doc.toString(),'ateh the adn the');
+ e.select([[9,9]]);assert.match(await correctLastSelection(),/Select text/);
+ e.select([[9,12]]);e.contentDOM.isContentEditable=false;
+ assert.match(await correctLastSelection(),/read-only/);
+ e.dom.isConnected=false;assert.match(await correctLastSelection(),/Select text/);
+ assert.equal(e.state.doc.toString(),'ateh the adn the');
+});
+
+test('offline correction handles missing letters, swapped keys and regional spelling in both paths',async()=>{
+ const source='tsting autocorrec wurking atocorrect worjing freind color colour toggled Omnium `speling`';
+ const e=focusForCorrection(editor([source],[[0,source.length]]));
+ assert.equal(await correctLastSelection(),'Corrected 6 words.');
+ assert.equal(e.state.doc.toString(),'testing autocorrect working autocorrect working friend color colour toggled Omnium `speling`');
+ e.run(undo);assert.equal(e.state.doc.toString(),source);
+ setAutocorrect(true);
+ try{
+  for(const [word,gold] of [['speling','spelling'],['crteinaly','certainly']]){
+   const typed=focusForCorrection(editor([word],[[word.length,word.length]]));
+   const dispatch=typed.dispatch;
+   typed.dispatch=spec=>{
+    const tr=spec.startState?spec:typed.state.update(spec);
+    dispatch(tr);
+    for(const listener of typed.state.facet(EditorView.updateListener))listener({view:typed,transactions:[tr]});
+   };
+   const type=letter=>typed.dispatch({changes:{from:typed.state.doc.length,insert:letter},userEvent:'input.type'});
+   type(' ');type('a');
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(typed.state.doc.toString(),gold+' a');
+   typed.run(undo);assert.equal(typed.state.doc.toString(),word+' a');
+   typed.select([[0,typed.state.doc.length]]);
+   assert.equal(await correctLastSelection(),'Corrected 1 word.');
+   assert.equal(typed.state.doc.toString(),gold+' a');
+  }
+ }finally{setAutocorrect(false);}
 });

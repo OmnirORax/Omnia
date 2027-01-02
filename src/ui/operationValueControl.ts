@@ -75,7 +75,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const stop=registerValueDrag(button,{preferenceLabel:options.label,preferenceId:options.preferenceId,refreshDisplay:()=>{
   if(button.disabled||session?.panel)return;
   display(session?.number.current??options.read(),session?.sliding);
- },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
+ },head:projection?{step:increment,input:n=>session?.number.type(String(n),true)??false}:undefined,read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{if(!options.deferTextPreview)session?.number.type(text);button.value=text;},accept:text=>{const active=session;if(!active||!active.number.type(text,true))return false;active.expression=/[+*/()-]/.test(text.slice(1))?text:undefined;return true;}},

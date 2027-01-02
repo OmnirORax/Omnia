@@ -1,10 +1,11 @@
+import {execFileSync} from 'node:child_process';
 import {createDraftBinding} from '../scripts/classified-draft.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {watchPull,bootPlugin,pullCommit,pullPosition,launcherPlugin,requestedPull,resolvePullHead,MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -119,7 +120,7 @@ test('neutral switch page uses the existing workspace lock and waits for a new s
  assert.match(html,/ifAvailable:true/);
  assert.match(html,/next.instance!==c.instance/);
  assert.match(html,/next.revision!==c.revision/);
- assert.match(html,/location.replace\("\/"\)/);
+ assert.match(html,/location.replace\(url.href\)/);
  assert.throws(()=>switchPage('invalid','old','token'),/full Git commit SHA/);
 });
 
@@ -256,4 +257,287 @@ test('clock placement stays on the browser origin across workspace groups',async
  await open(C);assert.equal(storage.getItem(key),'{"x":120,"y":80}');
  storage.setItem(key,'{"x":300,"y":200}');await open(A);
  assert.equal(storage.getItem(key),'{"x":300,"y":200}');assert.equal(storageSnapshot(storage)[key],undefined);
+});
+
+test('follow URLs preserve flags and hashes, and an explicit revision pins the tab',()=>{
+ const url=path=>new URL(path,'http://127.0.0.1:5174');
+ assert.equal(requestedPull(url('/?pr=143')),'143');
+ assert.equal(revisionAddress(url('/?pr=42&sha=aaaaaaa&commit=latest'),B,'20/20'),'/?pr=42&sha=bbbbbbb&commit=20/20');
+ assert.equal(revisionAddress(url('/?fromPR=42&rev=aaaaaaa'),A,'3/20'),'/?fromPR=42&rev=aaaaaaa&commit=3/20');
+ assert.equal(requestedPull(url('/index.html?pr=8')),'8');
+ assert.equal(requestedPull(url('/src/main.ts?pr=143')),null);
+ assert.equal(requestedPull(url('/?pr=143&rev=aaaaaaa')),null);
+ for(const value of ['','0','-1','1&pr=2','refs/heads/main','123abc'])assert.throws(()=>requestedPull(url('/?pr='+value)),/positive PR/);
+ assert.equal(revisionAddress(url('/?pr=143&worldac=exact&__omnium_loaded=once#x'),A),'/?pr=143&worldac=exact&sha=aaaaaaa&commit=latest#x');
+ assert.equal(revisionAddress(url('/?pr=144&sha=aaaaaaa'),B),'/?pr=144&sha=bbbbbbb&commit=latest');
+ assert.equal(revisionAddress(url('/?pr=143&sha=aaaaaaa&rev=bbbbbbb#x'),B),'/?rev=bbbbbbb#x');
+});
+
+test('PR refresh follows a moving origin head, fetches only missing objects and leaves checkout untouched',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'omnium-pr-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const origin=join(dir,'origin'),local=join(dir,'local');
+ const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
+ git(dir,'init','-q','-b','preview',origin);
+ git(dir,'init','-q',local);
+ git(local,'remote','add','origin',origin);
+ const commit=message=>{
+  git(origin,'-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-qm',message);
+  git(origin,'update-ref','refs/pull/42/head','HEAD');
+  return git(origin,'rev-parse','HEAD');
+ };
+ const base=commit('base');
+ const first=commit('first');
+ assert.equal(await resolvePullHead(local,'42'),first);
+ const second=commit('second');
+ // Remote metadata names a newer head than the local preview has fetched.
+ git(local,'remote','set-url','origin','https://github.com/example/project.git');
+ const newer=async()=>{
+  git(local,'remote','set-url','origin',origin);
+  return {ok:true,json:async()=>({commits:2,base:{sha:base},head:{sha:second}})};
+ };
+ assert.throws(()=>execFileSync('git',['cat-file','-e',second],{cwd:local,stdio:'ignore'}));
+ assert.equal(await pullPosition(local,'42',first,newer),'1/2');
+ git(local,'remote','set-url','origin',origin);
+ assert.notEqual(first,second);
+ assert.equal(await resolvePullHead(local,'42'),second);
+ git(local,'remote','set-url','origin','https://github.com/example/project.git');
+ const metadata=async()=>({ok:true,json:async()=>({commits:2,base:{sha:base},head:{sha:second}})});
+ assert.equal(await pullPosition(local,'42',first,metadata),'1/2');
+ assert.equal(await pullPosition(local,'42',second,metadata),'2/2');
+ assert.equal(await pullPosition(local,'42',base,metadata),null);
+ assert.equal(await pullCommit(local,'42',1,metadata,async()=>second),first);
+ assert.equal(await pullCommit(local,'42',2,metadata,async()=>second),second);
+ await assert.rejects(pullCommit(local,'42',3,metadata),/1 to 2/);
+ await assert.rejects(pullCommit(local,'42',1,metadata,async()=>first),/changed/);
+ git(local,'remote','set-url','origin',origin);
+ assert.equal(git(local,'status','--porcelain'),'');
+ assert.equal(git(local,'branch','--list'),'');
+ // Simulate a PR merge ref with an unavailable GitHub API.
+ const merge=git(origin,'-c','user.name=Test','-c','user.email=test@example.com','commit-tree','HEAD^{tree}','-p',base,'-p',second,'-m','test merge');
+ git(origin,'update-ref','refs/pull/42/merge',merge);
+ assert.equal(await pullPosition(local,'42',second),'2/2');
+ assert.equal(await pullCommit(local,'42',1),first);
+ git(origin,'update-ref','refs/pull/42/head',first);
+ await assert.rejects(resolvePullHead(local,'42'),/branch tip/);
+ await assert.rejects(resolvePullHead(local,'43'),/not found/);
+});
+
+test('launcher checks PR only for trusted entry navigation and returns through the existing switch page',async()=>{
+ let middleware,calls=0,head=A;
+ const plugin=launcherPlugin({},A,{},{
+  revision:A,root:'.',onSwitch(){},resolvePull:async (_,pr)=>{calls++;assert.equal(pr,'42');return head;}
+ });
+ plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function request(url,site='none'){
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
+  await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':site}},res,()=>{res.next=true;});
+  return res;
+ }
+ assert.equal((await request('/?pr=42','cross-site')).statusCode,403);
+ assert.equal((await request('/?pr=abc')).statusCode,409);
+ assert.equal((await request('/src/main.ts?pr=42')).next,true);
+ const pin=await request('/?pr=42&sha=BBBBBBB&worldac=exact');
+ assert.equal(pin.statusCode,303);
+ assert.equal(pin.headers.Location,'/?worldac=exact&fromPR=42&rev=bbbbbbb');
+ assert.equal((await request('/?pr=42&sha='+C)).headers.Location,'/?fromPR=42&rev='+C);
+ assert.equal((await request('/?pr=42&sha=HEAD')).statusCode,409);
+ assert.equal(calls,0);
+ assert.equal((await request('/?pr=42&sha=aaaaaaa')).next,true);
+ head=B;
+ const changed=await request('/?pr=42&sha=aaaaaaa');
+ assert.ok(changed.body.includes(B));
+ assert.match(changed.body,/omnium-historical-workspace/);
+ assert.equal(calls,2);
+ // Simulate a new launcher process serving B after a slow compatibility check.
+ const restart=revision=>launcherPlugin({},revision,{},{
+  revision,root:'.',onSwitch(){},resolvePull:async()=>{calls++;return head;}
+ }).configureServer({middlewares:{use(fn){middleware=fn;}}});
+ restart(B);
+ const {instance}=JSON.parse((await request('/__omnium_workspace__/ready')).body);
+ head=C;
+ const followup=await request('/?pr=42&__omnium_loaded='+instance);
+ assert.ok(followup.body.includes(C));
+ assert.equal(calls,3);
+ restart(C);
+ assert.equal((await request('/?pr=42')).next,true);
+ assert.equal(calls,4);
+ assert.equal((await request('/?pr=42')).next,true);
+ assert.equal(calls,5);
+ // Edit just the PR number with the previously displayed SHA still in place.
+ const alternate=launcherPlugin({},C,{},{
+  revision:C,root:'.',onSwitch(){},resolvePull:async (_,pr)=>{assert.equal(pr,'77');return B;}
+ });
+ alternate.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ const switched=await request('/?pr=77&sha=ccccccc');
+ assert.ok(switched.body.includes(B));
+ assert.ok(switched.body.includes('url.searchParams.delete("sha")'));
+});
+
+test('editing the last URL field pins an ordinal even with a stale total, and latest resumes following',async()=>{
+ let middleware,lookups=0;
+ const plugin=launcherPlugin({},A,{},{
+  revision:A,root:'.',onSwitch(){},resolvePull:async()=>A,lookupPosition:async()=>'365/365',
+  lookupCommit:async(_,pr,index)=>{lookups++;assert.equal(pr,'42');assert.equal(index,150);return B;}
+ });
+ plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function request(url){
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
+  await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':'same-origin'}},res,()=>{res.next=true;});
+  return res;
+ }
+ assert.equal((await request('/?pr=42')).next,true);
+ const counter=await request('/__omnium_workspace__/position?pr=42');
+ assert.equal(JSON.parse(counter.body).position,'365/365');
+ assert.equal(revisionAddress('http://127.0.0.1:5174/?pr=42',A,'365/365'),'/?pr=42&sha=aaaaaaa&commit=365/365');
+ assert.equal((await request('/?pr=42&sha=aaaaaaa&commit=365/365')).next,true);
+ assert.equal((await request('/?pr=43&sha=aaaaaaa&commit=365/365')).next,true);
+ assert.equal(lookups,0);
+ for(const prefix of ['pr=42&sha=aaaaaaa','fromPR=42&rev=aaaaaaa']){
+  assert.equal((await request('/?'+prefix+'&commit=150/360')).headers.Location,'/?fromPR=42&rev='+B);
+  assert.equal((await request('/?'+prefix+'&commit=invalid')).statusCode,409);
+ }
+ assert.equal(lookups,2);
+ assert.equal((await request('/?fromPR=42&rev=aaaaaaa&commit=latest')).headers.Location,'/?pr=42');
+});
+
+test('legacy parent archives retain workspace data without importing browser settings or rewriting the source',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'omnium-legacy-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const archive=diskArchives(dir),storage=browser(),r=registry(),file=join(dir,A+'.json');
+ const clock='omnium.ui.clock-position',auth='omnia.backend.auth.example';
+ const original=JSON.stringify({world:'saved',[clock]:'old',[auth]:'old-session'});
+ writeFileSync(file,original);
+ storage.setItem(clock,'live');storage.setItem(auth,'live-session');
+ await activateGroup(storage,C,request=>prepareTransition(r,C,request,archive));
+ assert.equal(storage.getItem('world'),'saved');
+ assert.equal(storage.getItem(clock),'live');assert.equal(storage.getItem(auth),'live-session');
+ assert.deepEqual(archive.read(C),{world:'saved'});
+ assert.equal(readFileSync(file,'utf8'),original);
+ writeFileSync(file,JSON.stringify({world:null,[clock]:'old'}));
+ assert.throws(()=>archive.read(A),/Archive aaaaaaa: Invalid workspace storage entry/);
+ writeFileSync(file,JSON.stringify({[MARKER]:'reserved'}));
+ assert.throws(()=>archive.read(A),/reserved browser key/);
+});
+
+test('Vite scans neither the real entry nor the generated boot URL before the final HTML pass',async()=>{
+ const plugin=launcherPlugin({},A,{},{revision:A,root:'.'});
+ const html='<html><head></head><body><script type="module" src="/src/main.ts"></script></body></html>';
+ const interim=plugin.transformIndexHtml.handler(html,{path:'/'});
+ assert.doesNotMatch(interim,/main\.ts|boot\.mjs/);
+ assert.equal(bootPlugin.transformIndexHtml.handler(interim),replaceEntry(html,A));
+ let middleware;
+ plugin.configureServer({middlewares:{use(fn){middleware=fn;}}});
+ let source;
+ await middleware({url:'/__omnium_workspace__/boot.mjs',method:'GET',headers:{}},{setHeader(){},end(text){source=text;}},()=>assert.fail());
+ assert.match(source,/await activateGroup/);
+ assert.match(source,/await import\('\/src\/main.ts'\)/);
+});
+
+test('PR refresh recovers stale pull refs using only the verified origin branch or a converged Git lookup',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'omnium-moving-pr-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ execFileSync('git',['init','-q',dir]);
+ execFileSync('git',['remote','add','origin','https://github.com/example/project.git'],{cwd:dir});
+ let reads=0,converge=false;
+ const run=async(_,args)=>{
+  if(args[0]==='cat-file'){assert.equal(args[2],B+'^{commit}');return;}
+  assert.equal(args[0],'ls-remote');reads++;
+  return {stdout:(converge&&reads>1?B:A)+'\trefs/pull/42/head\n'+C+'\trefs/heads/other\n'+B+'\trefs/heads/feat/ui\n'};
+ };
+ const metadata=repo=>async()=>({ok:true,json:async()=>({state:'open',number:42,head:{ref:'feat/ui',repo:{full_name:repo}}})});
+ assert.equal(await resolvePullHead(dir,'42',run,metadata('example/project')),B);
+ await assert.rejects(resolvePullHead(dir,'42',run,metadata('fork/project')),/verified branch tip/);
+ converge=true;reads=0;
+ assert.equal(await resolvePullHead(dir,'42',run,async()=>{throw Error('offline');}),B);
+});
+
+test('F5 on an older displayed SHA follows the PR; a typed edit pins it',async()=>{
+ let middleware;
+ launcherPlugin({},B,{},{revision:B,root:'.',onSwitch(){},resolvePull:async()=>B})
+  .configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function request(url){
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(body){this.body=body;}};
+  await middleware({url,method:'GET',headers:{host:'127.0.0.1:5174','sec-fetch-site':'same-origin'}},res,()=>{res.next=true;});
+  return res;
+ }
+ const path='/?pr=143&sha=aaaaaaa&commit=375/375&flag=test';
+ const response=await request(path);
+ const script=response.body.match(/<script>([\s\S]+)<\/script>/)[1];
+ function destination(type){
+  let dest;
+  const location={href:'http://127.0.0.1:5174'+path,replace:href=>{dest=new URL(href);}};
+  new Function('location','performance',script)(location,{getEntriesByType:()=>[{type}]});
+  return dest.pathname+dest.search;
+ }
+ assert.equal(destination('reload'),'/?pr=143&flag=test');
+ assert.equal((await request(destination('reload'))).next,true);
+ assert.equal((await request(destination('navigate'))).headers.Location,'/?flag=test&fromPR=143&rev=aaaaaaa');
+});
+
+test('auto follow is opt-in, defers during edits, retries offline and requires confirmation for a changed tip',async()=>{
+ let tick,requests=0,redirect,head=A,accepted=false,prompts=0;
+ const listeners={};
+ const tab={
+  location:{href:'http://127.0.0.1:5174/?pr=42',replace(url){redirect=url;}},
+  document:{},addEventListener(key,fn){listeners[key]=fn;},removeEventListener(key){delete listeners[key];},
+  confirm(){prompts++;return accepted;},
+  setTimeout(fn,ms){assert.equal(ms,30000);tick=fn;},clearTimeout(){tick=null;},
+  async fetch(url){
+   requests++;
+   assert.equal(url,'/test/head?pr=42');
+   if(requests===1)throw Error('offline');
+   return {ok:true,json:async()=>({revision:A,head})};
+  }
+ };
+ watchPull('/test/',A,tab);
+ tab.location.href='http://127.0.0.1:5174/?fromPR=42&rev=aaaaaaa&auto=1';
+ watchPull('/test/',A,tab);
+ assert.equal(tick,undefined);
+ tab.location.href='http://127.0.0.1:5174/?pr=42&auto=1&worldac=exact&sha=aaaaaaa&commit=4/4#doc';
+ watchPull('/test/',A,tab);
+ tab.document.hidden=true;
+ await tick();
+ tab.document.hidden=false;
+ tab.document.activeElement={isContentEditable:true};
+ await tick();
+ assert.equal(requests,0);
+ tab.document.activeElement=null;
+ await tick();
+ await tick();
+ assert.equal(requests,2);
+ assert.equal(redirect,undefined);
+ assert.equal(prompts,0);
+ head=B;
+ const original=tab.location.href;
+ await tick();
+ assert.equal(prompts,1);
+ assert.equal(redirect,undefined);
+ assert.equal(tab.location.href,original);
+ assert.equal(tick,null);
+ assert.deepEqual(listeners,{});
+ // A manual reload boots a fresh watcher with the same URL.
+ accepted=true;
+ watchPull('/test/',A,tab);
+ await tick();
+ assert.equal(prompts,2);
+ assert.equal(redirect,'http://127.0.0.1:5174/?pr=42&auto=1&worldac=exact#doc');
+ listeners.pagehide();
+ assert.equal(tick,null);
+});
+
+test('head probe verifies same origin and reports a change without switching the workspace',async()=>{
+ let middleware,calls=0;
+ launcherPlugin({},A,{},{revision:A,root:'.',resolvePull:async (_,pr)=>{
+  calls++;assert.equal(pr,'42');return B;
+ },onSwitch:()=>assert.fail()}).configureServer({middlewares:{use(fn){middleware=fn;}}});
+ async function probe(site){
+  const res={setHeader(){},end(data){this.data=JSON.parse(data);}};
+  await middleware({method:'GET',url:'/__omnium_workspace__/head?pr=42',headers:{host:'127.0.0.1:5174','sec-fetch-site':site}},res,()=>assert.fail());
+  return res;
+ }
+ assert.equal((await probe('cross-site')).statusCode,403);
+ assert.equal(calls,0);
+ assert.deepEqual((await probe('same-origin')).data,{revision:A,head:B});
+ assert.equal(calls,1);
 });

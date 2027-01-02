@@ -10,6 +10,7 @@ One persistent GitHub parent per system. Open a parent to browse its chronologic
 | auto-colorer | [#132](https://github.com/OmnirORax/Omnia/issues/132) |
 | chatgpt-integration | [#136](https://github.com/OmnirORax/Omnia/issues/136) |
 | development-workflow | [#131](https://github.com/OmnirORax/Omnia/issues/131) |
+| document-editing | [#146](https://github.com/OmnirORax/Omnia/issues/146) |
 | scene-refraction | [#130](https://github.com/OmnirORax/Omnia/issues/130) |
 | sliders | [#127](https://github.com/OmnirORax/Omnia/issues/127) |
 | ui-navigation | [#133](https://github.com/OmnirORax/Omnia/issues/133) |

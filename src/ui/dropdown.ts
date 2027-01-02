@@ -33,9 +33,9 @@ const setText = (element: HTMLElement, value: string) => {
   if (element.textContent !== value) element.textContent = value;
 };
 
-export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
+export function bindDropdown(root: HTMLElement, select: HTMLSelectElement, externalTrigger?:HTMLButtonElement,options?:{preferAbove?:boolean;embedded?:boolean;onReselect?:()=>void;onClose?:()=>void;requestOpen?:(open:()=>void)=>void;renderGroup?:(group:HTMLOptGroupElement)=>HTMLElement|undefined}) {
   const id = `omnium-dropdown-${++nextMenu}`;
-  const trigger = document.createElement('button');
+  const trigger = externalTrigger ?? document.createElement('button');
   const value = document.createElement('span'), arrow = document.createElement('span');
   root.classList.add('omnium-dropdown');
   root.dataset.inputOwner = '';
@@ -43,16 +43,14 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
   root.dataset.uiNativeTag = 'select';
   select.hidden = true;
   trigger.type = 'button';
-  trigger.className = 'omnium-dropdown-trigger';
-  trigger.setAttribute('role', 'combobox');
+  if(!externalTrigger){trigger.className = 'omnium-dropdown-trigger';trigger.setAttribute('role', 'combobox');}
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
   value.className = 'omnium-dropdown-value';
   arrow.className = 'omnium-dropdown-arrow';
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '▾';
-  trigger.append(value, arrow);
-  root.prepend(trigger);
+  if(!externalTrigger){trigger.append(value, arrow);root.prepend(trigger);}
 
   let menu: HTMLSpanElement | undefined;
   let rows: Row[] = [];
@@ -86,8 +84,8 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     const option = select.selectedOptions[0];
     setText(value, option?.label ?? '');
     value.title = option?.label ?? '';
-    if (trigger.disabled !== select.disabled) trigger.disabled = select.disabled;
-    for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby', 'title'] as const) {
+    if (!externalTrigger&&trigger.disabled !== select.disabled) trigger.disabled = select.disabled;
+    if(!externalTrigger)for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby', 'title'] as const) {
       const current = select.getAttribute(name);
       if (current === trigger.getAttribute(name)) continue;
       if (current === null) trigger.removeAttribute(name);
@@ -104,7 +102,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
   function choose(option: HTMLOptionElement) {
     if (select.matches(':disabled') || !available(option) || option.closest('select') !== select) return;
     close();
-    if (option.selected) return;
+    if (option.selected) { options?.onReselect?.(); return; }
     select.selectedIndex = option.index;
     select.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     select.dispatchEvent(new Event('change', {bubbles: true}));
@@ -116,6 +114,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     const previous = active?.option;
     const contents = document.createDocumentFragment();
     const groups = new Map<HTMLOptGroupElement, HTMLElement>();
+    const customGroups = new Set<HTMLOptGroupElement>();
     rows = [];
     selected = undefined;
     for (const option of select.options) {
@@ -123,6 +122,11 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
       if (option.hidden || group instanceof HTMLOptGroupElement && group.hidden) continue;
       let parent: Node = contents;
       if (group instanceof HTMLOptGroupElement) {
+        if(customGroups.has(group))continue;
+        if(!groups.has(group)){
+          const custom=options?.renderGroup?.(group);
+          if(custom){customGroups.add(group);contents.append(custom);continue;}
+        }
         let section = groups.get(group);
         if (!section) {
           section = document.createElement('span');
@@ -173,7 +177,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     const size = menu.getBoundingClientRect();
     const point = popupBelowButton(bounds, size, [], gap);
     const x = Math.max(margin, Math.min(point.x - size.width / 2, innerWidth - size.width - margin));
-    const y = size.height > below && above > below ? bounds.top - size.height - gap : point.y - size.height / 2;
+    const y = (options?.preferAbove && size.height <= above || size.height > below && above > below) ? bounds.top - size.height - gap : point.y - size.height / 2;
     menu.style.left = `${x / zoom}px`;
     menu.style.top = `${Math.max(margin, y) / zoom}px`;
   }
@@ -187,7 +191,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     popup.className = 'omnium-dropdown-menu';
     popup.setAttribute('role', 'listbox');
     popup.dataset.uiPopupInterior = '';
-    popup.popover = 'auto';
+    popup.popover = options?.embedded?'manual':'auto';
     if (!trigger.id) trigger.id = `${id}-trigger`;
     popup.setAttribute('aria-labelledby', trigger.id);
     trigger.setAttribute('aria-controls', id);
@@ -206,12 +210,17 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     resize.observe(trigger);
     resize.observe(popup);
     window.addEventListener('resize', fit, {signal});
-    window.addEventListener('blur', close, {signal});
+    if(!options?.embedded)window.addEventListener('blur', close, {signal});
     window.addEventListener('scroll', event => {
       const target = event.target;
       if (target === document || target instanceof Element && target.contains(trigger)) fit();
     }, {capture: true, passive: true, signal});
-    document.addEventListener('focusin', event => { if (!root.contains(event.target as Node)) close(); }, {signal});
+    if(options?.embedded){
+      // Inline editor controls can legitimately lose focus when CodeMirror
+      // restores its selection. Dismiss only an intentional outside press.
+      document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(root)&&!event.composedPath().includes(popup))close();},{capture:true,signal});
+      document.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();close();}},{capture:true,signal});
+    }else document.addEventListener('focusin', event => { if (!root.contains(event.target as Node)) close(); }, {signal});
     popup.addEventListener('toggle', () => { if (!popup.matches(':popover-open')) close(); }, {signal});
     const rowAt = (event: Event) => {
       const element = (event.target as Element).closest<HTMLElement>('.omnium-dropdown-option');
@@ -229,6 +238,8 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     }, {signal});
   }
 
+  const requestOpen=()=>{if(options?.requestOpen)options.requestOpen(open);else open();};
+
   function close() {
     if (!menu) return;
     const popup = menu;
@@ -244,6 +255,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     trigger.removeAttribute('aria-controls');
     trigger.setAttribute('aria-expanded', 'false');
     search = '';
+    options?.onClose?.();
   }
 
   function keydown(event: KeyboardEvent) {
@@ -253,13 +265,13 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     if (event.altKey && key !== 'ArrowUp' && key !== 'ArrowDown') return;
     if (key === 'Enter' || key === ' ') {
       if (!event.repeat) {
-        if (!menu) open();
+        if (!menu) requestOpen();
         else if (active) choose(active.option);
       }
     } else if (menu && (key === 'Escape' || event.altKey && key === 'ArrowUp')) close();
     else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(key)) {
       const wasOpen = !!menu;
-      open();
+      if(!menu)requestOpen();
       const choices = rows.filter(row => available(row.option));
       const index = active ? choices.indexOf(active) : -1;
       const last = choices.length - 1;
@@ -270,16 +282,17 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
         highlight(choices[Math.max(0, Math.min(last, index + step))], true);
       }
     } else if (key.length === 1) {
+      if(!menu&&options?.requestOpen){requestOpen();event.preventDefault();event.stopPropagation();return;}
       const letter = key.toLocaleLowerCase();
       const now = performance.now();
       if (now - searchedAt > 700) search = '';
       const cycle = !search || search === letter;
       search = cycle ? letter : search + letter;
       searchedAt = now;
-      const options = Array.from(select.options);
+      const candidates = Array.from(select.options);
       const start = (active?.option.index ?? select.selectedIndex) + Number(cycle);
-      for (let offset = 0; offset < options.length; offset++) {
-        const option = options[(Math.max(0, start) + offset) % options.length];
+      for (let offset = 0; offset < candidates.length; offset++) {
+        const option = candidates[(Math.max(0, start) + offset) % candidates.length];
         if (!available(option) || !option.label.trimStart().toLocaleLowerCase().startsWith(search)) continue;
         if (menu) highlight(rows.find(row => row.option === option), true);
         else choose(option);
@@ -290,12 +303,13 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     event.stopPropagation();
   }
 
-  trigger.addEventListener('click', () => {
+  if(!externalTrigger)trigger.addEventListener('click', () => {
     trigger.focus({preventScroll: true});
     if (menu) close();
-    else open();
+    else requestOpen();
   });
-  trigger.addEventListener('keydown', keydown);
+  const handleKeydown=(event:KeyboardEvent)=>{if(!externalTrigger||menu)keydown(event);};
+  trigger.addEventListener('keydown', handleKeydown);
   select.addEventListener('change', sync);
   const observer = new MutationObserver(records => {
     if (records.every(record => record.attributeName && record.target instanceof Element &&
@@ -323,11 +337,12 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     });
   }
   sync();
-  return {sync, dispose() {
+  return {sync,open,close,trigger,dispose() {
     close();
     observer.disconnect();
     select.removeEventListener('change', sync);
     bindings.delete(select);
-    trigger.remove();
+    trigger.removeEventListener('keydown',handleKeydown);
+    if(!externalTrigger)trigger.remove();
   }};
 }

@@ -17,6 +17,12 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   else root.style.removeProperty('--omnium-native-spatial-field');
  });
  const icons=new Set<HTMLElement>();
+ // Native scrollbar pseudo-elements have no discovery entry of their own.
+ const scrollbarOwners=new Set<HTMLElement>();
+ function updateField(){
+  const needed=icons.size||scrollbarOwners.size;
+  source.update(needed?palette:undefined,false,selectedPatterns.has('icon'));
+ }
  const iconPlacement=createSpatialPlacementIndex();
  const placements=new Map<HTMLElement,readonly [number,number]>();
  const pending=new Set<HTMLElement>();
@@ -65,6 +71,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  discovery.subscribe(refresh);
 
  function refresh(changes:Iterable<PaintChange>){
+  const hadConsumers=!!(icons.size||scrollbarOwners.size);
   let touched=false;
   for(const {element,entry,geometry} of changes){
    if(element instanceof SVGSVGElement){
@@ -75,6 +82,8 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    }
    if(!(element instanceof HTMLElement))continue;
    if(geometry)glyphs.invalidateNear(element);
+   if(entry&&autoIcon()&&(element.dataset.uiPaintOwner==='document'||element.classList.contains('panel')||element.id==='tools'))scrollbarOwners.add(element);
+   else scrollbarOwners.delete(element);
    const hadIcon=icons.has(element);
    manualText.delete(element);manualSymbols.delete(element);symbolReason.delete(element);textReason.delete(element);
    const parts=enabled()?entry?.parts:undefined;
@@ -106,7 +115,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
     sizes.unobserve(element);placements.delete(element);
    }else if(icon&&geometry)pending.add(element);
   }
-  source.update(icons.size?palette:undefined,false,selectedPatterns.has('icon'));
+  if(hadConsumers!==!!(icons.size||scrollbarOwners.size))updateField();
   if(touched)glyphs.update(palette,selectedPatterns);
   if(pending.size)schedule();
  }
@@ -144,7 +153,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
     if(!enabled())glyphs.clear();
    }
    if(fieldChanged&&enabled()){
-    source.update(icons.size?palette:undefined,false,selectedPatterns.has('icon'));
+    updateField();
     glyphs.update(palette,selectedPatterns);
    }
    if(fontChanged)glyphs.invalidate();

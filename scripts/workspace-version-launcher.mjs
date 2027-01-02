@@ -1,5 +1,6 @@
 // Local historical-workspace launcher. Install once outside the checked-out tree.
-import { execFileSync, spawnSync, fork } from 'node:child_process';
+import {promisify} from 'node:util';
+import { execFile, execFileSync, spawnSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
 import { randomUUID, createHash } from 'node:crypto';
@@ -51,7 +52,8 @@ function isWorkspaceStorageKey(key){
 export function checkSnapshot(value){
  assert(value&&typeof value==='object'&&!Array.isArray(value),'Invalid workspace snapshot.');
  for(const [key,item] of Object.entries(value)){
-  assert(isWorkspaceStorageKey(key)&&typeof item==='string','Invalid workspace storage entry.');
+  assert(isWorkspaceStorageKey(key),'Invalid workspace storage entry: reserved browser key.');
+  assert(typeof item==='string','Invalid workspace storage entry: expected text, received '+(item===null?'null':typeof item)+'.');
  }
  return value;
 }
@@ -108,7 +110,18 @@ export function diskArchives(directory){
  mkdirSync(directory,{recursive:true});
  const path=group=>join(directory,id(group)+'.json');
  return {
-  read(group){const file=path(group);return existsSync(file)?checkSnapshot(JSON.parse(readFileSync(file,'utf8'))):undefined;},
+  read(group){
+   const file=path(group);
+   if(!existsSync(file))return;
+   const data=JSON.parse(readFileSync(file,'utf8'));
+   // Older saves included settings now owned by the browser origin. Never
+   // restore them, rewrite the source on read, or relax live snapshot checks.
+   if(data&&typeof data==='object'&&!Array.isArray(data)){
+    for(const key of Object.keys(data))if(key!==MARKER&&!isWorkspaceStorageKey(key))delete data[key];
+   }
+   try{return checkSnapshot(data);}
+   catch(error){throw Error('Archive '+group.slice(0,7)+': '+error.message);}
+  },
   write(group,data){atomicJSON(path(group),checkSnapshot(data));}
  };
 }
@@ -257,14 +270,196 @@ function protectSharedAssets(){
   return drop.call(this,name);
  };
 }
-export function revisionAddress(href,revision){
+const gitAsync=promisify(execFile);
+export function requestedPull(url){
+ if(!['/','/index.html'].includes(url.pathname)||!url.searchParams.has('pr')||url.searchParams.has('rev'))return null;
+ const pulls=url.searchParams.getAll('pr');
+ assert(pulls.length===1&&/^[1-9][0-9]{0,9}$/.test(pulls[0]),'Expected one positive PR number.');
+ return pulls[0];
+}
+export async function resolvePullHead(root,number,run=gitAsync,fetcher=fetch){
+ assert(typeof number==='string'&&/^[1-9][0-9]{0,9}$/.test(number),'Expected a positive PR number.');
+ const ref='refs/pull/'+number+'/head';
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ // A fork can submit code to a PR ref. Only run commits also published as
+ // branch heads on this checkout's own origin.
+ async function remoteRefs(){
+  const {stdout}=await run('git',['ls-remote','--refs','origin',ref,'refs/heads/*'],options);
+  return new Map(stdout.trim().split(/\r?\n/).map(line=>line.split('\t').reverse()));
+ }
+ let refs=await remoteRefs();
+ const matches=()=>[...refs].some(([name,tip])=>name.startsWith('refs/heads/')&&tip===refs.get(ref));
+ let sha=refs.get(ref);
+ assert(sha,'PR #'+number+' was not found on origin.');
+ if(!matches()){
+  // A push can update the branch before GitHub refreshes refs/pull/N/head.
+  // Only trust an exact origin branch named by a same-repository open PR.
+  const repo=githubRepository(git(root,'remote','get-url','origin'));
+  let branch;
+  if(repo)try{
+   const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(4000)});
+   if(response.ok){
+    const pull=await response.json();
+    if(pull.state==='open'&&pull.number===Number(number)&&pull.head.repo?.full_name?.toLowerCase()===repo.toLowerCase())
+     branch='refs/heads/'+pull.head.ref;
+   }
+  }catch{/* Retry Git even when PR metadata is unavailable. */}
+  for(const delay of [0,350,900]){
+   if(delay)await new Promise(done=>setTimeout(done,delay));
+   refs=await remoteRefs();
+   if(matches()||refs.has(branch))break;
+  }
+  sha=refs.get(branch)??(matches()?refs.get(ref):undefined);
+  assert(sha,'PR #'+number+' has no verified branch tip on origin. Refresh to retry or use a reviewed pinned revision.');
+ }
+ id(sha);
+ try{await run('git',['cat-file','-e',sha+'^{commit}'],options);}
+ catch{
+  await run('git',['fetch','--no-tags','--no-write-fetch-head','origin',sha],options);
+  await run('git',['cat-file','-e',sha+'^{commit}'],options);
+ }
+ return sha;
+}
+// GitHub's test merge records the actual base and PR head as its two
+// parents. This also works when the unauthenticated API quota is exhausted.
+export async function mergeInfo(root,number){
+ assert(/^[1-9][0-9]{0,9}$/.test(number),'Invalid PR.');
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ const ref='refs/pull/'+number+'/merge';
+ const {stdout}=await gitAsync('git',['ls-remote','--refs','origin',ref],options);
+ const merge=id(stdout.split('\t')[0]);
+ try{commit(root,merge);}catch{
+  await gitAsync('git',['fetch','--no-tags','--no-write-fetch-head','origin',ref],options);
+ }
+ const parents=git(root,'show','-s','--format=%P',merge).split(' ');
+ assert(parents.length===2,'PR merge history unavailable.');
+ const [base,head]=parents.map(id);
+ const total=Number(git(root,'rev-list','--count',base+'..'+head));
+ return {base,head,total};
+}
+async function pullInfo(root,number,fetcher){
+ assert(/^[1-9][0-9]{0,9}$/.test(number),'Invalid PR.');
+ const repo=githubRepository(git(root,'remote','get-url','origin'));
+ if(repo)try{
+  const response=await fetcher('https://api.github.com/repos/'+repo+'/pulls/'+number,{signal:AbortSignal.timeout(5000)});
+  if(response.ok){
+   const pull=await response.json(),total=pull.commits;
+   if(Number.isSafeInteger(total)&&total>0)return {total,head:id(pull.head.sha),base:id(pull.base.sha)};
+  }
+ }catch{/* Fall back to the Git remote. */}
+ return mergeInfo(root,number);
+}
+async function orderedCommits(root,{base,head,total}){
+ // Metadata can advance while a historical checkout stays pinned. Fetch
+ // missing endpoints without moving HEAD, tracking branches or FETCH_HEAD.
+ const options={cwd:root,timeout:30000,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}};
+ const missing=[];
+ for(const sha of [base,head]){
+  try{await gitAsync('git',['cat-file','-e',sha+'^{commit}'],options);}
+  catch{missing.push(sha);}
+ }
+ if(missing.length)await gitAsync('git',['fetch','--no-tags','--no-write-fetch-head','origin',...missing],options);
+ const {stdout}=await gitAsync('git',['rev-list','--reverse','--topo-order',base+'..'+head],{cwd:root,timeout:5000});
+ const commits=stdout.trim().split(/\s+/);
+ assert(commits.length===total&&commits.at(-1)===head,'Incomplete PR history. Refresh or enter a SHA.');
+ return commits;
+}
+export async function pullPosition(root,number,revision,fetcher=fetch){
+ const info=await pullInfo(root,number,fetcher);
+ if(info.head===revision)return info.total+'/'+info.total;
+ const index=(await orderedCommits(root,info)).indexOf(revision);
+ return index>=0?(index+1)+'/'+info.total:null;
+}
+export async function pullCommit(root,number,index,fetcher=fetch,resolve=resolvePullHead){
+ const info=await pullInfo(root,number,fetcher);
+ assert(Number.isSafeInteger(index)&&index>=1&&index<=info.total,'Choose a commit from 1 to '+info.total+'.');
+ assert(await resolve(root,number)===info.head,'The PR changed during lookup. Retry.');
+ return (await orderedCommits(root,info))[index-1];
+}
+export function revisionAddress(href,revision,position){
  const url=new URL(href);
- url.searchParams.delete('rev');
- url.searchParams.set('rev',revision.slice(0,7));
- return url.pathname+url.search+url.hash;
+ url.searchParams.delete('__omnium_loaded');
+ url.searchParams.delete('sha');
+ url.searchParams.delete('commit');
+ if(url.searchParams.has('rev')||!url.searchParams.has('pr')){
+  url.searchParams.delete('pr');
+  url.searchParams.delete('rev');
+  url.searchParams.set('rev',revision.slice(0,7));
+ }else{
+  position??='latest';
+  url.searchParams.set('sha',revision.slice(0,7));
+ }
+ if(position)url.searchParams.set('commit',position);
+ return url.pathname+url.search.replace(/([?&]commit=\d+)%2F(\d+)/,'$1/$2')+url.hash;
 }
 export function requestedRevision(url){
  return url.pathname===PREFIX+'switch'||url.pathname==='/'||url.pathname==='/index.html'?url.searchParams.get('rev'):null;
+}
+async function displayPosition(prefix,revision){
+ const url=new URL(location.href),pr=url.searchParams.get('pr')||url.searchParams.get('fromPR');
+ if(!pr)return;
+ const response=await fetch(prefix+'position?pr='+encodeURIComponent(pr),{cache:'no-store'});
+ if(!response.ok)return;
+ const data=await response.json();
+ const current=new URL(location.href);
+ if(data.revision===revision&&data.position&&['pr','fromPR','rev','sha'].every(key=>current.searchParams.get(key)===url.searchParams.get(key)))
+  history.replaceState(history.state,'',revisionAddress(location.href,revision,data.position));
+}
+// Serialized into boot.mjs. Only the tab holding the workspace lock watches.
+export function watchPull(prefix,revision,tab=window){
+ const selection=()=>{
+  const params=new URL(tab.location.href).searchParams;
+  return params.get('auto')==='1'&&!params.has('rev')?params.get('pr'):null;
+ };
+ const pr=selection();
+ if(!pr)return;
+ const doc=tab.document;
+ let timer,stopped=false,held=false,lastInput=0;
+ const input=event=>{
+  if(event.type==='pointerdown')held=true;
+  if(['pointerup','pointercancel','blur'].includes(event.type))held=false;
+  lastInput=Date.now();
+ };
+ const events=['pointerdown','pointerup','pointercancel','keydown','input','wheel','blur'];
+ const busy=()=>doc.hidden||held||doc.pointerLockElement||Date.now()-lastInput<5000||
+  doc.activeElement?.isContentEditable||doc.activeElement?.matches('input,textarea,select');
+ const active=()=>!stopped&&selection()===pr;
+ function schedule(){
+  if(active())timer=tab.setTimeout(check,30000);
+ }
+ async function check(){
+  if(!active())return;
+  if(!busy()){
+   try{
+    const response=await tab.fetch(prefix+'head?pr='+encodeURIComponent(pr),{cache:'no-store'});
+    if(response.ok){
+     const data=await response.json();
+     if(data.revision===revision&&data.head!==revision&&/^[a-f0-9]{40}$/.test(data.head)&&active()&&!busy()){
+      if(!tab.confirm('PR #'+pr+' has an update. Reload Omnium now?\n\nCancel pauses automatic updates in this tab until you reload manually.')){
+       stop();
+       return;
+      }
+      // Re-enter the normal verified navigation and compatibility checks.
+      const url=new URL(tab.location.href);
+      url.searchParams.delete('sha');
+      url.searchParams.delete('commit');
+      tab.location.replace(url.href);
+      return;
+     }
+    }
+   }catch{/* Offline or restarting. Keep the current workspace open. */}
+  }
+  schedule();
+ }
+ for(const type of events)tab.addEventListener(type,input,{capture:true,passive:true});
+ function stop(){
+  stopped=true;
+  tab.removeEventListener('pagehide',stop);
+  tab.clearTimeout(timer);
+  for(const type of events)tab.removeEventListener(type,input,true);
+ }
+ tab.addEventListener('pagehide',stop,{once:true});
+ schedule();
 }
 function browserModule(group,token,revision){
  // The same pure transition implementation is tested in Node and executed in
@@ -272,7 +467,7 @@ function browserModule(group,token,revision){
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
+  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),displayPosition.toString(),watchPull.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
@@ -280,15 +475,24 @@ function browserModule(group,token,revision){
   "if(!lock)throw Error('Close the other historical workspace tab and reload.');",
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');if(result.created)document.documentElement.dataset.omniumWorkspaceInherited='true';return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
-  "await import('/src/main.ts');",
   "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
+  "displayPosition("+JSON.stringify(PREFIX)+","+JSON.stringify(revision)+").catch(()=>{});",
+  "await import('/src/main.ts');",
+  "watchPull("+JSON.stringify(PREFIX)+","+JSON.stringify(revision)+");",
   "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
  ].join('\n');
 }
-export function replaceEntry(html,revision){
+const bootTag='<script type="module" src="'+PREFIX+'boot.mjs"></script>';
+const bootSlot='<!--omnium-workspace-boot-->';
+// The bootstrap is generated by middleware. Insert its URL after Vite's
+// filesystem module scan, while removing the real entry before that scan.
+export const bootPlugin={name:'omnium-workspace-boot',transformIndexHtml:{order:'post',
+ handler(html){return html.replace(bootSlot,bootTag);}
+}};
+export function replaceEntry(html,revision,tag=bootTag){
  assert(html.split(ENTRY).length===2,'Unsupported historical entry point; no application was started.');
- const entry=html.replace(ENTRY,'<script type="module" src="'+PREFIX+'boot.mjs"></script>');
+ const entry=html.replace(ENTRY,tag);
  if(revision===undefined)return entry;
  const title='Omnium · '+id(revision).slice(0,7);
  return /<title>[^<]*<\/title>/i.test(entry)?entry.replace(/<title>[^<]*<\/title>/i,`<title>${title}</title>`):entry.replace(/<\/head>/i,`<title>${title}</title></head>`);
@@ -313,26 +517,97 @@ export function switchPage(revision,instance,token){
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
  'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}location.replace("/");await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}const url=new URL(location.href);url.pathname="/";url.searchParams.delete("__omnium_loaded");url.searchParams.delete("sha");url.searchParams.delete("commit");location.replace(url.href);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
 }
-function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
+// Only the browser can distinguish F5 on an old tab from typing a new SHA.
+function routeDisplayedEdit(){
+ const url=new URL(location.href),params=url.searchParams;
+ params.delete('commit');
+ if(performance.getEntriesByType('navigation')[0]?.type==='reload')params.delete('sha');
+ location.replace(url.href);
+}
+export function launcherPlugin(registry,group,archives,{revision,root,onSwitch,resolvePull=resolvePullHead,lookupCommit=pullCommit,lookupPosition=pullPosition}){
+ let displayed;
  const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
-  transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
+  transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision,bootSlot):html;}},
   configureServer(server){
    server.middlewares.use(async(req,res,next)=>{
     res.setHeader('Content-Security-Policy',"connect-src 'self' ws://127.0.0.1:8986/omnium/audio-v1; form-action 'none'");
     const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
+    if(url.pathname===PREFIX+'head'&&req.method==='GET'){
+     if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
+     if(switching){reply(409,{});return;}
+     try{
+      const head=await resolvePull(root,url.searchParams.get('pr'));
+      reply(200,{revision,head});
+     }catch{reply(503,{});}
+     return;
+    }
+    if(url.pathname===PREFIX+'position'&&req.method==='GET'){
+     if(req.headers.host!==HOST+':'+PORT||req.headers['sec-fetch-site']!=='same-origin'){reply(403,{});return;}
+     const pr=url.searchParams.get('pr');
+     const position=await lookupPosition(root,pr,revision).catch(error=>{
+      console.warn('PR #'+pr+' commit position unavailable: '+error.message);return null;
+     });
+     if(position)displayed=position;
+     reply(200,{revision,position});return;
+    }
     const requested=requestedRevision(url);
-    if(requested!==null&&req.method==='GET'){
+    const following=['/','/index.html'].includes(url.pathname)&&url.searchParams.has('pr')&&requested===null;
+    if((requested!==null||following)&&req.method==='GET'){
      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
-      const target=resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
+      if(following&&!trusted){reply(403,{error:'Open the PR address directly in the historical workspace tab.'});return;}
+      const params=url.searchParams;
+      const pr=following?requestedPull(url):params.get('fromPR');
+      const value=params.get('commit');
+      const redirect=()=>{
+       params.delete('commit');params.delete('sha');
+       res.statusCode=303;res.setHeader('Cache-Control','no-store');
+       res.setHeader('Location',url.pathname+url.search);res.end();
+      };
+      const pin=sha=>{
+       params.set('fromPR',pr);params.delete('pr');params.set('rev',sha);
+       redirect();
+      };
+      if(following){
+       const sha=params.get('sha')?.trim().toLowerCase();
+       if(sha&&sha!==revision.slice(0,7)){
+        assert(/^[a-f0-9]{4,40}$/.test(sha),'Expected a commit SHA of 4 to 40 hexadecimal characters.');
+        if(value){
+         res.setHeader('Cache-Control','no-store');
+         res.setHeader('Content-Type','text/html; charset=utf-8');
+         res.end('<!doctype html><script>('+routeDisplayedEdit.toString()+')()</script>');
+         return;
+        }
+        return pin(sha);
+       }
+      }
+      // Ignore the counter echoed by F5 or carried across a PR edit. A
+      // changed numerator is a one-shot request, then the resolved SHA pins it.
+      if(trusted&&pr&&value&&(following||requested===revision.slice(0,7))){
+       if(value==='latest'&&!following){
+        params.delete('rev');params.delete('fromPR');params.set('pr',pr);return redirect();
+       }
+       if(value!=='latest'&&value!==displayed){
+        const match=/^(\d+)(?:\/(\d+))?$/.exec(value);
+        assert(match,'Use a commit number, x/total or latest.');
+        const unchangedHead=following&&params.has('sha')&&match[1]===match[2];
+        if(!unchangedHead)return pin(await lookupCommit(root,pr,Number(match[1])));
+       }
+      }
+      // A newer head may have landed during compatibility checks or server startup.
+      // Resolve again on the return navigation before allowing the app to boot.
+      if(following)res.setHeader('Cache-Control','no-store');
+      const target=following?await resolvePull(root,requestedPull(url)):resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
+      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
+      if(following)console.log('PR #'+requestedPull(url)+' | running '+revision+' | origin '+target+(target===revision?' | current':' | switching'));
       if(target===revision){
        if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
        return next();
@@ -340,7 +615,12 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
       if(!trusted){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
       assert(onSwitch,'Start the launcher using its launch command.');
       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(switchPage(target,instance,token));
-     }catch(error){reply(trusted?409:403,{error:trusted?error.message:'Open the switch address directly in the historical workspace tab.'});}
+     }catch(error){
+      if(following&&trusted){
+       reply(409,{error:error.code?'Could not check the PR on origin. Check Git connectivity and retry.':error.message,retry:'Refresh to retry.',current:ORIGIN+'/?rev='+revision});
+       return;
+      }
+      reply(trusted?409:403,{error:trusted?error.message:'Open the switch address directly in the historical workspace tab.'});}
      return;
     }
     if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
@@ -449,14 +729,14 @@ async function main(){
     await new Promise((ok,fail)=>process.send({type:'switch',revision:target},error=>error?fail(error):ok()));
     await server.close();process.exit(0);
    }catch(error){console.error(error);process.exit(1);}
-  }}),localDraftPlugin({historical:true,revision,binding:createDraftBinding()})]
+  }}),bootPlugin,localDraftPlugin({historical:true,revision,binding:createDraftBinding()})]
  });
  await server.listen();
  try{
   if(registry.lastRevision!==revision)atomicJSON(registryPath,{...registry,lastRevision:revision});
  }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
- console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
+ console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT or follow on refresh with '+ORIGIN+'/?pr=NUMBER');
  console.log('Shared Draft reconnects using your existing Cloudflare Access session. Scene originals and local recovery are retained.');
  process.send({type:'ready',revision});
 }

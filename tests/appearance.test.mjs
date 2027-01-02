@@ -7,7 +7,7 @@ import { childNode,copyNode,detachNode } from '../src/core/nodeOperations.ts';
 import { createStore } from '../src/core/store.ts';
 import { parseWorkspaceFile } from '../src/core/transfer.ts';
 import { visualProperties,paintColor,documentFontPixels,fontSizeScale,DOCUMENT_FONT_SIZE } from '../src/properties/visual.ts';
-import { documentBoldScale,documentBoldStroke,emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
+import { uiBoldStroke,documentBoldStroke,emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
 import { textStyle } from '../src/ui/appearance.ts';
 import {editWorkspaceAppearance} from './fixtures/workspace-appearance.mjs';
 
@@ -83,14 +83,14 @@ test('invalid paint values cannot be committed or imported',()=>{
 });
 
 test('forced boldness is an independent reusable text property',()=>{
-  assert.equal(documentBoldScale(0),1);
-  assert.equal(documentBoldScale(5),1.1);
-  assert.equal(documentBoldScale(10),1.2);
-  assert.equal(documentBoldScale(0,true),1.08);
-  assert.equal(documentBoldScale(10,true),1.2);
   assert.deepEqual(documentBoldStroke(0),{widthEm:0,opacity:0});
-  assert.deepEqual(documentBoldStroke(5),{widthEm:.0175,opacity:.25});
-  assert.deepEqual(documentBoldStroke(10),{widthEm:.035,opacity:.5});
+  assert.deepEqual(documentBoldStroke(5),{widthEm:.025,opacity:1});
+  assert.deepEqual(documentBoldStroke(10),{widthEm:.05,opacity:1});
+  assert.deepEqual(documentBoldStroke(0,true),{widthEm:0,opacity:0});
+  assert.equal(documentBoldStroke(10,true).widthEm,.08);
+  assert.deepEqual(uiBoldStroke(0),{widthEm:0,opacity:0});
+  assert.deepEqual(uiBoldStroke(5),{widthEm:.0175,opacity:.25});
+  assert.deepEqual(uiBoldStroke(10),{widthEm:.035,opacity:.5});
   assert.equal(emboldenStrokeEm(0),0);
   assert.equal(emboldenStrokeEm(5),.0517);
   assert.equal(emboldenStrokeEm(10),.09);

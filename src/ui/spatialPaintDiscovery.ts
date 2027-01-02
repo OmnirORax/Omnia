@@ -72,6 +72,18 @@ function fixedPaintOwner(element:HTMLElement,style:CSSStyleDeclaration){
  return undefined;
 }
 
+const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
+const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
+
+// Document-owned buttons suppress UI chrome, but their inline symbols still
+// belong to the same SVG renderer as the surrounding role header.
+export function visitDocumentSymbols(node:Node,visit:(svg:SVGSVGElement)=>void){
+ if(!(node instanceof Element)||spatialOutput(node)||owned(node))return;
+ if(node instanceof SVGSVGElement){visit(node);return;}
+ if(node.matches('img,video,canvas,iframe,object,embed'))return;
+ for(const child of node.children)visitDocumentSymbols(child,visit);
+}
+
 export function createSpatialPaintDiscovery(){
  const root=document.documentElement;
  const inventory=new Map<Element,PaintElement>();
@@ -82,8 +94,6 @@ export function createSpatialPaintDiscovery(){
  let unsubscribeAppearance:(()=>void)|undefined;
  let queued=false,enabled=false;
  let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
- const documentPaintOwner=(element:Element)=>element.getAttribute('data-ui-paint-owner')==='document';
-const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||element.hasAttribute('data-ui-paint-owner')&&!documentPaintOwner(element);
  const changes=new Map<Element,PaintChange>();
  type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
  const contexts=new Map<Element,Context>();
@@ -220,17 +230,7 @@ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||ele
   if(spatialOutput(branch))return;
   visit(branch);
   if(documentPaintOwner(branch)){
-   // CodeMirror owns ordinary document glyphs, but SVG symbols embedded in
-   // its content still use the shared automatic UI-symbol paint pipeline.
-   const symbols=(parent:Element)=>{
-    for(const child of parent.children){
-     if(child instanceof SVGSVGElement){tree(child,visit);continue;}
-     if(child.hasAttribute('data-ui-paint-owner')||child.hasAttribute('data-spatial-exclude')||
-       child.matches('img,video,canvas,iframe,object,embed'))continue;
-     symbols(child);
-    }
-   };
-   symbols(branch);
+   visitDocumentSymbols(branch,visit);
    return;
   }
   if(branch.hasAttribute('data-ui-paint-owner')||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
@@ -286,7 +286,16 @@ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||ele
    if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
    if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
    const owner=target.closest('[data-ui-paint-owner]');
-   if(owner&&(owner!==target||record.type!=='attributes'))continue;
+   if(owner&&(owner!==target||record.type!=='attributes')){
+    // CodeMirror mounts and recycles widgets without changing the editor root.
+    // Follow only added/removed symbols, never rediscover the document text.
+    if(documentPaintOwner(owner)&&record.type==='childList'){
+     for(const node of record.removedNodes)visitDocumentSymbols(node,svg=>removed.add(svg));
+     for(const node of record.addedNodes)visitDocumentSymbols(node,svg=>structural.add(svg));
+     if(removed.size||structural.size)schedule();
+    }
+    continue;
+   }
    if(document.head.contains(target)){invalidateStyles();continue;}
    if(target instanceof SVGElement&&target.ownerSVGElement){
     invalidateElement(outerSvg(target)!);
@@ -328,7 +337,13 @@ const owned=(element:Element)=>element.hasAttribute('data-spatial-exclude')||ele
   const related=event instanceof MouseEvent?event.relatedTarget:null;
   const crossing=event.type==='pointerover'||event.type==='pointerout';
   for(const target of [event.target,related])if(target instanceof Element){
-   if(target.closest('[data-ui-paint-owner]')||target.closest('[data-spatial-exclude]'))continue;
+   if(target.closest('[data-spatial-exclude]'))continue;
+   if(target.closest('[data-ui-paint-owner]')){
+    // A scaled press or feedback icon can temporarily require native paint.
+    if(event.type==='transitionend'&&documentPaintOwner(target))
+     visitDocumentSymbols(target,svg=>invalidateElement(svg,true));
+    continue;
+   }
    if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
     const svg=outerSvg(target);
     // Hover can change between controls even when the pointer never leaves the SVG.

@@ -16,12 +16,13 @@ import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {createDocumentColorFields} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
-import type {PixelLayout} from './imagePixelPresentation.ts';
+import {fillBoxCoverage} from './spatialGeometryBatch.ts';
+import type {PixelLayout,DocumentPaintShape} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
-import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,documentBoldStroke} from '../properties/embolden.ts';
+import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,uiBoldStroke} from '../properties/embolden.ts';
 
 import {glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,type GlyphBounds} from './glyphRasterLayout.ts';
 
@@ -40,8 +41,10 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
 
 type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-export type MaskLayout=Bounds&{runs:GlyphRun[]};
+export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;inkStroke?:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type PaintShape=DocumentPaintShape;
+type PaintVector={owner:HTMLElement;d:string;a:number;b:number;c:number;dY:number;e:number;f:number;x:number;y:number;width:number;height:number};
+export type MaskLayout=Bounds&{runs:GlyphRun[];shapes?:PaintShape[];vectors?:PaintVector[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
 function readPosition(view:EditorView,point:PixelLayout['point']):Position|undefined{
@@ -63,13 +66,16 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
  for(const run of layout.runs){
   const left=local(-run.x),top=local(-run.y),{element}=run;
   if(left+run.width<x||left>x+width||top+run.height<y||top>y+height)continue;
-  const simple=!run.wrapped&&element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
+  // MathML token bounds can include operator spacing and math layout metrics.
+  // Measure their actual text range rather than assuming an ordinary HTML run.
+  const mathToken=element.namespaceURI==='http://www.w3.org/1998/Math/MathML';
+  const simple=!mathToken&&!run.wrapped&&element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
   const parts=simple?[{text:element.textContent??'',rect:{left:left+layout.point.left,top:top+layout.point.top,width:run.width,height:run.height},node:element.firstChild!}]:
    textSlices(element);
   const fragments:GlyphRun[]=[];
   let supported=true;
   for(const {text,rect,node} of parts){
-   if(!text.trim())continue;
+   if(!text.trim()||(mathToken&&(!rect.width||!rect.height)))continue;
    const style=getComputedStyle(node.parentElement!);
    const glyph=measureGlyphRun(element,text,rect,style,layout.point.left,layout.point.top,fragments.length===0);
    if(!glyph){supported=false;break;}
@@ -77,26 +83,29 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
   }
   if(supported)runs.push(...fragments);
  }
- return {x,y,width,height,runs};
+ const shapes=layout.shapes.filter(shape=>shape.x+shape.width>=x&&shape.x<=x+width&&shape.y+shape.height>=y&&shape.y<=y+height);
+ const vectors=(layout.vectors??[]).filter(shape=>shape.x+shape.width>=x&&shape.x<=x+width&&shape.y+shape.height>=y&&shape.y<=y+height);
+ return {x,y,width,height,runs,shapes,vectors};
 }
 export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,
  style:CSSStyleDeclaration,left:number,top:number,first:boolean,uiEmbolden?:number):GlyphRun|undefined{
  if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
- const documentBold=!!style.getPropertyValue('--document-run-bold-scale');
+ const boldOpacity=style.getPropertyValue('--document-run-bold-weight')
+  ? Number(style.getPropertyValue('--document-bold-stroke-opacity')):0;
+ const documentBold=boldOpacity>0;
  const strokeOpacity=documentBold
-  ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY
+  ? boldOpacity
   : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
  const fontSize=parseFloat(style.fontSize);
- // UI's global bold control uses the same soft coverage as an authored document
- // bold run, without changing its layout or actual font weight.
- const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?documentBoldStroke(uiEmbolden):undefined;
+ // Keep global UI bold in the soft channel, separate from authored document ink.
+ const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?uiBoldStroke(uiEmbolden):undefined;
  const softStroke=documentBold||!!uiBold;
  const opacity=uiBold?uiBold.opacity*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY:strokeOpacity;
  const contourWeight=documentBold?700:Number(style.fontWeight);
  const local=(value:number)=>Math.round(value*64)/64;
- return {element,first,text,stroke:softStroke?0:stroke,strokeOpacity:opacity,
+ return {element,first,text,inkStroke:documentBold,stroke:softStroke?0:stroke,strokeOpacity:opacity,
   contourStroke:uiBold?uiBold.widthEm*fontSize:documentBold?stroke:fontSize*CONTOUR_EMBOLDEN_STROKE_EM,
   contourBoldWeight:documentContourBoldWeight(contourWeight,softStroke?opacity*.5:opacity),fontSize,
   x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
@@ -105,9 +114,9 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
 }
 export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
- return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
+ return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&(a.shapes??[]).length===(b.shapes??[]).length&&(a.shapes??[]).every((old,i)=>{const next=(b.shapes??[])[i];return old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&old.radius===next.radius&&old.border===next.border&&old.dots===next.dots&&old.elements.length===next.elements.length&&old.elements.every((element,index)=>element===next.elements[index]);})&&(a.vectors??[]).length===(b.vectors??[]).length&&(a.vectors??[]).every((old,i)=>{const next=(b.vectors??[])[i];return old.owner===next.owner&&old.d===next.d&&old.a===next.a&&old.b===next.b&&old.c===next.c&&old.dY===next.dY&&old.e===next.e&&old.f===next.f&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height;})&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.inkStroke===next.inkStroke&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.fontSize===next.fontSize&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
@@ -152,6 +161,8 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
    configure(run);
    const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
    if(run.strokeOpacity>0){
+    // Authored bold expands the same red coverage used by hollow AC and filled text.
+    ctx.strokeStyle=run.inkStroke?'#f00':'#00f';
     ctx.globalAlpha=run.strokeOpacity;
     ctx.lineWidth=run.contourStroke;
     ctx.strokeText(run.text,x,y);
@@ -169,7 +180,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
     // A custom hard stroke elsewhere in this batch must not erase the
     // canonical soft fill of an ordinary text run.
     if(!run.stroke&&run.strokeOpacity>0){
-     filled.globalAlpha=Math.min(run.strokeOpacity,MAX_EMBOLDEN_STROKE_OPACITY)*MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY;
+     filled.globalAlpha=run.inkStroke?run.strokeOpacity:Math.min(run.strokeOpacity,MAX_EMBOLDEN_STROKE_OPACITY)*MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY;
      filled.lineWidth=run.contourStroke;filled.strokeText(run.text,x,y);filled.globalAlpha=1;
     }
     filled.fillText(run.text,x,y);
@@ -188,6 +199,39 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   if(supported)pending.push({run,baseline:metrics.fontBoundingBoxAscent});
  }
  flush();
+ // Table borders are CSS geometry rather than text. Rasterize their measured
+ // rectangles into the same coverage channels so AC glow, contour and edge
+ // contrast treat grid lines exactly like enrolled document ink.
+ ctx.fillStyle='#f00';
+ for(const shape of layout.shapes??[]){
+  const x=shape.x-layout.x,y=shape.y-layout.y;
+  const {width,height,radius,border=0}=shape;
+  if(shape.dots){
+   const count=Math.max(1,Math.floor(width/(height*1.8))),step=width/count;
+   for(const painter of painters){
+    painter.beginPath();
+    for(let i=0;i<count;i++){
+     const cx=x+(i+.5)*step,cy=y+height/2;
+     painter.moveTo(cx+height/2,cy);painter.arc(cx,cy,height/2,0,Math.PI*2);
+    }
+    painter.fill();
+   }
+  }else if(radius!==undefined){
+   const box={width,height,border,radii:[radius,radius,radius,radius]};
+   for(const painter of painters)fillBoxCoverage(painter,box,x,y,border>0);
+  }else for(const painter of painters)painter.fillRect(x,y,width,height);
+ }
+ for(const vector of layout.vectors??[]){
+  const path=new Path2D(vector.d);
+  for(const painter of painters){
+   painter.save();
+   painter.setTransform(ratio*vector.a,ratio*vector.b,ratio*vector.c,ratio*vector.dY,
+    ratio*(vector.e-layout.x),ratio*(vector.f-layout.y));
+   painter.fillStyle=painter===ctx?'#f00':'#fff';
+   painter.fill(path);
+   painter.restore();
+  }
+ }
  return drawn;
 }
 /** Resolve fixed glyph emission identically for UI and document paint. */
@@ -427,9 +471,13 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   fields?.dispose();fields=undefined;surface?.dispose();surface=undefined;
  }
  function publishMarks(){
-  const next=new Set(drawn.map(index=>maskLayout!.runs[index].element));
-  for(const old of painted)if(!next.has(old))old.removeAttribute('data-gpu-glow-glyph');
-  for(const element of next)if(!element.hasAttribute('data-gpu-glow-glyph'))element.setAttribute('data-gpu-glow-glyph','');
+  const borders=new Set([...(maskLayout!.shapes??[]).flatMap(shape=>shape.elements),...(maskLayout!.vectors??[]).map(shape=>shape.owner)]);
+  const next=new Set([...drawn.map(index=>maskLayout!.runs[index].element),...borders]);
+  for(const old of painted)if(!next.has(old)){old.removeAttribute('data-gpu-glow-glyph');old.removeAttribute('data-gpu-glow-border');}
+  for(const element of next){
+   if(borders.has(element)){element.removeAttribute('data-gpu-glow-glyph');if(!element.hasAttribute('data-gpu-glow-border'))element.setAttribute('data-gpu-glow-border','');}
+   else{element.removeAttribute('data-gpu-glow-border');if(!element.hasAttribute('data-gpu-glow-glyph'))element.setAttribute('data-gpu-glow-glyph','');}
+  }
   painted=next;marksDirty=false;
  }
  function requestPosition(){
@@ -463,7 +511,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if(!maskLayout||measuredViewportWidth!==width||!glyphMaskCovers(maskLayout,position,pad)){
    suspend();refreshLayout();return;
   }
-  if(!maskLayout.runs.length){suspend();return;}
+  const geometry=maskLayout.shapes?.length||maskLayout.vectors?.length;
+  if(!maskLayout.runs.length&&!geometry){suspend();return;}
   try{
    surface??=createGlyphPaintSurface(layer,fail,()=>{lastKey='';requestPosition();});
    const {renderer,canvas,composite}=surface;
@@ -484,7 +533,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     maskRatio=ratio;
     marksDirty=true;
    }
-   if(!drawn.length){suspend();return;}
+   if(!drawn.length&&!geometry){suspend();return;}
    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX-pad,screenY-pad,sizeX,sizeY,outputRatio,maskRatio);
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;
@@ -536,7 +585,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    if(!measured){maskLayout=undefined;invalidateMask();suspend();return;}
    const {position,layout}=measured;
    // CodeMirror can replace viewport spans between its measure read and write.
-   if(layout.runs.some(run=>!view.contentDOM.contains(run.element))){
+   if(layout.runs.some(run=>!view.contentDOM.contains(run.element))||((layout.shapes??[]).some(shape=>shape.elements.some(element=>!view.contentDOM.contains(element)))||(layout.vectors??[]).some(shape=>!view.contentDOM.contains(shape.owner)))){
     maskLayout=undefined;invalidateMask();suspend();refreshLayout();return;
    }
    if(!sameGlyphMask(maskLayout,layout))invalidateMask();
@@ -549,7 +598,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   invalidateMask,
   dispose(){
    closed=true;observer.disconnect();resizeObserver.disconnect();stopCenter();suspend();
-   for(const element of painted)element.removeAttribute('data-gpu-glow-glyph');
+   for(const element of painted){element.removeAttribute('data-gpu-glow-glyph');element.removeAttribute('data-gpu-glow-border');}
    fields?.dispose();surface?.dispose();overlay.remove();
   },
  };

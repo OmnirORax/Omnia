@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
 import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';
-import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '../src/ui/appearance.ts';
+import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint,nativeDocumentTextPaint} from '../src/ui/appearance.ts';
 import {DEFAULT_UI_EMISSION,resolveACGlow} from '../src/properties/uiEmission.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
@@ -96,6 +96,20 @@ test('native text fallback follows AC fill and glow independently of motif class
  assert.equal(noGlow.glow,0);
  const manual=nativeACTextPaint(paint,{...rule,manual:['text','textGlow']},palette);
  assert.equal(manual.color,'#abcdef');assert.equal(manual.glowColor,'#123456');assert.equal(manual.glow,0);
+});
+
+test('native document math shapes use resolved AC paint without overriding manual fill or glow',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission};
+ const paint={color:'#abcdef',glowColor:'#123456',glow:.2};
+ const auto=nativeDocumentTextPaint({...paint,palette});
+ assert.equal(auto.color,'#006600');assert.equal(auto.glowColor,'#00ff00');assert.ok(auto.glow>0);
+ const manualFill=nativeDocumentTextPaint({...paint,fieldPalette:palette});
+ assert.equal(manualFill.color,paint.color);assert.equal(manualFill.glowColor,auto.glowColor);
+ const manualGlow=nativeDocumentTextPaint({...paint,palette,fixedGlow:true});
+ assert.equal(manualGlow.glowColor,paint.glowColor);assert.equal(manualGlow.glow,paint.glow);
+ const disabled=nativeDocumentTextPaint({...paint,inactiveFieldPalette:palette});
+ assert.equal(disabled.color,paint.color);assert.equal(disabled.glowColor,paint.glowColor);
 });
 
  test('compact preview uses its target emission profile and selected source',()=>{

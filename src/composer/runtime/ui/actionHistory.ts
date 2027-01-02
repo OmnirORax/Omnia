@@ -23,6 +23,7 @@ export type ActionHistory = {
   transaction: (action:()=>void,actionId?:string) => void;
   configure: (patch: Partial<HistoryOptions>) => void;
   record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string,branchAfter?:unknown) => void;
+  rebase: (owner:string,path:readonly string[],transform:(value:unknown)=>unknown,before:unknown,after:unknown,branchAfter:unknown) => void;
   discard: (matches: (owner: string, patch: Patch) => boolean) => void;
   candidates: (direction: "undo" | "redo", options?: HistoryOptions) => Entry[];
   travel: (direction: "undo" | "redo", options?: HistoryOptions) => number;
@@ -99,6 +100,18 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
         return;
       }
       route({id:++sequence,owner,categories,contexts,patches,undone:false,group,at:Date.now(),actionId:api.currentActionId});
+    },
+    rebase(owner,path,transform,before,after,branchAfter){
+      flushPending();
+      const prefix=(a:readonly string[],b:readonly string[])=>a.length<=b.length&&a.every((key,i)=>key===b[i]);
+      const seen=new Set<Entry>();
+      const visit=(entry:Entry)=>{if(seen.has(entry))return;seen.add(entry);for(const change of entry.changes??[entry]){if(change.owner!==owner)continue;change.patches=change.patches.map(p=>{
+        if(prefix(p.path,path)){const tail=path.slice(p.path.length);const apply=(v:unknown)=>tail.length?(v===undefined?v:put(v,tail,transform(atPath(v,tail)))):transform(v);return {...p,before:apply(p.before),after:apply(p.after)};}
+        if(prefix(path,p.path)){const tail=p.path.slice(path.length);return {...p,before:atPath(transform(put(before,tail,p.before)),tail),after:atPath(transform(put(before,tail,p.after)),tail)};}
+        return p;
+      }).filter(p=>!equal(p.before,p.after));}};
+      entries.forEach(visit);for(const value of scopes.values())value.entries.forEach(visit);if(batch?.entry)visit(batch.entry);
+      branches.record(owner,[{path:[...path],before,after}],branchAfter);store.set(store.getSnapshot()+1);
     },
     discard(matches){
       flushPending();

@@ -3,7 +3,7 @@ import {keepDocumentInViewport,windowViewport,trackWindowViewport} from './windo
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
-import {createWindowExpansion,horizontalWindowEdge,otherWindowBounds,newcomerWindowBounds,availableWindowBounds,restoreCollateralExpansion} from './windowExpansion.ts';
+import {createWindowExpansion,newcomerWindowBounds,availableWindowBounds,restoreCollateralExpansion} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -82,14 +82,10 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   let stopHistory:(()=>void)|undefined;
   const recordGeometry=(before:string)=>{if(root.dataset.historyWindow){root.dispatchEvent(new Event(VIEW_GEOMETRY));return;}stopHistory??=universalHistory.register(owner,{read:()=>root.style.cssText,write:value=>{root.style.cssText=value;}});universalHistory.record(owner,before,root.style.cssText,['ui'],['omnium',owner]);};
   let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
+  let suspended=false;
   const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry),stopViewport=trackWindowViewport(root);stopGeometry=()=>{stopViewport();stopDrag();stopResize();stopGeometry=undefined;};};
-  const moveHorizontal=(edge:'left'|'right')=>{
-    const before=root.style.cssText,rect=root.getBoundingClientRect(),target=horizontalWindowEdge(windowViewport(),rect,edge,otherWindowBounds(root));
-    if(Math.abs(target.left-rect.left)<1)return;
-    root.style.left=`${target.left}px`;root.style.right='auto';recordGeometry(before);
-  };
-  const dispose = () => { if (onClose?.() === false) return;if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();if(frontDocument===root)frontDocument=undefined;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
-  const register=()=>registerWindow(root,dispose,0,true,undefined,moveHorizontal);
+  const dispose = () => { if (onClose?.() === false) return;if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();if(frontDocument===root)frontDocument=undefined;if(suspended){root.hidden=false;suspended=false;}stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
+  const register=()=>registerWindow(root,dispose);
   stopWindow=register();
   heading.append(caption); root.append(heading, body); document.body.append(root);
   scheduleWindowPlacement(() => {
@@ -105,13 +101,10 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   });
   const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
   const toggleExpansion=createWindowExpansion(root,windowViewport,recordGeometry);
-  maximize.onclick=()=>{
-    if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();
-    else toggleExpansion();
-  };
+  maximize.onclick=toggleExpansion;
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
-    const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
+    const actions=document.createElement('div');actions.className='panel-window-actions';actions.append(maximize,close);heading.append(actions);
   }else{
     maximize.className='panel-edge-expand';heading.append(maximize);
   }
@@ -121,5 +114,5 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   });
   attachGeometry();
 
-  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=register();attachGeometry();}} };
+  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, suspend(){if(suspended||!root.isConnected)return;if(root.hasAttribute('data-window-screen-cover'))restoreCollateralExpansion();if(frontDocument===root){frontDocument=undefined;root.removeAttribute('data-front-document');}stopWindow();stopWindow=()=>{};stopGeometry?.();root.hidden=true;suspended=true;}, show(){if(suspended){root.hidden=false;suspended=false;stopWindow=register();attachGeometry();}else if(!root.isConnected){document.body.append(root);stopWindow=register();attachGeometry();}} };
 }
