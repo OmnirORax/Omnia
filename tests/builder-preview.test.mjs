@@ -95,6 +95,49 @@ test('manual preview verifies the launcher SHA and skips extra work when already
  await finishBuilderPreview();
  assert.equal(calls.length,4);
 });
+test('manual reload defers an extension update through busy prepare and apply, then reloads once',async t=>{
+ const previous={location:globalThis.location,chrome:globalThis.chrome,fetch:globalThis.fetch,window:globalThis.window};
+ t.after(()=>Object.assign(globalThis,previous));
+ const calls=[],messages=[];
+ globalThis.window=new EventTarget();
+ window.addEventListener('omnium:system-message',event=>messages.push(event.detail));
+ let b=bridge('previous-release');
+ b.jobs.set('doc',{});
+ b.runtime.reload=()=>{calls.push('extension');b=bridge();};
+ globalThis.location={origin,search:'?pr=143',reload:()=>calls.push('app')};
+ globalThis.fetch=async()=>({ok:true,json:async()=>({revision:sha})});
+ let attempts=0;
+ globalThis.chrome={runtime:{connect:()=>{
+  const port=b.connect(),send=port.postMessage;
+  port.postMessage=m=>{
+   if(m.type==='prepare')attempts++;
+   if(m.type==='apply'&&attempts===2)b.jobs.set('doc',{});
+   return send(m);
+  };
+  return port;
+ }}};
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+  if(ms>=2000&&messages.at(-1)?.includes('queued')&&b.jobs.size){
+   // Bridge timeouts are cancelled on reply. Only the retry timer fires.
+   return timeout(()=>{b.jobs.clear();fn(...args);},0);
+  }
+  return timeout(fn,ms,...args);
+ });
+ await finishBuilderPreview();
+ assert.equal(attempts,3);
+ assert.deepEqual(calls,['extension','app']);
+ assert.equal(messages.filter(m=>m.includes('queued')).length,1);
+ // A different checkout must never be applied by a delayed retry.
+ b=bridge('previous-release');
+ b.jobs.set('doc',{});
+ let reads=0;
+ globalThis.fetch=async()=>({ok:true,json:async()=>({revision:++reads===1?sha:'b'.repeat(40)})});
+ await finishBuilderPreview();
+ assert.match(messages.at(-1),/Launcher revision changed/);
+ assert.equal(attempts,4);
+ assert.deepEqual(calls,['extension','app']);
+});
 test('sandbox relay requires a linked top frame and permission, then targets one exact document',async()=>{
  const {context}=bridge(),calls=[];
  runInNewContext("bindings.set(8,{path:'/c/test'})",context);
