@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v96';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v97';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -31,12 +31,21 @@
  const visibleMatches=(root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
  // Read only the public account Usage control, not conversation widgets.
  function nativeUsage(){
-  const button=one(visibleMatches(document,'button[aria-label="Usage"][aria-haspopup="menu"][aria-description]').filter(node=>!node.closest('main,[role="main"],[data-message-author-role]')));
-  const description=button?.getAttribute('aria-description')||'';
-  const match=/^\s*5-hour usage:\s*(\d{1,3})%\s+left\.\s*Weekly usage:\s*(\d{1,3})%\s+left\.?\s*$/i.exec(description);
-  if(!match)return null;
-  const fiveHour=Number(match[1]),weekly=Number(match[2]);
-  return fiveHour<=100&&weekly<=100?{fiveHour,weekly}:null;
+  const selector='button[aria-label*="Usage"],button[aria-label*="usage"],[role="button"][aria-label*="usage" i],button[data-testid*="usage"],button[aria-description*="weekly" i]';
+  const button=one(visibleMatches(document,selector).filter(node=>!node.closest('main,[role="main"],[data-message-author-role],article,pre,code')));
+  if(!button)return null;
+  const descriptions=(button.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent);
+  const values={};
+  for(const text of [button.getAttribute('aria-description'),button.getAttribute('aria-label'),button.getAttribute('title'),...descriptions,button.textContent]){
+   if(!text)continue;
+   for(const match of text.matchAll(/\b(5[\s‑–-]*(?:hours?|hrs?|h)|weekly|week|7[\s‑–-]*days?)\b(?:\s+(?:usage|limit|window|remaining))?\s*[:·–—-]?\s*(\d{1,3})\s*%\s*(left|remaining|used)\b/gi)){
+    const key=match[1].startsWith('5')?'fiveHour':'weekly';
+    const remaining=match[3].toLowerCase()==='used'?100-Number(match[2]):Number(match[2]);
+    if(remaining<0||remaining>100||key in values&&values[key]!==remaining)return null;
+    values[key]=remaining;
+   }
+  }
+  return 'fiveHour' in values&&'weekly' in values?values:null;
  }
  function composer(){
   // Prefer known prompt identities (including a wrapper around the actual input).

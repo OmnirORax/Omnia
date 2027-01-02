@@ -409,7 +409,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     builderPicker.hidden=!builderLinked;if(!builderLinked){pickerQueue.reset();lastPickerSummary='';showBuilderModel('');confirmedPower=undefined;builderPicker.removeAttribute('aria-busy');builderEffortLabel.hidden=true;}
     if(!builderLinked||!isBuilder()||busy)builderDropdown.close();
     builderPicker.disabled=busy||!builderLinked;builderEffort.disabled=busy||!builderLinked;builderChoices.disabled=busy;builderDropdown.sync();
-    if(!builderLinked){builderUsage.hidden=true;builderUsage.textContent='';builderUsage.title='';}
+    if(!builderLinked){
+      if(!builderUsage.hidden){builderUsage.hidden=true;builderUsage.replaceChildren();builderUsage.title='';builderUsage.removeAttribute('aria-label');}
+    }else if(builderUsage.hidden)showBuilderUsage(null);
     readAloud.hidden=isBuilder();readAloud.disabled=busy||nativeBusy||!builderLinked;
     editor?.dom.querySelectorAll<HTMLButtonElement>('.cm-builder-response-actions button').forEach(button=>button.disabled=busy||nativeBusy||!builderLinked||deltaLocked()||(branchPending&&button.getAttribute('aria-label')==='Branch chat'));
     regenerate.disabled=busy||(isBuilder()?nativeBusy||!builderLinked:(!selectedAccount()?.connected||!model.value));
@@ -552,7 +554,30 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){diagnosticResult.textContent=controller.signal.aborted?'Diagnostics cancelled.':error instanceof Error?error.message:String(error);}
     finally{diagnosticsAbort=undefined;loading=false;diagnosticRun.textContent='Run';updateControls();}
   };
-  const builderUsage=document.createElement('span');builderUsage.className='document-chat-usage';builderUsage.hidden=true;builderUsage.style.whiteSpace='nowrap';builderUsage.style.display='inline-flex';builderUsage.style.alignItems='center';builderUsage.style.gap='4px';
+  const builderUsage=document.createElement('span');
+  builderUsage.className='document-chat-usage document-chat-role';
+  builderUsage.setAttribute('role','img');
+  builderUsage.style.flex='none';
+  builderUsage.hidden=true;
+  function showBuilderUsage(usage:import('./webBuilder.ts').BuilderUsage|null){
+    const label=usage?'5-hour · '+usage.fiveHour+'% left · Weekly · '+usage.weekly+'% left':'ChatGPT usage unavailable in the linked tab';
+    if(builderUsage.title===label)return;
+    builderUsage.hidden=false;
+    builderUsage.title=label;
+    builderUsage.setAttribute('aria-label',label);
+    builderUsage.replaceChildren();
+    if(!usage){
+      builderUsage.append(createPathIcon(icons.Usage));
+      return;
+    }
+    const meter=(name:string,remaining:number)=>{
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('role','img');svg.setAttribute('aria-label',name+' · '+remaining+'% left');svg.style.width='20px';svg.style.height='20px';svg.style.flex='none';
+      const title=document.createElementNS(svg.namespaceURI,'title');title.textContent=name+' · '+remaining+'% left';svg.append(title);
+      for(const track of [true,false]){const ring=document.createElementNS(svg.namespaceURI,'circle');ring.setAttribute('cx','12');ring.setAttribute('cy','12');ring.setAttribute('r','9');ring.setAttribute('fill','none');ring.setAttribute('stroke','currentColor');ring.setAttribute('stroke-width','2.5');ring.setAttribute('opacity',track?'.22':'1');if(!track){ring.setAttribute('pathLength','100');ring.setAttribute('stroke-dasharray',Math.max(0,Math.min(100,remaining))+' 100');ring.setAttribute('transform','rotate(-90 12 12)');ring.setAttribute('stroke-linecap','round');}svg.append(ring);}
+      return svg;
+    };
+    builderUsage.append(meter('5-hour',usage.fiveHour),meter('Weekly',usage.weekly));
+  }
   const builderPicker=makeButton('');
   let builderModelName='';
   function showBuilderModel(name:string){
@@ -647,7 +672,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
   options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
   cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
-  controls.append(accountToggle,builderUsage,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
+  controls.append(accountToggle,billingLabel,model,effort,speedLabel,outputLimit,cacheModeSelect,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,contextButton,estimateButton,ledgerButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -960,7 +985,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const promptRow=document.createElement('div');promptRow.className='document-prompt-row';
   const historyRow=document.createElement('div');historyRow.className='document-history-row';
   promptRow.append(attach,picker,send);
-  historyRow.append(builderImportRoot,builderTabRoot);
+  historyRow.append(builderImportRoot,builderUsage,builderTabRoot);
   actions.append(promptRow,historyRow);
   composer.append(draftHost,actions);
   const builderDiagnostics=document.createElement('details');builderDiagnostics.className='document-builder-diagnostics';builderDiagnostics.hidden=true;builderDiagnostics.open=false;
@@ -1148,7 +1173,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     heading.onclick=()=>{const open=body.hidden;for(const tab of categoryTabs){const active=open&&tab.heading===heading;tab.body.hidden=!active;tab.heading.setAttribute('aria-expanded',String(active));}};return heading;
   }
   accountPanel.hidden=false;
-  controls.replaceChildren(modeButton,messageCollapseToggle,builderUsage,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,nativeStopButton,builderButton);
+  controls.replaceChildren(modeButton,messageCollapseToggle,billingLabel,model,effort,regenerate,readAloud,builderPicker,builderChoiceRoot,builderEffortLabel,nativeStopButton,builderButton);
   category('Accounts',accountPanel);
   category('Generation',speedLabel,outputLimit,reasoningSummaryButton);
   category('Context',contextButton,cacheModeSelect,linkedControls);
@@ -1159,7 +1184,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   diagnosticTab.className='document-diagnostics-tab';
   diagnosticHeading.replaceWith(diagnosticTab);
   diagnosticTab.append(diagnosticHeading,builderDiagnosticsActions);
-  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderUsage,builderDiagnostics,builderDiagnosticsActions,historyRow]};
+  const modeCapabilities:Record<'actor'|'builder',HTMLElement[]>={actor:[regenerate,readAloud,billingLabel,model,effort,accountPanel,outputLimit,reasoningSummaryButton,contextButton,cacheModeSelect,linkedControls,webSearch,workspaceToolsButton,githubButton,githubPanel,generateImageButton,estimateButton,ledgerButton,usageButton,usageDetail,diagnosticPanel],builder:[builderPicker,builderChoiceRoot,builderEffortLabel,builderDiagnostics,builderDiagnosticsActions,historyRow]};
   const modeDisplays=new Map<HTMLElement,string>();
   for(const item of [...modeCapabilities.actor,...modeCapabilities.builder])modeDisplays.set(item,item.style.display);
   function syncModeControls(){
@@ -1519,21 +1544,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!effort&&summary!==lastPickerSummary&&(changed||effortLabel&&effortLabel!==confirmedPower?.label))requestPicker('read');
         lastPickerSummary=summary;
       }
-      const usage=event.usage;
-      const label=usage&&builderLinked?'5-hour · '+usage.fiveHour+'% left; Weekly · '+usage.weekly+'% left':'';
-      if(builderUsage.title!==label){
-        builderUsage.replaceChildren();builderUsage.title=label;
-        if(usage&&label){
-          const meter=(name:string,remaining:number)=>{
-            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('role','img');svg.setAttribute('aria-label',name+' · '+remaining+'% left');svg.style.width='20px';svg.style.height='20px';svg.style.flex='none';
-            const title=document.createElementNS(svg.namespaceURI,'title');title.textContent=name+' · '+remaining+'% left';svg.append(title);
-            for(const track of [true,false]){const ring=document.createElementNS(svg.namespaceURI,'circle');ring.setAttribute('cx','12');ring.setAttribute('cy','12');ring.setAttribute('r','9');ring.setAttribute('fill','none');ring.setAttribute('stroke','currentColor');ring.setAttribute('stroke-width','2.5');ring.setAttribute('opacity',track?'.22':'1');if(!track){ring.setAttribute('pathLength','100');ring.setAttribute('stroke-dasharray',Math.max(0,Math.min(100,remaining))+' 100');ring.setAttribute('transform','rotate(-90 12 12)');ring.setAttribute('stroke-linecap','round');}svg.append(ring);}
-            return svg;
-          };
-          builderUsage.append(meter('5-hour',usage.fiveHour),meter('Weekly',usage.weekly));
-        }
-      }
-      builderUsage.hidden=!label;
+      if(builderLinked)showBuilderUsage(event.usage);
       onNativeState(event.busy,event.message,event.idle);return;
     }
     if(event.type==='picker-result'){
