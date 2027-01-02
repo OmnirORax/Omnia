@@ -3,7 +3,7 @@
  // Manifest injection and recovery injection share one listener per active
  // extension context. A reload can invalidate the previous context.
  if(globalThis.__omniumBuilderPageListener&&chrome.runtime.onMessage.hasListener?.(globalThis.__omniumBuilderPageListener))return;
- const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v95';
+ const PAGE_BRIDGE_REVISION='shared-turn-session-20270101-v96';
  let active,sync,activityJob,lastCompletedTurn;
  // Preserve the explicit one-use reload marker through pagehide.
  let checkingReload=false;
@@ -2657,6 +2657,32 @@
  function responseScope(match){
   return match.copy?.closest(actionWrapperSelector)||match.node?.closest(actionWrapperSelector)||match.node||match.copy?.parentElement;
  }
+ function openSentUpload({binding,path,prompt,name}){
+  if(!sync||sync.id!==binding||sync.detached||sync.path!==path||conversation()!==path)return {accepted:false,error:'Link the original ChatGPT conversation first.'};
+  if(typeof name!=='string'||!name.trim()||name.length>255||typeof prompt!=='string'||prompt.length>200000)return {accepted:false};
+  const candidates=new Set(),downloads=new Set();
+  for(const user of readTurns(prompt)){
+   if(user.role!=='user'||(prompt&&!matchesPrompt(user,prompt)))continue;
+   const scope=user.node.closest(actionWrapperSelector)||user.node;
+   if(scope.querySelector('[data-message-author-role="assistant"]'))continue;
+   for(const node of visibleMatches(scope,'button,[role="button"],[role="link"],a[download],img')){
+    if(node.disabled||node.getAttribute('aria-disabled')==='true'||node.closest('pre,code'))continue;
+    const label=normalized(node.getAttribute('aria-label'));
+    const filename=normalized(name);
+    const preview=label==='Open preview of '+filename||label==='Open '+filename;
+    const image=node.tagName==='IMG'&&[node.alt,node.getAttribute('alt'),node.title].some(text=>normalized(text)===filename);
+    const download=label==='Download file'&&normalized(fileControlName(node))===filename;
+    const named=[node.getAttribute('data-file-name'),node.getAttribute('download'),node.title,node.textContent].some(text=>normalized(text)===filename);
+    if(!preview&&!image&&!download&&!(named&&(node.matches('a[download],[role="link"]')||node.closest('[data-file-id],[data-file-name],[data-testid*="attachment"]'))))continue;
+    if(download||node.matches('a[download]')){downloads.add(node);continue;}
+    candidates.add(image?node.closest('button,[role="button"]')||node:node);
+   }
+  }
+  const action=one([...(candidates.size?candidates:downloads)]);
+  if(!action)return {accepted:false,error:'Could not uniquely locate this upload. Show the original message in the linked ChatGPT tab and retry.'};
+  action.click();
+  return {accepted:true,preview:!action.matches('a[download],button[aria-label="Download file"]')};
+ }
  function findResponseTarget(prompt,response,forRetry=false){
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>200000||typeof response!=='string'||!response.trim()||response.length>200000)return;
   const turns=readTurns(prompt),matches=[];
@@ -4535,6 +4561,7 @@
   if(message?.type==='omnium-branch-response'){
    void branchNativeResponse(message).then(()=>respond({accepted:true}),error=>respond({accepted:false,error:error?.message||String(error)}));return true;
   }
+  if(message?.type==='omnium-open-upload'){respond(openSentUpload(message));return;}
   if(message?.type==='omnium-read-aloud'){
    if(generating()){respond({accepted:false,error:'Wait for ChatGPT to finish generating.'});return;}
    let last,scope;

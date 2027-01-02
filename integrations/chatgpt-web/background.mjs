@@ -1,5 +1,5 @@
 import {PORT_NAME,MAX_TEXT,isOmnium,isChatGPT,validPrompt,validRequest,isPairedSource,isPairedResult,SYNC_PORT_NAME,conversationPath,isSyncResult} from './bridge-protocol.mjs';
-const BRIDGE_REVISION='shared-turn-session-20270101-v95';
+const BRIDGE_REVISION='shared-turn-session-20270101-v96';
 const bridgeInfo=()=>({bridgeRevision:BRIDGE_REVISION,extensionVersion:chrome.runtime.getManifest?.().version||'unknown'});
 let pairStateRevision=0;
 const bindings=new Map(),activeJobs=new Map(),documentJobs=new Map();
@@ -387,7 +387,7 @@ function connectSync(port){
      try{
       const [row]=await chrome.scripting.executeScript({target:{tabId:link.target,frameIds:[0]},world:'MAIN',args:[path],func:expected=>{
        if(location.pathname!==expected)return null;
-       const info=window[Symbol.for('omnium.original.history.v95')];
+       const info=window[Symbol.for('omnium.original.history.v96')];
        if(info)return [info.early,info.started,info.fetches,info.xhrs];
       }});
       const data=row?.result;
@@ -452,6 +452,20 @@ function connectSync(port){
     if(reply?.accepted!==true)throw Error(reply?.error||'Native branch action unavailable.');
     notify(port,{type:'branch-response-result',accepted:true,message:'Branch requested in ChatGPT. Select the new chat from the Builder link menu.'});
    }catch(error){notify(port,{type:'branch-response-result',accepted:false,message:error?.message||'Native branch action unavailable.'});}
+   return;
+  }
+  if(message?.type==='open-upload'){
+   try{
+    if(!currentBinding(link)||!link.ready||link.suspended)throw Error('Link the original ChatGPT conversation first.');
+    const {path,target,id}=link;
+    const reply=await sendToChatGPT(target,{type:'omnium-open-upload',binding:id,path,prompt:message.prompt,name:message.name});
+    if(!currentBinding(link)||link.path!==path)return;
+    if(!reply?.accepted)throw Error(reply?.error||'Attachment unavailable.');
+    if(reply.preview){
+     const tab=await chrome.tabs.update(target,{active:true});
+     if(chrome.windows?.update)await chrome.windows.update(tab.windowId,{focused:true});
+    }
+   }catch(error){notify(port,{type:'upload-open-error',message:error.message});}
    return;
   }
   if(message?.type==='read-aloud'){
@@ -916,7 +930,7 @@ async function visualizationRequest(message,sender){
   if(sender.frameId!==0||!sender.documentId||!path||path==='/'||!linked()){respond(null);return;}
   const script=message.snapshot===true?{args:[path,message.advance===true],func:(expected,advance)=>{
    if(location.pathname!==expected)return null;
-   const source=window[Symbol.for('omnium.original.history.v95')];
+   const source=window[Symbol.for('omnium.original.history.v96')];
    return advance&&source?.advance?source.advance():source?.snapshot?source.snapshot():source?.latest;
   }}:{files:['history-original.js']};
   void chrome.scripting.executeScript({target:{tabId,documentIds:[sender.documentId]},world:'MAIN',injectImmediately:true,...script})

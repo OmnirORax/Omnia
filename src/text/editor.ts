@@ -1,3 +1,4 @@
+import {sentAttachmentRows,openSentFile} from './sentAttachments.ts';
 import {capabilities} from '../core/capabilities.ts';
 import {builderTitles} from './builderTitles.ts';
 import {builderUnread} from './builderUnread.ts';
@@ -7,8 +8,8 @@ import {bindDropdown} from '../ui/dropdown.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {chatPanelSession} from './chatPanelSession.ts';
 import {builderIconPath} from './builderIcon.ts';
-import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,canFollowUp,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
-import {builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
+import {BUILDER_BRIDGE_REVISION,openVisualizationSettings,sendBuilder,openBuilderUpload,canFollowUp,sendBuilderFollowUp,subscribeBuilder,listBuilderTabs,createBuilderTab,branchBuilderResponse,builderPickerQueue,requestBuilderPicker,readBuilderAloud,renameBuilderChat,startBuilderVoice,toggleBuilderActivity,toggleBuilderTaskActivity,isBuilderDiagnosticProgress,stopBuilderNative,abandonBuilderManual,checkBuilderHistory,importBuilderHistory,type BuilderChatMode,type BuilderImportScope,type BuilderImportedTurn,type BuilderSyncEvent,type BuilderPickerState,type ActivityTreeNode} from './webBuilder.ts';
+import {builderMessageBodyRange,builderSentText,builderResponseRanges,builderHistoryReconciliation,readBuilderHistoryOwnership,interruptedBuilderTurn,readInterruptedBuilderTurn,locateInterruptedBuilderTurn,type InterruptedBuilderTurn,type BuilderHistoryOwnership,type BuilderResponseRange} from './builderResponseActions.ts';
 import {responseWidgetChanges,responseWidgetIds,responseWidgetContentChanges} from './responseWidgets.ts';
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
 import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
@@ -912,7 +913,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let webSearchEnabled=false;
   webSearch.onclick=()=>{if(!chatting){webSearchEnabled=!webSearchEnabled;webSearch.textContent='Web search '+(webSearchEnabled?'on':'off');webSearch.setAttribute('aria-pressed',String(webSearchEnabled));}};
   const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
-  let attachments:{name:string;text?:string;image?:string;data?:string}[]=[];
+  const sentFiles=new Map<number,{body:string;files:(File|undefined)[]}>();
+  function openSent(from:number,index:number){
+    const source=editor?.state.doc.toString();if(!source)return;
+    const range=builderMessageBodyRange(source,from);if(!range)return;
+    const body=source.slice(range.from,range.to).trim(),row=sentAttachmentRows(body)[index];
+    if(!row)return;
+    const original=sentFiles.get(from),file=original?.body===body&&original.files[index];
+    if(file){openSentFile(file,row.name);return;}
+    if(!builderLinked||!openBuilderUpload(builderDocumentId,row.prompt,row.name))feedback('Link the original ChatGPT conversation to open this attachment.');
+  }
+  let attachments:{original?:File;name:string;text?:string;image?:string;data?:string}[]=[];
   function renderAttachments(){
     attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);updateControls();renderAttachments();}};return button;}));
   }
@@ -927,13 +938,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const name=(file.name||('pasted-'+(imageFile?'image':'file')+'.'+(file.type.split('/')[1]||'bin'))).replace(/[\r\n]/g,' ');
         if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
           const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read image.'));reader.readAsDataURL(file);});
-          attachments.push({name,image});
+          attachments.push({name,image,original:file});
         }else if(/\.(pdf|doc|docx|rtf|odt|ppt|pptx|xls|xlsx|csv)$/i.test(name)||/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
           const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
-          attachments.push({name,data});
+          attachments.push({name,data,original:file});
         }else{
           const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read file.'));reader.readAsDataURL(file);});
-          attachments.push({name,data});
+          attachments.push({name,data,original:file});
         }
       }
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
@@ -1272,7 +1283,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting){event.preventDefault();event.stopPropagation();view.close();}else if(event.key==='Escape'&&imageGenerationAbort){event.preventDefault();event.stopPropagation();imageGenerationAbort.abort();}},true);
   composer.addEventListener('keydown',event=>event.stopPropagation());
-  function builderTranscript(target:EditorView,prompt:string,disclosure:(position:number|null)=>void=()=>{}){
+  function builderTranscript(target:EditorView,prompt:string,disclosure:(position:number|null)=>void=()=>{},files:(File|undefined)[]=[]){
     let recorded=false,invalidated=false,completionPending=false,renderScheduled=false,hasActivity=false,committed=false;
     let responseFrom=0,responseText='',receivedText='',original='',prefix='',at=0,replaceTo=0,jobId:string|undefined;
     let settle:((ok:boolean)=>void)|undefined;
@@ -1346,6 +1357,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         original=JSON.stringify((target===editor?savedDocument(target.state):fromSource(sliceSource(target.state))));responseFrom=at+prefix.length;
         preview=createDocumentStreamPreview(target,setStreaming,dispatchStreamPreview,range);
         recorded=true;preview.begin(prefix+responseText);
+        if(files.length){
+          sentFiles.set(at+(at?2:0),{body:prompt,files});
+          if(sentFiles.size>32)sentFiles.delete(sentFiles.keys().next().value!);
+        }
       },
       followUp(text:string){
         if(!recorded||invalidated||!preview||completionPending||!currentDocumentMatches())return;
@@ -1548,7 +1563,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(event.type==='rename-result'){if(event.message)feedback(event.message);return;}
     if(event.type==='start-voice-result'){voicePending=false;if(typeof event.active==='boolean')voiceActive=event.active;updateControls();if(event.message)feedback(event.message);return;}
     if(event.type==='branch-response-result'){branchPending=false;updateControls();recordBuilderDiagnostic('APP branch '+(event.accepted?'requested':'failed')+': '+event.message);feedback(event.message);return;}
-    if(event.type==='read-aloud-result'){feedback(event.message);return;}
+    if(event.type==='upload-open-error'||event.type==='read-aloud-result'){feedback(event.message);return;}
     if(event.type==='file-action-result'){recordBuilderDiagnostic('file-action '+JSON.stringify(event).slice(0,800));feedback(event.message);return;}
       if(!view.root.isConnected||!editor){unlinkBuilder(false);return;}
       if(event.type==='resume-complete'){completeInterruptedTurn(event.id,event.text,event.prompt);return;}
@@ -1756,7 +1771,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       finally{followUpPending=false;updateControls();}
       return;
     }
-    const transcript=builderTranscript(editor,builderSentText(prompt,attachments),setBuilderDisclosure);lastBuilderTranscript=transcript;
+    const transcript=builderTranscript(editor,builderSentText(prompt,attachments),setBuilderDisclosure,attachments.map(file=>file.original));lastBuilderTranscript=transcript;
     const controller=new AbortController();chatAbort=controller;chatting=true;builderRunning=true;resetNativeCapture();builderActivity=undefined;resetBuilderActivityTree();updateControls();renderAttachments();
     beginBuilderDiagnostic('omnium');
     controller.signal.addEventListener('abort',()=>transcript.cancel(),{once:true});
@@ -2005,7 +2020,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, selection:{anchor:0}, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    documentBuilderContext.of({documentId:builderDocumentId,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,_to,responseView)=>{const source=responseView.state.doc.toString(),response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(responseView);}}),
+    documentBuilderContext.of({documentId:builderDocumentId,openSent,onError:(id,action,error)=>{recordBuilderDiagnostic('widget-local '+JSON.stringify({id,action,error}).slice(0,800));if(action==='file-download')feedback(error);},responseActions:(from,_to,responseView)=>{const source=responseView.state.doc.toString(),response=builderResponseRanges(source).find(range=>range.from===from);if(!response)return document.createElement('span');const occurrences=builderResponseRanges(source).filter(range=>range.from<=from&&range.prompt===response.prompt&&range.response===response.response).length-1;return new BuilderResponseFooter(from,response.to,builderResponseIdentity(response.prompt,response.response,occurrences)).toDOM(responseView);}}),
     deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
     EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory,lexiconAnnotations(read),
@@ -2028,6 +2043,14 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       },
     }),
     EditorView.updateListener.of(update => {
+      if(update.docChanged&&!streaming&&!generatedSave&&sentFiles.size){
+        const entries=[...sentFiles];sentFiles.clear();
+        for(const [from,entry] of entries){
+          const end=from+'**You**\n'.length+entry.body.length;
+          if(end>update.startState.doc.length||update.changes.touchesRange(from,end))continue;
+          sentFiles.set(update.changes.mapPos(from,1),entry);
+        }
+      }
       if(update.docChanged){save(update.transactions.some(tr=>tr.isUserEvent('input.autocorrect')));queueSourceReview();}
       if(update.docChanged||update.startState.field(documentMessageCollapseState)!==update.state.field(documentMessageCollapseState))syncMessageCollapseToggle(update.view);
     }),

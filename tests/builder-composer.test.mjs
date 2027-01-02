@@ -342,3 +342,37 @@ test('chat panel restores explicit open and closed choices independently per doc
  chatPanelSession('a').save(true);
  assert.equal(chatPanelSession('a').read(),undefined);
 });
+
+import {sentAttachmentRows,openSentFile} from '../src/text/sentAttachments.ts';
+
+test('sent attachment links retain exact indices, filename brackets and attachment-only turns',()=>{
+ const files=[{name:'a [1].png'},{name:'b.pdf'},{name:'b.pdf'}];
+ for(const prompt of ['','First\n\nSecond']){
+  const body=builderSentText(prompt,files);
+  const rows=sentAttachmentRows(body);
+  assert.equal(rows.length,3);
+  rows.forEach((row,index)=>{
+   assert.equal(row.index,index);
+   assert.equal(row.prompt,prompt);
+   assert.equal(row.name,files[index].name);
+   assert.equal(body.slice(row.from,row.to),'[Attachment: '+row.name+']');
+  });
+ }
+ assert.deepEqual(sentAttachmentRows('[Attachment: fake]\nordinary text'),[]);
+});
+
+test('open raster and PDF uploads in isolated tabs and download active files without execution',()=>{
+ for(const type of ['image/png','application/pdf','text/html','image/svg+xml']){
+  let blob,clicked=0,revoked=false;
+  const link={click(){clicked++;}};
+  const open=runInNewContext('('+openSentFile.toString()+')',{
+   URL:{createObjectURL:value=>{blob=value;return 'blob:test';},revokeObjectURL:()=>{revoked=true;}},
+   document:{createElement:()=>link},setTimeout:fn=>fn()
+  });
+  open(new File(['hello'], 'test',{type}),'test');
+  assert.equal(clicked,1);assert.equal(revoked,true);assert.equal(blob.size,5);
+  if(['text/html','image/svg+xml'].includes(type)){
+   assert.equal(blob.type,'application/octet-stream');assert.equal(link.download,'test');
+  }else{assert.equal(link.target,'_blank');assert.match(link.rel,/noopener/);}
+ }
+});

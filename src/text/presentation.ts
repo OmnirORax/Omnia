@@ -1,3 +1,4 @@
+import {sentAttachmentRows} from './sentAttachments.ts';
 import {createPathIcon} from '../ui/pathIcon.ts';
 import {documentPalette} from './palettePresentation.ts';
 import {documentPaintRuns} from './paintRuns.ts';
@@ -23,7 +24,7 @@ import type { World,Structure } from '../core/model.ts';
 
 // Bind the actual response editor to its Builder document, independently of
 // the prompt editor and of presentation DOM attributes.
-type DocumentBuilderContext={documentId:string;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number,view:EditorView)=>HTMLElement};
+type DocumentBuilderContext={documentId:string;openSent?:(from:number,index:number)=>void;onError:(widgetId:string,action:string,error:string)=>void;responseActions?:(from:number,to:number,view:EditorView)=>HTMLElement};
 export const documentBuilderContext=Facet.define<DocumentBuilderContext,DocumentBuilderContext|undefined>({combine:values=>values[0]});
 function builderDocumentId(view:EditorView):string{
  const context=view.state.facet(documentBuilderContext);
@@ -125,6 +126,10 @@ function documentLinkElement(target:EventTarget|null){
 
 function activateDocumentFile(view:EditorView,anchor:HTMLAnchorElement){
  const id=anchor.dataset.fileId||'',context=view.state.facet(documentBuilderContext);
+ if(anchor.dataset.sentIndex!==undefined){
+  context?.openSent?.(Number(anchor.dataset.sentFrom),Number(anchor.dataset.sentIndex));
+  return;
+ }
  if(!context||!activateBuilderFile(id,context.documentId)){
   const message='Link the original ChatGPT conversation before downloading.';
   context?.onError(id,'file-download',message);
@@ -772,6 +777,14 @@ export function documentPresentation(read: () => World) {
           allRoleLines.push(line);
           const foldable=match[1]==='You'||match[1]==='Builder',bodyRange=foldable?builderMessageBodyRange(source,line.from):undefined;
           const bodyText=bodyRange?source.slice(bodyRange.from,bodyRange.to).trim():'';
+          if(match[1]==='You'&&bodyRange&&bodyText.endsWith(']')&&bodyText.includes('[Attachment: ')&&view.state.facet(documentBuilderContext)?.openSent){
+            const start=bodyRange.from+source.slice(bodyRange.from,bodyRange.to).indexOf(bodyText);
+            for(const row of sentAttachmentRows(bodyText)){
+              if(!isCollapsed(start+row.from,start+row.to))ranges.push(Decoration.mark({tagName:'a',class:'document-external-link',attributes:{
+                'data-file-action':'true',tabindex:'0','data-sent-from':String(line.from),'data-sent-index':String(row.index),role:'link',title:'Open '+row.name
+              }}).range(start+row.from,start+row.to));
+            }
+          }
           const firstBodyLine=bodyRange?doc.lineAt(bodyRange.from):undefined;const renderedFirstLine=firstBodyLine?view.lineBlockAt(firstBodyLine.from):undefined;const hasMultipleRows=Boolean(bodyRange&&(bodyText.includes('\\n')||(renderedFirstLine&&renderedFirstLine.height>view.defaultLineHeight*1.5)));
           const collapsed=collapsedMessages.has(line.from);
           const toggle=()=>this.view.dispatch({effects:setOneMessageCollapsed.of({from:line.from,collapsed:!collapsed})});

@@ -4142,3 +4142,22 @@ test('slow document reconnect remains pending past 15 seconds and stops when the
   assert.equal(pending,1);assert.ok(reads<=70);assert.equal(clock,mode==='cancel'?16000:mode==='ready'?21000:40000);
  }
 });
+
+test('older sent uploads only activate the exact linked user attachment and reject ambiguity',()=>{
+ const path='/c/one',request={binding:'pair',path,prompt:'compare',name:'graph.pdf'};
+ let clicks=0;
+ const row=()=>{
+  const preview=new FixtureNode('button',{'aria-label':'Open preview of graph.pdf'});
+  preview.click=()=>clicks++;
+  const content=new FixtureNode('div');content.innerText='compare';
+  return {role:'user',node:new FixtureNode('article',{},[content,preview]),content};
+ };
+ const turns=[row(),{...row(),role:'assistant'}];
+ const context={turns,location:{pathname:path},chrome:{runtime:{onMessage:{addListener(){}}}},document:{getElementById:()=>null},getComputedStyle:()=>({})};
+ runInNewContext(pageSource.replace(/\}\)\(\);\s*$/,'sync={id:"pair",path:location.pathname};readTurns=()=>turns;globalThis.openUpload=openSentUpload;})();'),context);
+ assert.equal(context.openUpload(request).accepted,true);
+ for(const patch of [{binding:'stale'},{path:'/c/other'},{prompt:'wrong'},{name:'other.pdf'}])assert.equal(context.openUpload({...request,...patch}).accepted,false);
+ turns.push(row());
+ assert.equal(context.openUpload(request).accepted,false);
+ assert.equal(clicks,1);
+});
